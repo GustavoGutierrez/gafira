@@ -87,6 +87,18 @@ fn style(from: &Node, to: &Node) -> Vec<Property> {
 }
 
 fn effects(from: &Node, to: &Node) -> Vec<Property> {
+    let mut out = own_effects(from, to);
+    // The finishes go too, what the target takes of them (spec 117).
+    if let (Some(finish), _) = crate::finish_panel::pasted(&from.base.finish, &to.kind)
+        && finish != to.base.finish
+    {
+        out.push(Property::Finish(Box::new(finish)));
+    }
+    out
+}
+
+/// The effects of earlier specs that `from` pastes on `to`.
+fn own_effects(from: &Node, to: &Node) -> Vec<Property> {
     match (&from.kind, &to.kind) {
         (NodeKind::Text(a), NodeKind::Text(_)) => vec![Property::TextEffects(a.effects.clone())],
         (NodeKind::Shape(a), NodeKind::Shape(_)) => vec![Property::Effect(a.effect.clone())],
@@ -232,6 +244,32 @@ mod tests {
         let changes = pasted(&copied, &to_text);
         assert!(matches!(&changes[..], [Property::TextEffects(e)] if e.len() == 1));
         assert!(pasted(&copied, &shape(3)).is_empty());
+    }
+
+    // S117-07: «Copiar efectos» carries the finishes across kinds that take
+    // them: a shape's shadow pastes on a text; the same stack pastes nothing.
+    #[test]
+    fn s117_07_copy_effects_carries_finish() {
+        let mut from = shape(1);
+        from.base.finish.shadow = Some(gafira_doc::ShadowFinish::default());
+        let copied = Copied {
+            part: Part::Effects,
+            from: from.clone(),
+        };
+        let to = text(2, "Texto", &span("Inter", 20.0, false));
+        let changes = pasted(&copied, &to);
+        assert!(
+            matches!(&changes[..], [Property::Finish(f)] if **f == from.base.finish),
+            "{changes:?}"
+        );
+        let mut same = shape(3);
+        same.base.finish = from.base.finish.clone();
+        assert!(
+            !pasted(&copied, &same)
+                .iter()
+                .any(|p| matches!(p, Property::Finish(_))),
+            "nothing changes"
+        );
     }
 
     // S105-05: properties across kinds are only the opacity and the blend.

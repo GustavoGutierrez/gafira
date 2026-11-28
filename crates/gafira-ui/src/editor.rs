@@ -493,6 +493,10 @@ pub(crate) struct Editor {
     spell_menu: Option<crate::spell::Menu>,
     /// Words «Ignorar» took out until Gafira closes.
     spell_ignored: std::collections::BTreeSet<String>,
+    /// The section of «Acabados» unfolded, one at a time (spec 117).
+    finish_open: Option<crate::finish_panel::Section>,
+    /// What the last paste of style left out of the finishes.
+    finish_notice: Option<Vec<crate::finish_panel::Section>>,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -726,6 +730,8 @@ impl Default for Editor {
             spell: None,
             spell_menu: None,
             spell_ignored: std::collections::BTreeSet::new(),
+            finish_open: None,
+            finish_notice: None,
             last_range: None,
             range_life: 0,
             painter: None,
@@ -892,6 +898,9 @@ struct Asked {
     /// A right press during a move: dropping leaves a copy there and the
     /// original where it was; a second one takes it back (spec 114).
     drag_copy: bool,
+    /// The finishes «Acabados» sets, each element its own stack, one undo
+    /// step (spec 117).
+    set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -3467,6 +3476,11 @@ impl Editor {
                     [shape] => shape,
                     many => {
                         many_fields(ui, theme, texts, many, can, asked);
+                        // «Acabados» for all of them (spec 117).
+                        let nodes: Vec<NodeId> = many.iter().map(|s| s.node).collect();
+                        if let Some(page) = many.first().map(|s| s.page) {
+                            self.finish_fields(ui, (theme, texts), document, page, &nodes, asked);
+                        }
                         return;
                     }
                 };
@@ -3497,6 +3511,8 @@ impl Editor {
                                 asked.table_act = Some(act);
                             }
                             self.table_pen.set(pen);
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3548,6 +3564,8 @@ impl Editor {
                                 }
                                 None => {}
                             }
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3567,6 +3585,8 @@ impl Editor {
                                 asked.chart_open = Some(at);
                             }
                             take_chart(asked, at, asks);
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3588,6 +3608,8 @@ impl Editor {
                             if ui.button(plain(texts, "qr.to_shapes")).clicked() {
                                 asked.qr_to_shapes = true;
                             }
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3610,6 +3632,15 @@ impl Editor {
                             ui.set_max_width(ui.available_width() - 14.0);
                             let what = (shape, asset, name, image);
                             self.image_fields(ui, (theme, texts), what, can, asked);
+                            let at = [shape.node];
+                            self.finish_fields(
+                                ui,
+                                (theme, texts),
+                                document,
+                                shape.page,
+                                &at,
+                                asked,
+                            );
                             ui.add_space(16.0);
                         });
                     return;
@@ -3679,6 +3710,8 @@ impl Editor {
                                 font_button(ui, theme, texts, inner.content.first_style(), asked);
                             }
                         }
+                        let at = [shape.node];
+                        self.finish_fields(ui, (theme, texts), document, shape.page, &at, asked);
                         ui.add_space(8.0);
                         box_fields(ui, theme, texts, shape, can, asked);
                         ui.add_space(16.0);
@@ -3699,6 +3732,46 @@ impl Editor {
     }
 
     /// Propiedades of an image (S88-05).
+    /// «Acabados» for `nodes` of `page` (spec 117): one panel for every kind
+    /// of element.
+    fn finish_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        page: PageId,
+        nodes: &[NodeId],
+        asked: &mut Asked,
+    ) {
+        let Some(on) = document.and_then(|d| d.page(page)) else {
+            return;
+        };
+        let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let ask = crate::finish_panel::panel(
+            ui,
+            (theme, texts),
+            &mut self.finish_open,
+            &mut self.finish_notice,
+            &found,
+        );
+        match ask {
+            Some(crate::finish_panel::Ask::Set(section, value)) => {
+                let targets: Vec<(NodeId, &gafira_doc::Node)> =
+                    found.iter().map(|n| (n.base.id, *n)).collect();
+                let stacks = crate::finish_panel::changes(&targets, section, value);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            Some(crate::finish_panel::Ask::OpenLetters) => {
+                if let [node] = nodes {
+                    asked.effects_open = Some((page, *node));
+                }
+            }
+            None => {}
+        }
+    }
+
     fn image_fields(
         &self,
         ui: &mut egui::Ui,
@@ -9632,6 +9705,22 @@ impl Editor {
         }
         if let Some(page) = self.selected.page() {
             self.arrange(engine, page, asked);
+        }
+        // «Acabados»: each element its own stack, one undo step (spec 117).
+        if let Some((page, stacks)) = &asked.set_finish {
+            let commands: Vec<Box<dyn Command>> = stacks
+                .iter()
+                .map(|(node, stack)| {
+                    let value = Property::Finish(Box::new(stack.clone()));
+                    Box::new(SetProperty::new(*page, vec![*node], value, None)) as Box<dyn Command>
+                })
+                .collect();
+            if !commands.is_empty() {
+                let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+                if let Err(error) = engine.edit().execute(Box::new(command)) {
+                    eprintln!("finish: {error}");
+                }
+            }
         }
         if let (Some(placement), Some((page, node))) = (asked.place, self.selected.single()) {
             let now = engine.edit().document();
@@ -17318,6 +17407,16 @@ impl Editor {
             for property in crate::paint::pasted(copied, to) {
                 commands.push(Box::new(SetProperty::new(page, vec![node], property, None)));
             }
+            // What of the finishes the target does not take (spec 117).
+            if copied.part != crate::paint::Part::Style {
+                let (_, left) = crate::finish_panel::pasted(&copied.from.base.finish, &to.kind);
+                for section in left {
+                    let notice = self.finish_notice.get_or_insert_with(Vec::new);
+                    if !notice.contains(&section) {
+                        notice.push(section);
+                    }
+                }
+            }
         }
         if commands.is_empty() {
             return;
@@ -20629,6 +20728,62 @@ pub(crate) mod tests {
 
     fn xywh(p: Placement) -> (f64, f64, f64, f64) {
         (p.x, p.y, p.w, p.h)
+    }
+
+    // S117-05: «Acabados» on two elements is one undo step; undo gives the
+    // stacks back. S117-04: the Inspector draws the panel for one element
+    // and for several.
+    #[test]
+    fn s117_05_the_panel_sets_several_elements_in_one_step() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        let finish_of = |engine: &mut Gafira, node: NodeId| {
+            let document = engine.edit().document().expect("doc");
+            document.pages()[0]
+                .node(node)
+                .expect("node")
+                .base
+                .finish
+                .clone()
+        };
+        let shadow = gafira_doc::FinishStack {
+            shadow: Some(gafira_doc::ShadowFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((
+                    page,
+                    vec![(rect, shadow.clone()), (ellipse, shadow.clone())],
+                )),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(finish_of(&mut engine, rect), shadow);
+        assert_eq!(finish_of(&mut engine, ellipse), shadow);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert!(finish_of(&mut engine, rect).is_empty());
+        engine.edit().redo().expect("a redo");
+        // The Inspector shows the panel for one and for both, with no panic.
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        for selection in [
+            Selection::one(page, rect),
+            Selection::of(page, [rect, ellipse]),
+        ] {
+            editor.selected = selection;
+            frame(&ctx, &mut editor, &mut engine, None);
+        }
+        assert_eq!(
+            finish_of(&mut engine, ellipse),
+            shadow,
+            "drawing changes nothing"
+        );
     }
 
     // S113-03: a handle of the box of several selected elements scales the
