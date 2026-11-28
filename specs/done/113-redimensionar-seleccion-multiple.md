@@ -1,6 +1,6 @@
 # 113 — Redimensionar una selección múltiple sin agrupar
 
-> **Estado:** in-progress — 2026-11-28 — S113-01..04 con pruebas (`git grep s113_`); puertas del workspace en verde; pendiente de que el titular lo pruebe en la app.
+> **Estado:** done — 2026-11-28 — S113-01..04 con pruebas (`git grep s113_`); puertas del workspace en verde; aceptada por el titular en la app (0.7.0).
 
 ## Objetivo
 

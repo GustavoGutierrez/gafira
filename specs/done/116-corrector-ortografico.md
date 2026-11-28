@@ -1,6 +1,6 @@
 # 116 — Corrector ortográfico al escribir
 
-> **Estado:** in-progress — 2026-11-28 — S116-01..06 con pruebas (`git grep s116_`); fmt, clippy, `cargo test --workspace --no-fail-fast`, `cargo deny check` y V5/V12/ARQ-107 en verde; pendiente de que el titular lo pruebe en la app.
+> **Estado:** done — 2026-11-28 — S116-01..06 con pruebas (`git grep s116_`); fmt, clippy, `cargo test --workspace --no-fail-fast`, `cargo deny check` y V5/V12/ARQ-107 en verde; aceptada por el titular en la app (0.7.0).
 
 ## Objetivo
 

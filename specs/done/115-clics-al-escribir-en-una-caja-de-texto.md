@@ -1,6 +1,6 @@
 # 115 — Los clics al escribir en una caja de texto
 
-> **Estado:** in-progress — 2026-11-28 — S115-01..05 con una prueba por el ratón (`git grep s115_`); fmt, clippy y `cargo test --workspace --no-fail-fast` en verde, `gafira-ui` 523 tests; pendiente de que el titular lo pruebe en la app.
+> **Estado:** done — 2026-11-28 — S115-01..05 con una prueba por el ratón (`git grep s115_`); fmt, clippy y `cargo test --workspace --no-fail-fast` en verde, `gafira-ui` 523 tests; aceptada por el titular en la app (0.7.0).
 
 ## Objetivo
 
