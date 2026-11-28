@@ -465,6 +465,11 @@ const es: Copy = {
         text: 'Tarjetas tiernas, kawaii y para celebrar, bodas, quinceañeras y graduaciones, tarjetas para historias y notas adhesivas pastel.',
         alt: 'Una tarjeta naranja con un osito y un regalo, una nota con forma de nube, una tarjeta de quinceañera, una tarjeta con un zorro que toca la guitarra y una nota con forma de corazón',
       },
+      {
+        name: 'Papeles y fondos',
+        text: 'Papeles vintage, japoneses y con flores secas, formas geométricas, hojas para escribir, paneles de piedra, menús y diplomas.',
+        alt: 'Una hoja verde para escribir, un corazón de papel lila, un papel japonés con olas, un panel de piedra arenisca y una tarjeta vintage con flores secas',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -581,6 +586,12 @@ const es: Copy = {
         text: 'Tarjetas con animalitos, para celebrar, de saludo y para cada ocasión, bodas, quinceañeras y graduaciones, tarjetas para historias, papeles para mensajes y 32 notas adhesivas pastel.',
         alt: 'Una tarjeta con un conejito y un pastel, una nota con forma de nube, una tarjeta de quinceañera, una nota con un zorrito, una tarjeta con pingüinos, una tarjeta con patitos bajo la lluvia, una nota con un pingüino, una tarjeta con un oso y un globo, y una tarjeta de boda',
         samples: ['Una tarjeta con un conejito y un pastel', 'Una tarjeta de quinceañera', 'Una nota adhesiva con un zorrito', 'Una tarjeta con pingüinos', 'Una tarjeta con patitos bajo la lluvia', 'Una tarjeta de saludo con un oso y un globo', 'Una tarjeta de boda', 'Una nota adhesiva con un panda'],
+      },
+      {
+        name: 'Papeles y fondos',
+        text: 'Papeles vintage y antiguos con ornamentos, papeles y tarjetas con flores secas, papeles japoneses, fondos editoriales, formas geométricas, hojas botánicas para escribir, paneles de piedra, menús y diplomas.',
+        alt: 'Un papel vintage con flores secas, una hoja con forma de corazón para escribir, una piedra rosa, un papel japonés con sakura, un corazón de papel lila, una tarjeta con flores secas, un diploma con borde azul, un pergamino y un menú con tomates',
+        samples: ['Un papel vintage con flores secas', 'Una hoja con forma de corazón para escribir', 'Un panel de piedra rosa', 'Un papel japonés con flores de sakura', 'Un diploma con borde azul', 'Un pergamino', 'Un menú con tomates', 'Un panel de mármol'],
       },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
@@ -939,6 +950,11 @@ const en: Copy = {
         text: 'Cute, kawaii and celebration cards, weddings, quinceañeras and graduations, story cards and pastel sticky notes.',
         alt: 'An orange card with a bear and a gift, a cloud-shaped note, a quinceañera card, a card with a fox playing guitar and a heart-shaped note',
       },
+      {
+        name: 'Papers & backgrounds',
+        text: 'Vintage, Japanese and dried flower papers, geometric shapes, writing sheets, stone panels, menus and diplomas.',
+        alt: 'A green leaf-shaped writing sheet, a lilac paper heart, a Japanese paper with waves, a sandstone panel and a vintage card with dried flowers',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1055,6 +1071,12 @@ const en: Copy = {
         text: 'Cards with cute animals, celebration, greeting and occasion cards, weddings, quinceañeras and graduations, story cards, message papers and 32 pastel sticky notes.',
         alt: 'A card with a bunny and a cake, a cloud-shaped note, a quinceañera card, a note with a fox, a card with penguins, a card with ducklings in the rain, a note with a penguin, a card with a bear and a balloon, and a wedding card',
         samples: ['A card with a bunny and a cake', 'A quinceañera card', 'A sticky note with a fox', 'A card with penguins', 'A card with ducklings in the rain', 'A greeting card with a bear and a balloon', 'A wedding card', 'A sticky note with a panda'],
+      },
+      {
+        name: 'Papers & backgrounds',
+        text: 'Vintage and antique ornamental papers, dried flower papers and cards, Japanese papers, editorial backgrounds, geometric shapes, botanical writing sheets, stone panels, menus and diplomas.',
+        alt: 'A vintage paper with dried flowers, a heart-shaped writing sheet, a pink stone, a Japanese paper with sakura, a lilac paper heart, a dried flower card, a diploma with a blue border, a scroll and a menu with tomatoes',
+        samples: ['A vintage paper with dried flowers', 'A heart-shaped writing sheet', 'A pink stone panel', 'A Japanese paper with sakura flowers', 'A diploma with a blue border', 'A scroll', 'A menu with tomatoes', 'A marble panel'],
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],
