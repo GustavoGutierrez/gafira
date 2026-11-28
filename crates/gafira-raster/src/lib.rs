@@ -7,6 +7,7 @@ mod blend;
 mod dhash;
 pub mod effects;
 mod error;
+pub mod finish;
 mod light;
 pub mod look;
 mod mip;
