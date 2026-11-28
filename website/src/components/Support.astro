@@ -876,6 +876,9 @@ const g = t.gallery;
   .slide {
     flex: 0 0 100%;
     display: grid;
+    /* A definite cell, so tall samples fit inside the 4:3 box instead of overflowing it. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100%;
     place-items: center;
     padding: 0;
     border: 0;
