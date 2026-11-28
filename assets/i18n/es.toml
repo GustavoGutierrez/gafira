@@ -389,6 +389,8 @@ copy = "Copiar"
 paste = "Pegar"
 duplicate = "Duplicar"
 copy_name = "{name} copia"
+spell_none = "Sin sugerencias"
+spell_ignore = "Ignorar"
 group = "Agrupar"
 ungroup = "Desagrupar"
 

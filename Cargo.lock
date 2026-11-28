@@ -2437,6 +2437,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gafira-spell"
+version = "0.6.0"
+dependencies = [
+ "foldhash 0.2.0",
+ "spellbook",
+]
+
+[[package]]
 name = "gafira-table"
 version = "0.6.0"
 dependencies = [
@@ -2534,6 +2542,7 @@ dependencies = [
  "gafira-render",
  "gafira-render-cpu",
  "gafira-segment",
+ "gafira-spell",
  "gafira-table",
  "gafira-testkit",
  "gafira-theme",
@@ -5415,6 +5424,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "hashbrown 0.17.1",
 ]
 
 [[package]]

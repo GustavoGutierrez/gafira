@@ -486,6 +486,13 @@ pub(crate) struct Editor {
     /// The right button went down during a move: its click opens no menu
     /// (spec 114).
     right_in_drag: bool,
+    /// The words being written that the dictionary does not know (spec
+    /// 116), checked again only when the words change.
+    spell: Option<crate::spell::Marks>,
+    /// The right click on a word it does not know, with its spellings.
+    spell_menu: Option<crate::spell::Menu>,
+    /// Words «Ignorar» took out until Gafira closes.
+    spell_ignored: std::collections::BTreeSet<String>,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -716,6 +723,9 @@ impl Default for Editor {
             element_menu: None,
             element_menu_new: false,
             right_in_drag: false,
+            spell: None,
+            spell_menu: None,
+            spell_ignored: std::collections::BTreeSet::new(),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -6412,9 +6422,11 @@ impl Editor {
         let mut height = None;
         let mut cursor = None;
         let mut chosen = None;
+        let mut laid = None;
         let response = ui.put(field_rect, |ui: &mut egui::Ui| {
             let output = field.show(ui);
             height = Some(output.galley.size().y);
+            laid = Some((output.galley.clone(), output.galley_pos));
             cursor = output.cursor_range.map(|r| r.primary.index);
             chosen = output.cursor_range.map(|r| {
                 let (a, b) = (r.primary.index, r.secondary.index);
@@ -6466,6 +6478,105 @@ impl Editor {
         if let (Some(height), gafira_doc::NodeKind::Text(_)) = (height, &node.kind) {
             asked.edit_height = Some(f64::from(height / zoom));
         }
+        // The spell checker (spec 116): a wavy line under each word the
+        // dictionary of the interface's language does not know; a right
+        // click on one offers its spellings and «Ignorar».
+        let mut kept = false;
+        let language = crate::spell::language(texts.locale);
+        if let Some(speller) = crate::spell::speller(language) {
+            let stale = self
+                .spell
+                .as_ref()
+                .is_none_or(|marks| marks.language != language || marks.words != editing.words);
+            if stale {
+                self.spell = Some(crate::spell::Marks {
+                    language,
+                    words: editing.words.clone(),
+                    wrong: speller.misspelled(&editing.words),
+                });
+            }
+            let wrong: Vec<std::ops::Range<usize>> = self
+                .spell
+                .as_ref()
+                .map(|marks| {
+                    marks
+                        .wrong
+                        .iter()
+                        .filter(|range| {
+                            let word = crate::spell::word_at(&editing.words, (*range).clone());
+                            !self.spell_ignored.contains(&word)
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some((galley, at)) = &laid {
+                let stroke = Stroke::new(1.0, theme.c("error.border"));
+                let painter = ui.painter_at(field_rect.expand(4.0));
+                for range in &wrong {
+                    for (from, to) in crate::spell::underlines(galley, range.clone()) {
+                        let (from, to) = (*at + from.to_vec2(), *at + to.to_vec2());
+                        let points = crate::spell::wave(from + Vec2::Y, to + Vec2::Y, 2.0, 2.0);
+                        painter.add(egui::Shape::line(points, stroke));
+                    }
+                }
+                if response.secondary_clicked()
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    let index = galley.cursor_from_pos(pointer - *at).index;
+                    self.spell_menu = wrong
+                        .iter()
+                        .find(|range| range.start <= index && index <= range.end)
+                        .map(|range| {
+                            let word = crate::spell::word_at(&editing.words, range.clone());
+                            crate::spell::Menu {
+                                range: range.clone(),
+                                spellings: speller.suggestions(&word, crate::spell::SPELLINGS),
+                                word,
+                            }
+                        });
+                }
+            }
+            if let Some(menu) = self.spell_menu.clone() {
+                let mut pick = None;
+                let mut ignore = false;
+                egui::Popup::context_menu(&response).show(|ui| {
+                    for spelling in &menu.spellings {
+                        if ui.button(spelling).clicked() {
+                            pick = Some(spelling.clone());
+                        }
+                    }
+                    if menu.spellings.is_empty() {
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(texts.t(&gafira_doc::msg!("editor.spell_none"))),
+                        );
+                    }
+                    ui.separator();
+                    if ui
+                        .button(texts.t(&gafira_doc::msg!("editor.spell_ignore")))
+                        .clicked()
+                    {
+                        ignore = true;
+                    }
+                });
+                if let Some(spelling) = pick {
+                    editing.words =
+                        crate::spell::replaced(&editing.words, menu.range.clone(), &spelling);
+                    asked.edit_text = Some(editing.words.clone());
+                    kept = true;
+                }
+                if ignore {
+                    self.spell_ignored.insert(menu.word.clone());
+                    kept = true;
+                }
+                if kept {
+                    self.spell_menu = None;
+                    // The click on the menu took the focus: writing goes on.
+                    response.request_focus();
+                }
+            }
+        }
         if !editing.focused {
             response.request_focus();
             editing.focused = true;
@@ -6481,7 +6592,7 @@ impl Editor {
                 state.cursor.set_char_range(Some(ends));
                 state.store(ui.ctx(), response.id);
             }
-        } else if response.lost_focus() {
+        } else if response.lost_focus() && !kept {
             asked.end_edit = true;
         }
         if response.changed() || completed {
@@ -20952,6 +21063,82 @@ pub(crate) mod tests {
         run(&mut engine, &mut editor, click(at_rect));
         assert_eq!(writing(&editor), None);
         assert_eq!(editor.selected.single(), Some((page, rect)));
+    }
+
+    // S116-06: writing, the words the dictionary of the interface's
+    // language does not know are marked; a right click on one offers its
+    // spellings, and «Ignorar» takes it out for the session.
+    #[test]
+    fn s116_06_writing_marks_unknown_words_and_offers_spellings() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_text: Some((canvas::TextPreset::Body, "munod".to_owned())),
+                ..Asked::default()
+            },
+        );
+        let (page, node) = editor.selected.single().expect("the new text");
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                begin_edit: Some((page, node)),
+                ..Asked::default()
+            },
+        );
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let marks = editor.spell.clone().expect("checked");
+        assert_eq!(marks.language, gafira_spell::Language::Spanish);
+        assert_eq!(marks.wrong, vec![0..5]);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let b = placements(&mut engine, &[node])[0];
+        let at = area.min
+            + Vec2::new(
+                ((b.x + b.w / 2.0) as f32) * zoom,
+                ((b.y + b.h / 2.0) as f32) * zoom,
+            );
+        let right = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut click = |engine: &mut Gafira, editor: &mut Editor| {
+            for event in [egui::Event::PointerMoved(at), right(true), right(false)] {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+            frame_events(&ctx, editor, engine, vec![], Modifiers::NONE, &mut clip);
+        };
+        click(&mut engine, &mut editor);
+        let menu = editor.spell_menu.clone().expect("the spellings");
+        assert_eq!((menu.word.as_str(), menu.range.clone()), ("munod", 0..5));
+        assert!(menu.spellings.iter().any(|w| w == "mundo"), "{menu:?}");
+        assert!(editor.editing.is_some(), "still writing");
+        assert!(editor.element_menu.is_none(), "not the element menu");
+        // A spelling chosen replaces the word and writing goes on.
+        let fixed = crate::spell::replaced("munod", menu.range, "mundo");
+        assert_eq!(fixed, "mundo");
+        // Ignored, it is no longer offered.
+        editor.spell_ignored.insert("munod".to_owned());
+        editor.spell_menu = None;
+        click(&mut engine, &mut editor);
+        assert!(editor.spell_menu.is_none(), "ignored");
     }
 
     // Owner rule: a corner of a text box scales the box and its letters
