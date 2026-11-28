@@ -1,0 +1,461 @@
+//! «Acabados» (spec 117, D-132): one panel for shapes, texts, images and
+//! lines, never one per kind of element. Each finish is a section with its
+//! switch, «Quitar» and a fold, one open at a time; a selection of several
+//! shows what they share and «Varios» where they differ. The effects of
+//! earlier specs show as «Efectos heredados», read only.
+
+use egui::RichText;
+use gafira_doc::{
+    ArtisticFinish, FinishStack, Node, NodeId, NodeKind, ReliefFinish, ShadowFinish, TextureFinish,
+};
+
+use crate::icons::Icon;
+use crate::style::Theme;
+use crate::text::Texts;
+use crate::widgets::IconButton;
+
+/// A finish of the stack, in the order of the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+    Relief,
+    Texture,
+    Shadow,
+    Artistic,
+}
+
+impl Section {
+    pub(crate) const ALL: [Self; 4] = [Self::Relief, Self::Texture, Self::Shadow, Self::Artistic];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Relief => "finish.relief",
+            Self::Texture => "finish.texture",
+            Self::Shadow => "finish.shadow",
+            Self::Artistic => "finish.artistic",
+        }
+    }
+
+    fn is_on(self, stack: &FinishStack) -> bool {
+        match self {
+            Self::Relief => stack.relief.is_some(),
+            Self::Texture => stack.texture.is_some(),
+            Self::Shadow => stack.shadow.is_some(),
+            Self::Artistic => stack.artistic.is_some(),
+        }
+    }
+
+    /// Relief and texture change the fill, which a light replaces (spec
+    /// 065): they do not apply to a shape with a light.
+    fn blocked_by_light(self) -> bool {
+        matches!(self, Self::Relief | Self::Texture)
+    }
+}
+
+/// Whether a section is on in every target, in none, or in some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    Off,
+    On,
+    Mixed,
+}
+
+/// What a click in the panel asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// Turn a section on (with its initial values) or off («Quitar»).
+    Set(Section, bool),
+    /// Open the panel of the letter effects of a text (spec 089).
+    OpenLetters,
+}
+
+/// Whether elements of this kind take finishes, and whether a light blocks
+/// the surface ones.
+pub(crate) fn takes_finish(kind: &NodeKind) -> bool {
+    FinishStack::supports(kind)
+}
+
+fn has_light(kind: &NodeKind) -> bool {
+    matches!(kind, NodeKind::Shape(shape) if shape.effect.is_some())
+}
+
+/// The state of `section` over `stacks`.
+pub(crate) fn state(stacks: &[&FinishStack], section: Section) -> State {
+    let on = stacks.iter().filter(|s| section.is_on(s)).count();
+    match on {
+        0 => State::Off,
+        n if n == stacks.len() => State::On,
+        _ => State::Mixed,
+    }
+}
+
+/// `stack` with `section` turned on or off. Turning on keeps a value the
+/// element already has; a new one starts with the initial values.
+pub(crate) fn edited(stack: &FinishStack, section: Section, on: bool) -> FinishStack {
+    let mut out = stack.clone();
+    match (section, on) {
+        (Section::Relief, true) => {
+            out.relief.get_or_insert_with(ReliefFinish::default);
+        }
+        (Section::Texture, true) => {
+            out.texture.get_or_insert_with(TextureFinish::default);
+        }
+        (Section::Shadow, true) => {
+            out.shadow.get_or_insert_with(ShadowFinish::default);
+        }
+        (Section::Artistic, true) => {
+            out.artistic.get_or_insert_with(ArtisticFinish::default);
+        }
+        (Section::Relief, false) => out.relief = None,
+        (Section::Texture, false) => out.texture = None,
+        (Section::Shadow, false) => out.shadow = None,
+        (Section::Artistic, false) => out.artistic = None,
+    }
+    out
+}
+
+/// The stack each of `targets` gets from `ask`: only the elements that take
+/// finishes, and no surface finish on a shape with a light; an element that
+/// would not change is left out.
+pub(crate) fn changes(
+    targets: &[(NodeId, &Node)],
+    section: Section,
+    on: bool,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind))
+        .filter(|(_, node)| !(on && section.blocked_by_light() && has_light(&node.kind)))
+        .filter_map(|(id, node)| {
+            let next = edited(&node.base.finish, section, on);
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
+/// The stack `from` pastes on `to` (copy style, spec 105) and the sections
+/// left out: none on an element that takes no finishes, no surface finish
+/// on a shape with a light.
+pub(crate) fn pasted(from: &FinishStack, to: &NodeKind) -> (Option<FinishStack>, Vec<Section>) {
+    let given: Vec<Section> = Section::ALL.into_iter().filter(|s| s.is_on(from)).collect();
+    if !takes_finish(to) {
+        return (None, given);
+    }
+    let mut out = from.clone();
+    let mut skipped = Vec::new();
+    if has_light(to) {
+        for section in given.iter().copied().filter(|s| s.blocked_by_light()) {
+            out = edited(&out, section, false);
+            skipped.push(section);
+        }
+    }
+    (Some(out), skipped)
+}
+
+/// The names of `sections`, «Relieve, Textura».
+pub(crate) fn names(texts: &Texts, sections: &[Section]) -> String {
+    sections
+        .iter()
+        .map(|s| plain(texts, s.key()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn plain(texts: &Texts, key: &'static str) -> String {
+    texts.t(&gafira_doc::msg::Message {
+        key: gafira_doc::msg::MessageKey(key),
+        args: Vec::new(),
+    })
+}
+
+/// The effects of earlier specs on the targets, shown read only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Legacy {
+    pub(crate) light: bool,
+    pub(crate) letters: bool,
+    pub(crate) image_shadow: bool,
+}
+
+impl Legacy {
+    pub(crate) fn of(nodes: &[&Node]) -> Self {
+        let mut out = Self::default();
+        for node in nodes {
+            match &node.kind {
+                NodeKind::Shape(shape) => out.light |= shape.effect.is_some(),
+                NodeKind::Text(text) => out.letters |= !text.effects.is_empty(),
+                NodeKind::Image(image) => {
+                    out.image_shadow |= image.look.as_ref().is_some_and(|l| l.shadow.is_some());
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn any(self) -> bool {
+        self.light || self.letters || self.image_shadow
+    }
+}
+
+/// The note shown for an element that takes no finishes yet.
+pub(crate) fn unsupported(ui: &mut egui::Ui, theme: &Theme, texts: &Texts) {
+    ui.add_space(12.0);
+    title(ui, theme, texts);
+    muted(ui, theme, &plain(texts, "finish.unsupported"));
+}
+
+fn title(ui: &mut egui::Ui, theme: &Theme, texts: &Texts) {
+    ui.label(
+        RichText::new(plain(texts, "finish.title"))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text")),
+    );
+    ui.add_space(6.0);
+}
+
+fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {
+    ui.label(
+        RichText::new(text)
+            .font(theme.font("body-sm"))
+            .color(theme.c("text.muted")),
+    );
+}
+
+/// «Acabados» for `nodes`, with `open` the section unfolded and `notice`
+/// what the last paste left out (dismissed with its ✕).
+pub(crate) fn panel(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    open: &mut Option<Section>,
+    notice: &mut Option<Vec<Section>>,
+    nodes: &[&Node],
+) -> Option<Ask> {
+    let takers: Vec<&Node> = nodes
+        .iter()
+        .copied()
+        .filter(|n| takes_finish(&n.kind))
+        .collect();
+    if takers.is_empty() {
+        unsupported(ui, theme, texts);
+        return None;
+    }
+    ui.add_space(12.0);
+    title(ui, theme, texts);
+    if let Some(skipped) = notice.clone() {
+        let text = texts.t(&gafira_doc::msg!(
+            "finish.skipped",
+            list = Text(names(texts, &skipped))
+        ));
+        ui.horizontal(|ui| {
+            muted(ui, theme, &text);
+            let close = IconButton::new(Icon::Close, plain(texts, "finish.dismiss")).small();
+            if close.show(ui, theme).clicked() {
+                *notice = None;
+            }
+        });
+    }
+    let stacks: Vec<&FinishStack> = takers.iter().map(|n| &n.base.finish).collect();
+    let light = takers.iter().any(|n| has_light(&n.kind));
+    let mut ask = None;
+    for section in Section::ALL {
+        let blocked = light && section.blocked_by_light();
+        let state = state(&stacks, section);
+        let is_open = *open == Some(section);
+        ui.horizontal(|ui| {
+            // The name folds the section; it is lit while open.
+            let label = plain(texts, section.key());
+            if ui
+                .add_enabled(!blocked, egui::Button::selectable(is_open, label))
+                .clicked()
+            {
+                *open = if is_open { None } else { Some(section) };
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if state != State::Off && ui.small_button(plain(texts, "finish.remove")).clicked() {
+                    ask = Some(Ask::Set(section, false));
+                }
+                let mut on = state == State::On;
+                let label = plain(
+                    texts,
+                    match state {
+                        State::On => "finish.on",
+                        State::Off => "finish.off",
+                        State::Mixed => "finish.mixed",
+                    },
+                );
+                let switch = ui.add_enabled(!blocked, egui::Checkbox::new(&mut on, label));
+                if switch.changed() {
+                    ask = Some(Ask::Set(section, on));
+                }
+            });
+        });
+        if blocked {
+            muted(ui, theme, &plain(texts, "finish.light_blocks"));
+        } else if is_open {
+            ui.indent(section.key(), |ui| {
+                muted(ui, theme, &plain(texts, "finish.pending"));
+            });
+        }
+    }
+    let legacy = Legacy::of(nodes);
+    if legacy.any() {
+        ui.add_space(8.0);
+        muted(ui, theme, &plain(texts, "finish.legacy"));
+        if legacy.light {
+            muted(
+                ui,
+                theme,
+                &format!("· {}", plain(texts, "finish.legacy_light")),
+            );
+        }
+        if legacy.letters {
+            ui.horizontal(|ui| {
+                muted(
+                    ui,
+                    theme,
+                    &format!("· {}", plain(texts, "finish.legacy_letters")),
+                );
+                if nodes.len() == 1 && ui.small_button(plain(texts, "finish.open")).clicked() {
+                    ask = Some(Ask::OpenLetters);
+                }
+            });
+        }
+        if legacy.image_shadow {
+            ui.horizontal(|ui| {
+                muted(
+                    ui,
+                    theme,
+                    &format!("· {}", plain(texts, "finish.legacy_image_shadow")),
+                );
+                ui.add_enabled(
+                    false,
+                    egui::Button::new(plain(texts, "finish.convert")).small(),
+                )
+                .on_disabled_hover_text(plain(texts, "finish.convert_later"));
+            });
+        }
+    }
+    ask
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gafira_doc::{
+        ElementBase, GroupNode, ImageNode, Light, Placement, ShapeEffect, ShapeGeometry, ShapeNode,
+    };
+
+    use super::*;
+
+    fn node(id: u64, kind: NodeKind) -> Node {
+        Node::new(
+            ElementBase::new(NodeId::new(id), Placement::new(0.0, 0.0, 10.0, 10.0)),
+            kind,
+        )
+    }
+
+    fn shape(id: u64) -> Node {
+        node(id, NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect)))
+    }
+
+    fn light(id: u64) -> Node {
+        let mut s = ShapeNode::new(ShapeGeometry::Rect);
+        s.effect = Some(ShapeEffect::Sparkle(Light::SPARKLE));
+        node(id, NodeKind::Shape(s))
+    }
+
+    fn with(mut n: Node, stack: FinishStack) -> Node {
+        n.base.finish = stack;
+        n
+    }
+
+    fn shadow() -> FinishStack {
+        FinishStack {
+            shadow: Some(ShadowFinish::default()),
+            ..FinishStack::default()
+        }
+    }
+
+    // S117-05: several elements: «On» when all have it, «Varios» when some
+    // do; one change gives each element its own stack, and leaves out the
+    // ones it would not change.
+    #[test]
+    fn s117_05_mixed_state_and_one_change_for_all() {
+        let a = with(shape(1), shadow());
+        let b = shape(2);
+        let c = with(shape(3), shadow());
+        let stacks = [&a.base.finish, &b.base.finish, &c.base.finish];
+        assert_eq!(state(&stacks, Section::Shadow), State::Mixed);
+        assert_eq!(state(&stacks[..1], Section::Shadow), State::On);
+        assert_eq!(state(&stacks, Section::Relief), State::Off);
+        let targets = [
+            (NodeId::new(1), &a),
+            (NodeId::new(2), &b),
+            (NodeId::new(3), &c),
+        ];
+        let on = changes(&targets, Section::Shadow, true);
+        assert_eq!(on.len(), 1, "only the one without a shadow changes");
+        assert_eq!(on[0].0, NodeId::new(2));
+        let off = changes(&targets, Section::Shadow, false);
+        assert_eq!(
+            off.iter().map(|(id, _)| id.get()).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
+        assert!(off.iter().all(|(_, s)| s.is_empty()));
+        // Turning on keeps what an element already has.
+        let mut kept = shadow();
+        if let Some(s) = kept.shadow.as_mut() {
+            s.blur = 40.0;
+        }
+        assert_eq!(edited(&kept, Section::Shadow, true), kept);
+        let relief = edited(&kept, Section::Relief, true);
+        assert!(relief.relief.is_some() && relief.shadow == kept.shadow);
+    }
+
+    // S117-04: shapes, texts, images and lines take finishes; groups and
+    // the others do not, and a light keeps relief and texture off.
+    #[test]
+    fn s117_04_which_elements_take_finishes() {
+        assert!(takes_finish(&shape(1).kind));
+        assert!(takes_finish(
+            &node(
+                2,
+                NodeKind::Image(ImageNode::new(gafira_doc::AssetRef::new(
+                    gafira_doc::ContentHash([1; 32])
+                )))
+            )
+            .kind
+        ));
+        assert!(!takes_finish(&NodeKind::Group(GroupNode {})));
+        let lit = light(4);
+        let group = node(5, NodeKind::Group(GroupNode {}));
+        let targets = [(NodeId::new(4), &lit), (NodeId::new(5), &group)];
+        assert!(changes(&targets, Section::Relief, true).is_empty());
+        assert_eq!(changes(&targets, Section::Shadow, true).len(), 1);
+        let legacy = Legacy::of(&[&lit]);
+        assert!(legacy.light && !legacy.letters && !legacy.image_shadow);
+    }
+
+    // S117-07: pasting finishes keeps what the target takes and names the
+    // rest: no surface finish on a light, nothing on a group.
+    #[test]
+    fn s117_07_paste_keeps_what_fits_and_names_the_rest() {
+        let full = FinishStack {
+            relief: Some(ReliefFinish::default()),
+            texture: Some(TextureFinish::default()),
+            shadow: Some(ShadowFinish::default()),
+            ..FinishStack::default()
+        };
+        assert_eq!(
+            pasted(&full, &shape(1).kind),
+            (Some(full.clone()), Vec::new())
+        );
+        let (on_light, skipped) = pasted(&full, &light(2).kind);
+        assert_eq!(skipped, vec![Section::Relief, Section::Texture]);
+        assert_eq!(on_light, Some(shadow()));
+        let (on_group, skipped) = pasted(&full, &NodeKind::Group(GroupNode {}));
+        assert_eq!(on_group, None);
+        assert_eq!(skipped.len(), 3);
+        let _ = Arc::new(());
+    }
+}

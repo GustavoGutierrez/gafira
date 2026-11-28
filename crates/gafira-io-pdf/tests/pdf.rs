@@ -294,6 +294,30 @@ fn s73_01_text_stays_text() {
     assert!(hayro_syntax::Pdf::new(bytes).is_ok());
 }
 
+// S117-08: a text with a shadow alone keeps its text and its vectors: the
+// finish does not flatten the page.
+#[test]
+fn s117_08_pdf_keeps_text_with_shadow_only() {
+    let mut document = text_document();
+    let page = document.pages()[0].clone();
+    let mut page = (*page).clone();
+    let id = NodeId::new(4);
+    let mut node = (**page.nodes.get(&id).expect("the text")).clone();
+    node.base.finish.shadow = Some(gafira_doc::ShadowFinish::default());
+    page.nodes.insert(id, Arc::new(node));
+    document = Document::from_parts(5, Dpi::default(), vec![Arc::new(page)]).expect("valid");
+    let bytes = pdf_of(&document, &[]);
+    assert!(holds(&bytes, b"/FontFile2"), "the text stays text");
+    assert!(holds(&bytes, b"/ToUnicode"));
+    // No page image beyond the ones the page has without the shadow.
+    let images = |b: &[u8]| b.windows(6).filter(|w| *w == b"/Image").count();
+    assert_eq!(
+        images(&bytes),
+        images(&pdf_of(&text_document(), &[])),
+        "no page image"
+    );
+}
+
 // S73-02: «Aplanar» draws the page as one image, with no font.
 #[test]
 fn s73_02_flatten_draws_pixels() {

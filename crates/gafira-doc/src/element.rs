@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{BlendMode, NodeId, Placement};
+use crate::{BlendMode, FinishStack, NodeId, Placement};
 
 /// The common header of a node: identity, placement and compositing state.
 ///
@@ -29,6 +29,10 @@ pub struct ElementBase {
     /// Whether the element is protected from edits (independent of the page).
     #[serde(default)]
     pub locked: bool,
+    /// Surface finishes and shadow (spec 117). Additive to schema 1: written
+    /// only when not empty.
+    #[serde(default, skip_serializing_if = "FinishStack::is_empty")]
+    pub finish: FinishStack,
 }
 
 fn one() -> f32 {
@@ -50,6 +54,7 @@ impl ElementBase {
             blend: BlendMode::Normal,
             visible: true,
             locked: false,
+            finish: FinishStack::default(),
         }
     }
 }

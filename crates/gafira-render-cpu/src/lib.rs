@@ -28,6 +28,7 @@
 mod backend;
 mod coverage;
 mod effect;
+mod finish;
 mod image;
 mod layer;
 mod surface;

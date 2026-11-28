@@ -557,6 +557,7 @@ mod tests {
         ClipPath,
         ApplyMask,
         ApplyEffect,
+        ApplyFinish,
         ApplyTransition,
     }
 
@@ -585,6 +586,7 @@ mod tests {
             RenderOp::FillGradient { .. } => OpShape::FillGradient,
             RenderOp::ApplyMask { .. } => OpShape::ApplyMask,
             RenderOp::ApplyEffect { .. } => OpShape::ApplyEffect,
+            RenderOp::ApplyFinish { .. } => OpShape::ApplyFinish,
             RenderOp::ApplyTransition { .. } => OpShape::ApplyTransition,
         }
     }

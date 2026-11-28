@@ -41,6 +41,7 @@ mod eraser;
 mod export;
 mod eyedropper;
 mod files;
+mod finish_panel;
 mod format;
 mod frames;
 mod gradients;

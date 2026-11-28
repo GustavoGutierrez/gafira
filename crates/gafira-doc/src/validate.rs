@@ -225,6 +225,19 @@ impl Document {
                 {
                     return Err(ValidationError::InvalidModel3d { node: *id });
                 }
+                // The images, brushes and paper of a finish are assets of
+                // the table (spec 117).
+                if node
+                    .base
+                    .finish
+                    .assets()
+                    .any(|asset| self.asset(&asset).is_none())
+                {
+                    return Err(ValidationError::InvalidFinish {
+                        node: *id,
+                        problem: crate::FinishProblem::MissingAsset,
+                    });
+                }
                 // A frame's photo is an asset of the table too (spec 066).
                 if let NodeKind::Frame(frame) = &node.kind
                     && let Some(content) = frame.content
@@ -541,6 +554,9 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
         && let Some(problem) = shape.effect.as_ref().and_then(crate::ShapeEffect::problem)
     {
         return Err(ValidationError::InvalidEffect { node: id, problem });
+    }
+    if let Some(problem) = node.base.finish.problem(&node.kind) {
+        return Err(ValidationError::InvalidFinish { node: id, problem });
     }
     if let NodeKind::Extension(ext) = &node.kind {
         if ext.type_id.is_empty() {
