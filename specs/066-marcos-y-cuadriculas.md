@@ -9,8 +9,8 @@ Que una persona pueda colocar una foto dentro de una forma —un cuadrado, un c�
 ## Origen
 
 - **Producto:** FD-18 «Marcos con recorte por forma» (04 §5) y 02 §3.2, que ya fijan `FrameNode`, `clip_shape`, `content`, `content_offset`, `content_scale`, `fit` y el comando `SetFrameContent`. Esta spec los implementa; no los reinventa.
-- **Referencia de comportamiento:** observación del editor de Canva con REA sobre CDP (`list_browser_targets`, `inspect_web_page`, árbol de accesibilidad): Elementos agrupa **Marcos** y **Cuadrículas** como contenedores de forma; al soltar una foto encima, la foto encaja recortada por la forma y se reencuadra dentro sin mover el contenedor. Se documenta el comportamiento, no el código: la implementación es propia y usa las piezas que ya existen en Gafira (forma vectorial + imagen + recorte al renderizar).
-- **Licencia:** no se copia código, nombres internos ni recursos de Canva. Las formas de la biblioteca son propias y con licencia registrada (ARQ-75).
+- **Comportamiento esperado:** Elementos agrupa **Marcos** y **Cuadrículas** como contenedores de forma; al soltar una foto encima, la foto encaja recortada por la forma y se reencuadra dentro sin mover el contenedor. La implementación es propia y usa las piezas que ya existen en Gafira (forma vectorial + imagen + recorte al renderizar).
+- **Licencia:** las formas de la biblioteca son propias y con licencia registrada (ARQ-75).
 
 ## Alcance / no alcance
 

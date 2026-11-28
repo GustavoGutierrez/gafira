@@ -182,7 +182,7 @@ Estas capacidades diferencian la app de un editor “solo plantillas”:
 
 **Criterio de aceptación:** la aplicación debe seguir respondiendo durante un render largo y permitir cancelar sin corromper el proyecto.
 
-## 4. Soluciones a los reproches de Canva
+## 4. Soluciones a los reproches habituales de los editores en línea
 
 | Reprocho detectado | Solución en la propuesta |
 | :-- | :-- |
@@ -304,15 +304,6 @@ No incluir en esta versión:
 - Funciones móviles completas.
 - Marketplace público de plantillas de terceros.
 
-El principio rector es: **editor local, rápido, estable, portable y con control profesional**, donde la IA es opcional y las funciones esenciales no quedan rehenes del plan pago.[^1][^2][^3][^4]
+El principio rector es: **editor local, rápido, estable, portable y con control profesional**, donde la IA es opcional y las funciones esenciales no quedan rehenes del plan pago.
 
-<div align="center">⁂</div>
-
-[^1]: https://www.tryorbye.com/products/canva
-
-[^2]: https://www.prezent.ai/blog/canva-review
-
-[^3]: https://www.capterra.com/p/168956/Canva/reviews/
-
-[^4]: https://kompozy.io/reviews/canva
 
