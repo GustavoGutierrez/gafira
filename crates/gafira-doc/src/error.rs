@@ -188,6 +188,13 @@ pub enum ValidationError {
         node: NodeId,
         problem: crate::EffectProblem,
     },
+    /// P4 (P7 for a missing asset): a finish is not well formed, names an
+    /// asset the table lacks or sits on an element that takes none (spec
+    /// 117).
+    InvalidFinish {
+        node: NodeId,
+        problem: crate::FinishProblem,
+    },
     /// P4: a gradient fill is not well formed (spec 063).
     InvalidGradient {
         node: NodeId,
@@ -288,6 +295,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidEffect { node, problem } => {
                 write!(f, "node {node}: the effect is not valid ({problem:?})")
+            }
+            Self::InvalidFinish { node, problem } => {
+                write!(f, "node {node}: the finish is not valid ({problem:?})")
             }
             Self::InvalidGradient { node, problem } => {
                 write!(f, "node {node}: the gradient is not valid ({problem:?})")

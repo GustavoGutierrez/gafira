@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use gafira_doc::msg::{CommandLabel, MessageKey};
 use gafira_doc::{
-    BlendMode, DocMut, Document, ElementBase, Node, NodeId, NodeKind, Page, PageId, Placement,
+    BlendMode, DocMut, Document, ElementBase, FinishStack, Node, NodeId, NodeKind, Page, PageId,
+    Placement,
 };
 
 use crate::{Applied, Command, CommandError, DirtySet};
@@ -19,6 +20,8 @@ pub struct NodeSpec {
     pub blend: BlendMode,
     pub visible: bool,
     pub locked: bool,
+    /// Its finishes (spec 117), so duplicate and paste keep them.
+    pub finish: FinishStack,
     pub kind: NodeKind,
     /// Subtrees below this node; only a `Group` may have them.
     pub children: Vec<NodeSpec>,
@@ -34,6 +37,7 @@ impl NodeSpec {
             blend: BlendMode::Normal,
             visible: true,
             locked: false,
+            finish: FinishStack::default(),
             kind,
             children: Vec::new(),
         }
@@ -136,6 +140,7 @@ impl InsertNodes {
                 blend: spec.blend,
                 visible: spec.visible,
                 locked: spec.locked,
+                finish: spec.finish.clone(),
             };
             match parent {
                 Some(at) => nodes[at].children.push(id),

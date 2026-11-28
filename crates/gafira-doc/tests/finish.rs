@@ -1,0 +1,262 @@
+//! Finishes of an element (spec 117): the model, its bytes and its rules.
+
+use std::sync::Arc;
+
+use gafira_color::{Color, Rgba};
+use gafira_doc::{
+    ArtisticFinish, AssetRef, BrushSource, ContentHash, Document, Dpi, ElementBase, FinishProblem,
+    FinishShadowKind, FinishStack, GroupNode, Node, NodeId, NodeKind, OutlineColor, Page, PageId,
+    PageSize, Placement, ReliefFinish, ReliefKind, ShadowFinish, ShadowLayer, ShapeGeometry,
+    ShapeNode, TextureCorner, TextureFinish, TextureMode, TextureSource, ValidationError,
+};
+use gafira_geom::{Length, Unit};
+
+const NODE: NodeId = NodeId::new(2);
+
+fn page_with(kind: NodeKind, finish: FinishStack) -> Page {
+    let size = PageSize {
+        width: Length::new(100.0, Unit::Px),
+        height: Length::new(100.0, Unit::Px),
+    };
+    let mut page = Page::new(PageId::new(1), String::new(), size);
+    let mut base = ElementBase::new(NODE, Placement::new(10.0, 10.0, 50.0, 40.0));
+    base.finish = finish;
+    page.nodes.insert(NODE, Arc::new(Node::new(base, kind)));
+    page.roots = vec![NODE];
+    page
+}
+
+fn shape() -> NodeKind {
+    NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect))
+}
+
+fn document(finish: FinishStack) -> Result<Document, ValidationError> {
+    Document::from_parts(3, Dpi::new(96), vec![Arc::new(page_with(shape(), finish))])
+}
+
+/// Every finish, with values off their defaults.
+fn full() -> FinishStack {
+    let relief = ReliefFinish {
+        kind: ReliefKind::Glass,
+        width: 30.0,
+        light_color: Some(Color::Srgb(Rgba::new(1.0, 0.9, 0.8, 1.0))),
+        invert: true,
+        noise: 0.3,
+        seed: 7,
+        ..ReliefFinish::default()
+    };
+    let texture = TextureFinish {
+        mode: TextureMode::ReliefColor,
+        scale: 3.5,
+        perspective: Some([
+            TextureCorner { x: 0.1, y: 0.0 },
+            TextureCorner { x: 0.9, y: 0.0 },
+            TextureCorner { x: 1.0, y: 1.0 },
+            TextureCorner { x: 0.0, y: 1.0 },
+        ]),
+        ..TextureFinish::default()
+    };
+    let artistic = ArtisticFinish {
+        outline_color: OutlineColor::Fixed(Color::Srgb(Rgba::new(0.2, 0.1, 0.0, 1.0))),
+        wave: 40.0,
+        seed: 11,
+        ..ArtisticFinish::default()
+    };
+    let shadow = ShadowFinish {
+        kind: FinishShadowKind::Layered,
+        layers: vec![
+            ShadowLayer {
+                distance: 4.0,
+                blur: 4.0,
+                spread: 0.0,
+                opacity: 0.35,
+                angle_deg: 45.0,
+            };
+            3
+        ],
+        ..ShadowFinish::default()
+    };
+    FinishStack {
+        relief: Some(relief),
+        texture: Some(texture),
+        artistic: Some(artistic),
+        shadow: Some(shadow),
+    }
+}
+
+// S117-01: a stack with every finish round-trips without losing a field.
+#[test]
+fn s117_01_finish_round_trip() {
+    let doc = document(full()).expect("valid");
+    let json = doc.to_json().expect("json");
+    assert!(
+        json.contains(r#""finish":{"relief":{"kind":"glass""#),
+        "{json}"
+    );
+    let back = Document::from_json(json.as_bytes()).expect("loads");
+    assert_eq!(back, doc);
+    let node = back.pages()[0].node(NODE).expect("node");
+    assert_eq!(node.base.finish, full());
+    // One finish alone writes only that one.
+    let only = FinishStack {
+        shadow: Some(ShadowFinish::default()),
+        ..FinishStack::default()
+    };
+    let json = document(only).expect("valid").to_json().expect("json");
+    assert!(
+        json.contains(r#""finish":{"shadow":{"kind":"soft""#),
+        "{json}"
+    );
+    assert!(
+        !json.contains("relief") && !json.contains("layers"),
+        "{json}"
+    );
+}
+
+// S117-01: an element without finishes writes no `finish`, so a document
+// from before spec 117 keeps its bytes, and loads with an empty stack.
+#[test]
+fn s117_01_old_document_without_finish_loads() {
+    let doc = document(FinishStack::default()).expect("valid");
+    let json = doc.to_json().expect("json");
+    assert!(!json.contains("finish"), "{json}");
+    let back = Document::from_json(json.as_bytes()).expect("loads");
+    assert!(
+        back.pages()[0]
+            .node(NODE)
+            .expect("node")
+            .base
+            .finish
+            .is_empty()
+    );
+    assert_eq!(back.to_json().expect("json"), json, "same bytes");
+    assert!(FinishStack::default().is_empty());
+    assert!(!full().is_empty() && full().has_surface());
+}
+
+fn refused(finish: FinishStack) -> FinishProblem {
+    match document(finish) {
+        Err(ValidationError::InvalidFinish { node, problem }) => {
+            assert_eq!(node, NODE);
+            problem
+        }
+        other => panic!("expected InvalidFinish, got {other:?}"),
+    }
+}
+
+fn relief(edit: impl FnOnce(&mut ReliefFinish)) -> FinishStack {
+    let mut relief = ReliefFinish::default();
+    edit(&mut relief);
+    FinishStack {
+        relief: Some(relief),
+        ..FinishStack::default()
+    }
+}
+
+fn shadow(edit: impl FnOnce(&mut ShadowFinish)) -> FinishStack {
+    let mut shadow = ShadowFinish::default();
+    edit(&mut shadow);
+    FinishStack {
+        shadow: Some(shadow),
+        ..FinishStack::default()
+    }
+}
+
+fn texture(edit: impl FnOnce(&mut TextureFinish)) -> FinishStack {
+    let mut texture = TextureFinish::default();
+    edit(&mut texture);
+    FinishStack {
+        texture: Some(texture),
+        ..FinishStack::default()
+    }
+}
+
+// S117-09: numbers that are not finite, values out of range, a perspective
+// with no area, too many shadow layers, a missing asset and an element that
+// takes no finishes are refused with `InvalidFinish`; nothing is clamped.
+#[test]
+fn s117_09_invalid_finish_is_rejected() {
+    use FinishProblem::*;
+    // Every default is valid, and so are the limits.
+    assert!(document(full()).is_ok());
+    assert!(document(relief(|r| (r.width, r.depth) = (200.0, 100.0))).is_ok());
+    assert!(
+        document(shadow(|s| s.angle_deg = 225.0)).is_ok(),
+        "spec 121 uses 225°"
+    );
+    assert_eq!(refused(relief(|r| r.width = f64::NAN)), NotFinite);
+    assert_eq!(refused(relief(|r| r.depth = f64::INFINITY)), NotFinite);
+    assert_eq!(
+        refused(relief(
+            |r| r.light_color = Some(Color::Srgb(Rgba::new(f32::NAN, 0.0, 0.0, 1.0)))
+        )),
+        NotFinite
+    );
+    assert_eq!(refused(relief(|r| r.width = 200.5)), OutOfRange);
+    assert_eq!(refused(relief(|r| r.intensity = -0.1)), OutOfRange);
+    assert_eq!(
+        refused(relief(|r| r.light_elevation_deg = 91.0)),
+        OutOfRange
+    );
+    assert_eq!(refused(texture(|t| t.scale = 0.01)), OutOfRange);
+    assert_eq!(refused(texture(|t| t.scale = 25.0)), OutOfRange);
+    assert_eq!(refused(texture(|t| t.offset_x = 1000.5)), OutOfRange);
+    let flat = [TextureCorner { x: 0.5, y: 0.5 }; 4];
+    assert_eq!(refused(texture(|t| t.perspective = Some(flat))), OutOfRange);
+    let mut corners = full().texture.and_then(|t| t.perspective).expect("corners");
+    corners[2].x = f64::NAN;
+    assert_eq!(
+        refused(texture(|t| t.perspective = Some(corners))),
+        NotFinite
+    );
+    assert_eq!(refused(shadow(|s| s.opacity = 1.5)), OutOfRange);
+    assert_eq!(refused(shadow(|s| s.elevation_deg = 4.0)), OutOfRange);
+    assert_eq!(refused(shadow(|s| s.distance = 501.0)), OutOfRange);
+    assert_eq!(
+        refused(shadow(|s| s.layers = vec![ShadowLayer::default(); 4])),
+        TooLarge
+    );
+    let bad_layer = ShadowLayer {
+        opacity: 2.0,
+        ..ShadowLayer::default()
+    };
+    assert_eq!(refused(shadow(|s| s.layers = vec![bad_layer])), OutOfRange);
+    let artistic = |edit: fn(&mut ArtisticFinish)| {
+        let mut a = ArtisticFinish::default();
+        edit(&mut a);
+        FinishStack {
+            artistic: Some(a),
+            ..FinishStack::default()
+        }
+    };
+    assert_eq!(refused(artistic(|a| a.wave = 250.0)), OutOfRange);
+    assert_eq!(refused(artistic(|a| a.thinning = f64::NAN)), NotFinite);
+    // An asset the table lacks.
+    let missing = AssetRef::new(ContentHash([7; 32]));
+    assert_eq!(
+        refused(texture(|t| t.source = TextureSource::Asset(missing))),
+        MissingAsset
+    );
+    let brush = artistic(|_| {});
+    let mut brush_asset = brush.clone();
+    if let Some(a) = brush_asset.artistic.as_mut() {
+        a.fill_brush = BrushSource::Asset(missing);
+    }
+    assert_eq!(refused(brush_asset), MissingAsset);
+    // A group takes no finishes in this version; with an empty stack it is fine.
+    let group = |finish| {
+        Document::from_parts(
+            3,
+            Dpi::new(96),
+            vec![Arc::new(page_with(NodeKind::Group(GroupNode {}), finish))],
+        )
+    };
+    assert!(group(FinishStack::default()).is_ok());
+    assert_eq!(
+        group(shadow(|_| {})),
+        Err(ValidationError::InvalidFinish {
+            node: NODE,
+            problem: UnsupportedNode
+        })
+    );
+}
