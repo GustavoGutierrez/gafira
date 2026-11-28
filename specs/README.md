@@ -159,5 +159,11 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 008 | [Formato de proyecto GAF v1](backlog/008-gaf-format-v1.md) | Propuesta técnica del titular; pendiente de las decisiones de §17 y de la orden de empezar |
 | 066 | [Marcos y Foto collage](066-marcos-y-cuadriculas.md) | in-progress: fase 1 hecha, marcos con una foto recortada (FD-18, D-107); fases 2 (reencuadre, Foto collage) y 3 (SVG, PDF) pendientes |
 | 107 | [Creación en lote: ampliaciones](backlog/107-creacion-en-lote-ampliaciones.md) | Lo que quedó fuera de la 104: imágenes conectadas, texto que no cabe, formatos, pausar y reanudar, filtros, mediciones; falta priorizar |
+| 117 | [Acabados: un modelo y un panel para formas, textos e imágenes](backlog/117-acabados-modelo-y-panel.md) | Base de la serie 117–122: `FinishStack`, pipeline compartido, panel único y migración visible de las sombras y efectos actuales |
+| 118 | [Relieve: altura, luz y borde para cualquier elemento](backlog/118-relieve.md) | Veinte tipos de relieve con una sola fórmula de altura, normal y luz; depende de la 117 |
+| 119 | [Textura: imagen, color y relieve en la superficie](backlog/119-textura.md) | Texturas procedurales originales, imágenes del usuario, ocho modos y perspectiva de cuatro esquinas; depende de la 117 |
+| 120 | [Acabado artístico: lápiz, tinta, acuarela y más](backlog/120-acabado-artistico.md) | Doce medios no destructivos con pincel, papel, onda y sombra dibujada; depende de la 117 |
+| 121 | [Sombras: una sola sombra para todo, con tipos nuevos](backlog/121-sombras.md) | Unifica las tres sombras actuales con conversión opt-in y añade contacto, perspectiva, ambiente y multicapa; depende de la 117 |
+| 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
-Siguiente ID libre: **117**.
+Siguiente ID libre: **123**.
