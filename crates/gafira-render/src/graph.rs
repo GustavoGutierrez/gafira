@@ -1157,6 +1157,22 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
         Ok(sub)
     }
 
+    /// The box of `base` on the page, in device px (spec 118).
+    fn finish_bounds(&self, base: &ElementBase) -> [f32; 4] {
+        let transform = self.transform_of(&base.placement);
+        let p = &base.placement;
+        let corners = [(0.0, 0.0), (p.w, 0.0), (p.w, p.h), (0.0, p.h)]
+            .map(|(x, y)| transform * kurbo::Point::new(x, y));
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for c in corners {
+            x0 = x0.min(c.x);
+            y0 = y0.min(c.y);
+            x1 = x1.max(c.x);
+            y1 = y1.max(c.y);
+        }
+        [x0 as f32, y0 as f32, x1 as f32, y1 as f32]
+    }
+
     /// The finish step of an element, when its finishes draw anything
     /// (spec 117).
     fn finish_op(&self, id: NodeId, base: &ElementBase) -> Option<RenderOp> {
@@ -1168,6 +1184,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 stack: base.finish.clone(),
                 scale: self.scale as f32,
                 seed: id.get(),
+                bounds: self.finish_bounds(base),
             }),
         })
     }

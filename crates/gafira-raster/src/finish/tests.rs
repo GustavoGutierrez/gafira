@@ -161,6 +161,7 @@ fn s117_02_plan_of_an_empty_stack_and_its_bleed() {
         stack,
         scale,
         seed: 1,
+        bounds: [0.0, 0.0, 8.0, 8.0],
     };
     let empty = plan_finish(
         &input,

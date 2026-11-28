@@ -6,13 +6,13 @@
 use gafira_geom::IRect;
 use gafira_ports::render::RenderError;
 use gafira_raster::finish::{
-    FinishError, FinishInput, FinishPlan, FinishQuality, FinishSpec, bleed_of, plan_finish,
+    FinishError, FinishInput, FinishPlan, FinishQuality, FinishSpec, plan_finish, reach_of,
 };
 use gafira_raster::{ImageBuf, ImageView, PixelBuf, PixelData};
 
 /// `grown`, larger by the bleed `spec` needs on each side.
 pub(crate) fn grow(spec: &FinishSpec, grown: IRect) -> IRect {
-    let bleed = bleed_of(&spec.stack, spec.scale);
+    let bleed = reach_of(&spec.stack, spec.scale);
     let side = |px: u32| i32::try_from(px).unwrap_or(i32::MAX);
     IRect::new(
         grown.x0.saturating_sub(side(bleed.left)),
