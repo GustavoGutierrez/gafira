@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-28
+
+Spell checking while you write, resizing several elements at once, dropping a copy with a right click, easier text editing and signed packages.
+
+### Added
+
+- Spell checking (spec 116): while writing in a text box or a shape, the words the dictionary does not know get a wavy red line, in Spanish or English after the language of the interface. A right click on one offers up to five spellings and «Ignorar»; choosing one replaces the word and writing goes on. The Spanish (LibreOffice) and English (SCOWL) Hunspell dictionaries are part of the app.
+- Resize a multi-selection (spec 113): with several elements selected, the box around them has handles that scale the whole set as a group, without grouping first. Corners keep the proportions, Shift frees them, Alt resizes from the centre, Ctrl lets go of the magnet and the letters scale with the box; one undo step.
+- Drop a copy with a right click (spec 114): while dragging elements, a right click makes the drop leave copies where you release and the originals where they were, in one undo step; a second right click takes it back.
+- Signed packages (spec 112): `.gafpack` packages can carry an Ed25519 signature; the package window and Ajustes → Paquetes show a verified publisher, and a broken signature is refused.
+
+### Changed
+
+- Writing in a text box (spec 115): a double click starts writing with all its words chosen, so typing replaces them, and the next click puts the caret where it lands. A click on another element ends the writing and selects it, and a click on the empty canvas selects nothing.
+
 ## [0.6.0] - 2026-11-27
 
 Document tabs, resizing the whole design, grunge shapes, fourteen light effects, artistic font pairings, foldable panels and a Help menu.
