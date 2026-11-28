@@ -115,7 +115,7 @@ Convertir Gafira en un espacio creativo digital reconocido por su claridad, flex
 
 ### 4.1. Categoría
 
-Herramienta de diseño visual y creación de contenido. Referencia de **experiencia simple**, no de identidad: productos como Canva validan que existe un mercado para el diseño accesible, pero Gafira debe construir su propia propuesta.
+Herramienta de diseño visual y creación de contenido. Referencia de **experiencia simple**, no de identidad: los editores de diseño accesibles validan que existe un mercado para ese tipo de herramienta, pero Gafira debe construir su propia propuesta.
 
 ### 4.2. Públicos prioritarios
 
