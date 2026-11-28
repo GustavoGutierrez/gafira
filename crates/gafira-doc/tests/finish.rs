@@ -260,3 +260,53 @@ fn s117_09_invalid_finish_is_rejected() {
         })
     );
 }
+
+// S118-01: each kind of relief starts with the values of spec 118: width,
+// depth, intensity, softness and profile («Suave» is the hyperbolic one,
+// «Recto» the linear one); «Hundido» is inverted with the light from the
+// lower right, «Ruido» has its noise.
+#[test]
+fn s118_01_each_relief_kind_has_its_initial_values() {
+    use gafira_doc::ReliefKind::*;
+    use gafira_doc::ReliefProfile as P;
+    let table = [
+        (Rounded, 24.0, 24.0, 0.85, 0.20, P::Rounded),
+        (Chamfered, 20.0, 16.0, 0.85, 0.00, P::Linear),
+        (Frame, 40.0, 20.0, 0.85, 0.15, P::Hyperbolic),
+        (Edge, 4.0, 0.0, 1.00, 0.00, P::Linear),
+        (ReliefOnly, 24.0, 24.0, 1.00, 0.20, P::Rounded),
+        (SoftEdge, 12.0, 0.0, 1.00, 0.00, P::Rounded),
+        (Sunken, 24.0, 20.0, 0.85, 0.20, P::Rounded),
+        (InnerFrame, 40.0, 18.0, 0.85, 0.20, P::Hyperbolic),
+        (Sphere, 0.0, 60.0, 0.90, 0.00, P::Rounded),
+        (Block, 24.0, 24.0, 0.90, 0.00, P::Linear),
+        (Bulged, 0.0, 30.0, 0.85, 0.20, P::Rounded),
+        (Glass, 24.0, 30.0, 0.80, 0.15, P::Rounded),
+        (Trail, 60.0, 0.0, 0.70, 0.00, P::Linear),
+        (Zoom, 60.0, 0.0, 0.70, 0.00, P::Linear),
+        (Backlight, 40.0, 0.0, 0.80, 0.15, P::Rounded),
+        (Blur, 20.0, 0.0, 1.00, 0.00, P::Linear),
+        (GradientLight, 0.0, 0.0, 0.50, 0.00, P::Linear),
+        (Noise, 24.0, 20.0, 0.85, 0.20, P::Rounded),
+        (TexturedRelief, 32.0, 30.0, 0.85, 0.15, P::Rounded),
+        (SpotHighlight, 24.0, 24.0, 1.00, 0.10, P::Rounded),
+    ];
+    for (kind, width, depth, intensity, softness, profile) in table {
+        let r = ReliefFinish::for_kind(kind);
+        assert_eq!(r.kind, kind);
+        assert_eq!(
+            (r.width, r.depth, r.intensity, r.softness, r.profile),
+            (width, depth, intensity, softness, profile),
+            "{kind:?}"
+        );
+        let doc = document(FinishStack {
+            relief: Some(r),
+            ..FinishStack::default()
+        });
+        assert!(doc.is_ok(), "{kind:?} is valid");
+    }
+    let sunken = ReliefFinish::for_kind(Sunken);
+    assert!(sunken.invert && sunken.light_azimuth_deg == 45.0);
+    assert_eq!(ReliefFinish::for_kind(Noise).noise, 0.35);
+    assert_eq!(ReliefFinish::for_kind(Rounded), ReliefFinish::default());
+}
