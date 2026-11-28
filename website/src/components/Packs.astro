@@ -42,6 +42,26 @@ import fruits2 from '../assets/packs/fruits-2.webp';
 import fruits3 from '../assets/packs/fruits-3.webp';
 import fruits4 from '../assets/packs/fruits-4.webp';
 import fruits5 from '../assets/packs/fruits-5.webp';
+import food1 from '../assets/packs/food-1.webp';
+import food2 from '../assets/packs/food-2.webp';
+import food3 from '../assets/packs/food-3.webp';
+import food4 from '../assets/packs/food-4.webp';
+import food5 from '../assets/packs/food-5.webp';
+import assorted1 from '../assets/packs/assorted-1.webp';
+import assorted2 from '../assets/packs/assorted-2.webp';
+import assorted3 from '../assets/packs/assorted-3.webp';
+import assorted4 from '../assets/packs/assorted-4.webp';
+import assorted5 from '../assets/packs/assorted-5.webp';
+import cards1 from '../assets/packs/cards-1.webp';
+import cards2 from '../assets/packs/cards-2.webp';
+import cards3 from '../assets/packs/cards-3.webp';
+import cards4 from '../assets/packs/cards-4.webp';
+import cards5 from '../assets/packs/cards-5.webp';
+import papers1 from '../assets/packs/papers-1.webp';
+import papers2 from '../assets/packs/papers-2.webp';
+import papers3 from '../assets/packs/papers-3.webp';
+import papers4 from '../assets/packs/papers-4.webp';
+import papers5 from '../assets/packs/papers-5.webp';
 
 interface Props {
   locale: Locale;
@@ -52,6 +72,8 @@ interface Pack {
   /** The .gafpack on the CDN; `null` while it is not published. */
   url: string | null;
   size: number | null;
+  /** Illustrations in the pack; 30 unless it says otherwise. */
+  count?: number;
   tint: string;
   images: ImageMetadata[];
 }
@@ -109,6 +131,35 @@ const packs: Pack[] = [
     tint: 'var(--coral)',
     images: [fruits1, fruits2, fruits3, fruits4, fruits5],
   },
+  {
+    id: 'food',
+    url: 'https://cdn.gafira.com/packages/world-food-Free.gafpack',
+    size: 33_215_714,
+    tint: 'var(--mint)',
+    images: [food1, food2, food3, food4, food5],
+  },
+  {
+    id: 'assorted',
+    url: 'https://cdn.gafira.com/packages/assorted-stickers-resources-Free.gafpack',
+    size: 234_880_589,
+    count: 292,
+    tint: 'var(--coral)',
+    images: [assorted1, assorted2, assorted3, assorted4, assorted5],
+  },
+  {
+    id: 'cards',
+    url: 'https://cdn.gafira.com/packages/cards-notes-Free.gafpack',
+    size: 40_264_466,
+    tint: 'var(--mint)',
+    images: [cards1, cards2, cards3, cards4, cards5],
+  },
+  {
+    id: 'papers',
+    url: 'https://cdn.gafira.com/packages/papers-backgrounds-Free.gafpack',
+    size: 53_236_503,
+    tint: 'var(--coral)',
+    images: [papers1, papers2, papers3, papers4, papers5],
+  },
 ];
 
 // Where each of the five illustrations rests in the stage, in stage widths
@@ -157,7 +208,7 @@ const spots = [
                 <h3 id={`pack-${pack.id}`}>{item.name}</h3>
                 <p>{item.text}</p>
                 <p class="facts">
-                  <span>{t.count}</span>
+                  <span>{t.count.replace('{n}', String(pack.count ?? 30))}</span>
                   <span>.gafpack</span>
                   {pack.size && <span>{megabytes(pack.size)}</span>}
                 </p>

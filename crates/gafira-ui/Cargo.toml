@@ -23,6 +23,8 @@ gafira-segment.workspace = true
 rayon.workspace = true
 # Spec 080: the QR codes of the panel and the canvas.
 gafira-qr.workspace = true
+# Spec 116: the spell checker of the words being written.
+gafira-spell.workspace = true
 # Spec 081: the tables of the panel and the canvas, and their Excel file.
 gafira-table.workspace = true
 # Spec 083: charts.
@@ -45,6 +47,8 @@ serde_json.workspace = true
 # Spec 103: the icon set ships gzipped.
 flate2.workspace = true
 sha2.workspace = true
+# Spec 112: package signatures.
+ed25519-dalek.workspace = true
 arboard.workspace = true
 # Spec 066, S66-10: custom frames from SVG and PDF outlines.
 gafira-io-vector.workspace = true

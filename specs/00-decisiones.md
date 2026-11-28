@@ -1116,3 +1116,11 @@ Fecha: 25 de noviembre de 2026.
 - **Por qué**: Gafira usa `eframe` con glow (OpenGL) y su render y exportación son por CPU (`tiny-skia`, `gafira-render-cpu`). Un rasterizador por CPU es determinista, no depende de la GPU (sin pérdida de dispositivo ni diferencias entre sistemas) y no añade un segundo backend gráfico.
 - **Consecuencia**: sustituye la recomendación de `wgpu` de la spec 100 §6.1. Los modelos muy pesados giran más lento durante la edición; la vista se dibuja a menor resolución mientras se arrastra y a resolución completa al soltar.
 
+
+## D-131 Corrector ortográfico con `spellbook` y diccionarios Hunspell
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, spec 116): las cajas de texto tienen corrector ortográfico mientras se escribe, en español o en inglés según el idioma activo de la interfaz. El motor es `spellbook` (Rust puro, compatible con Hunspell, MPL-2.0), con una excepción por crate en `deny.toml`; los diccionarios van dentro del binario: español `es_ES` 2.8 de LibreOffice (RLA-ES), elegido bajo GPL-3.0-or-later de su triple licencia, e inglés `en_US` de SCOWL (MIT y BSD), ambos desde `wooorm/dictionaries`.
+- **Por qué**: no hay un lector de Hunspell en Rust puro con licencia permisiva; MPL-2.0 es copyleft débil por archivo, compatible con la GPL del producto (D-129), y no exige binarios externos ni red (local-first). Los dos diccionarios suman unos 1,4 MB.
+- **Consecuencia**: precisa la regla «solo licencias permisivas» (ARQ-70..79) con esta excepción. El idioma por texto y el diccionario personal quedan para otra spec.

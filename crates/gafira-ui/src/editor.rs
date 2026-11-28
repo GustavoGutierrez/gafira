@@ -483,6 +483,16 @@ pub(crate) struct Editor {
     /// The menu has not been drawn yet: the click that opened it is not a
     /// click outside it.
     element_menu_new: bool,
+    /// The right button went down during a move: its click opens no menu
+    /// (spec 114).
+    right_in_drag: bool,
+    /// The words being written that the dictionary does not know (spec
+    /// 116), checked again only when the words change.
+    spell: Option<crate::spell::Marks>,
+    /// The right click on a word it does not know, with its spellings.
+    spell_menu: Option<crate::spell::Menu>,
+    /// Words «Ignorar» took out until Gafira closes.
+    spell_ignored: std::collections::BTreeSet<String>,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -590,9 +600,14 @@ struct Drag {
     /// fold into a transfer (spec 051).
     moved: bool,
     offset: Vec2,
-    /// The handle held, or `None` for a move. Only a single selection
-    /// resizes or turns.
+    /// The handle held, or `None` for a move. A single selection resizes
+    /// or turns; several resize by the box around them (spec 113).
     hold: Option<Hold>,
+    /// The box around a multi-selection whose handle is held, when the
+    /// drag began (spec 113); `None` otherwise.
+    frame: Option<Placement>,
+    /// A move that drops copies and leaves the originals (spec 114).
+    copy: bool,
 }
 
 /// A handle held on a single selection.
@@ -707,6 +722,10 @@ impl Default for Editor {
             field_hint: None,
             element_menu: None,
             element_menu_new: false,
+            right_in_drag: false,
+            spell: None,
+            spell_menu: None,
+            spell_ignored: std::collections::BTreeSet::new(),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -870,6 +889,9 @@ struct Asked {
     /// Open or close a group's row in Capas (spec 043).
     toggle_open: Option<NodeId>,
     drag_end: bool,
+    /// A right press during a move: dropping leaves a copy there and the
+    /// original where it was; a second one takes it back (spec 114).
+    drag_copy: bool,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -1047,6 +1069,9 @@ struct Asked {
     drop_effect: Option<(elements::LightItem, PageId, (f64, f64))>,
     /// A double click on a text or a shape: write on it (spec 055).
     begin_edit: Option<(PageId, NodeId)>,
+    /// The writing begun by a double click starts with all its words
+    /// chosen (spec 115).
+    edit_all: bool,
     /// Crop mode (S66-07): enter it on a frame, move the photo by screen
     /// px, set its offset and scale from the Inspector, leave it.
     begin_crop: Option<(PageId, NodeId)>,
@@ -2002,8 +2027,9 @@ impl Editor {
         }
         self.load_textures(ctx, engine, document.as_deref());
         let selection = self.prune(document.as_deref());
-        if asked.duplicate {
-            // «Logo copia» (FD-13), in the language of the interface.
+        if asked.duplicate || self.drag.as_ref().is_some_and(|d| d.copy) {
+            // «Logo copia» (FD-13), in the language of the interface; also
+            // for a move dropped as a copy (spec 114).
             asked.copy_names = selection
                 .iter()
                 .filter_map(|shape| {
@@ -6121,11 +6147,15 @@ impl Editor {
                 _ => return,
             };
             let gesture = engine.edit().begin_gesture().ok();
+            // A double click chooses all the words; a click inside then
+            // puts the caret where it lands (spec 115).
+            let count = words.chars().count();
+            let selection = (asked.edit_all && count > 0).then_some(0..count);
             self.editing = Some(Editing {
                 page,
                 node,
                 words,
-                selection: None,
+                selection,
                 gesture,
                 focused: false,
             });
@@ -6392,9 +6422,11 @@ impl Editor {
         let mut height = None;
         let mut cursor = None;
         let mut chosen = None;
+        let mut laid = None;
         let response = ui.put(field_rect, |ui: &mut egui::Ui| {
             let output = field.show(ui);
             height = Some(output.galley.size().y);
+            laid = Some((output.galley.clone(), output.galley_pos));
             cursor = output.cursor_range.map(|r| r.primary.index);
             chosen = output.cursor_range.map(|r| {
                 let (a, b) = (r.primary.index, r.secondary.index);
@@ -6446,6 +6478,105 @@ impl Editor {
         if let (Some(height), gafira_doc::NodeKind::Text(_)) = (height, &node.kind) {
             asked.edit_height = Some(f64::from(height / zoom));
         }
+        // The spell checker (spec 116): a wavy line under each word the
+        // dictionary of the interface's language does not know; a right
+        // click on one offers its spellings and «Ignorar».
+        let mut kept = false;
+        let language = crate::spell::language(texts.locale);
+        if let Some(speller) = crate::spell::speller(language) {
+            let stale = self
+                .spell
+                .as_ref()
+                .is_none_or(|marks| marks.language != language || marks.words != editing.words);
+            if stale {
+                self.spell = Some(crate::spell::Marks {
+                    language,
+                    words: editing.words.clone(),
+                    wrong: speller.misspelled(&editing.words),
+                });
+            }
+            let wrong: Vec<std::ops::Range<usize>> = self
+                .spell
+                .as_ref()
+                .map(|marks| {
+                    marks
+                        .wrong
+                        .iter()
+                        .filter(|range| {
+                            let word = crate::spell::word_at(&editing.words, (*range).clone());
+                            !self.spell_ignored.contains(&word)
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some((galley, at)) = &laid {
+                let stroke = Stroke::new(1.0, theme.c("error.border"));
+                let painter = ui.painter_at(field_rect.expand(4.0));
+                for range in &wrong {
+                    for (from, to) in crate::spell::underlines(galley, range.clone()) {
+                        let (from, to) = (*at + from.to_vec2(), *at + to.to_vec2());
+                        let points = crate::spell::wave(from + Vec2::Y, to + Vec2::Y, 2.0, 2.0);
+                        painter.add(egui::Shape::line(points, stroke));
+                    }
+                }
+                if response.secondary_clicked()
+                    && let Some(pointer) = response.interact_pointer_pos()
+                {
+                    let index = galley.cursor_from_pos(pointer - *at).index;
+                    self.spell_menu = wrong
+                        .iter()
+                        .find(|range| range.start <= index && index <= range.end)
+                        .map(|range| {
+                            let word = crate::spell::word_at(&editing.words, range.clone());
+                            crate::spell::Menu {
+                                range: range.clone(),
+                                spellings: speller.suggestions(&word, crate::spell::SPELLINGS),
+                                word,
+                            }
+                        });
+                }
+            }
+            if let Some(menu) = self.spell_menu.clone() {
+                let mut pick = None;
+                let mut ignore = false;
+                egui::Popup::context_menu(&response).show(|ui| {
+                    for spelling in &menu.spellings {
+                        if ui.button(spelling).clicked() {
+                            pick = Some(spelling.clone());
+                        }
+                    }
+                    if menu.spellings.is_empty() {
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(texts.t(&gafira_doc::msg!("editor.spell_none"))),
+                        );
+                    }
+                    ui.separator();
+                    if ui
+                        .button(texts.t(&gafira_doc::msg!("editor.spell_ignore")))
+                        .clicked()
+                    {
+                        ignore = true;
+                    }
+                });
+                if let Some(spelling) = pick {
+                    editing.words =
+                        crate::spell::replaced(&editing.words, menu.range.clone(), &spelling);
+                    asked.edit_text = Some(editing.words.clone());
+                    kept = true;
+                }
+                if ignore {
+                    self.spell_ignored.insert(menu.word.clone());
+                    kept = true;
+                }
+                if kept {
+                    self.spell_menu = None;
+                    // The click on the menu took the focus: writing goes on.
+                    response.request_focus();
+                }
+            }
+        }
         if !editing.focused {
             response.request_focus();
             editing.focused = true;
@@ -6461,7 +6592,7 @@ impl Editor {
                 state.cursor.set_char_range(Some(ends));
                 state.store(ui.ctx(), response.id);
             }
-        } else if response.lost_focus() {
+        } else if response.lost_focus() && !kept {
             asked.end_edit = true;
         }
         if response.changed() || completed {
@@ -7267,6 +7398,7 @@ impl Editor {
                                         })
                                     {
                                         asked.begin_edit = Some((page_doc.id, node));
+                                        asked.edit_all = true;
                                     }
                                     // A double click on a chart opens its
                                     // panel (S83-07).
@@ -7521,6 +7653,69 @@ impl Editor {
                                     }
                                 }
                             }
+                            // Several free elements: the box around them
+                            // with its handles resizes them all (spec 113).
+                            let all_free = chosen.len() == self.selected.nodes().len()
+                                && chosen.iter().all(|shape| !shape.locked);
+                            let frame = (chosen.len() > 1 && all_free && !cropping)
+                                .then(|| magnet::selection_box(page_doc, self.selected.nodes()))
+                                .flatten()
+                                .map(|b| Placement::new(b.x0, b.y0, b.width(), b.height()));
+                            if let Some(frame) = frame {
+                                // While the drag runs the box is where the
+                                // elements are now.
+                                let turn = rotation::to_screen(page, zoom, &frame);
+                                painter.rect_stroke(
+                                    canvas::on_screen(page, zoom, &frame).expand(1.0),
+                                    0.0,
+                                    Stroke::new(1.0, selection),
+                                    egui::StrokeKind::Outside,
+                                );
+                                for handle in canvas::HANDLES {
+                                    let square = Rect::from_center_size(
+                                        canvas::handle_point(turn, &frame, handle),
+                                        Vec2::splat(canvas::HANDLE_HALF * 2.0),
+                                    );
+                                    painter.rect(
+                                        square,
+                                        2.0,
+                                        theme.c("surface"),
+                                        Stroke::new(1.5, selection),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                grip_cursor = match self.drag.as_ref().map(|d| (d.hold, d.frame)) {
+                                    Some((Some(Hold::Resize(handle)), Some(_))) => {
+                                        Some(resize::cursor(turn, handle))
+                                    }
+                                    Some(_) => grip_cursor,
+                                    None => response
+                                        .hover_pos()
+                                        .and_then(|at| canvas::handle_hit(turn, &frame, at))
+                                        .map(|handle| resize::cursor(turn, handle))
+                                        .or(grip_cursor),
+                                };
+                                if let Some(drag) = &self.drag
+                                    && let (Some(Hold::Resize(handle)), Some(from)) =
+                                        (drag.hold, drag.frame)
+                                    && let Some(at) = ui.input(|i| i.pointer.latest_pos())
+                                {
+                                    size_label(
+                                        painter,
+                                        theme,
+                                        at,
+                                        resize::outward(turn, handle),
+                                        area,
+                                        (&from, &frame),
+                                    );
+                                }
+                                if response.drag_started()
+                                    && let Some(pos) = pointer
+                                    && let Some(handle) = canvas::handle_hit(turn, &frame, pos)
+                                {
+                                    grabbed = Some(Hold::Resize(handle));
+                                }
+                            }
                             // The cells, the borders and the buttons of the
                             // selected table (spec 081).
                             if let Some(shape) = chosen.iter().find(|shape| {
@@ -7722,7 +7917,11 @@ impl Editor {
                         }
                         // A right-click on an element selects it and opens
                         // its menu (spec 105).
+                        // Not the right click that drops a move as a copy
+                        // (spec 114).
                         if response.secondary_clicked()
+                            && self.drag.is_none()
+                            && !self.right_in_drag
                             && self.drawing_tool().is_none()
                             && let (Some((page, node)), Some(at)) = (picked, pointer)
                         {
@@ -7818,6 +8017,37 @@ impl Editor {
                                 }
                             }
                         }
+                        // A move goes on while the left button is held:
+                        // egui ends a drag when any button is released,
+                        // also the right one that drops a copy (spec 114).
+                        let (primary_down, right_pressed, right_down, delta) = ui.input(|i| {
+                            (
+                                i.pointer.primary_down(),
+                                i.pointer.button_pressed(egui::PointerButton::Secondary),
+                                i.pointer.secondary_down(),
+                                i.pointer.delta(),
+                            )
+                        });
+                        let moving = self.marquee.is_none()
+                            && self.drag.as_ref().is_some_and(|d| d.hold.is_none());
+                        if moving && primary_down && right_pressed {
+                            asked.drag_copy = true;
+                            self.right_in_drag = true;
+                        }
+                        // Only after a right press: Esc still ends any
+                        // other drag (egui drops it).
+                        let held_on =
+                            moving && self.right_in_drag && primary_down && !response.dragged();
+                        if held_on {
+                            asked.drag_to = Some(delta);
+                            asked.hold_keys(resize::drag_keys(ui.input(|i| i.modifiers)));
+                        }
+                        if self.drag.as_ref().is_some_and(|d| d.copy) {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+                        }
+                        if !right_down && !right_pressed && self.drag.is_none() {
+                            self.right_in_drag = false;
+                        }
                         if response.dragged() {
                             if let Some(marquee) = self.marquee.as_mut() {
                                 if let Some(to) = pointer {
@@ -7886,7 +8116,12 @@ impl Editor {
                                 egui::StrokeKind::Inside,
                             );
                         }
-                        if response.drag_stopped() {
+                        // The left button let go of a move egui had
+                        // already ended at a right release (spec 114).
+                        let carried = moving && self.right_in_drag;
+                        let stopped = (response.drag_stopped() && !(carried && primary_down))
+                            || (carried && !primary_down && !response.drag_stopped());
+                        if stopped {
                             match self.marquee.take() {
                                 Some(marquee) => {
                                     // What it touches counts by the child of
@@ -9025,12 +9260,29 @@ impl Editor {
                 .filter(|shape| free.contains(&shape.node))
                 .map(|shape| (shape.node, shape.placement))
                 .collect::<Vec<_>>();
+            // Every selected element is free: a locked one keeps the
+            // selection from resizing or turning (D-91).
+            let all_free = origins.len() == self.selected.nodes().len();
+            // Several resize by the box around them (spec 113).
+            let frame = match hold {
+                Some(Hold::Resize(_)) if all_free && origins.len() > 1 => now
+                    .as_deref()
+                    .and_then(|document| document.page(page))
+                    .and_then(|on| {
+                        let nodes: Vec<NodeId> = origins.iter().map(|(node, _)| *node).collect();
+                        magnet::selection_box(on, &nodes)
+                    })
+                    .map(|b| Placement::new(b.x0, b.y0, b.width(), b.height())),
+                _ => None,
+            };
             if !origins.is_empty() {
                 let gesture = engine.edit().begin_gesture().ok();
                 self.drag = Some(Drag {
                     gesture,
                     page,
-                    hold: hold.filter(|_| origins.len() == 1),
+                    hold: hold.filter(|_| all_free && origins.len() == 1 || frame.is_some()),
+                    frame,
+                    copy: false,
                     origins,
                     start: now,
                     offset: Vec2::ZERO,
@@ -9080,149 +9332,209 @@ impl Editor {
                 let dy = f64::from(drag.offset.y / zoom);
                 snap = magnet::snap_box(field, from + gafira_geom::Vec2::new(dx, dy));
             }
+            // A handle of the box of several: the box resizes as one element
+            // and each one follows it as in a group (spec 113).
+            let mut framed: Option<Vec<(NodeId, Placement)>> = None;
+            if let (Some(Hold::Resize(handle)), Some(frame), Some(page)) =
+                (drag.hold, drag.frame, start)
+            {
+                let keep = !asked.snap && resize::is_corner(handle);
+                let mut to = if asked.centre {
+                    resize::resized_centred(&frame, handle, drag.offset, zoom, keep)
+                } else {
+                    resize::resized(&frame, handle, drag.offset, zoom, keep)
+                };
+                if let Some(field) = &field {
+                    let (snapped, edges) = match (asked.centre, keep) {
+                        (true, _) => magnet::snap_resize_centred(field, &frame, handle, to, keep),
+                        (false, true) => magnet::snap_resize_kept(field, &frame, handle, to),
+                        (false, false) => magnet::snap_resize(field, &frame, handle, to),
+                    };
+                    to = snapped;
+                    snap = edges;
+                }
+                // A corner scales every letter of the selection by one
+                // factor, so they keep their proportion (owner rule).
+                if resize::is_corner(handle) && frame.w > 0.0 {
+                    let (k, words) = group::scaled_letters_of(page, &moving, to.w / frame.w);
+                    for (id, words) in words {
+                        letters.push((
+                            id,
+                            match words {
+                                group::ScaledWords::Text(text) => Property::TextContent(text),
+                                group::ScaledWords::Shape(text) => Property::ShapeText(Some(text)),
+                            },
+                        ));
+                    }
+                    if (k - to.w / frame.w).abs() > 1e-9 {
+                        to = if asked.centre {
+                            resize::scaled_centred(&frame, k)
+                        } else {
+                            resize::scaled(&frame, handle, k)
+                        }
+                        .unwrap_or(to);
+                    }
+                }
+                framed = Some(group::framed(page, &moving, frame, to));
+            }
             // One placement per element; several are one Transaction, so the
             // drag stays one undo step (spec 040). A group writes every node
             // below it, from where they were when the drag began (spec 043).
-            let commands = drag
-                .origins
-                .iter()
-                .flat_map(|(node, origin)| {
-                    let to = match drag.hold {
-                        Some(Hold::Resize(handle)) => {
-                            // A corner keeps the proportions; Shift frees
-                            // them (D-89, spec 045). Alt resizes from the
-                            // centre (D-90, spec 047).
-                            let keep = !asked.snap && resize::is_corner(handle);
-                            let to = if asked.centre {
-                                resize::resized_centred(origin, handle, drag.offset, zoom, keep)
-                            } else {
-                                resize::resized(origin, handle, drag.offset, zoom, keep)
-                            };
-                            // A text box: a corner scales its letters with it,
-                            // a side keeps room for one letter (owner rule).
-                            let words = start.and_then(|page| page.node(*node)).and_then(|n| {
-                                match &n.kind {
-                                    gafira_doc::NodeKind::Text(text) => Some(text.content.clone()),
-                                    _ => None,
-                                }
-                            });
-                            // A group: a corner scales the letters of every
-                            // text below it by one factor, so they keep
-                            // their proportion (owner rule).
-                            let grouped = start
-                                .filter(|page| group::is_group(page, *node))
-                                .filter(|_| resize::is_corner(handle) && origin.w > 0.0);
-                            if let Some(page) = grouped {
-                                let (k, words) =
-                                    group::scaled_letters(page, *node, to.w / origin.w);
-                                for (id, words) in words {
-                                    letters.push((
-                                        id,
-                                        match words {
-                                            group::ScaledWords::Text(text) => {
-                                                Property::TextContent(text)
-                                            }
-                                            group::ScaledWords::Shape(text) => {
-                                                Property::ShapeText(Some(text))
-                                            }
-                                        },
-                                    ));
-                                }
-                                if (k - to.w / origin.w).abs() > 1e-9 {
-                                    if asked.centre {
-                                        resize::scaled_centred(origin, k).unwrap_or(to)
-                                    } else {
-                                        resize::scaled(origin, handle, k).unwrap_or(to)
-                                    }
+            let one = |(node, to): (NodeId, Placement)| {
+                Box::new(SetProperty::new(
+                    drag.page,
+                    vec![node],
+                    Property::Placement(to),
+                    drag.gesture,
+                )) as Box<dyn Command>
+            };
+            let commands: Vec<Box<dyn Command>> = if let Some(framed) = framed {
+                framed.into_iter().map(one).collect()
+            } else {
+                drag.origins
+                    .iter()
+                    .flat_map(|(node, origin)| {
+                        let to = match drag.hold {
+                            Some(Hold::Resize(handle)) => {
+                                // A corner keeps the proportions; Shift frees
+                                // them (D-89, spec 045). Alt resizes from the
+                                // centre (D-90, spec 047).
+                                let keep = !asked.snap && resize::is_corner(handle);
+                                let to = if asked.centre {
+                                    resize::resized_centred(origin, handle, drag.offset, zoom, keep)
                                 } else {
-                                    to
-                                }
-                            } else if let Some(words) = words {
-                                if resize::is_corner(handle) && origin.w > 0.0 {
-                                    let k = crate::textbox::corner_factor(&words, to.w / origin.w);
-                                    let to = resize::scaled(origin, handle, k).unwrap_or(*origin);
-                                    letters.push((
-                                        *node,
-                                        Property::TextContent(crate::textbox::scaled(&words, k)),
-                                    ));
-                                    to
-                                } else {
-                                    // A side sets the width: the lines wrap
-                                    // in it from now on (spec 095).
-                                    let grows =
-                                        start.and_then(|page| page.node(*node)).is_some_and(|n| {
-                                            matches!(&n.kind, gafira_doc::NodeKind::Text(t)
-                                                if t.sizing == gafira_doc::TextSizing::AutoWidth)
+                                    resize::resized(origin, handle, drag.offset, zoom, keep)
+                                };
+                                // A text box: a corner scales its letters with it,
+                                // a side keeps room for one letter (owner rule).
+                                let words =
+                                    start
+                                        .and_then(|page| page.node(*node))
+                                        .and_then(|n| match &n.kind {
+                                            gafira_doc::NodeKind::Text(text) => {
+                                                Some(text.content.clone())
+                                            }
+                                            _ => None,
                                         });
-                                    if grows {
+                                // A group: a corner scales the letters of every
+                                // text below it by one factor, so they keep
+                                // their proportion (owner rule).
+                                let grouped = start
+                                    .filter(|page| group::is_group(page, *node))
+                                    .filter(|_| resize::is_corner(handle) && origin.w > 0.0);
+                                if let Some(page) = grouped {
+                                    let (k, words) =
+                                        group::scaled_letters(page, *node, to.w / origin.w);
+                                    for (id, words) in words {
                                         letters.push((
-                                            *node,
-                                            Property::TextSizing(
-                                                gafira_doc::TextSizing::AutoHeight,
-                                            ),
+                                            id,
+                                            match words {
+                                                group::ScaledWords::Text(text) => {
+                                                    Property::TextContent(text)
+                                                }
+                                                group::ScaledWords::Shape(text) => {
+                                                    Property::ShapeText(Some(text))
+                                                }
+                                            },
                                         ));
                                     }
-                                    let least = crate::textbox::min_width(&words);
-                                    let mut to = to;
-                                    if to.w < least {
-                                        if handle.x < 0 {
-                                            to.x = origin.x + origin.w - least;
+                                    if (k - to.w / origin.w).abs() > 1e-9 {
+                                        if asked.centre {
+                                            resize::scaled_centred(origin, k).unwrap_or(to)
+                                        } else {
+                                            resize::scaled(origin, handle, k).unwrap_or(to)
                                         }
-                                        to.w = least;
-                                    }
-                                    to
-                                }
-                            } else {
-                                match &field {
-                                    Some(field) => {
-                                        let (to, edges) = match (asked.centre, keep) {
-                                            (true, _) => magnet::snap_resize_centred(
-                                                field, origin, handle, to, keep,
-                                            ),
-                                            (false, true) => {
-                                                magnet::snap_resize_kept(field, origin, handle, to)
-                                            }
-                                            (false, false) => {
-                                                magnet::snap_resize(field, origin, handle, to)
-                                            }
-                                        };
-                                        snap = edges;
+                                    } else {
                                         to
                                     }
-                                    None => to,
+                                } else if let Some(words) = words {
+                                    if resize::is_corner(handle) && origin.w > 0.0 {
+                                        let k =
+                                            crate::textbox::corner_factor(&words, to.w / origin.w);
+                                        let to =
+                                            resize::scaled(origin, handle, k).unwrap_or(*origin);
+                                        letters.push((
+                                            *node,
+                                            Property::TextContent(crate::textbox::scaled(
+                                                &words, k,
+                                            )),
+                                        ));
+                                        to
+                                    } else {
+                                        // A side sets the width: the lines wrap
+                                        // in it from now on (spec 095).
+                                        let grows = start
+                                            .and_then(|page| page.node(*node))
+                                            .is_some_and(|n| {
+                                                matches!(&n.kind, gafira_doc::NodeKind::Text(t)
+                                                if t.sizing == gafira_doc::TextSizing::AutoWidth)
+                                            });
+                                        if grows {
+                                            letters.push((
+                                                *node,
+                                                Property::TextSizing(
+                                                    gafira_doc::TextSizing::AutoHeight,
+                                                ),
+                                            ));
+                                        }
+                                        let least = crate::textbox::min_width(&words);
+                                        let mut to = to;
+                                        if to.w < least {
+                                            if handle.x < 0 {
+                                                to.x = origin.x + origin.w - least;
+                                            }
+                                            to.w = least;
+                                        }
+                                        to
+                                    }
+                                } else {
+                                    match &field {
+                                        Some(field) => {
+                                            let (to, edges) = match (asked.centre, keep) {
+                                                (true, _) => magnet::snap_resize_centred(
+                                                    field, origin, handle, to, keep,
+                                                ),
+                                                (false, true) => magnet::snap_resize_kept(
+                                                    field, origin, handle, to,
+                                                ),
+                                                (false, false) => {
+                                                    magnet::snap_resize(field, origin, handle, to)
+                                                }
+                                            };
+                                            snap = edges;
+                                            to
+                                        }
+                                        None => to,
+                                    }
                                 }
                             }
-                        }
-                        Some(Hold::Rotate { center, from }) => {
-                            rotation::rotated(origin, center, from, from + drag.offset, asked.snap)
-                        }
-                        // Handled by `drag_line_end`.
-                        Some(Hold::LineEnd(_)) => *origin,
-                        None => {
-                            let mut to = canvas::moved(origin, drag.offset, zoom);
-                            to.x += snap.dx;
-                            to.y += snap.dy;
-                            to
-                        }
-                    };
-                    let placements = match start.filter(|page| group::is_group(page, *node)) {
-                        Some(page) => {
-                            group::changed(page, *node, group_change(origin, &to, drag.hold))
-                        }
-                        None => vec![(*node, to)],
-                    };
-                    placements.into_iter().map(|(node, to)| {
-                        let command = SetProperty::new(
-                            drag.page,
-                            vec![node],
-                            Property::Placement(to),
-                            drag.gesture,
-                        );
-                        Box::new(command) as Box<dyn Command>
+                            Some(Hold::Rotate { center, from }) => rotation::rotated(
+                                origin,
+                                center,
+                                from,
+                                from + drag.offset,
+                                asked.snap,
+                            ),
+                            // Handled by `drag_line_end`.
+                            Some(Hold::LineEnd(_)) => *origin,
+                            None => {
+                                let mut to = canvas::moved(origin, drag.offset, zoom);
+                                to.x += snap.dx;
+                                to.y += snap.dy;
+                                to
+                            }
+                        };
+                        let placements = match start.filter(|page| group::is_group(page, *node)) {
+                            Some(page) => {
+                                group::changed(page, *node, group_change(origin, &to, drag.hold))
+                            }
+                            None => vec![(*node, to)],
+                        };
+                        placements.into_iter().map(one)
                     })
-                })
-                .collect();
-            let mut commands: Vec<Box<dyn Command>> = commands;
+                    .collect()
+            };
+            let mut commands = commands;
             for (node, words) in letters {
                 commands.push(Box::new(SetProperty::new(
                     drag.page,
@@ -9243,16 +9555,27 @@ impl Editor {
             self.snapped = None;
             self.line_view = None;
         }
+        // A right press while moving: drop as a copy, or not (spec 114).
+        if asked.drag_copy
+            && let Some(drag) = self.drag.as_mut()
+            && drag.hold.is_none()
+        {
+            drag.copy = !drag.copy;
+        }
         if asked.drag_end
             && let Some(drag) = self.drag.take()
         {
             log("end gesture", engine.edit().end_gesture());
             let moved: Vec<NodeId> = drag.origins.iter().map(|(node, _)| *node).collect();
+            let copy = drag.copy && drag.moved && drag.hold.is_none();
             let into = self
                 .frame_target
                 .take()
                 .filter(|_| drag.moved && drag.hold.is_none());
-            if let Some(target) = into {
+            if copy {
+                // A copy stays on its page and out of any frame (spec 114).
+                self.drop_copy(engine, &drag, &moved, &asked.copy_names);
+            } else if let Some(target) = into {
                 self.drop_into_frame(engine, target);
             } else if let Some((from, to, shift)) = asked.transfer
                 && drag.moved
@@ -13912,6 +14235,56 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
 /// What a move dropped wholly outside its page is deleted (S51-07,
 /// D-93), in one undo step with the move: the drag is undone and one
 /// command sets where it left everything and removes what is gone.
+impl Editor {
+    /// The end of a move dropped as a copy (spec 114): the move is taken
+    /// back and copies of what moved go where it was dropped, selected, in
+    /// one undo step. A name becomes its copy's name (FD-13).
+    fn drop_copy(
+        &mut self,
+        engine: &mut Gafira,
+        drag: &Drag,
+        moved: &[NodeId],
+        names: &[(String, String)],
+    ) {
+        let Some((node, origin)) = drag.origins.first() else {
+            return;
+        };
+        let Some(at) = engine
+            .edit()
+            .document()
+            .and_then(|now| group::item_box(now.page(drag.page)?, *node))
+        else {
+            return;
+        };
+        let offset = (at.x - origin.x, at.y - origin.y);
+        if let Err(error) = engine.edit().undo() {
+            eprintln!("drop copy: {error}");
+            return;
+        }
+        let Some(start) = engine.edit().document() else {
+            return;
+        };
+        let Some(page) = start.page(drag.page) else {
+            return;
+        };
+        let rename = |name: &str| {
+            names
+                .iter()
+                .find(|(from, _)| from == name)
+                .map_or_else(|| name.to_owned(), |(_, to)| to.clone())
+        };
+        let Some((command, copies)) =
+            clipboard::duplicate_command_by(page, moved, start.next_id(), rename, offset)
+        else {
+            return;
+        };
+        match engine.edit().execute(command) {
+            Ok(_) => self.selected = Selection::of(page.id, copies),
+            Err(error) => eprintln!("drop copy: {error}"),
+        }
+    }
+}
+
 fn drop_outside(engine: &mut Gafira, drag: &Drag, moved: &[NodeId]) {
     let Some(now) = engine.edit().document() else {
         return;
@@ -19738,11 +20111,10 @@ pub(crate) mod tests {
             },
         );
         editor.zoom = 2.0;
-        // A handle held with two selected moves instead of resizing.
-        let corner = canvas::Handle { x: 1, y: 1 };
+        // A drag of the body; a handle of their box resizes them (spec 113).
         for asked in [
             Asked {
-                drag_begin: Some(Some(Hold::Resize(corner))),
+                drag_begin: Some(None),
                 ..Asked::default()
             },
             Asked {
@@ -20225,6 +20597,548 @@ pub(crate) mod tests {
         }
         assert!((bigger[0] / bigger[1] - sizes[0] / sizes[1]).abs() < 1e-9);
         assert_eq!(undo_depth(&mut engine), depth + 1);
+    }
+
+    /// One drag of `handle` by `offset` with these keys over `editor`'s
+    /// selection, then the gesture ends (spec 113).
+    fn hold_drag(
+        engine: &mut Gafira,
+        editor: &mut Editor,
+        handle: canvas::Handle,
+        offset: Vec2,
+        keys: resize::DragKeys,
+    ) {
+        gesture(
+            engine,
+            editor,
+            vec![
+                Asked {
+                    drag_begin: Some(Some(Hold::Resize(handle))),
+                    ..Asked::default()
+                },
+                Asked {
+                    drag_to: Some(offset),
+                    snap: keys.shift,
+                    centre: keys.centre,
+                    free: keys.free,
+                    ..Asked::default()
+                },
+            ],
+        );
+    }
+
+    fn xywh(p: Placement) -> (f64, f64, f64, f64) {
+        (p.x, p.y, p.w, p.h)
+    }
+
+    // S113-03: a handle of the box of several selected elements scales the
+    // whole set as a group, in one undo step; Shift frees the proportions,
+    // Alt grows from the centre of the box and the magnet snaps its edge.
+    #[test]
+    fn s113_03_a_multi_selection_box_resizes_the_whole_set() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let before = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(before[0]), (360.0, 360.0, 360.0, 360.0));
+        assert_eq!(xywh(before[1]), (760.0, 360.0, 360.0, 360.0));
+        let corner = canvas::Handle { x: 1, y: 1 };
+        let right = canvas::Handle { x: 1, y: 0 };
+        let depth = undo_depth(&mut engine);
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(to[0]), (360.0, 360.0, 540.0, 540.0), "kept");
+        assert_eq!(xywh(to[1]), (960.0, 360.0, 540.0, 540.0), "kept");
+        drag_end(&mut engine, &mut editor);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before);
+        let shift = resize::drag_keys(Modifiers::SHIFT.plus(Modifiers::COMMAND));
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 36.0),
+            shift,
+        );
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!((to[0].x, to[0].y, to[0].w), (360.0, 360.0, 540.0));
+        assert!((to[0].h - 396.0).abs() < 1e-9, "Shift frees: {:?}", to[0]);
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        let alt = resize::drag_keys(Modifiers::ALT.plus(Modifiers::COMMAND));
+        hold_drag(&mut engine, &mut editor, corner, Vec2::new(76.0, 0.0), alt);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(to[0]), (284.0, 324.0, 432.0, 432.0), "from the centre");
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        // The right edge of the box (1120) 3 px short of the page's (1080)
+        // snaps to it, with its guide.
+        let none = resize::drag_keys(Modifiers::NONE);
+        hold_drag(&mut engine, &mut editor, right, Vec2::new(-43.0, 0.0), none);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert!((to[1].x + to[1].w - 1080.0).abs() < 1e-9, "{:?}", to[1]);
+        assert_eq!(to[0].x, 360.0);
+        assert_eq!(editor.snapped.and_then(|(_, s)| s.x), Some(1080.0));
+        drag_end(&mut engine, &mut editor);
+    }
+
+    // S113-02: a corner of the box of several texts scales all their
+    // letters by one factor, so they keep their proportion.
+    #[test]
+    fn s113_02_a_multi_selection_corner_scales_every_letter_by_one_factor() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((
+                    0,
+                    vec!["Título".to_owned(), "Cuerpo".to_owned(), "Texto".to_owned()],
+                    None,
+                )),
+                ..Asked::default()
+            },
+        );
+        let (page, group) = editor.selected.single().expect("the group");
+        let texts = {
+            let document = engine.edit().document().expect("doc");
+            document.pages()[0]
+                .node(group)
+                .expect("group")
+                .children
+                .clone()
+        };
+        let sizes = |engine: &mut Gafira| -> Vec<f64> {
+            let document = engine.edit().document().expect("doc");
+            let page = &document.pages()[0];
+            texts
+                .iter()
+                .map(|c| match &page.node(*c).expect("text").kind {
+                    gafira_doc::NodeKind::Text(t) => t.content.first_style().expect("style").size,
+                    _ => panic!("a text"),
+                })
+                .collect()
+        };
+        let before = sizes(&mut engine);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, texts.iter().copied());
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            canvas::Handle { x: 1, y: 1 },
+            Vec2::new(60.0, 0.0),
+            free,
+        );
+        drag_end(&mut engine, &mut editor);
+        let after = sizes(&mut engine);
+        let k = after[0] / before[0];
+        assert!(k > 1.0, "the letters grew: {k}");
+        for (a, b) in before.iter().zip(&after) {
+            assert!((b / a - k).abs() < 1e-6, "{a} -> {b}, k {k}");
+        }
+    }
+
+    // S113-04: while a handle of the box is held the frame shows its resize
+    // cursor; with a locked element in the selection a handle resizes
+    // nothing (D-91).
+    #[test]
+    fn s113_04_the_box_shows_its_cursor_and_a_locked_member_stops_it() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let corner = canvas::Handle { x: 1, y: 1 };
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut session = None;
+        let output = frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![],
+            Modifiers::NONE,
+            &mut session,
+        );
+        assert_eq!(output.cursor_icon, egui::CursorIcon::ResizeNwSe);
+        editor.zoom = 1.0;
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        let lock = SetProperty::new(page, vec![ellipse], Property::Locked(true), None);
+        engine.edit().execute(Box::new(lock)).expect("locked");
+        let before = placements(&mut engine, &[rect, ellipse]);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        drag_end(&mut engine, &mut editor);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!((to[0].w, to[0].h), (before[0].w, before[0].h), "no resize");
+        assert_eq!(to[1], before[1], "the locked one stays");
+    }
+
+    // S114-01: a right click during a move drops copies where the drag
+    // ends and leaves the originals, in one undo step; a second one takes
+    // it back.
+    #[test]
+    fn s114_01_a_right_click_while_moving_drops_a_copy() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let before = placements(&mut engine, &[rect, ellipse]);
+        let count = |engine: &mut Gafira| the_shapes(engine).len();
+        let shapes = count(&mut engine);
+        let depth = undo_depth(&mut engine);
+        let drag = |engine: &mut Gafira, editor: &mut Editor, rights: usize| {
+            let mut steps = vec![
+                Asked {
+                    drag_begin: Some(None),
+                    ..Asked::default()
+                },
+                Asked {
+                    drag_to: Some(Vec2::new(60.0, 40.0)),
+                    free: true,
+                    ..Asked::default()
+                },
+            ];
+            for _ in 0..rights {
+                steps.push(Asked {
+                    drag_copy: true,
+                    ..Asked::default()
+                });
+            }
+            steps.push(Asked {
+                drag_to: Some(Vec2::new(40.0, 0.0)),
+                free: true,
+                ..Asked::default()
+            });
+            steps.push(Asked {
+                drag_end: true,
+                ..Asked::default()
+            });
+            gesture(engine, editor, steps);
+        };
+        drag(&mut engine, &mut editor, 1);
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before, "kept");
+        assert_eq!(count(&mut engine), shapes + 2, "two copies");
+        let copies = editor.selected.nodes().to_vec();
+        assert_eq!(copies.len(), 2);
+        assert!(!copies.contains(&rect) && !copies.contains(&ellipse));
+        let moved = placements(&mut engine, &copies);
+        for (copy, origin) in moved.iter().zip(&before) {
+            assert_eq!((copy.x - origin.x, copy.y - origin.y), (100.0, 40.0));
+            assert_eq!((copy.w, copy.h), (origin.w, origin.h));
+        }
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(count(&mut engine), shapes);
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before);
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        drag(&mut engine, &mut editor, 2);
+        assert_eq!(count(&mut engine), shapes, "two right clicks: a move");
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(to[0].x - before[0].x, 100.0);
+    }
+
+    // S114-02: by the mouse: the drag goes on after the right button is
+    // released, the copy lands where the left one is released, and no
+    // element menu opens.
+    #[test]
+    fn s114_02_a_right_click_by_the_mouse_copies_without_a_menu() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let before = placements(&mut engine, &[rect])[0];
+        let shapes = the_shapes(&mut engine).len();
+        let at = area.min
+            + Vec2::new(
+                ((before.x + before.w / 2.0) as f32) * zoom,
+                ((before.y + before.h / 2.0) as f32) * zoom,
+            );
+        let button =
+            |pos: Pos2, button: egui::PointerButton, pressed: bool| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+        let primary = egui::PointerButton::Primary;
+        let secondary = egui::PointerButton::Secondary;
+        let mid = at + Vec2::new(40.0, 0.0);
+        let end = at + Vec2::new(80.0, 30.0);
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(at, primary, true)],
+            vec![egui::Event::PointerMoved(at + Vec2::new(20.0, 0.0))],
+            vec![egui::Event::PointerMoved(mid)],
+            vec![button(mid, secondary, true)],
+            vec![button(mid, secondary, false)],
+            vec![egui::Event::PointerMoved(end)],
+            vec![button(end, primary, false)],
+            vec![],
+        ] {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                events,
+                Modifiers::COMMAND,
+                &mut clip,
+            );
+        }
+        assert!(editor.element_menu.is_none(), "no menu");
+        assert_eq!(placements(&mut engine, &[rect])[0], before, "kept");
+        assert_eq!(the_shapes(&mut engine).len(), shapes + 1, "a copy");
+        let (_, copy) = editor.selected.single().expect("the copy");
+        let to = placements(&mut engine, &[copy])[0];
+        let dx = (to.x - before.x) * f64::from(zoom);
+        let dy = (to.y - before.y) * f64::from(zoom);
+        // From where the drag began (the frame egui starts it in moves
+        // nothing, as in any drag), with the moves after the right release.
+        assert!(
+            (dx - 60.0).abs() < 1e-3 && (dy - 30.0).abs() < 1e-3,
+            "{dx}, {dy}"
+        );
+        let _ = page;
+    }
+
+    // S115-01..05: writing by the mouse. A double click on a text box
+    // writes on it with all its words chosen; a click inside puts the caret
+    // there; a click on another text box, a shape or the canvas ends the
+    // writing and selects what it hit (or nothing); a double click on
+    // another text box writes on that one.
+    #[test]
+    fn s115_writing_follows_the_clicks() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let mut text = |words: &str, x: f64, y: f64| {
+            ask(
+                &mut engine,
+                &mut editor,
+                Asked {
+                    insert_text: Some((canvas::TextPreset::Body, words.to_owned())),
+                    ..Asked::default()
+                },
+            );
+            let (_, node) = editor.selected.single().expect("the new text");
+            let mut at = placements(&mut engine, &[node])[0];
+            (at.x, at.y) = (x, y);
+            ask(
+                &mut engine,
+                &mut editor,
+                Asked {
+                    place: Some(at),
+                    ..Asked::default()
+                },
+            );
+            node
+        };
+        let one = text("Uno", 40.0, 40.0);
+        let two = text("Dos", 40.0, 860.0);
+        editor.selected.clear();
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let centre = |engine: &mut Gafira, node: NodeId| {
+            let b = placements(engine, &[node])[0];
+            area.min
+                + Vec2::new(
+                    ((b.x + b.w / 2.0) as f32) * zoom,
+                    ((b.y + b.h / 2.0) as f32) * zoom,
+                )
+        };
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        // Each step ends after a pause longer than a triple click (egui:
+        // 0.6 s; 45 frames at 1/60 s), so steps are not taken as one run of
+        // clicks, as a person clicks.
+        let mut run = |engine: &mut Gafira, editor: &mut Editor, events: Vec<egui::Event>| {
+            for event in events {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+            for _ in 0..45 {
+                frame_events(&ctx, editor, engine, vec![], Modifiers::NONE, &mut clip);
+            }
+        };
+        let click = |at: Pos2| {
+            vec![
+                egui::Event::PointerMoved(at),
+                button(at, true),
+                button(at, false),
+            ]
+        };
+        let double = |at: Pos2| {
+            let mut events = click(at);
+            events.extend([button(at, true), button(at, false)]);
+            events
+        };
+        let writing = |editor: &Editor| editor.editing.as_ref().map(|e| e.node);
+        // S115-01: a double click writes with all the words chosen.
+        let at_one = centre(&mut engine, one);
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            Some(0..3)
+        );
+        // S115-02: a click inside puts the caret there: nothing chosen.
+        run(&mut engine, &mut editor, click(at_one));
+        assert_eq!(writing(&editor), Some(one), "still writing");
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            None
+        );
+        // S115-03: a click on another text box ends it and selects that one.
+        let at_two = centre(&mut engine, two);
+        run(&mut engine, &mut editor, click(at_two));
+        assert_eq!(writing(&editor), None);
+        assert_eq!(editor.selected.single(), Some((page, two)));
+        // S115-04: writing on one, a double click on the other writes there.
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        run(&mut engine, &mut editor, double(at_two));
+        assert_eq!(writing(&editor), Some(two));
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            Some(0..3)
+        );
+        // S115-05: a click on the canvas ends it and selects nothing.
+        let empty = area.min + Vec2::new(1000.0 * zoom, 40.0 * zoom);
+        run(&mut engine, &mut editor, click(empty));
+        assert_eq!(writing(&editor), None);
+        assert!(editor.selected.nodes().is_empty(), "{:?}", editor.selected);
+        // S115-03: a click on a shape ends it and selects the shape.
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        let at_rect = centre(&mut engine, rect);
+        run(&mut engine, &mut editor, click(at_rect));
+        assert_eq!(writing(&editor), None);
+        assert_eq!(editor.selected.single(), Some((page, rect)));
+    }
+
+    // S116-06: writing, the words the dictionary of the interface's
+    // language does not know are marked; a right click on one offers its
+    // spellings, and «Ignorar» takes it out for the session.
+    #[test]
+    fn s116_06_writing_marks_unknown_words_and_offers_spellings() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_text: Some((canvas::TextPreset::Body, "munod".to_owned())),
+                ..Asked::default()
+            },
+        );
+        let (page, node) = editor.selected.single().expect("the new text");
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                begin_edit: Some((page, node)),
+                ..Asked::default()
+            },
+        );
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let marks = editor.spell.clone().expect("checked");
+        assert_eq!(marks.language, gafira_spell::Language::Spanish);
+        assert_eq!(marks.wrong, vec![0..5]);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let b = placements(&mut engine, &[node])[0];
+        let at = area.min
+            + Vec2::new(
+                ((b.x + b.w / 2.0) as f32) * zoom,
+                ((b.y + b.h / 2.0) as f32) * zoom,
+            );
+        let right = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut click = |engine: &mut Gafira, editor: &mut Editor| {
+            for event in [egui::Event::PointerMoved(at), right(true), right(false)] {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+            frame_events(&ctx, editor, engine, vec![], Modifiers::NONE, &mut clip);
+        };
+        click(&mut engine, &mut editor);
+        let menu = editor.spell_menu.clone().expect("the spellings");
+        assert_eq!((menu.word.as_str(), menu.range.clone()), ("munod", 0..5));
+        assert!(menu.spellings.iter().any(|w| w == "mundo"), "{menu:?}");
+        assert!(editor.editing.is_some(), "still writing");
+        assert!(editor.element_menu.is_none(), "not the element menu");
+        // A spelling chosen replaces the word and writing goes on.
+        let fixed = crate::spell::replaced("munod", menu.range, "mundo");
+        assert_eq!(fixed, "mundo");
+        // Ignored, it is no longer offered.
+        editor.spell_ignored.insert("munod".to_owned());
+        editor.spell_menu = None;
+        click(&mut engine, &mut editor);
+        assert!(editor.spell_menu.is_none(), "ignored");
     }
 
     // Owner rule: a corner of a text box scales the box and its letters

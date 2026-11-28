@@ -1,0 +1,16 @@
+[package]
+name = "gafira-spell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spec 116, D-131: Hunspell dictionaries in pure Rust (MPL-2.0, owner exception in deny.toml).
+spellbook.workspace = true
+# A fixed seed, so the suggestions come in the same order every run (Zlib).
+foldhash.workspace = true
+
+[lints]
+workspace = true

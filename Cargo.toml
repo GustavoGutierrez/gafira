@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.93"
 license = "GPL-3.0-or-later"
@@ -44,6 +44,7 @@ gafira-chart = { path = "crates/gafira-chart" }
 gafira-vision = { path = "crates/gafira-vision" }
 gafira-io-xlsx = { path = "crates/gafira-io-xlsx" }
 gafira-qr = { path = "crates/gafira-qr" }
+gafira-spell = { path = "crates/gafira-spell" }
 gafira-bulk = { path = "crates/gafira-bulk" }
 gafira-photos = { path = "crates/gafira-photos" }
 gafira-model3d = { path = "crates/gafira-model3d" }
@@ -59,6 +60,9 @@ trybuild = "1"
 png = "0.18"
 # Spec 080, FD-20: only the matrix of a QR code; no image, SVG or EPS output.
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
+# Spec 116, D-131: Hunspell dictionaries (MPL-2.0, deny.toml exception).
+spellbook = { version = "0.4", default-features = false }
+foldhash = { version = "0.2", default-features = false }
 # Spec 080: the reader the tests of the QR codes use (FD-20 a, (MIT OR Apache-2.0) AND ISC); never in a product binary.
 rqrr = { version = "0.11", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
@@ -79,6 +83,7 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "a
 x11rb = { version = "0.13", default-features = false, features = ["randr"] }
 roxmltree = "0.20"
 sha2 = "0.11"
+ed25519-dalek = "3"
 # D-115: inference for the image models (spec 084).
 # Spec 100: 3D math for the model pose and camera; glTF and OBJ readers (D-130).
 glam = { version = "0.34", default-features = false, features = ["std"] }
