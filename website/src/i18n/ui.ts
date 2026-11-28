@@ -460,6 +460,11 @@ const es: Copy = {
         text: 'Stickers para docentes, kawaii, café, deportes, útiles, historias, hojas botánicas, etiquetas, papeles artesanales y plantillas.',
         alt: 'Un gatito kawaii con un corazón, un café latte, un balón de fútbol, un sticker que dice «Te quiero» y una hoja de monstera',
       },
+      {
+        name: 'Tarjetas y notas',
+        text: 'Tarjetas tiernas, kawaii y para celebrar, bodas, quinceañeras y graduaciones, tarjetas para historias y notas adhesivas pastel.',
+        alt: 'Una tarjeta naranja con un osito y un regalo, una nota con forma de nube, una tarjeta de quinceañera, una tarjeta con un zorro que toca la guitarra y una nota con forma de corazón',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -570,6 +575,12 @@ const es: Copy = {
         text: 'Las dos partes en una sola compra: platos de todo el mundo, desayunos, pizzas, pollo asado, mariscos y postres, por menos que comprarlas por separado.',
         alt: 'Una pizza margarita, una hamburguesa con papas, sushi, una langosta, un pollo asado, pancakes, donas, un cóctel de camarones y una paella',
         samples: ['Una paella', 'Una pizza margarita', 'Un ramen', 'Una lechona entera', 'Una langosta gratinada', 'Un tiramisú', 'Una hamburguesa con papas fritas', 'Waffles con fruta'],
+      },
+      {
+        name: 'Tarjetas y notas',
+        text: 'Tarjetas con animalitos, para celebrar, de saludo y para cada ocasión, bodas, quinceañeras y graduaciones, tarjetas para historias, papeles para mensajes y 32 notas adhesivas pastel.',
+        alt: 'Una tarjeta con un conejito y un pastel, una nota con forma de nube, una tarjeta de quinceañera, una nota con un zorrito, una tarjeta con pingüinos, una tarjeta con patitos bajo la lluvia, una nota con un pingüino, una tarjeta con un oso y un globo, y una tarjeta de boda',
+        samples: ['Una tarjeta con un conejito y un pastel', 'Una tarjeta de quinceañera', 'Una nota adhesiva con un zorrito', 'Una tarjeta con pingüinos', 'Una tarjeta con patitos bajo la lluvia', 'Una tarjeta de saludo con un oso y un globo', 'Una tarjeta de boda', 'Una nota adhesiva con un panda'],
       },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
@@ -923,6 +934,11 @@ const en: Copy = {
         text: 'Teacher stickers, kawaii, coffee, sports, school supplies, story stickers, botanical leaves, labels, handmade papers and templates.',
         alt: 'A kawaii kitten holding a heart, a latte, a soccer ball, a «Te quiero» sticker and a monstera leaf',
       },
+      {
+        name: 'Cards & notes',
+        text: 'Cute, kawaii and celebration cards, weddings, quinceañeras and graduations, story cards and pastel sticky notes.',
+        alt: 'An orange card with a bear and a gift, a cloud-shaped note, a quinceañera card, a card with a fox playing guitar and a heart-shaped note',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1033,6 +1049,12 @@ const en: Copy = {
         text: 'Both parts in one purchase: dishes from around the world, breakfasts, pizzas, roast chicken, seafood and desserts, for less than buying them separately.',
         alt: 'A margherita pizza, a burger with fries, sushi, a lobster, a roast chicken, pancakes, donuts, a shrimp cocktail and a paella',
         samples: ['A paella', 'A margherita pizza', 'A bowl of ramen', 'A whole lechona', 'A baked lobster', 'A tiramisu', 'A burger with fries', 'Waffles with fruit'],
+      },
+      {
+        name: 'Cards & notes',
+        text: 'Cards with cute animals, celebration, greeting and occasion cards, weddings, quinceañeras and graduations, story cards, message papers and 32 pastel sticky notes.',
+        alt: 'A card with a bunny and a cake, a cloud-shaped note, a quinceañera card, a note with a fox, a card with penguins, a card with ducklings in the rain, a note with a penguin, a card with a bear and a balloon, and a wedding card',
+        samples: ['A card with a bunny and a cake', 'A quinceañera card', 'A sticky note with a fox', 'A card with penguins', 'A card with ducklings in the rain', 'A greeting card with a bear and a balloon', 'A wedding card', 'A sticky note with a panda'],
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],
