@@ -50,6 +50,13 @@ unused-license-exception = "allow"
 allow = ["BSD-1-Clause"]
 crate = "assert_no_alloc"
 
+# spellbook (MPL-2.0, weak file-level copyleft, compatible with GPL-3.0-or-later) is the Hunspell checker of
+# gafira-spell (spec 116). Owner exception D-131: no permissive pure-Rust Hunspell reader exists, and the
+# product is GPL (D-129); its source files are used unmodified.
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "spellbook"
+
 [licenses.private]
 # Workspace crates are GPL-3.0-or-later and never published; this check is for dependencies.
 ignore = true

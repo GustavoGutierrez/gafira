@@ -44,6 +44,7 @@ gafira-chart = { path = "crates/gafira-chart" }
 gafira-vision = { path = "crates/gafira-vision" }
 gafira-io-xlsx = { path = "crates/gafira-io-xlsx" }
 gafira-qr = { path = "crates/gafira-qr" }
+gafira-spell = { path = "crates/gafira-spell" }
 gafira-bulk = { path = "crates/gafira-bulk" }
 gafira-photos = { path = "crates/gafira-photos" }
 gafira-model3d = { path = "crates/gafira-model3d" }
@@ -59,6 +60,9 @@ trybuild = "1"
 png = "0.18"
 # Spec 080, FD-20: only the matrix of a QR code; no image, SVG or EPS output.
 qrcode = { version = "0.15", default-features = false, features = ["std"] }
+# Spec 116, D-131: Hunspell dictionaries (MPL-2.0, deny.toml exception).
+spellbook = { version = "0.4", default-features = false }
+foldhash = { version = "0.2", default-features = false }
 # Spec 080: the reader the tests of the QR codes use (FD-20 a, (MIT OR Apache-2.0) AND ISC); never in a product binary.
 rqrr = { version = "0.11", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }

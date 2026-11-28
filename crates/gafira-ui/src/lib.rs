@@ -81,6 +81,7 @@ mod shapes;
 mod sheets;
 mod shell;
 mod slider;
+mod spell;
 mod splash;
 mod style;
 mod system_fonts;
