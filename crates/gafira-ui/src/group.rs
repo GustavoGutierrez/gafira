@@ -374,8 +374,19 @@ pub(crate) fn scaled_letters(
     id: NodeId,
     scale: f64,
 ) -> (f64, Vec<(NodeId, ScaledWords)>) {
-    let words: Vec<(NodeId, ScaledWords)> = subtree(page, id)
-        .into_iter()
+    scaled_letters_of(page, &[id], scale)
+}
+
+/// [`scaled_letters`] over every node in `ids` and below them, all by one
+/// factor: a corner of the box of a multi-selection (spec 113).
+pub(crate) fn scaled_letters_of(
+    page: &Page,
+    ids: &[NodeId],
+    scale: f64,
+) -> (f64, Vec<(NodeId, ScaledWords)>) {
+    let words: Vec<(NodeId, ScaledWords)> = ids
+        .iter()
+        .flat_map(|id| subtree(page, *id))
         .filter_map(|node| match &page.node(node)?.kind {
             NodeKind::Text(text) => Some((node, ScaledWords::Text(text.content.clone()))),
             NodeKind::Shape(shape) => shape
@@ -514,6 +525,20 @@ pub(crate) fn changed(page: &Page, id: NodeId, change: Change) -> Vec<(NodeId, P
     order
         .into_iter()
         .filter_map(|node| Some((node, scratch.node(node)?.base.placement)))
+        .collect()
+}
+
+/// The new placement of every node in `ids` and below them when the box
+/// `from` around them becomes `to` (spec 113): each one follows the box as
+/// the children of a group follow its frame (spec 043).
+pub(crate) fn framed(
+    page: &Page,
+    ids: &[NodeId],
+    from: Placement,
+    to: Placement,
+) -> Vec<(NodeId, Placement)> {
+    ids.iter()
+        .flat_map(|id| changed(page, *id, Change::Frame { from, to }))
         .collect()
 }
 

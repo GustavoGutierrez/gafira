@@ -590,9 +590,12 @@ struct Drag {
     /// fold into a transfer (spec 051).
     moved: bool,
     offset: Vec2,
-    /// The handle held, or `None` for a move. Only a single selection
-    /// resizes or turns.
+    /// The handle held, or `None` for a move. A single selection resizes
+    /// or turns; several resize by the box around them (spec 113).
     hold: Option<Hold>,
+    /// The box around a multi-selection whose handle is held, when the
+    /// drag began (spec 113); `None` otherwise.
+    frame: Option<Placement>,
 }
 
 /// A handle held on a single selection.
@@ -7521,6 +7524,69 @@ impl Editor {
                                     }
                                 }
                             }
+                            // Several free elements: the box around them
+                            // with its handles resizes them all (spec 113).
+                            let all_free = chosen.len() == self.selected.nodes().len()
+                                && chosen.iter().all(|shape| !shape.locked);
+                            let frame = (chosen.len() > 1 && all_free && !cropping)
+                                .then(|| magnet::selection_box(page_doc, self.selected.nodes()))
+                                .flatten()
+                                .map(|b| Placement::new(b.x0, b.y0, b.width(), b.height()));
+                            if let Some(frame) = frame {
+                                // While the drag runs the box is where the
+                                // elements are now.
+                                let turn = rotation::to_screen(page, zoom, &frame);
+                                painter.rect_stroke(
+                                    canvas::on_screen(page, zoom, &frame).expand(1.0),
+                                    0.0,
+                                    Stroke::new(1.0, selection),
+                                    egui::StrokeKind::Outside,
+                                );
+                                for handle in canvas::HANDLES {
+                                    let square = Rect::from_center_size(
+                                        canvas::handle_point(turn, &frame, handle),
+                                        Vec2::splat(canvas::HANDLE_HALF * 2.0),
+                                    );
+                                    painter.rect(
+                                        square,
+                                        2.0,
+                                        theme.c("surface"),
+                                        Stroke::new(1.5, selection),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                }
+                                grip_cursor = match self.drag.as_ref().map(|d| (d.hold, d.frame)) {
+                                    Some((Some(Hold::Resize(handle)), Some(_))) => {
+                                        Some(resize::cursor(turn, handle))
+                                    }
+                                    Some(_) => grip_cursor,
+                                    None => response
+                                        .hover_pos()
+                                        .and_then(|at| canvas::handle_hit(turn, &frame, at))
+                                        .map(|handle| resize::cursor(turn, handle))
+                                        .or(grip_cursor),
+                                };
+                                if let Some(drag) = &self.drag
+                                    && let (Some(Hold::Resize(handle)), Some(from)) =
+                                        (drag.hold, drag.frame)
+                                    && let Some(at) = ui.input(|i| i.pointer.latest_pos())
+                                {
+                                    size_label(
+                                        painter,
+                                        theme,
+                                        at,
+                                        resize::outward(turn, handle),
+                                        area,
+                                        (&from, &frame),
+                                    );
+                                }
+                                if response.drag_started()
+                                    && let Some(pos) = pointer
+                                    && let Some(handle) = canvas::handle_hit(turn, &frame, pos)
+                                {
+                                    grabbed = Some(Hold::Resize(handle));
+                                }
+                            }
                             // The cells, the borders and the buttons of the
                             // selected table (spec 081).
                             if let Some(shape) = chosen.iter().find(|shape| {
@@ -9025,12 +9091,28 @@ impl Editor {
                 .filter(|shape| free.contains(&shape.node))
                 .map(|shape| (shape.node, shape.placement))
                 .collect::<Vec<_>>();
+            // Every selected element is free: a locked one keeps the
+            // selection from resizing or turning (D-91).
+            let all_free = origins.len() == self.selected.nodes().len();
+            // Several resize by the box around them (spec 113).
+            let frame = match hold {
+                Some(Hold::Resize(_)) if all_free && origins.len() > 1 => now
+                    .as_deref()
+                    .and_then(|document| document.page(page))
+                    .and_then(|on| {
+                        let nodes: Vec<NodeId> = origins.iter().map(|(node, _)| *node).collect();
+                        magnet::selection_box(on, &nodes)
+                    })
+                    .map(|b| Placement::new(b.x0, b.y0, b.width(), b.height())),
+                _ => None,
+            };
             if !origins.is_empty() {
                 let gesture = engine.edit().begin_gesture().ok();
                 self.drag = Some(Drag {
                     gesture,
                     page,
-                    hold: hold.filter(|_| origins.len() == 1),
+                    hold: hold.filter(|_| all_free && origins.len() == 1 || frame.is_some()),
+                    frame,
                     origins,
                     start: now,
                     offset: Vec2::ZERO,
@@ -9080,149 +9162,209 @@ impl Editor {
                 let dy = f64::from(drag.offset.y / zoom);
                 snap = magnet::snap_box(field, from + gafira_geom::Vec2::new(dx, dy));
             }
+            // A handle of the box of several: the box resizes as one element
+            // and each one follows it as in a group (spec 113).
+            let mut framed: Option<Vec<(NodeId, Placement)>> = None;
+            if let (Some(Hold::Resize(handle)), Some(frame), Some(page)) =
+                (drag.hold, drag.frame, start)
+            {
+                let keep = !asked.snap && resize::is_corner(handle);
+                let mut to = if asked.centre {
+                    resize::resized_centred(&frame, handle, drag.offset, zoom, keep)
+                } else {
+                    resize::resized(&frame, handle, drag.offset, zoom, keep)
+                };
+                if let Some(field) = &field {
+                    let (snapped, edges) = match (asked.centre, keep) {
+                        (true, _) => magnet::snap_resize_centred(field, &frame, handle, to, keep),
+                        (false, true) => magnet::snap_resize_kept(field, &frame, handle, to),
+                        (false, false) => magnet::snap_resize(field, &frame, handle, to),
+                    };
+                    to = snapped;
+                    snap = edges;
+                }
+                // A corner scales every letter of the selection by one
+                // factor, so they keep their proportion (owner rule).
+                if resize::is_corner(handle) && frame.w > 0.0 {
+                    let (k, words) = group::scaled_letters_of(page, &moving, to.w / frame.w);
+                    for (id, words) in words {
+                        letters.push((
+                            id,
+                            match words {
+                                group::ScaledWords::Text(text) => Property::TextContent(text),
+                                group::ScaledWords::Shape(text) => Property::ShapeText(Some(text)),
+                            },
+                        ));
+                    }
+                    if (k - to.w / frame.w).abs() > 1e-9 {
+                        to = if asked.centre {
+                            resize::scaled_centred(&frame, k)
+                        } else {
+                            resize::scaled(&frame, handle, k)
+                        }
+                        .unwrap_or(to);
+                    }
+                }
+                framed = Some(group::framed(page, &moving, frame, to));
+            }
             // One placement per element; several are one Transaction, so the
             // drag stays one undo step (spec 040). A group writes every node
             // below it, from where they were when the drag began (spec 043).
-            let commands = drag
-                .origins
-                .iter()
-                .flat_map(|(node, origin)| {
-                    let to = match drag.hold {
-                        Some(Hold::Resize(handle)) => {
-                            // A corner keeps the proportions; Shift frees
-                            // them (D-89, spec 045). Alt resizes from the
-                            // centre (D-90, spec 047).
-                            let keep = !asked.snap && resize::is_corner(handle);
-                            let to = if asked.centre {
-                                resize::resized_centred(origin, handle, drag.offset, zoom, keep)
-                            } else {
-                                resize::resized(origin, handle, drag.offset, zoom, keep)
-                            };
-                            // A text box: a corner scales its letters with it,
-                            // a side keeps room for one letter (owner rule).
-                            let words = start.and_then(|page| page.node(*node)).and_then(|n| {
-                                match &n.kind {
-                                    gafira_doc::NodeKind::Text(text) => Some(text.content.clone()),
-                                    _ => None,
-                                }
-                            });
-                            // A group: a corner scales the letters of every
-                            // text below it by one factor, so they keep
-                            // their proportion (owner rule).
-                            let grouped = start
-                                .filter(|page| group::is_group(page, *node))
-                                .filter(|_| resize::is_corner(handle) && origin.w > 0.0);
-                            if let Some(page) = grouped {
-                                let (k, words) =
-                                    group::scaled_letters(page, *node, to.w / origin.w);
-                                for (id, words) in words {
-                                    letters.push((
-                                        id,
-                                        match words {
-                                            group::ScaledWords::Text(text) => {
-                                                Property::TextContent(text)
-                                            }
-                                            group::ScaledWords::Shape(text) => {
-                                                Property::ShapeText(Some(text))
-                                            }
-                                        },
-                                    ));
-                                }
-                                if (k - to.w / origin.w).abs() > 1e-9 {
-                                    if asked.centre {
-                                        resize::scaled_centred(origin, k).unwrap_or(to)
-                                    } else {
-                                        resize::scaled(origin, handle, k).unwrap_or(to)
-                                    }
+            let one = |(node, to): (NodeId, Placement)| {
+                Box::new(SetProperty::new(
+                    drag.page,
+                    vec![node],
+                    Property::Placement(to),
+                    drag.gesture,
+                )) as Box<dyn Command>
+            };
+            let commands: Vec<Box<dyn Command>> = if let Some(framed) = framed {
+                framed.into_iter().map(one).collect()
+            } else {
+                drag.origins
+                    .iter()
+                    .flat_map(|(node, origin)| {
+                        let to = match drag.hold {
+                            Some(Hold::Resize(handle)) => {
+                                // A corner keeps the proportions; Shift frees
+                                // them (D-89, spec 045). Alt resizes from the
+                                // centre (D-90, spec 047).
+                                let keep = !asked.snap && resize::is_corner(handle);
+                                let to = if asked.centre {
+                                    resize::resized_centred(origin, handle, drag.offset, zoom, keep)
                                 } else {
-                                    to
-                                }
-                            } else if let Some(words) = words {
-                                if resize::is_corner(handle) && origin.w > 0.0 {
-                                    let k = crate::textbox::corner_factor(&words, to.w / origin.w);
-                                    let to = resize::scaled(origin, handle, k).unwrap_or(*origin);
-                                    letters.push((
-                                        *node,
-                                        Property::TextContent(crate::textbox::scaled(&words, k)),
-                                    ));
-                                    to
-                                } else {
-                                    // A side sets the width: the lines wrap
-                                    // in it from now on (spec 095).
-                                    let grows =
-                                        start.and_then(|page| page.node(*node)).is_some_and(|n| {
-                                            matches!(&n.kind, gafira_doc::NodeKind::Text(t)
-                                                if t.sizing == gafira_doc::TextSizing::AutoWidth)
+                                    resize::resized(origin, handle, drag.offset, zoom, keep)
+                                };
+                                // A text box: a corner scales its letters with it,
+                                // a side keeps room for one letter (owner rule).
+                                let words =
+                                    start
+                                        .and_then(|page| page.node(*node))
+                                        .and_then(|n| match &n.kind {
+                                            gafira_doc::NodeKind::Text(text) => {
+                                                Some(text.content.clone())
+                                            }
+                                            _ => None,
                                         });
-                                    if grows {
+                                // A group: a corner scales the letters of every
+                                // text below it by one factor, so they keep
+                                // their proportion (owner rule).
+                                let grouped = start
+                                    .filter(|page| group::is_group(page, *node))
+                                    .filter(|_| resize::is_corner(handle) && origin.w > 0.0);
+                                if let Some(page) = grouped {
+                                    let (k, words) =
+                                        group::scaled_letters(page, *node, to.w / origin.w);
+                                    for (id, words) in words {
                                         letters.push((
-                                            *node,
-                                            Property::TextSizing(
-                                                gafira_doc::TextSizing::AutoHeight,
-                                            ),
+                                            id,
+                                            match words {
+                                                group::ScaledWords::Text(text) => {
+                                                    Property::TextContent(text)
+                                                }
+                                                group::ScaledWords::Shape(text) => {
+                                                    Property::ShapeText(Some(text))
+                                                }
+                                            },
                                         ));
                                     }
-                                    let least = crate::textbox::min_width(&words);
-                                    let mut to = to;
-                                    if to.w < least {
-                                        if handle.x < 0 {
-                                            to.x = origin.x + origin.w - least;
+                                    if (k - to.w / origin.w).abs() > 1e-9 {
+                                        if asked.centre {
+                                            resize::scaled_centred(origin, k).unwrap_or(to)
+                                        } else {
+                                            resize::scaled(origin, handle, k).unwrap_or(to)
                                         }
-                                        to.w = least;
-                                    }
-                                    to
-                                }
-                            } else {
-                                match &field {
-                                    Some(field) => {
-                                        let (to, edges) = match (asked.centre, keep) {
-                                            (true, _) => magnet::snap_resize_centred(
-                                                field, origin, handle, to, keep,
-                                            ),
-                                            (false, true) => {
-                                                magnet::snap_resize_kept(field, origin, handle, to)
-                                            }
-                                            (false, false) => {
-                                                magnet::snap_resize(field, origin, handle, to)
-                                            }
-                                        };
-                                        snap = edges;
+                                    } else {
                                         to
                                     }
-                                    None => to,
+                                } else if let Some(words) = words {
+                                    if resize::is_corner(handle) && origin.w > 0.0 {
+                                        let k =
+                                            crate::textbox::corner_factor(&words, to.w / origin.w);
+                                        let to =
+                                            resize::scaled(origin, handle, k).unwrap_or(*origin);
+                                        letters.push((
+                                            *node,
+                                            Property::TextContent(crate::textbox::scaled(
+                                                &words, k,
+                                            )),
+                                        ));
+                                        to
+                                    } else {
+                                        // A side sets the width: the lines wrap
+                                        // in it from now on (spec 095).
+                                        let grows = start
+                                            .and_then(|page| page.node(*node))
+                                            .is_some_and(|n| {
+                                                matches!(&n.kind, gafira_doc::NodeKind::Text(t)
+                                                if t.sizing == gafira_doc::TextSizing::AutoWidth)
+                                            });
+                                        if grows {
+                                            letters.push((
+                                                *node,
+                                                Property::TextSizing(
+                                                    gafira_doc::TextSizing::AutoHeight,
+                                                ),
+                                            ));
+                                        }
+                                        let least = crate::textbox::min_width(&words);
+                                        let mut to = to;
+                                        if to.w < least {
+                                            if handle.x < 0 {
+                                                to.x = origin.x + origin.w - least;
+                                            }
+                                            to.w = least;
+                                        }
+                                        to
+                                    }
+                                } else {
+                                    match &field {
+                                        Some(field) => {
+                                            let (to, edges) = match (asked.centre, keep) {
+                                                (true, _) => magnet::snap_resize_centred(
+                                                    field, origin, handle, to, keep,
+                                                ),
+                                                (false, true) => magnet::snap_resize_kept(
+                                                    field, origin, handle, to,
+                                                ),
+                                                (false, false) => {
+                                                    magnet::snap_resize(field, origin, handle, to)
+                                                }
+                                            };
+                                            snap = edges;
+                                            to
+                                        }
+                                        None => to,
+                                    }
                                 }
                             }
-                        }
-                        Some(Hold::Rotate { center, from }) => {
-                            rotation::rotated(origin, center, from, from + drag.offset, asked.snap)
-                        }
-                        // Handled by `drag_line_end`.
-                        Some(Hold::LineEnd(_)) => *origin,
-                        None => {
-                            let mut to = canvas::moved(origin, drag.offset, zoom);
-                            to.x += snap.dx;
-                            to.y += snap.dy;
-                            to
-                        }
-                    };
-                    let placements = match start.filter(|page| group::is_group(page, *node)) {
-                        Some(page) => {
-                            group::changed(page, *node, group_change(origin, &to, drag.hold))
-                        }
-                        None => vec![(*node, to)],
-                    };
-                    placements.into_iter().map(|(node, to)| {
-                        let command = SetProperty::new(
-                            drag.page,
-                            vec![node],
-                            Property::Placement(to),
-                            drag.gesture,
-                        );
-                        Box::new(command) as Box<dyn Command>
+                            Some(Hold::Rotate { center, from }) => rotation::rotated(
+                                origin,
+                                center,
+                                from,
+                                from + drag.offset,
+                                asked.snap,
+                            ),
+                            // Handled by `drag_line_end`.
+                            Some(Hold::LineEnd(_)) => *origin,
+                            None => {
+                                let mut to = canvas::moved(origin, drag.offset, zoom);
+                                to.x += snap.dx;
+                                to.y += snap.dy;
+                                to
+                            }
+                        };
+                        let placements = match start.filter(|page| group::is_group(page, *node)) {
+                            Some(page) => {
+                                group::changed(page, *node, group_change(origin, &to, drag.hold))
+                            }
+                            None => vec![(*node, to)],
+                        };
+                        placements.into_iter().map(one)
                     })
-                })
-                .collect();
-            let mut commands: Vec<Box<dyn Command>> = commands;
+                    .collect()
+            };
+            let mut commands = commands;
             for (node, words) in letters {
                 commands.push(Box::new(SetProperty::new(
                     drag.page,
@@ -19738,11 +19880,10 @@ pub(crate) mod tests {
             },
         );
         editor.zoom = 2.0;
-        // A handle held with two selected moves instead of resizing.
-        let corner = canvas::Handle { x: 1, y: 1 };
+        // A drag of the body; a handle of their box resizes them (spec 113).
         for asked in [
             Asked {
-                drag_begin: Some(Some(Hold::Resize(corner))),
+                drag_begin: Some(None),
                 ..Asked::default()
             },
             Asked {
@@ -20225,6 +20366,208 @@ pub(crate) mod tests {
         }
         assert!((bigger[0] / bigger[1] - sizes[0] / sizes[1]).abs() < 1e-9);
         assert_eq!(undo_depth(&mut engine), depth + 1);
+    }
+
+    /// One drag of `handle` by `offset` with these keys over `editor`'s
+    /// selection, then the gesture ends (spec 113).
+    fn hold_drag(
+        engine: &mut Gafira,
+        editor: &mut Editor,
+        handle: canvas::Handle,
+        offset: Vec2,
+        keys: resize::DragKeys,
+    ) {
+        gesture(
+            engine,
+            editor,
+            vec![
+                Asked {
+                    drag_begin: Some(Some(Hold::Resize(handle))),
+                    ..Asked::default()
+                },
+                Asked {
+                    drag_to: Some(offset),
+                    snap: keys.shift,
+                    centre: keys.centre,
+                    free: keys.free,
+                    ..Asked::default()
+                },
+            ],
+        );
+    }
+
+    fn xywh(p: Placement) -> (f64, f64, f64, f64) {
+        (p.x, p.y, p.w, p.h)
+    }
+
+    // S113-03: a handle of the box of several selected elements scales the
+    // whole set as a group, in one undo step; Shift frees the proportions,
+    // Alt grows from the centre of the box and the magnet snaps its edge.
+    #[test]
+    fn s113_03_a_multi_selection_box_resizes_the_whole_set() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let before = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(before[0]), (360.0, 360.0, 360.0, 360.0));
+        assert_eq!(xywh(before[1]), (760.0, 360.0, 360.0, 360.0));
+        let corner = canvas::Handle { x: 1, y: 1 };
+        let right = canvas::Handle { x: 1, y: 0 };
+        let depth = undo_depth(&mut engine);
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(to[0]), (360.0, 360.0, 540.0, 540.0), "kept");
+        assert_eq!(xywh(to[1]), (960.0, 360.0, 540.0, 540.0), "kept");
+        drag_end(&mut engine, &mut editor);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before);
+        let shift = resize::drag_keys(Modifiers::SHIFT.plus(Modifiers::COMMAND));
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 36.0),
+            shift,
+        );
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!((to[0].x, to[0].y, to[0].w), (360.0, 360.0, 540.0));
+        assert!((to[0].h - 396.0).abs() < 1e-9, "Shift frees: {:?}", to[0]);
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        let alt = resize::drag_keys(Modifiers::ALT.plus(Modifiers::COMMAND));
+        hold_drag(&mut engine, &mut editor, corner, Vec2::new(76.0, 0.0), alt);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(xywh(to[0]), (284.0, 324.0, 432.0, 432.0), "from the centre");
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        // The right edge of the box (1120) 3 px short of the page's (1080)
+        // snaps to it, with its guide.
+        let none = resize::drag_keys(Modifiers::NONE);
+        hold_drag(&mut engine, &mut editor, right, Vec2::new(-43.0, 0.0), none);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert!((to[1].x + to[1].w - 1080.0).abs() < 1e-9, "{:?}", to[1]);
+        assert_eq!(to[0].x, 360.0);
+        assert_eq!(editor.snapped.and_then(|(_, s)| s.x), Some(1080.0));
+        drag_end(&mut engine, &mut editor);
+    }
+
+    // S113-02: a corner of the box of several texts scales all their
+    // letters by one factor, so they keep their proportion.
+    #[test]
+    fn s113_02_a_multi_selection_corner_scales_every_letter_by_one_factor() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((
+                    0,
+                    vec!["Título".to_owned(), "Cuerpo".to_owned(), "Texto".to_owned()],
+                    None,
+                )),
+                ..Asked::default()
+            },
+        );
+        let (page, group) = editor.selected.single().expect("the group");
+        let texts = {
+            let document = engine.edit().document().expect("doc");
+            document.pages()[0]
+                .node(group)
+                .expect("group")
+                .children
+                .clone()
+        };
+        let sizes = |engine: &mut Gafira| -> Vec<f64> {
+            let document = engine.edit().document().expect("doc");
+            let page = &document.pages()[0];
+            texts
+                .iter()
+                .map(|c| match &page.node(*c).expect("text").kind {
+                    gafira_doc::NodeKind::Text(t) => t.content.first_style().expect("style").size,
+                    _ => panic!("a text"),
+                })
+                .collect()
+        };
+        let before = sizes(&mut engine);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, texts.iter().copied());
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            canvas::Handle { x: 1, y: 1 },
+            Vec2::new(60.0, 0.0),
+            free,
+        );
+        drag_end(&mut engine, &mut editor);
+        let after = sizes(&mut engine);
+        let k = after[0] / before[0];
+        assert!(k > 1.0, "the letters grew: {k}");
+        for (a, b) in before.iter().zip(&after) {
+            assert!((b / a - k).abs() < 1e-6, "{a} -> {b}, k {k}");
+        }
+    }
+
+    // S113-04: while a handle of the box is held the frame shows its resize
+    // cursor; with a locked element in the selection a handle resizes
+    // nothing (D-91).
+    #[test]
+    fn s113_04_the_box_shows_its_cursor_and_a_locked_member_stops_it() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let corner = canvas::Handle { x: 1, y: 1 };
+        let free = resize::drag_keys(Modifiers::COMMAND);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut session = None;
+        let output = frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![],
+            Modifiers::NONE,
+            &mut session,
+        );
+        assert_eq!(output.cursor_icon, egui::CursorIcon::ResizeNwSe);
+        editor.zoom = 1.0;
+        drag_end(&mut engine, &mut editor);
+        engine.edit().undo().expect("an undo");
+        let lock = SetProperty::new(page, vec![ellipse], Property::Locked(true), None);
+        engine.edit().execute(Box::new(lock)).expect("locked");
+        let before = placements(&mut engine, &[rect, ellipse]);
+        hold_drag(
+            &mut engine,
+            &mut editor,
+            corner,
+            Vec2::new(380.0, 0.0),
+            free,
+        );
+        drag_end(&mut engine, &mut editor);
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!((to[0].w, to[0].h), (before[0].w, before[0].h), "no resize");
+        assert_eq!(to[1], before[1], "the locked one stays");
     }
 
     // Owner rule: a corner of a text box scales the box and its letters

@@ -384,6 +384,35 @@ fn s43_06_a_group_frame_scales_its_children_in_their_axes() {
     assert!(near(g.w, 200.0) && near(g.h, 100.0), "{g:?}");
 }
 
+// S113-01: the box of several selected nodes scales each one as a group's
+// frame does: every centre about the box, the sides per axis, a turned one
+// keeps its turn and a group takes everything below it along.
+#[test]
+fn s113_01_a_multi_selection_frame_scales_each_node_like_a_group() {
+    let page = build(
+        vec![
+            Make::Rect(1, place(0.0, 0.0, 20.0, 10.0)),
+            Make::Rect(2, turned(place(30.0, 45.0, 40.0, 10.0), 90.0)),
+            Make::Rect(3, place(80.0, 90.0, 20.0, 10.0)),
+            Make::Group(8, place(80.0, 90.0, 20.0, 10.0), vec![3]),
+        ],
+        &[1, 2, 8],
+    );
+    let from = place(0.0, 0.0, 100.0, 100.0);
+    let to = place(0.0, 0.0, 200.0, 100.0);
+    let out = framed(&page, &[n(1), n(2), n(8)], from, to);
+    assert_eq!(out.len(), 4, "every node, the group's child too");
+    assert_eq!(get(&out, 1), place(0.0, 0.0, 40.0, 10.0));
+    let two = get(&out, 2);
+    assert!(near(two.w, 40.0) && near(two.h, 20.0), "{two:?}");
+    assert_eq!(center(&two), (100.0, 50.0));
+    assert_eq!(two.rotation_deg, 90.0);
+    assert_eq!(get(&out, 3), place(160.0, 90.0, 40.0, 10.0));
+    let g = get(&out, 8);
+    assert_eq!((g.x, g.y, g.w, g.h), (160.0, 90.0, 40.0, 10.0), "refit");
+    assert!(framed(&page, &[n(99)], from, to).is_empty());
+}
+
 // S43-06: turning a group turns every node about the group's centre.
 #[test]
 fn s43_06_a_group_turns_its_children_about_its_centre() {

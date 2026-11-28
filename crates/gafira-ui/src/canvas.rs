@@ -566,6 +566,23 @@ pub(crate) fn grip_hit(
         .map(|(grip, _)| grip)
 }
 
+/// The resize handle of a box with no rotate handle (the box of a
+/// multi-selection, spec 113) within reach of `pointer`, the nearest one.
+pub(crate) fn handle_hit(
+    transform: Affine,
+    placement: &Placement,
+    pointer: Pos2,
+) -> Option<Handle> {
+    HANDLES
+        .into_iter()
+        .map(|handle| (handle, handle_point(transform, placement, handle)))
+        .filter(|(_, at)| {
+            (pointer.x - at.x).abs() <= HANDLE_REACH && (pointer.y - at.y).abs() <= HANDLE_REACH
+        })
+        .min_by(|(_, a), (_, b)| a.distance_sq(pointer).total_cmp(&b.distance_sq(pointer)))
+        .map(|(handle, _)| handle)
+}
+
 /// The smallest side a resize leaves, in px of page.
 pub(crate) const MIN_SIDE: f64 = 1.0;
 
