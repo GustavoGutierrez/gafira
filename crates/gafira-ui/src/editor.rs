@@ -497,6 +497,9 @@ pub(crate) struct Editor {
     finish_open: Option<crate::finish_panel::Section>,
     /// What the last paste of style left out of the finishes.
     finish_notice: Option<Vec<crate::finish_panel::Section>>,
+    /// The page renderer of the exports, the engine's: the canvas draws an
+    /// element with a finish through it (spec 118).
+    finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -732,6 +735,7 @@ impl Default for Editor {
             spell_ignored: std::collections::BTreeSet::new(),
             finish_open: None,
             finish_notice: None,
+            finish_pages: None,
             last_range: None,
             range_life: 0,
             painter: None,
@@ -1703,6 +1707,10 @@ impl Editor {
         // it over every frame copies nothing.
         if clipboard.is_some() {
             self.clip.clone_from(clipboard);
+        }
+        // The renderer of the exports, for the finishes (spec 118).
+        if self.finish_pages.is_none() {
+            self.finish_pages = Some(Arc::clone(&engine.ports().pages));
         }
         let go = self.frame(ctx, engine, theme, texts, notice, window);
         if std::mem::take(&mut self.copied)
@@ -4628,6 +4636,80 @@ impl Editor {
     /// The texture `key` names, made by `make` the first time; `None` when
     /// it cannot be made. The cache is emptied when it grows past 256, so
     /// a resize or a zoom does not keep every size it went through.
+    /// Draws `shape` from its finish when it has one that draws and is not
+    /// being written in (spec 118); whether it did.
+    fn paint_finished(
+        &self,
+        ctx: &egui::Context,
+        clip: &egui::Painter,
+        document: Option<&Document>,
+        (page, zoom): (Rect, f32),
+        shape: &Shape,
+    ) -> bool {
+        let Some(document) = document else {
+            return false;
+        };
+        let Some(node) = document.page(shape.page).and_then(|p| p.node(shape.node)) else {
+            return false;
+        };
+        let writing = self.editing.as_ref().is_some_and(|e| e.node == shape.node);
+        let Some(pages) = self.finish_pages.as_ref() else {
+            return false;
+        };
+        if writing || !crate::finished::drawn(node) {
+            return false;
+        }
+        let scale = zoom * ctx.pixels_per_point();
+        let assets: Vec<gafira_doc::AssetRef> = match &node.kind {
+            gafira_doc::NodeKind::Image(image) => image.assets().collect(),
+            _ => Vec::new(),
+        };
+        let ready = assets
+            .iter()
+            .filter(|a| self.photos.get(&a.as_hash()).is_some_and(Option::is_some))
+            .count();
+        let key = crate::finished::key(node, scale, ready);
+        let region = crate::finished::region(crate::finished::cover(node, scale), scale);
+        let s = f64::from(scale);
+        let placed = Placement::new(
+            f64::from(region.x0) / s,
+            f64::from(region.y0) / s,
+            f64::from(region.width()) / s,
+            f64::from(region.height()) / s,
+        );
+        let texture = self.path_texture(ctx, key, || {
+            let mut images = gafira_ports::export::ImagePixels::new();
+            for asset in &assets {
+                if let Some(Some(photo)) = self.photos.get(&asset.as_hash()) {
+                    let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+                    let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
+                    if let Ok(buf) =
+                        gafira_raster::ImageBuf::new(w, h, gafira_raster::PixelBuf::Rgba8(bytes))
+                    {
+                        images.insert(*asset, Arc::new(buf));
+                    }
+                }
+            }
+            crate::finished::render(
+                pages.as_ref(),
+                document,
+                (shape.page, shape.node),
+                scale,
+                images,
+            )
+            .and_then(|image| crate::finished::color_image(&image))
+        });
+        if let Some(texture) = texture {
+            clip.add(canvas::image_mesh(
+                texture,
+                rotation::to_screen(page, zoom, &placed),
+                &placed,
+                Color32::WHITE,
+            ));
+        }
+        true
+    }
+
     fn path_texture(
         &self,
         ctx: &egui::Context,
@@ -6998,6 +7080,11 @@ impl Editor {
                                     let turn = rotation::to_screen(page, zoom, &shape.placement);
                                     let upright = rotation::upright(&shape.placement);
                                     let outline = rotation::corners(turn, &shape.placement);
+                                    // An element with a finish that draws: the
+                                    // pixels of the exports (spec 118).
+                                    if self.paint_finished(ctx, &clip, document, (page, zoom), shape) {
+                                        continue;
+                                    }
                                     if let Some(asset) = shape.image {
                                         let asset = match self.looks.compare {
                                             Some((node, other)) if node == shape.node => other,
@@ -10091,6 +10178,12 @@ impl Editor {
                 }
                 let Some(asset) = shape.image else { continue };
                 let hash = asset.as_hash();
+                // An image with a finish is drawn from its pixels (spec 118).
+                if page.node(shape.node).is_some_and(crate::finished::drawn) {
+                    self.photos
+                        .entry(hash)
+                        .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
                 // While an image is dragged its pixels are kept too, for the
                 // preview in a frame (spec 066).
                 if self.drag.is_some()
@@ -20783,6 +20876,41 @@ pub(crate) mod tests {
             finish_of(&mut engine, ellipse),
             shadow,
             "drawing changes nothing"
+        );
+    }
+
+    // S118-11: an element with a relief is drawn on the canvas from the
+    // renderer of the exports, once per change; without it, as before.
+    #[test]
+    fn s118_11_the_canvas_draws_a_relief_through_the_export_renderer() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let before = editor.path_textures.borrow().len();
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        let after = editor.path_textures.borrow().len();
+        assert_eq!(after, before + 1, "one texture for the relieved element");
+        // The next frame draws it from the cache: no new texture.
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "once per change"
         );
     }
 

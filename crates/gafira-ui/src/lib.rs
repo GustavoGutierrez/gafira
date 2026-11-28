@@ -42,6 +42,7 @@ mod export;
 mod eyedropper;
 mod files;
 mod finish_panel;
+mod finished;
 mod format;
 mod frames;
 mod gradients;
