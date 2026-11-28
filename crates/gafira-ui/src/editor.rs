@@ -1059,6 +1059,9 @@ struct Asked {
     drop_effect: Option<(elements::LightItem, PageId, (f64, f64))>,
     /// A double click on a text or a shape: write on it (spec 055).
     begin_edit: Option<(PageId, NodeId)>,
+    /// The writing begun by a double click starts with all its words
+    /// chosen (spec 115).
+    edit_all: bool,
     /// Crop mode (S66-07): enter it on a frame, move the photo by screen
     /// px, set its offset and scale from the Inspector, leave it.
     begin_crop: Option<(PageId, NodeId)>,
@@ -6134,11 +6137,15 @@ impl Editor {
                 _ => return,
             };
             let gesture = engine.edit().begin_gesture().ok();
+            // A double click chooses all the words; a click inside then
+            // puts the caret where it lands (spec 115).
+            let count = words.chars().count();
+            let selection = (asked.edit_all && count > 0).then_some(0..count);
             self.editing = Some(Editing {
                 page,
                 node,
                 words,
-                selection: None,
+                selection,
                 gesture,
                 focused: false,
             });
@@ -7280,6 +7287,7 @@ impl Editor {
                                         })
                                     {
                                         asked.begin_edit = Some((page_doc.id, node));
+                                        asked.edit_all = true;
                                     }
                                     // A double click on a chart opens its
                                     // panel (S83-07).
@@ -20814,6 +20822,136 @@ pub(crate) mod tests {
             "{dx}, {dy}"
         );
         let _ = page;
+    }
+
+    // S115-01..05: writing by the mouse. A double click on a text box
+    // writes on it with all its words chosen; a click inside puts the caret
+    // there; a click on another text box, a shape or the canvas ends the
+    // writing and selects what it hit (or nothing); a double click on
+    // another text box writes on that one.
+    #[test]
+    fn s115_writing_follows_the_clicks() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let mut text = |words: &str, x: f64, y: f64| {
+            ask(
+                &mut engine,
+                &mut editor,
+                Asked {
+                    insert_text: Some((canvas::TextPreset::Body, words.to_owned())),
+                    ..Asked::default()
+                },
+            );
+            let (_, node) = editor.selected.single().expect("the new text");
+            let mut at = placements(&mut engine, &[node])[0];
+            (at.x, at.y) = (x, y);
+            ask(
+                &mut engine,
+                &mut editor,
+                Asked {
+                    place: Some(at),
+                    ..Asked::default()
+                },
+            );
+            node
+        };
+        let one = text("Uno", 40.0, 40.0);
+        let two = text("Dos", 40.0, 860.0);
+        editor.selected.clear();
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let centre = |engine: &mut Gafira, node: NodeId| {
+            let b = placements(engine, &[node])[0];
+            area.min
+                + Vec2::new(
+                    ((b.x + b.w / 2.0) as f32) * zoom,
+                    ((b.y + b.h / 2.0) as f32) * zoom,
+                )
+        };
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        // Each step ends after a pause longer than a triple click (egui:
+        // 0.6 s; 45 frames at 1/60 s), so steps are not taken as one run of
+        // clicks, as a person clicks.
+        let mut run = |engine: &mut Gafira, editor: &mut Editor, events: Vec<egui::Event>| {
+            for event in events {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+            for _ in 0..45 {
+                frame_events(&ctx, editor, engine, vec![], Modifiers::NONE, &mut clip);
+            }
+        };
+        let click = |at: Pos2| {
+            vec![
+                egui::Event::PointerMoved(at),
+                button(at, true),
+                button(at, false),
+            ]
+        };
+        let double = |at: Pos2| {
+            let mut events = click(at);
+            events.extend([button(at, true), button(at, false)]);
+            events
+        };
+        let writing = |editor: &Editor| editor.editing.as_ref().map(|e| e.node);
+        // S115-01: a double click writes with all the words chosen.
+        let at_one = centre(&mut engine, one);
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            Some(0..3)
+        );
+        // S115-02: a click inside puts the caret there: nothing chosen.
+        run(&mut engine, &mut editor, click(at_one));
+        assert_eq!(writing(&editor), Some(one), "still writing");
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            None
+        );
+        // S115-03: a click on another text box ends it and selects that one.
+        let at_two = centre(&mut engine, two);
+        run(&mut engine, &mut editor, click(at_two));
+        assert_eq!(writing(&editor), None);
+        assert_eq!(editor.selected.single(), Some((page, two)));
+        // S115-04: writing on one, a double click on the other writes there.
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        run(&mut engine, &mut editor, double(at_two));
+        assert_eq!(writing(&editor), Some(two));
+        assert_eq!(
+            editor.editing.as_ref().and_then(|e| e.selection.clone()),
+            Some(0..3)
+        );
+        // S115-05: a click on the canvas ends it and selects nothing.
+        let empty = area.min + Vec2::new(1000.0 * zoom, 40.0 * zoom);
+        run(&mut engine, &mut editor, click(empty));
+        assert_eq!(writing(&editor), None);
+        assert!(editor.selected.nodes().is_empty(), "{:?}", editor.selected);
+        // S115-03: a click on a shape ends it and selects the shape.
+        run(&mut engine, &mut editor, double(at_one));
+        assert_eq!(writing(&editor), Some(one));
+        let at_rect = centre(&mut engine, rect);
+        run(&mut engine, &mut editor, click(at_rect));
+        assert_eq!(writing(&editor), None);
+        assert_eq!(editor.selected.single(), Some((page, rect)));
     }
 
     // Owner rule: a corner of a text box scales the box and its letters
