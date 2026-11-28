@@ -573,6 +573,13 @@ impl FinishStack {
         if !Self::supports(kind) {
             return Some(FinishProblem::UnsupportedNode);
         }
+        self.value_problem()
+    }
+
+    /// What is wrong with the values of the stack, whatever element it is
+    /// on: not finite, out of range or too many layers.
+    #[must_use]
+    pub fn value_problem(&self) -> Option<FinishProblem> {
         let problems = [
             self.relief.as_ref().and_then(ReliefFinish::problem),
             self.texture.as_ref().and_then(TextureFinish::problem),
