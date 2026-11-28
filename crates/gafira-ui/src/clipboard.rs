@@ -132,6 +132,18 @@ pub(crate) fn duplicate_command(
     next: u64,
     rename: impl Fn(&str) -> String,
 ) -> Option<(Box<dyn Command>, Vec<NodeId>)> {
+    duplicate_command_by(page, nodes, next, rename, (COPY_OFFSET, COPY_OFFSET))
+}
+
+/// [`duplicate_command`] with the copies moved by `offset` px of page:
+/// where a drag dropped them as a copy (spec 114).
+pub(crate) fn duplicate_command_by(
+    page: &Page,
+    nodes: &[NodeId],
+    next: u64,
+    rename: impl Fn(&str) -> String,
+    (dx, dy): (f64, f64),
+) -> Option<(Box<dyn Command>, Vec<NodeId>)> {
     let tops = tops(page, nodes);
     let front = *tops.last()?;
     let parent = *group::parents(page).get(&front)?;
@@ -140,7 +152,7 @@ pub(crate) fn duplicate_command(
         .iter()
         .filter_map(|id| group::spec_of(page, *id))
         .map(|spec| {
-            let mut copy = group::translated(&spec, COPY_OFFSET, COPY_OFFSET);
+            let mut copy = group::translated(&spec, dx, dy);
             copy.name = spec.name.as_deref().map(&rename);
             copy
         })

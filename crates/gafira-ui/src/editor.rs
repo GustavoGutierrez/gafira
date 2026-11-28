@@ -483,6 +483,9 @@ pub(crate) struct Editor {
     /// The menu has not been drawn yet: the click that opened it is not a
     /// click outside it.
     element_menu_new: bool,
+    /// The right button went down during a move: its click opens no menu
+    /// (spec 114).
+    right_in_drag: bool,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -596,6 +599,8 @@ struct Drag {
     /// The box around a multi-selection whose handle is held, when the
     /// drag began (spec 113); `None` otherwise.
     frame: Option<Placement>,
+    /// A move that drops copies and leaves the originals (spec 114).
+    copy: bool,
 }
 
 /// A handle held on a single selection.
@@ -710,6 +715,7 @@ impl Default for Editor {
             field_hint: None,
             element_menu: None,
             element_menu_new: false,
+            right_in_drag: false,
             last_range: None,
             range_life: 0,
             painter: None,
@@ -873,6 +879,9 @@ struct Asked {
     /// Open or close a group's row in Capas (spec 043).
     toggle_open: Option<NodeId>,
     drag_end: bool,
+    /// A right press during a move: dropping leaves a copy there and the
+    /// original where it was; a second one takes it back (spec 114).
+    drag_copy: bool,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -2005,8 +2014,9 @@ impl Editor {
         }
         self.load_textures(ctx, engine, document.as_deref());
         let selection = self.prune(document.as_deref());
-        if asked.duplicate {
-            // «Logo copia» (FD-13), in the language of the interface.
+        if asked.duplicate || self.drag.as_ref().is_some_and(|d| d.copy) {
+            // «Logo copia» (FD-13), in the language of the interface; also
+            // for a move dropped as a copy (spec 114).
             asked.copy_names = selection
                 .iter()
                 .filter_map(|shape| {
@@ -7788,7 +7798,11 @@ impl Editor {
                         }
                         // A right-click on an element selects it and opens
                         // its menu (spec 105).
+                        // Not the right click that drops a move as a copy
+                        // (spec 114).
                         if response.secondary_clicked()
+                            && self.drag.is_none()
+                            && !self.right_in_drag
                             && self.drawing_tool().is_none()
                             && let (Some((page, node)), Some(at)) = (picked, pointer)
                         {
@@ -7884,6 +7898,37 @@ impl Editor {
                                 }
                             }
                         }
+                        // A move goes on while the left button is held:
+                        // egui ends a drag when any button is released,
+                        // also the right one that drops a copy (spec 114).
+                        let (primary_down, right_pressed, right_down, delta) = ui.input(|i| {
+                            (
+                                i.pointer.primary_down(),
+                                i.pointer.button_pressed(egui::PointerButton::Secondary),
+                                i.pointer.secondary_down(),
+                                i.pointer.delta(),
+                            )
+                        });
+                        let moving = self.marquee.is_none()
+                            && self.drag.as_ref().is_some_and(|d| d.hold.is_none());
+                        if moving && primary_down && right_pressed {
+                            asked.drag_copy = true;
+                            self.right_in_drag = true;
+                        }
+                        // Only after a right press: Esc still ends any
+                        // other drag (egui drops it).
+                        let held_on =
+                            moving && self.right_in_drag && primary_down && !response.dragged();
+                        if held_on {
+                            asked.drag_to = Some(delta);
+                            asked.hold_keys(resize::drag_keys(ui.input(|i| i.modifiers)));
+                        }
+                        if self.drag.as_ref().is_some_and(|d| d.copy) {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+                        }
+                        if !right_down && !right_pressed && self.drag.is_none() {
+                            self.right_in_drag = false;
+                        }
                         if response.dragged() {
                             if let Some(marquee) = self.marquee.as_mut() {
                                 if let Some(to) = pointer {
@@ -7952,7 +7997,12 @@ impl Editor {
                                 egui::StrokeKind::Inside,
                             );
                         }
-                        if response.drag_stopped() {
+                        // The left button let go of a move egui had
+                        // already ended at a right release (spec 114).
+                        let carried = moving && self.right_in_drag;
+                        let stopped = (response.drag_stopped() && !(carried && primary_down))
+                            || (carried && !primary_down && !response.drag_stopped());
+                        if stopped {
                             match self.marquee.take() {
                                 Some(marquee) => {
                                     // What it touches counts by the child of
@@ -9113,6 +9163,7 @@ impl Editor {
                     page,
                     hold: hold.filter(|_| all_free && origins.len() == 1 || frame.is_some()),
                     frame,
+                    copy: false,
                     origins,
                     start: now,
                     offset: Vec2::ZERO,
@@ -9385,16 +9436,27 @@ impl Editor {
             self.snapped = None;
             self.line_view = None;
         }
+        // A right press while moving: drop as a copy, or not (spec 114).
+        if asked.drag_copy
+            && let Some(drag) = self.drag.as_mut()
+            && drag.hold.is_none()
+        {
+            drag.copy = !drag.copy;
+        }
         if asked.drag_end
             && let Some(drag) = self.drag.take()
         {
             log("end gesture", engine.edit().end_gesture());
             let moved: Vec<NodeId> = drag.origins.iter().map(|(node, _)| *node).collect();
+            let copy = drag.copy && drag.moved && drag.hold.is_none();
             let into = self
                 .frame_target
                 .take()
                 .filter(|_| drag.moved && drag.hold.is_none());
-            if let Some(target) = into {
+            if copy {
+                // A copy stays on its page and out of any frame (spec 114).
+                self.drop_copy(engine, &drag, &moved, &asked.copy_names);
+            } else if let Some(target) = into {
                 self.drop_into_frame(engine, target);
             } else if let Some((from, to, shift)) = asked.transfer
                 && drag.moved
@@ -14054,6 +14116,56 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
 /// What a move dropped wholly outside its page is deleted (S51-07,
 /// D-93), in one undo step with the move: the drag is undone and one
 /// command sets where it left everything and removes what is gone.
+impl Editor {
+    /// The end of a move dropped as a copy (spec 114): the move is taken
+    /// back and copies of what moved go where it was dropped, selected, in
+    /// one undo step. A name becomes its copy's name (FD-13).
+    fn drop_copy(
+        &mut self,
+        engine: &mut Gafira,
+        drag: &Drag,
+        moved: &[NodeId],
+        names: &[(String, String)],
+    ) {
+        let Some((node, origin)) = drag.origins.first() else {
+            return;
+        };
+        let Some(at) = engine
+            .edit()
+            .document()
+            .and_then(|now| group::item_box(now.page(drag.page)?, *node))
+        else {
+            return;
+        };
+        let offset = (at.x - origin.x, at.y - origin.y);
+        if let Err(error) = engine.edit().undo() {
+            eprintln!("drop copy: {error}");
+            return;
+        }
+        let Some(start) = engine.edit().document() else {
+            return;
+        };
+        let Some(page) = start.page(drag.page) else {
+            return;
+        };
+        let rename = |name: &str| {
+            names
+                .iter()
+                .find(|(from, _)| from == name)
+                .map_or_else(|| name.to_owned(), |(_, to)| to.clone())
+        };
+        let Some((command, copies)) =
+            clipboard::duplicate_command_by(page, moved, start.next_id(), rename, offset)
+        else {
+            return;
+        };
+        match engine.edit().execute(command) {
+            Ok(_) => self.selected = Selection::of(page.id, copies),
+            Err(error) => eprintln!("drop copy: {error}"),
+        }
+    }
+}
+
 fn drop_outside(engine: &mut Gafira, drag: &Drag, moved: &[NodeId]) {
     let Some(now) = engine.edit().document() else {
         return;
@@ -20568,6 +20680,140 @@ pub(crate) mod tests {
         let to = placements(&mut engine, &[rect, ellipse]);
         assert_eq!((to[0].w, to[0].h), (before[0].w, before[0].h), "no resize");
         assert_eq!(to[1], before[1], "the locked one stays");
+    }
+
+    // S114-01: a right click during a move drops copies where the drag
+    // ends and leaves the originals, in one undo step; a second one takes
+    // it back.
+    #[test]
+    fn s114_01_a_right_click_while_moving_drops_a_copy() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        editor.zoom = 1.0;
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        let before = placements(&mut engine, &[rect, ellipse]);
+        let count = |engine: &mut Gafira| the_shapes(engine).len();
+        let shapes = count(&mut engine);
+        let depth = undo_depth(&mut engine);
+        let drag = |engine: &mut Gafira, editor: &mut Editor, rights: usize| {
+            let mut steps = vec![
+                Asked {
+                    drag_begin: Some(None),
+                    ..Asked::default()
+                },
+                Asked {
+                    drag_to: Some(Vec2::new(60.0, 40.0)),
+                    free: true,
+                    ..Asked::default()
+                },
+            ];
+            for _ in 0..rights {
+                steps.push(Asked {
+                    drag_copy: true,
+                    ..Asked::default()
+                });
+            }
+            steps.push(Asked {
+                drag_to: Some(Vec2::new(40.0, 0.0)),
+                free: true,
+                ..Asked::default()
+            });
+            steps.push(Asked {
+                drag_end: true,
+                ..Asked::default()
+            });
+            gesture(engine, editor, steps);
+        };
+        drag(&mut engine, &mut editor, 1);
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before, "kept");
+        assert_eq!(count(&mut engine), shapes + 2, "two copies");
+        let copies = editor.selected.nodes().to_vec();
+        assert_eq!(copies.len(), 2);
+        assert!(!copies.contains(&rect) && !copies.contains(&ellipse));
+        let moved = placements(&mut engine, &copies);
+        for (copy, origin) in moved.iter().zip(&before) {
+            assert_eq!((copy.x - origin.x, copy.y - origin.y), (100.0, 40.0));
+            assert_eq!((copy.w, copy.h), (origin.w, origin.h));
+        }
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(count(&mut engine), shapes);
+        assert_eq!(placements(&mut engine, &[rect, ellipse]), before);
+        editor.selected = Selection::of(page, [rect, ellipse]);
+        drag(&mut engine, &mut editor, 2);
+        assert_eq!(count(&mut engine), shapes, "two right clicks: a move");
+        let to = placements(&mut engine, &[rect, ellipse]);
+        assert_eq!(to[0].x - before[0].x, 100.0);
+    }
+
+    // S114-02: by the mouse: the drag goes on after the right button is
+    // released, the copy lands where the left one is released, and no
+    // element menu opens.
+    #[test]
+    fn s114_02_a_right_click_by_the_mouse_copies_without_a_menu() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let before = placements(&mut engine, &[rect])[0];
+        let shapes = the_shapes(&mut engine).len();
+        let at = area.min
+            + Vec2::new(
+                ((before.x + before.w / 2.0) as f32) * zoom,
+                ((before.y + before.h / 2.0) as f32) * zoom,
+            );
+        let button =
+            |pos: Pos2, button: egui::PointerButton, pressed: bool| egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+        let primary = egui::PointerButton::Primary;
+        let secondary = egui::PointerButton::Secondary;
+        let mid = at + Vec2::new(40.0, 0.0);
+        let end = at + Vec2::new(80.0, 30.0);
+        for events in [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(at, primary, true)],
+            vec![egui::Event::PointerMoved(at + Vec2::new(20.0, 0.0))],
+            vec![egui::Event::PointerMoved(mid)],
+            vec![button(mid, secondary, true)],
+            vec![button(mid, secondary, false)],
+            vec![egui::Event::PointerMoved(end)],
+            vec![button(end, primary, false)],
+            vec![],
+        ] {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                events,
+                Modifiers::COMMAND,
+                &mut clip,
+            );
+        }
+        assert!(editor.element_menu.is_none(), "no menu");
+        assert_eq!(placements(&mut engine, &[rect])[0], before, "kept");
+        assert_eq!(the_shapes(&mut engine).len(), shapes + 1, "a copy");
+        let (_, copy) = editor.selected.single().expect("the copy");
+        let to = placements(&mut engine, &[copy])[0];
+        let dx = (to.x - before.x) * f64::from(zoom);
+        let dy = (to.y - before.y) * f64::from(zoom);
+        // From where the drag began (the frame egui starts it in moves
+        // nothing, as in any drag), with the moves after the right release.
+        assert!(
+            (dx - 60.0).abs() < 1e-3 && (dy - 30.0).abs() < 1e-3,
+            "{dx}, {dy}"
+        );
+        let _ = page;
     }
 
     // Owner rule: a corner of a text box scales the box and its letters
