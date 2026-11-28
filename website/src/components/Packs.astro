@@ -47,6 +47,11 @@ import food2 from '../assets/packs/food-2.webp';
 import food3 from '../assets/packs/food-3.webp';
 import food4 from '../assets/packs/food-4.webp';
 import food5 from '../assets/packs/food-5.webp';
+import assorted1 from '../assets/packs/assorted-1.webp';
+import assorted2 from '../assets/packs/assorted-2.webp';
+import assorted3 from '../assets/packs/assorted-3.webp';
+import assorted4 from '../assets/packs/assorted-4.webp';
+import assorted5 from '../assets/packs/assorted-5.webp';
 
 interface Props {
   locale: Locale;
@@ -57,6 +62,8 @@ interface Pack {
   /** The .gafpack on the CDN; `null` while it is not published. */
   url: string | null;
   size: number | null;
+  /** Illustrations in the pack; 30 unless it says otherwise. */
+  count?: number;
   tint: string;
   images: ImageMetadata[];
 }
@@ -121,6 +128,14 @@ const packs: Pack[] = [
     tint: 'var(--mint)',
     images: [food1, food2, food3, food4, food5],
   },
+  {
+    id: 'assorted',
+    url: 'https://cdn.gafira.com/packages/assorted-stickers-resources-Free.gafpack',
+    size: 234_880_589,
+    count: 292,
+    tint: 'var(--coral)',
+    images: [assorted1, assorted2, assorted3, assorted4, assorted5],
+  },
 ];
 
 // Where each of the five illustrations rests in the stage, in stage widths
@@ -169,7 +184,7 @@ const spots = [
                 <h3 id={`pack-${pack.id}`}>{item.name}</h3>
                 <p>{item.text}</p>
                 <p class="facts">
-                  <span>{t.count}</span>
+                  <span>{t.count.replace('{n}', String(pack.count ?? 30))}</span>
                   <span>.gafpack</span>
                   {pack.size && <span>{megabytes(pack.size)}</span>}
                 </p>
