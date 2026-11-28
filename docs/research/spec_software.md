@@ -1,10 +1,10 @@
-# Especificación técnica para replicar un editor tipo Canva en Rust
+# Especificación técnica de un editor de diseño en Rust
 
-Un editor tipo Canva se puede modelar como un **documento de diseño estructurado**, renderizado sobre un lienzo, con operaciones de edición, undo/redo, exportación y dos funciones de IA acotadas: eliminación de fondo y reescritura de texto. La arquitectura más robusta separa el **modelo del documento**, el **motor de renderizado**, la **capa de interacción** y los **servicios de exportación/IA**.
+Un editor de diseño se puede modelar como un **documento de diseño estructurado**, renderizado sobre un lienzo, con operaciones de edición, undo/redo, exportación y dos funciones de IA acotadas: eliminación de fondo y reescritura de texto. La arquitectura más robusta separa el **modelo del documento**, el **motor de renderizado**, la **capa de interacción** y los **servicios de exportación/IA**.
 
 ## Arquitectura general
 
-Canva divide su herramienta de dibujo en capas: eventos de puntero, despacho de eventos, máquina de estados y capa de aplicación que distingue entre vista previa y confirmación del cambio. Ese patrón es directamente replicable en Rust.[^1]
+Se recomienda dividir la herramienta de dibujo en capas: eventos de puntero, despacho de eventos, máquina de estados y capa de aplicación que distingue entre vista previa y confirmación del cambio. Ese patrón es directamente aplicable en Rust.
 
 ```text
 UI / Shell
@@ -32,7 +32,7 @@ Servicios
 
 ## Modelo del documento
 
-El documento no debe guardarse como imagen final ni como SVG plano. Debe ser una estructura serializable de objetos editables: páginas, capas, transformaciones, estilos y referencias a recursos. Canva trata el diseño como un árbol de elementos con orden Z, selección y operaciones de agrupación, movimiento y eliminación.[^2][^3]
+El documento no debe guardarse como imagen final ni como SVG plano. Debe ser una estructura serializable de objetos editables: páginas, capas, transformaciones, estilos y referencias a recursos. Un editor de este tipo trata el diseño como un árbol de elementos con orden Z, selección y operaciones de agrupación, movimiento y eliminación.
 
 ```rust
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -116,7 +116,7 @@ pub struct FrameNode {
 }
 ```
 
-Los marcos funcionan como contenedores: la imagen se recorta automáticamente a la forma del marco y el usuario puede ajustar posición, escala y porción visible sin modificar el marco.[^4][^5]
+Los marcos funcionan como contenedores: la imagen se recorta automáticamente a la forma del marco y el usuario puede ajustar posición, escala y porción visible sin modificar el marco.
 
 ## Librerías Rust recomendadas
 
@@ -144,18 +144,18 @@ Para un editor serio, la combinación más equilibrada es **`egui` para UI + `wg
 
 | Enfoque | Cuándo usarlo | Ventaja | Riesgo |
 | :-- | :-- | :-- | :-- |
-| **SVG / DOM** | Pocos elementos y UI accesible | Escalable, accesible, fácil hit-testing | Costoso con miles de nodos. [^3] |
-| **Canvas 2D** | Cientos de formas simples | Simple y rápido en CPU | Redibujado costoso y menos adecuado para efectos avanzados. [^3] |
-| **WebGPU / wgpu** | Miles de elementos, efectos, sombras y video | Alta performance y control total | Complejidad alta; hit-testing debe implementarse. [^3] |
+| **SVG / DOM** | Pocos elementos y UI accesible | Escalable, accesible, fácil hit-testing | Costoso con miles de nodos. |
+| **Canvas 2D** | Cientos de formas simples | Simple y rápido en CPU | Redibujado costoso y menos adecuado para efectos avanzados. |
+| **WebGPU / wgpu** | Miles de elementos, efectos, sombras y video | Alta performance y control total | Complejidad alta; hit-testing debe implementarse. |
 
-Para replicar Canva en Rust, lo ideal es un render híbrido:
+En Rust, lo ideal es un render híbrido:
 
 - **Capa de documento:** `wgpu` + `vello` o `skia-safe`.
 - **Capa de selección y guías:** overlay independiente.
 - **Capa de UI:** `egui`.
 - **Capa de previsualización:** framebuffer o textura temporal para strokes, arrastres y transformaciones en vivo.
 
-Canva usa una separación similar entre la superficie visual, los eventos y la lógica de herramienta; la previsualización se muestra antes de confirmar el cambio en el documento.[^1]
+Esta separación entre la superficie visual, los eventos y la lógica de herramienta permite mostrar la previsualización antes de confirmar el cambio en el documento.
 
 ### Pipeline de frame
 
@@ -339,16 +339,16 @@ document -> scene graph -> render target -> encoder -> archivo
 
 | Salida | Proceso |
 | :-- | :-- |
-| PNG | Render RGBA a 1x, 2x o 3x; codificar con `image`. [^11][^12] |
-| JPG | Render RGB, aplicar calidad, descartar alfa. [^11][^12] |
-| SVG | Serializar formas, textos e imágenes a SVG; textos pueden rasterizarse si hay fuentes complejas. [^11][^12] |
-| PDF | Render vectorial o raster embebido; usar `printpdf` o `lopdf`. [^11][^13] |
-| MP4 | Render de frames y codificación con `ffmpeg-sidecar` o bindings de FFmpeg. [^11][^13] |
-| GIF | Generar frames y cuantizar paleta. [^11] |
+| PNG | Render RGBA a 1x, 2x o 3x; codificar con `image`. |
+| JPG | Render RGB, aplicar calidad, descartar alfa. |
+| SVG | Serializar formas, textos e imágenes a SVG; textos pueden rasterizarse si hay fuentes complejas. |
+| PDF | Render vectorial o raster embebido; usar `printpdf` o `lopdf`. |
+| MP4 | Render de frames y codificación con `ffmpeg-sidecar` o bindings de FFmpeg. |
+| GIF | Generar frames y cuantizar paleta. |
 
 ## Eliminación de fondo en Rust
 
-Canva usa IA para identificar el sujeto principal y separar el fondo automáticamente. Técnicamente, el flujo estándar es segmentación semántica: normalizar la imagen, ejecutar un modelo y convertir la máscara resultante en un canal alfa.[^9][^14]
+La eliminación de fondo usa IA para identificar el sujeto principal y separar el fondo automáticamente. Técnicamente, el flujo estándar es segmentación semántica: normalizar la imagen, ejecutar un modelo y convertir la máscara resultante en un canal alfa.[^9]
 
 ### Pipeline
 
@@ -405,7 +405,7 @@ Para exportar con fondo transparente, se conserva el canal alfa; para exportar J
 | Foto estándar, GPU | 0.3–2 segundos |
 | Imagen compleja o alta resolución | 5–15 segundos |
 
-Canva reporta tiempos aproximados de 2 a 5 segundos para tareas estándar, aunque el resultado depende de resolución, sujeto y complejidad del fondo.[^15]
+Los servicios en línea reportan tiempos aproximados de 2 a 5 segundos para tareas estándar, aunque el resultado depende de resolución, sujeto y complejidad del fondo.
 
 ## Reescritura de texto
 
@@ -440,9 +440,9 @@ Texto original
 | Caption de 1–2 frases | 1–4 s | 1–8 s |
 | Párrafo corto | 2–8 s | 3–20 s |
 
-## UI/UX de Canva: composición y estructura
+## UI/UX: composición y estructura
 
-Los análisis de UX coinciden en que Canva se basa en **drag-and-drop, WYSIWYG, plantillas y una interfaz de baja carga cognitiva**. Su patrón principal es: panel lateral para recursos, lienzo central para manipulación directa y barra contextual para propiedades del elemento seleccionado.[^16][^17]
+Los análisis de UX coinciden en que un editor de diseño accesible se basa en **drag-and-drop, WYSIWYG, plantillas y una interfaz de baja carga cognitiva**. Su patrón principal es: panel lateral para recursos, lienzo central para manipulación directa y barra contextual para propiedades del elemento seleccionado.[^17]
 
 ### Estructura de pantalla
 
@@ -463,18 +463,18 @@ Los análisis de UX coinciden en que Canva se basa en **drag-and-drop, WYSIWYG, 
 
 ### Principios de UX observados
 
-| Principio | Cómo se materializa en Canva | Cómo replicarlo |
+| Principio | Cómo se materializa | Cómo implementarlo |
 | :-- | :-- | :-- |
-| **Cero página en blanco** | Plantillas sugeridas desde el inicio | Abrir siempre con plantillas por intención, tamaño y categoría. [^16][^18] |
-| **Manipulación directa** | Arrastrar, escalar y rotar sobre el lienzo | Selección con handles, snapping y preview en vivo. [^1][^17] |
-| **Contextualidad** | La barra cambia según texto, imagen o forma | Un solo `ContextToolbar` alimentado por el tipo de selección. [^19][^20] |
-| **Progresión simple** | Opciones básicas primero; funciones avanzadas ocultas | Menús progresivos y paneles colapsables. [^17][^19] |
-| **Feedback inmediato** | Cambios visibles en tiempo real | Render incremental y preview antes de commit. [^1][^18] |
-| **Consistencia visual** | Paleta sobria, gradientes de marca y jerarquía clara | Design tokens: color, spacing, radius, tipografía y elevación. [^21][^22] |
+| **Cero página en blanco** | Plantillas sugeridas desde el inicio | Abrir siempre con plantillas por intención, tamaño y categoría. [^18] |
+| **Manipulación directa** | Arrastrar, escalar y rotar sobre el lienzo | Selección con handles, snapping y preview en vivo. [^17] |
+| **Contextualidad** | La barra cambia según texto, imagen o forma | Un solo `ContextToolbar` alimentado por el tipo de selección. |
+| **Progresión simple** | Opciones básicas primero; funciones avanzadas ocultas | Menús progresivos y paneles colapsables. [^17] |
+| **Feedback inmediato** | Cambios visibles en tiempo real | Render incremental y preview antes de commit. [^18] |
+| **Consistencia visual** | Paleta sobria y jerarquía clara | Design tokens: color, spacing, radius, tipografía y elevación. |
 
 ### Composición visual
 
-Canva utiliza una base predominantemente blanca y gris, con tipografía sans-serif oscura y acentos de color limitados; su gradiente característico aparece como identidad de marca más que como color funcional en toda la interfaz.[^21]
+Se recomienda una base predominantemente blanca y gris, con tipografía sans-serif oscura y acentos de color limitados; los colores de marca se reservan para la identidad más que como color funcional en toda la interfaz.
 
 Recomendación de tokens:
 
@@ -500,9 +500,9 @@ Recomendación de tokens:
 
 | Interacción | Comportamiento esperado |
 | :-- | :-- |
-| Clic | Selecciona el elemento superior bajo el cursor. [^23][^2] |
-| Doble clic en texto | Entra en modo edición de texto. [^24] |
-| Arrastre | Mueve el elemento con preview y snapping. [^1][^17] |
+| Clic | Selecciona el elemento superior bajo el cursor. |
+| Doble clic en texto | Entra en modo edición de texto. |
+| Arrastre | Mueve el elemento con preview y snapping. [^17] |
 | Handles de esquina | Escala; con `Shift`, mantiene proporción. |
 | Handles laterales | Escala un eje. |
 | Handle de rotación | Rota alrededor del centro. |
@@ -510,11 +510,11 @@ Recomendación de tokens:
 | `Ctrl/Cmd + Shift + Z` | Rehace. |
 | `Ctrl/Cmd + D` | Duplica selección. |
 | `Delete` | Elimina elemento, con posibilidad de deshacer. |
-| Arrastre de imagen a frame | La imagen se recorta automáticamente a la forma. [^4][^5] |
+| Arrastre de imagen a frame | La imagen se recorta automáticamente a la forma. |
 
 ## Hallazgos de estudios de usabilidad
 
-Los estudios disponibles muestran una paradoja: Canva se percibe como fácil, rápida y satisfactoria, pero tiene problemas de **memorabilidad de íconos**, recuperación de errores y descubrimiento de funciones.[^25][^26][^27]
+Los estudios disponibles sobre editores de diseño en línea muestran una paradoja: se perciben como fáciles, rápidos y satisfactorios, pero tienen problemas de **memorabilidad de íconos**, recuperación de errores y descubrimiento de funciones.[^25]
 
 
 | Hallazgo | Evidencia | Implicación de diseño |
@@ -526,8 +526,8 @@ Los estudios disponibles muestran una paradoja: Canva se percibe como fácil, r�
 | Errores difíciles de corregir | 62.5% encontró errores; solo 50% los corrigió fácilmente. [^25] | Undo global, mensajes accionables y restauración de estado. |
 | Alta satisfacción | 92.5% se declaró satisfecho. [^25] | El valor percibido depende más de resultado rápido que de control avanzado. |
 | Plantillas percibidas como útiles | La investigación sobre plantillas muestra que mejoran usabilidad y reducen dificultad. [^28] | Tratar plantillas como producto, con metadatos, pruebas y analítica. |
-| Paywall interrumpe el flujo | Un audit señala que elementos Pro pueden bloquear el editor con un modal. [^26] | Mostrar preview, permitir reemplazo por alternativa gratuita y no destruir contexto. |
-| Navegación de plantillas puede abrumar | La galería plana dificulta encontrar categorías. [^26] | Búsqueda por intención, filtros y plantillas contextuales. |
+| Paywall interrumpe el flujo | Los elementos de pago pueden bloquear el editor con un modal. | Mostrar preview, permitir reemplazo por alternativa gratuita y no destruir contexto. |
+| Navegación de plantillas puede abrumar | La galería plana dificulta encontrar categorías. | Búsqueda por intención, filtros y plantillas contextuales. |
 
 ## Diagrama de flujo de edición
 
@@ -558,7 +558,7 @@ Exportar PNG / JPG / PDF / SVG / MP4
 ```
 
 
-## Requisitos mínimos para un clon viable
+## Requisitos mínimos para un editor viable
 
 ### MVP funcional
 
@@ -588,23 +588,13 @@ Exportar PNG / JPG / PDF / SVG / MP4
 
 ## Conclusión técnica
 
-Para replicar el funcionamiento esencial de Canva, no conviene copiar su superficie completa, sino implementar primero su **bucle de valor**: plantilla → selección → edición directa → preview → commit → exportación. En Rust, la base más sólida es `egui` para la interfaz, `wgpu`/`vello` para el lienzo, `cosmic-text` para tipografía, `image` para raster, `usvg`/`resvg` para SVG y `ort` con U2-Net/ISNet para eliminación de fondo.[^8][^6][^9][^1]
+Para un editor de diseño, no conviene empezar por una superficie completa, sino implementar primero su **bucle de valor**: plantilla → selección → edición directa → preview → commit → exportación. En Rust, la base más sólida es `egui` para la interfaz, `wgpu`/`vello` para el lienzo, `cosmic-text` para tipografía, `image` para raster, `usvg`/`resvg` para SVG y `ort` con U2-Net/ISNet para eliminación de fondo.[^8][^6][^9]
 
-La diferencia entre un editor básico y uno percibido como “fácil como Canva” estará menos en la cantidad de funciones y más en: **plantillas relevantes, manipulación directa fluida, toolbar contextual, undo confiable, feedback inmediato y exportación sin fricción**.[^17][^16][^25]
+La diferencia entre un editor básico y uno percibido como “fácil” estará menos en la cantidad de funciones y más en: **plantillas relevantes, manipulación directa fluida, toolbar contextual, undo confiable, feedback inmediato y exportación sin fricción**.[^17][^25]
 
-<span style="display:none">[^29][^30][^31][^32][^33][^34][^35][^36][^37][^38][^39]</span>
+<span style="display:none">[^32][^33][^34][^35][^37]</span>
 
 <div align="center">⁂</div>
-
-[^1]: https://www.canva.dev/blog/engineering/behind-the-draw/
-
-[^2]: https://www.greatfrontend.com/interviews/company/canva/questions-guides
-
-[^3]: https://www.techinterview.org/companies/canva/
-
-[^4]: https://www.canva.com/en_gb/help/using-frames-variantb/
-
-[^5]: https://www.canva.com/help/using-frames/
 
 [^6]: https://crates.io/crates/egui/0.33.3
 
@@ -616,47 +606,13 @@ La diferencia entre un editor básico y uno percibido como “fácil como Canva�
 
 [^10]: https://lib.rs/crates/rmbg
 
-[^11]: https://www.canva.dev/docs/apps/exporting-designs/
-
-[^12]: https://www.techspot.com/downloads/7510-canva.html
-
-[^13]: https://www.canva.dev/docs/apps/rest-apis/reference/exports/
-
-[^14]: https://www.canva.com/en_gb/help/background-remover-variantb/
-
-[^15]: https://www.staymodern.ai/solutions/canva-background-remover/detailed
-
-[^16]: https://www.datanext.ai/case-study/canva-online-design-tool/
-
 [^17]: https://www.mindinventory.com/blog/saas-ui-ux-design-case-studies/
 
 [^18]: https://api-elearning.pnb.ac.id/upload/answer/ANSW-1762877188-c74e13165d-2415754079.pdf
 
-[^19]: https://screensdesign.com/showcase/canva-ai-photo-video-editor
-
-[^20]: https://education.nsw.gov.au/teaching-and-learning/technology-for-learning/resources/professional-learning-resources/canva-for-education/canva-foundations/transcript-canva-editing-tools
-
-[^21]: https://www.anthonythompson.design/canva
-
-[^22]: https://elihochberg.net/Canva-UI-Editorial-System
-
-[^23]: https://www.canva.com/help/using-layouts/
-
-[^24]: https://www.canva.com/help/add-and-edit-text/
-
 [^25]: https://www.unisbank.ac.id/ojs/index.php/fti1/article/view/9702
 
-[^26]: https://releaselens.org/demos/canva/
-
-[^27]: https://www.kimola.com/reports/consumer-insights-on-canvas-usability-and-features
-
 [^28]: https://design.sallywoellner.com/ux-of-content/
-
-[^29]: https://www.canva.dev/blog/engineering/
-
-[^30]: https://www.canva.dev/blog/engineering/feed.xml
-
-[^31]: https://geekyants.com/en-us/blog/building-a-production-ready-canva-like-editor-with-konva-js-react-19-and-next-js-15
 
 [^32]: https://docs.rs/wgpu_canvas/latest/wgpu_canvas/
 
@@ -666,11 +622,5 @@ La diferencia entre un editor básico y uno percibido como “fácil como Canva�
 
 [^35]: https://ojs.uniska-bjm.ac.id/index.php/PIUOK/article/viewFile/15601/6574
 
-[^36]: https://jessicadinneen.com/CANVA-USABILITY-STUDY
-
 [^37]: http://indojurnal.com/index.php/jejakdigital/article/download/1725/1494/4772
-
-[^38]: https://vibecodeit.tech/canva
-
-[^39]: https://platformchecker.com/blog/canva-tech-stack-2026
 
