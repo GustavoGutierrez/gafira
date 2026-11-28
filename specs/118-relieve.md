@@ -1,6 +1,6 @@
 # 118 — Relieve: altura, luz y borde para cualquier elemento
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/118-relieve`; núcleo del relieve en `gafira-raster` primero.
 > Segunda spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
