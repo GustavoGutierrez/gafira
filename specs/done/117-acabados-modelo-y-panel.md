@@ -1,6 +1,6 @@
 # 117 — Acabados: un modelo y un panel para formas, textos e imágenes
 
-> **Estado:** in-progress — 2026-11-28 — en curso en `feat/117-acabados-modelo-y-panel`; modelo, validación y comando primero.
+> **Estado:** done — 2026-11-28 — modelo, validación, comando, pipeline compartido, `ApplyFinish` en grafo/CPU/PDF/SVG y panel «Acabados» con pruebas (`git grep s117_`); aceptada por el titular en la app; la paridad lienzo/exportación y la caché del lienzo pasan a la 118, primer acabado que dibuja.
 > Primera spec de la serie 117–122. Las specs 118 a 121 añaden los algoritmos de
 > cada acabado; esta fija el modelo, el pipeline y el panel compartido.
 
@@ -637,6 +637,35 @@ Ajustes al código actual, sin cambiar el comportamiento pedido:
 - **PDF/SVG:** hoy un efecto aplana la página entera; `ApplyFinish` se resuelve antes de llegar al exportador (`behind` y `flattened` como imágenes, el resto en vector).
 - **Duplicar y pegar:** `NodeSpec` lleva el `finish`, para que duplicar, copiar y pegar lo conserven.
 - **Asset ausente:** `MissingAsset` se comprueba en la pasada de fuentes de imagen, la única que ve la tabla de assets.
+- **Ángulo de la sombra:** se valida en −360–360, no −180–180, para admitir los valores iniciales de la 121 (hundido a 225°).
+- **Antialias de la SDF:** en la banda, un píxel parcialmente cubierto toma `(a − 0.5) / max(|∇a|, 1)`; el gradiente de un borde antialiasado de un píxel es como mucho 1.
+- **Origen de la capa:** `FinishInput` lleva `origin` (posición en la página del píxel superior izquierdo), para que el ruido caiga en el mismo punto del documento en cada tesela.
+- **Mientras ningún acabado dibuja:** `finish::is_drawn` es falso para todo stack en la 117; el grafo no emite `ApplyFinish` y PDF/SVG conservan sus vectores. Cada spec 118–121 lo activa para su acabado. Un `ApplyFinish` que llega a PDF/SVG usa por ahora el raster de página existente; la 121 conserva el vector cuando solo hay sombra.
+- **Secciones activables (titular):** las cuatro secciones se encienden, se quitan y se guardan, y avisan «Se verá en el lienzo en una próxima versión» hasta su spec.
+- **Iconos, no glifos:** cerrar el aviso usa `Icon::Close`; el nombre de la sección se resalta cuando está abierta.
+
+## Evidencia
+
+Pruebas (todas fallaron primero o no compilaban sin el código nuevo, salvo la del desenfoque, que reutiliza `blur_plane`):
+
+| Requisito | Prueba | Estado |
+| --- | --- | --- |
+| S117-01 | `gafira-doc/tests/finish.rs`: `s117_01_finish_round_trip`, `s117_01_old_document_without_finish_loads` | hecho |
+| S117-02 | `gafira-raster` `finish::tests`: `s117_02_plan_of_an_empty_stack_and_its_bleed`, `s117_02_blur_keeps_a_constant_field`, `s117_02_the_light_comes_from_the_upper_left`; `gafira-render-cpu` `finish::tests::s117_02_the_plan_layers_compose_in_order` | hecho; la paridad lienzo/exportación pasa a la 118 (S118-11) |
+| S117-03 | `s117_02_sdf_of_a_rectangle` | hecho |
+| S117-04 | `finish_panel::tests::s117_04_which_elements_take_finishes`; el Inspector dibuja el panel con uno y con varios (`s117_05_the_panel_sets_several_elements_in_one_step`) | hecho |
+| S117-05 | `gafira-edit/tests/finish.rs` (`s117_05_three_nodes_one_undo`, `s117_05_the_command_refuses_invalid_finishes`), `finish_panel::tests::s117_05_mixed_state_and_one_change_for_all`, `editor::tests::s117_05_*` | hecho |
+| S117-06 | `Legacy` en el panel: luz, efectos de letras («Abrir») y sombra antigua («Convertir» desactivado hasta la 121), sin tocar sus datos | hecho; revisado por el titular |
+| S117-07 | `paint::tests::s117_07_copy_effects_carries_finish`, `finish_panel::tests::s117_07_paste_keeps_what_fits_and_names_the_rest` | hecho, con aviso de lo omitido |
+| S117-08 | `gafira-io-pdf` `s117_08_pdf_keeps_text_with_shadow_only` | vectores y texto con sombra sola; la imagen con alfa del acabado de superficie llega con la 118 y la sombra nativa de PPTX con la 121 |
+| S117-09 | `s117_09_invalid_finish_is_rejected` | hecho |
+| S117-10 | `s117_10_cache_invalidates_on_edit`; el acabado entra en la clave de contenido del grafo | hecho; el «una vez por cambio» del lienzo pasa a la 118 |
+| S117-11 | `s117_11_same_seed_same_bytes` | hecho |
+| S117-12 | claves `finish.*` en `es.toml` y `en.toml`; `s17_03_every_key_the_shell_shows_exists_in_both_languages`, `s15_05` | hecho |
+
+Comandos de cierre (2026-11-28): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast`, los pasos `policy` de `ci.yml` (V5, V12, ARQ-107, V13, V14) y `python3 tools/sync_agents.py --check`, sin fallos.
+
+Prueba del titular: compilación de la rama en modo release; panel en forma, texto, imagen y línea, «Varios», deshacer, aviso en grupos y formas con luz; aceptada.
 
 ## Riesgos y decisiones abiertas
 
