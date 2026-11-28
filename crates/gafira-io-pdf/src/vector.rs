@@ -127,8 +127,11 @@ fn nest(ops: &[RenderOp]) -> Option<Vec<Node>> {
                     clip: Some((Arc::clone(path), *transform)),
                 });
             }
+            // A finish that draws has no vector form yet (spec 117; spec
+            // 121 keeps the vectors of an element with a shadow alone).
             RenderOp::ApplyMask { .. }
             | RenderOp::ApplyEffect { .. }
+            | RenderOp::ApplyFinish { .. }
             | RenderOp::ApplyTransition { .. } => return None,
         }
     }

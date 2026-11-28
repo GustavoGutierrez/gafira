@@ -286,8 +286,11 @@ fn page_svg(ops: &[RenderOp], (w, h): (u32, u32), outlines: bool) -> Option<Stri
                 let inner = std::mem::take(&mut body);
                 let _ = write!(body, "<g clip-path=\"url(#{id})\">{inner}</g>");
             }
+            // A finish that draws has no vector form yet (spec 117; spec
+            // 121 keeps the vectors of an element with a shadow alone).
             RenderOp::ApplyMask { .. }
             | RenderOp::ApplyEffect { .. }
+            | RenderOp::ApplyFinish { .. }
             | RenderOp::ApplyTransition { .. } => return None,
         }
     }

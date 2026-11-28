@@ -258,6 +258,8 @@ fn arq_06_render_op_is_closed() {
             RenderOp::ClipPath { .. } => "clip_path",
             RenderOp::ApplyMask { .. } => "apply_mask",
             RenderOp::ApplyEffect { .. } => "apply_effect",
+            // Spec 117: added on purpose, with every backend handling it.
+            RenderOp::ApplyFinish { .. } => "apply_finish",
             RenderOp::ApplyTransition { .. } => "apply_transition",
         }
     }

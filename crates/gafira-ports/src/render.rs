@@ -113,6 +113,12 @@ pub enum RenderOp {
         params: ParamValues,
         progress: f32,
     },
+    /// The finishes of the element whose layer is open (spec 117): what
+    /// `plan_finish` gives goes behind it, over it or instead of it, and the
+    /// tile grows by its bleed.
+    ApplyFinish {
+        spec: Arc<gafira_raster::finish::FinishSpec>,
+    },
 }
 
 /// Glyphs of one font on one line (spec 073), in the text's own box: the

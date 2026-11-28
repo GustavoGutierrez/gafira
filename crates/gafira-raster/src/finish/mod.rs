@@ -88,6 +88,9 @@ pub struct FinishSpec {
 pub struct FinishInput<'a> {
     pub rgba: ImageView<'a>,
     pub mask: &'a [f32],
+    /// Where the top-left pixel of the layer is on the page, in device px,
+    /// so noise lands on the same document point in every tile.
+    pub origin: (i32, i32),
 }
 
 /// What to draw for a finished element (spec 117, «Contrato de render»).
@@ -134,6 +137,15 @@ pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
     stack.shadow.as_ref().map_or_else(Bleed::default, |shadow| {
         Bleed::even((shadow.distance + shadow.spread + shadow.blur) * f64::from(scale))
     })
+}
+
+/// Whether `stack` draws anything yet. A finish turns this on when its
+/// algorithm lands (specs 118 to 121); until then the graph emits no
+/// finish step and exports keep their vectors.
+#[must_use]
+pub fn is_drawn(stack: &FinishStack) -> bool {
+    let _ = stack;
+    false
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same

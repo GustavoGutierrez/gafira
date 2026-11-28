@@ -1101,6 +1101,16 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         });
                     }
                 }
+                // The finishes of an element apply to its layer before it
+                // closes (spec 117).
+                if !matches!(record.kind, RecordKind::Group)
+                    && sub.ops.len() > mark + 1
+                    && matches!(sub.ops.last(), Some(RenderOp::PopLayer { .. }))
+                    && let Some(op) = self.finish_op(id, &record.base)
+                {
+                    let at = sub.ops.len() - 1;
+                    sub.ops.insert(at, op);
+                }
             }
 
             // Leave the open nodes whose children are done, from the top.
@@ -1145,6 +1155,21 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             });
         }
         Ok(sub)
+    }
+
+    /// The finish step of an element, when its finishes draw anything
+    /// (spec 117).
+    fn finish_op(&self, id: NodeId, base: &ElementBase) -> Option<RenderOp> {
+        if !gafira_raster::finish::is_drawn(&base.finish) {
+            return None;
+        }
+        Some(RenderOp::ApplyFinish {
+            spec: Arc::new(gafira_raster::finish::FinishSpec {
+                stack: base.finish.clone(),
+                scale: self.scale as f32,
+                seed: id.get(),
+            }),
+        })
     }
 
     /// The content key of a node (02 §6.1).
@@ -1216,6 +1241,13 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             KeyParam::Opacity(base.opacity),
             KeyParam::Blend(base.blend),
         ]);
+        // The finishes change the pixels (spec 117).
+        if !base.finish.is_empty() {
+            params.push(KeyParam::Text(format!(
+                "finish {:016x}",
+                gafira_raster::finish::stack_hash(&base.finish)
+            )));
+        }
         content_key(node_type, self.params.lod, inputs, &params)
     }
 }
@@ -2576,6 +2608,7 @@ mod tests {
             RenderOp::ClipPath { .. } => "clip",
             RenderOp::ApplyMask { .. } => "mask",
             RenderOp::ApplyEffect { .. } => "effect",
+            RenderOp::ApplyFinish { .. } => "finish",
             RenderOp::ApplyTransition { .. } => "transition",
         }
     }

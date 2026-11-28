@@ -109,6 +109,7 @@ enum OpShape {
     FillGradient,
     ApplyMask,
     ApplyEffect,
+    ApplyFinish,
     ApplyTransition,
 }
 
@@ -138,6 +139,7 @@ fn op_shape(op: &RenderOp) -> OpShape {
         RenderOp::FillGradient { .. } => OpShape::FillGradient,
         RenderOp::ApplyMask { .. } => OpShape::ApplyMask,
         RenderOp::ApplyEffect { .. } => OpShape::ApplyEffect,
+        RenderOp::ApplyFinish { .. } => OpShape::ApplyFinish,
         RenderOp::ApplyTransition { .. } => OpShape::ApplyTransition,
     }
 }
