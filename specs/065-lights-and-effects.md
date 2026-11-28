@@ -4,17 +4,17 @@
 
 ## Objetivo
 
-Que Elementos tenga una categoría «Luces y efectos» con luces personalizables que una persona no diseñadora entienda: «Brillo», una estrella de luz; «Destello de lente», el brillo más el reflejo de una cámara a lo largo de la página (D-103); «Destello de cine», «Rayos de sol» y «Luces bokeh» (D-104). Como en el programa de referencia, cualquier forma se puede convertir en una fuente de luz, y el destello se calcula sobre el encuadre (la página) como lo haría una lente real.
+Que Elementos tenga una categoría «Luces y efectos» con luces personalizables que una persona no diseñadora entienda: «Brillo», una estrella de luz; «Destello de lente», el brillo más el reflejo de una cámara a lo largo de la página (D-103); «Destello de cine», «Rayos de sol» y «Luces bokeh» (D-104). Cualquier forma se puede convertir en una fuente de luz, y el destello se calcula sobre el encuadre (la página) como lo haría una lente real.
 
-## Origen y licencia
+## Origen
 
-El comportamiento y las opciones se tomaron del manual público de un programa existente (capítulos «Sparkle» y «Lens Flare»). Su licencia prohíbe la ingeniería inversa, así que no se analizó su binario: la implementación es propia, con técnicas gráficas estándar (degradados gaussianos, rayos que se afinan, fantasmas a lo largo del eje luz-centro).
+Implementación propia de Gafira, con técnicas gráficas estándar (degradados gaussianos, rayos que se afinan, fantasmas a lo largo del eje luz-centro).
 
 ## Alcance / no alcance
 
 Alcance: el campo `ShapeNode.effect` (cambio aditivo del esquema 1) con su validación; la propiedad editable con deshacer; los píxeles de las luces en `gafira-raster`, compartidos por la exportación y el lienzo; la categoría del panel; los ajustes del Inspector.
 
-No alcance: «Pasar por detrás» (descartado por el titular, D-103); animar las luces; otros efectos del mismo programa (lentes, filtros).
+No alcance: «Pasar por detrás» (descartado por el titular, D-103); animar las luces; otros efectos (lentes, filtros).
 
 ## Requisitos
 
