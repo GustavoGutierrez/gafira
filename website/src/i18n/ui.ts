@@ -410,7 +410,7 @@ const es: Copy = {
     lead: 'Descarga paquetes de clip art con fondo transparente, instálalos en Gafira y úsalos en tus diseños.',
     free: 'Gratis',
     soon: 'Muy pronto',
-    count: '30 ilustraciones',
+    count: '{n} ilustraciones',
     download: 'Descargar gratis',
     started: 'Descarga iniciada',
     upcoming: 'Disponible muy pronto',
@@ -454,6 +454,11 @@ const es: Copy = {
         name: 'Comidas del mundo',
         text: 'Platos de todo el mundo: comida asiática, pizzas, pollo asado, desayunos, mariscos, postres y platos vegetarianos en un estilo cálido y detallado.',
         alt: 'Dumplings al vapor, sushi, un pollo asado, pancakes con frutos rojos y donas',
+      },
+      {
+        name: 'Stickers y recursos variados',
+        text: 'Stickers para docentes, kawaii, café, deportes, útiles, historias, hojas botánicas, etiquetas, papeles artesanales y plantillas.',
+        alt: 'Un gatito kawaii con un corazón, un café latte, un balón de fútbol, un sticker que dice «Te quiero» y una hoja de monstera',
       },
     ],
     install: {
@@ -868,7 +873,7 @@ const en: Copy = {
     lead: 'Download clip art packs with transparent backgrounds, install them in Gafira and use them in your designs.',
     free: 'Free',
     soon: 'Coming soon',
-    count: '30 illustrations',
+    count: '{n} illustrations',
     download: 'Download free',
     started: 'Download started',
     upcoming: 'Available very soon',
@@ -912,6 +917,11 @@ const en: Copy = {
         name: 'World food',
         text: 'Dishes from around the world: Asian food, pizzas, roast chicken, breakfasts, seafood, desserts and vegetarian dishes in a warm, detailed style.',
         alt: 'Steamed dumplings, sushi, a roast chicken, pancakes with berries and donuts',
+      },
+      {
+        name: 'Assorted stickers & resources',
+        text: 'Teacher stickers, kawaii, coffee, sports, school supplies, story stickers, botanical leaves, labels, handmade papers and templates.',
+        alt: 'A kawaii kitten holding a heart, a latte, a soccer ball, a «Te quiero» sticker and a monstera leaf',
       },
     ],
     install: {
