@@ -1124,3 +1124,10 @@ Fecha: 28 de noviembre de 2026.
 - **Decisión** (titular, spec 116): las cajas de texto tienen corrector ortográfico mientras se escribe, en español o en inglés según el idioma activo de la interfaz. El motor es `spellbook` (Rust puro, compatible con Hunspell, MPL-2.0), con una excepción por crate en `deny.toml`; los diccionarios van dentro del binario: español `es_ES` 2.8 de LibreOffice (RLA-ES), elegido bajo GPL-3.0-or-later de su triple licencia, e inglés `en_US` de SCOWL (MIT y BSD), ambos desde `wooorm/dictionaries`.
 - **Por qué**: no hay un lector de Hunspell en Rust puro con licencia permisiva; MPL-2.0 es copyleft débil por archivo, compatible con la GPL del producto (D-129), y no exige binarios externos ni red (local-first). Los dos diccionarios suman unos 1,4 MB.
 - **Consecuencia**: precisa la regla «solo licencias permisivas» (ARQ-70..79) con esta excepción. El idioma por texto y el diccionario personal quedan para otra spec.
+
+## D-132 Nombres de los acabados
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, specs 117–122): la interfaz usa «Acabados», «Relieve», «Textura», «Acabado artístico», «Sombra», «Mis estilos» y «Favoritos» (en inglés, «Finishes», «Relief», «Texture», «Artistic finish», «Shadow», «My styles», «Favorites»). No se usa jerga técnica de efectos en la interfaz; los identificadores de código van en inglés.
+- **Consecuencia**: cierra la decisión abierta D-132 de la spec 117.

@@ -1,6 +1,6 @@
 # 117 — Acabados: un modelo y un panel para formas, textos e imágenes
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/117-acabados-modelo-y-panel`; modelo, validación y comando primero.
 > Primera spec de la serie 117–122. Las specs 118 a 121 añaden los algoritmos de
 > cada acabado; esta fija el modelo, el pipeline y el panel compartido.
 
@@ -623,6 +623,20 @@ Casos que deben fallar primero:
 - Comparación lienzo/exportación del mismo nodo.
 - Prueba manual del titular con un documento que ya tenga luces, efectos de
   letras y sombra de imagen, comprobando que no se pierde nada.
+
+## Decisiones de implementación
+
+Ajustes al código actual, sin cambiar el comportamiento pedido:
+
+- **Comando:** `Command` es un trait de `gafira-edit`, no un enum. El acabado se escribe con `Property::Finish(FinishStack)` en `SetProperty`; si los nodos de una selección reciben stacks distintos, un `SetProperty` por nodo dentro de una `Transaction`. Fusión de gestos, deshacer y la prueba de propiedades de V14 son las de `SetProperty`.
+- **Calidad:** `gafira_raster::Quality` ya existe (calidad de foto); la calidad del acabado es `FinishQuality::{Preview, Export}`.
+- **Nombres:** `gafira_doc::ShadowKind` (085) y `gafira_doc::Margins` ya existen; los tipos nuevos son `FinishShadowKind` y `Bleed`.
+- **Desenfoque:** se reutiliza `effects::blur::blur_plane` tal cual (gaussiana separable, σ = radio/2, transparente fuera); el campo `blur` es su radio en px de dispositivo. No se añade otro desenfoque.
+- **Grafo:** `RenderOp` vive en `gafira-ports`; `ApplyFinish` se añade allí y lo atienden el planificador, el backend CPU y los exportadores.
+- **Lienzo:** el lienzo no rasteriza cada nodo; un nodo con acabado se dibuja con el mismo grafo y el mismo backend CPU que la exportación, en una textura cacheada por la clave del acabado.
+- **PDF/SVG:** hoy un efecto aplana la página entera; `ApplyFinish` se resuelve antes de llegar al exportador (`behind` y `flattened` como imágenes, el resto en vector).
+- **Duplicar y pegar:** `NodeSpec` lleva el `finish`, para que duplicar, copiar y pegar lo conserven.
+- **Asset ausente:** `MissingAsset` se comprueba en la pasada de fuentes de imagen, la única que ve la tabla de assets.
 
 ## Riesgos y decisiones abiertas
 
