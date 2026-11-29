@@ -1155,3 +1155,11 @@ Fecha: 29 de noviembre de 2026.
 - **Decisión** (titular, spec 120): el contorno con pincel no se dibuja recorriendo el borde como una polilínea y estampando el pincel muestra a muestra (spec 120 §2, pasos 2 a 4). Se calcula de la distancia con signo al borde: una banda del grosor del trazo, con la dureza como caída y la textura del pincel, el temblor y el solape hechos con ruido sembrado en coordenadas del documento.
 - **Por qué**: el lienzo y las exportaciones dibujan por baldosas; una polilínea ordenada por vecindad cambia de una baldosa a otra y un estampado que cruza la unión se corta o sale distinto. La distancia al borde y el ruido del documento dan los mismos píxeles en cualquier baldosa y a cualquier escala.
 - **Consecuencia**: no hay golpes de pincel sueltos con dirección propia a lo largo del borde, sino una textura de trazo continua. Los criterios S120-02, S120-03 y S120-11 se comprueban sobre esta forma del trazo.
+
+## D-136 El contorno es un trazado de la silueta, calculado una vez por elemento
+
+Fecha: 29 de noviembre de 2026.
+
+- **Decisión** (titular, spec 123): «Contorno» es una sección de «Efectos» para formas, textos e imágenes. Sigue la silueta real, también la de una imagen recortada con fondo transparente. Se calcula una vez por elemento al construir el render: la silueta (trazados o alfa de la imagen) se rasteriza a una rejilla, se mide su distancia con signo y se sacan curvas de nivel a la distancia pedida; los adornos (rayas, ondas, zigzag, formas) se ponen sobre esas curvas por longitud de arco. El resultado son trazados vectoriales que se dibujan después del elemento.
+- **Por qué**: vectorial en PDF y SVG, igual en el lienzo y en la exportación, sin costuras entre baldosas (D-135) y sin interrumpir los demás efectos, que siguen en la capa del elemento.
+- **Consecuencia**: la sombra no incluye el contorno en esta versión.

@@ -24,6 +24,218 @@ pub struct FinishStack {
     pub artistic: Option<ArtisticFinish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ShadowFinish>,
+    /// «Contorno» (spec 123).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<OutlineFinish>,
+}
+
+/// «Contorno»: a line, or its ornaments, along the silhouette of the
+/// element (spec 123, D-136).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutlineFinish {
+    pub kind: OutlineKind,
+    pub color: Color,
+    /// The second colour of a gradient; none for a solid colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<Color>,
+    /// The direction of the gradient. −360–360.
+    pub gradient_angle_deg: f64,
+    /// The second colour of «Pegatina» and «Bandas».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second: Option<Color>,
+    /// The width of the line, document units. 0.5–100.
+    pub width: f64,
+    pub position: OutlinePosition,
+    /// From the edge, outwards (+) or inwards (−). −200–200.
+    pub distance: f64,
+    /// Between the lines of «Doble» and «Bandas». 0–100.
+    pub gap: f64,
+    /// The lines of «Bandas». 2–6.
+    pub count: u32,
+    /// The length of a dash, or the step of dots and shapes. 1–200.
+    pub dash: f64,
+    /// The height of a wave or a tooth. 0–100.
+    pub amplitude: f64,
+    /// The length of a wave or a tooth. 2–400.
+    pub wavelength: f64,
+    pub shape: OutlineShape,
+    /// The size of the shapes. 1–200.
+    pub size: f64,
+    /// 0–1.
+    pub opacity: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineKind {
+    #[default]
+    Solid,
+    Double,
+    Inner,
+    Offset,
+    Dashed,
+    Dotted,
+    Stitched,
+    Wavy,
+    Zigzag,
+    Shapes,
+    Sticker,
+    Bands,
+    Neon,
+}
+
+/// Where the line sits on the edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlinePosition {
+    #[default]
+    Outside,
+    Center,
+    Inside,
+}
+
+/// The shapes of «Con formas».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineShape {
+    #[default]
+    Star,
+    Square,
+    Triangle,
+    Circle,
+    Heart,
+}
+
+impl Default for OutlineFinish {
+    /// «Línea»: 4 units of ink outside the edge.
+    fn default() -> Self {
+        Self {
+            kind: OutlineKind::Solid,
+            color: Color::Srgb(Rgba::new(0.094, 0.141, 0.231, 1.0)),
+            gradient: None,
+            gradient_angle_deg: 0.0,
+            second: None,
+            width: 4.0,
+            position: OutlinePosition::Outside,
+            distance: 0.0,
+            gap: 4.0,
+            count: 3,
+            dash: 12.0,
+            amplitude: 4.0,
+            wavelength: 24.0,
+            shape: OutlineShape::Star,
+            size: 10.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+impl OutlineFinish {
+    /// The kinds, in the order of the panel (spec 123).
+    pub const KINDS: [OutlineKind; 13] = [
+        OutlineKind::Solid,
+        OutlineKind::Double,
+        OutlineKind::Inner,
+        OutlineKind::Offset,
+        OutlineKind::Dashed,
+        OutlineKind::Dotted,
+        OutlineKind::Stitched,
+        OutlineKind::Wavy,
+        OutlineKind::Zigzag,
+        OutlineKind::Shapes,
+        OutlineKind::Sticker,
+        OutlineKind::Bands,
+        OutlineKind::Neon,
+    ];
+
+    /// The initial values of `kind` (spec 123).
+    #[must_use]
+    pub fn for_kind(kind: OutlineKind) -> Self {
+        use OutlineKind as K;
+        let base = Self {
+            kind,
+            ..Self::default()
+        };
+        let white = Color::Srgb(Rgba::new(1.0, 1.0, 1.0, 1.0));
+        match kind {
+            K::Solid | K::Dashed | K::Wavy | K::Zigzag => base,
+            K::Double => Self {
+                width: 3.0,
+                gap: 4.0,
+                ..base
+            },
+            K::Inner => Self {
+                position: OutlinePosition::Inside,
+                distance: -8.0,
+                width: 3.0,
+                ..base
+            },
+            K::Offset => Self {
+                distance: 10.0,
+                width: 3.0,
+                ..base
+            },
+            K::Dotted => Self {
+                width: 5.0,
+                dash: 12.0,
+                ..base
+            },
+            K::Stitched => Self {
+                position: OutlinePosition::Inside,
+                distance: -6.0,
+                width: 2.0,
+                dash: 8.0,
+                ..base
+            },
+            K::Shapes => Self {
+                distance: 10.0,
+                dash: 24.0,
+                size: 12.0,
+                ..base
+            },
+            K::Sticker => Self {
+                color: white,
+                second: Some(Color::Srgb(Rgba::new(0.094, 0.141, 0.231, 1.0))),
+                width: 16.0,
+                ..base
+            },
+            K::Bands => Self {
+                width: 4.0,
+                gap: 0.0,
+                count: 3,
+                second: Some(white),
+                ..base
+            },
+            K::Neon => Self {
+                color: Color::Srgb(Rgba::new(0.25, 1.0, 0.85, 1.0)),
+                width: 3.0,
+                distance: 4.0,
+                ..base
+            },
+        }
+    }
+
+    fn problem(&self) -> Option<FinishProblem> {
+        let own = checked(
+            &[
+                (self.width, (0.5, 100.0)),
+                (self.distance, (-200.0, 200.0)),
+                (self.gap, (0.0, 100.0)),
+                (self.dash, (1.0, 200.0)),
+                (self.amplitude, (0.0, 100.0)),
+                (self.wavelength, (2.0, 400.0)),
+                (self.size, (1.0, 200.0)),
+                (self.opacity, UNIT),
+                (self.gradient_angle_deg, SIGNED_TURN),
+            ],
+            &[Some(self.color), self.gradient, self.second],
+        );
+        if own.is_some() {
+            return own;
+        }
+        (!(2..=6).contains(&self.count)).then_some(FinishProblem::OutOfRange)
+    }
 }
 
 /// What is wrong with a finish (spec 117).
@@ -730,6 +942,9 @@ pub struct ShadowFinish {
     pub blend: BlendMode,
     /// The shadow follows the silhouette of the artistic finish.
     pub follows_artistic: bool,
+    /// The second colour of «Distorsión» (owner request, spec 121).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second: Option<Color>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -762,10 +977,290 @@ pub enum FinishShadowKind {
     Perspective,
     Ambient,
     Layered,
+    /// Copies behind, each fainter (owner request).
+    Echo,
+    /// Two copies apart, of two colours (owner request).
+    Split,
 }
+
+/// A named style of «Sombra»: the key of its name and the shadow it is.
+pub type ShadowStyle = (&'static str, fn() -> ShadowFinish);
 
 impl ShadowFinish {
     pub const MAX_LAYERS: usize = 3;
+
+    /// The fourteen kinds, in the order of the panel: «Básicas»,
+    /// «Interiores», «Especiales» (spec 121).
+    pub const KINDS: [FinishShadowKind; 16] = [
+        FinishShadowKind::Soft,
+        FinishShadowKind::Directional,
+        FinishShadowKind::Glow,
+        FinishShadowKind::Outline,
+        FinishShadowKind::Echo,
+        FinishShadowKind::Gradient,
+        FinishShadowKind::Contact,
+        FinishShadowKind::Inset,
+        FinishShadowKind::InsetAndOuter,
+        FinishShadowKind::Halo,
+        FinishShadowKind::Cutout,
+        FinishShadowKind::Knockout,
+        FinishShadowKind::Perspective,
+        FinishShadowKind::Ambient,
+        FinishShadowKind::Layered,
+        FinishShadowKind::Split,
+    ];
+
+    /// The named styles of «Sombra» (owner request): a kind with its colour
+    /// and values, under the key of its name.
+    pub const STYLES: [ShadowStyle; 9] = [
+        ("finish.sh_style_radioactive", || {
+            Self::styled(
+                FinishShadowKind::Glow,
+                (0.22, 1.0, 0.08),
+                (0.0, 40.0, 10.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_retro", || {
+            Self::styled(
+                FinishShadowKind::Outline,
+                (0.63, 0.08, 0.24),
+                (12.0, 0.0, 0.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_midnight", || {
+            Self::styled(
+                FinishShadowKind::Glow,
+                (0.11, 0.08, 0.39),
+                (0.0, 36.0, 8.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_malibu", || {
+            Self::styled(
+                FinishShadowKind::Glow,
+                (0.91, 0.29, 0.54),
+                (0.0, 48.0, 12.0, 0.9),
+            )
+        }),
+        ("finish.sh_style_chroma", || Self {
+            second: Some(Color::Srgb(Rgba::new(0.62, 0.94, 1.0, 1.0))),
+            ..Self::styled(
+                FinishShadowKind::Split,
+                (0.48, 0.18, 0.97),
+                (12.0, 0.0, 0.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_digital", || {
+            Self::styled(
+                FinishShadowKind::Echo,
+                (0.36, 0.55, 1.0),
+                (36.0, 0.0, 0.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_aura", || {
+            Self::styled(
+                FinishShadowKind::Ambient,
+                (0.5, 0.86, 1.0),
+                (0.0, 70.0, 24.0, 0.9),
+            )
+        }),
+        ("finish.sh_style_vhs", || {
+            Self::styled(
+                FinishShadowKind::Glow,
+                (0.56, 0.18, 0.89),
+                (0.0, 28.0, 6.0, 1.0),
+            )
+        }),
+        ("finish.sh_style_laser", || {
+            Self::styled(
+                FinishShadowKind::Soft,
+                (1.0, 0.12, 0.12),
+                (8.0, 6.0, 0.0, 1.0),
+            )
+        }),
+    ];
+
+    /// `kind` in the colour `rgb` (sRGB 0–1) with `(distance, blur,
+    /// spread, opacity)`, the rest of its initial values.
+    fn styled(
+        kind: FinishShadowKind,
+        (r, g, b): (f32, f32, f32),
+        (distance, blur, spread, opacity): (f64, f64, f64, f64),
+    ) -> Self {
+        Self {
+            color: Color::Srgb(Rgba::new(r, g, b, 1.0)),
+            distance,
+            blur,
+            spread,
+            opacity,
+            ..Self::for_kind(kind)
+        }
+    }
+
+    /// The shadow of «Editar imagen» (spec 085) as this one (spec 121 §6):
+    /// its lengths, shares of the shorter side `side` of the image, as
+    /// document units; its blur is seen to three times its radius.
+    #[must_use]
+    pub fn from_image(shadow: &crate::ImageShadow, side: f64) -> Self {
+        use crate::ShadowKind as I;
+        use FinishShadowKind as K;
+        let side = side.max(0.0);
+        let length = |share: f64, most: f64| (share * side).clamp(0.0, most);
+        let distance = length(shadow.distance, 500.0);
+        let blur = length(3.0 * shadow.blur, 200.0);
+        let size = length(shadow.size, 200.0);
+        let (kind, rest) = match shadow.kind {
+            I::Drop => (K::Soft, Self::for_kind(K::Soft)),
+            I::Glow => (K::Glow, Self::for_kind(K::Glow)),
+            I::Outline => (K::Outline, Self::for_kind(K::Outline)),
+            I::Curved => (
+                K::Directional,
+                Self {
+                    curve: 0.6,
+                    elevation_deg: 35.0,
+                    ..Self::for_kind(K::Directional)
+                },
+            ),
+            I::Angled => (
+                K::Directional,
+                Self {
+                    curve: 0.0,
+                    ..Self::for_kind(K::Directional)
+                },
+            ),
+            I::Floating => (K::Ambient, Self::for_kind(K::Ambient)),
+            I::Ground => (K::Perspective, Self::for_kind(K::Perspective)),
+        };
+        let mut out = Self {
+            kind,
+            color: shadow.color,
+            opacity: shadow.opacity.clamp(0.0, 1.0),
+            blur,
+            angle_deg: shadow.angle_deg.clamp(-360.0, 360.0),
+            ..rest
+        };
+        match kind {
+            K::Soft | K::Directional | K::Perspective => out.distance = distance,
+            K::Glow | K::Ambient => out.spread = size,
+            K::Outline => {
+                out.distance = 0.0;
+                out.blur = 0.0;
+                out.spread = size;
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The letter shadow or glow of a text of `size` (spec 089) as this
+    /// one (spec 121 §6); none for the other letter effects. The lengths
+    /// follow the drawing of the letter effects: the shadow moves its share
+    /// of 0.4 em and blurs with σ its share of 0.15 em.
+    #[must_use]
+    pub fn from_letters(effect: &crate::TextEffect, size: f64) -> Option<Self> {
+        use crate::TextEffectKind as T;
+        let share = |v: f64| v / 100.0;
+        let em = size.max(0.0);
+        match effect.kind {
+            T::Drop => Some(Self {
+                kind: FinishShadowKind::Soft,
+                color: effect.color,
+                opacity: share(effect.opacity).clamp(0.0, 1.0),
+                distance: (share(effect.distance) * 0.4 * em).clamp(0.0, 500.0),
+                blur: (3.0 * share(effect.blur) * 0.15 * em).clamp(0.0, 200.0),
+                angle_deg: effect.angle_deg.clamp(-360.0, 360.0),
+                ..Self::for_kind(FinishShadowKind::Soft)
+            }),
+            T::Glow => {
+                let strength = share(effect.intensity).clamp(0.0, 1.0);
+                let wide = (0.04 + 0.16 * strength) * em;
+                Some(Self {
+                    kind: FinishShadowKind::Glow,
+                    color: effect.color,
+                    opacity: 0.4 + 0.5 * strength,
+                    blur: (3.0 * wide).clamp(0.0, 200.0),
+                    spread: 0.0,
+                    ..Self::for_kind(FinishShadowKind::Glow)
+                })
+            }
+            T::Echo => Some(Self {
+                color: effect.color,
+                distance: (share(effect.distance) * 0.2 * 3.0 * em).clamp(0.0, 500.0),
+                angle_deg: effect.angle_deg.clamp(-360.0, 360.0),
+                ..Self::for_kind(FinishShadowKind::Echo)
+            }),
+            T::Glitch => Some(Self {
+                color: effect.color,
+                second: Some(effect.second),
+                distance: (share(effect.distance) * 0.12 * em).clamp(0.0, 500.0),
+                angle_deg: effect.angle_deg.clamp(-360.0, 360.0),
+                ..Self::for_kind(FinishShadowKind::Split)
+            }),
+            _ => None,
+        }
+    }
+
+    /// The initial values of `kind` (spec 121, «Valores iniciales»); the
+    /// layered one has its three layers, near, middle and far.
+    #[must_use]
+    pub fn for_kind(kind: FinishShadowKind) -> Self {
+        use FinishShadowKind as K;
+        let (distance, blur, spread, opacity, angle, elevation, curve) = match kind {
+            K::Soft | K::Layered => (12.0, 18.0, 0.0, 0.45, 45.0, 45.0, 0.0),
+            K::Directional => (40.0, 12.0, 0.0, 0.45, 45.0, 35.0, 0.3),
+            K::Glow => (0.0, 24.0, 8.0, 0.55, 0.0, 45.0, 0.0),
+            K::Outline => (6.0, 0.0, 2.0, 0.65, 45.0, 45.0, 0.0),
+            K::Gradient => (30.0, 10.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+            // Owner review: at 4 px under the element it did not show.
+            K::Contact => (8.0, 12.0, 0.0, 0.6, 90.0, 45.0, 0.0),
+            K::Inset => (6.0, 10.0, 0.0, 0.55, 225.0, 45.0, 0.0),
+            K::InsetAndOuter | K::Cutout => (10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+            K::Halo => (0.0, 6.0, 12.0, 0.60, 0.0, 45.0, 0.0),
+            K::Knockout => (12.0, 16.0, 0.0, 0.60, 45.0, 45.0, 0.0),
+            K::Perspective => (60.0, 18.0, 0.6, 0.50, 90.0, 30.0, 0.0),
+            K::Ambient => (0.0, 60.0, 20.0, 0.35, 0.0, 45.0, 0.0),
+            K::Echo => (30.0, 0.0, 0.0, 1.0, 45.0, 45.0, 0.0),
+            K::Split => (12.0, 0.0, 0.0, 0.9, 45.0, 45.0, 0.0),
+        };
+        let layers = if kind == K::Layered {
+            let layer = |distance, blur, opacity| ShadowLayer {
+                distance,
+                blur,
+                spread: 0.0,
+                opacity,
+                angle_deg: 45.0,
+            };
+            vec![
+                layer(4.0, 4.0, 0.35),
+                layer(12.0, 16.0, 0.25),
+                layer(28.0, 40.0, 0.15),
+            ]
+        } else {
+            Vec::new()
+        };
+        // «Distorsión»: magenta and cyan, the colours of a misaligned print.
+        let (color, second) = if kind == K::Split {
+            (
+                Color::Srgb(Rgba::new(0.93, 0.18, 0.72, 1.0)),
+                Some(Color::Srgb(Rgba::new(0.36, 0.92, 0.96, 1.0))),
+            )
+        } else {
+            (Self::default().color, None)
+        };
+        Self {
+            kind,
+            color,
+            second,
+            opacity,
+            blur,
+            distance,
+            spread,
+            angle_deg: angle,
+            elevation_deg: elevation,
+            curve,
+            layers,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for ShadowFinish {
@@ -784,6 +1279,7 @@ impl Default for ShadowFinish {
             layers: Vec::new(),
             blend: BlendMode::Normal,
             follows_artistic: false,
+            second: None,
         }
     }
 }
@@ -796,6 +1292,7 @@ impl FinishStack {
             && self.texture.is_none()
             && self.artistic.is_none()
             && self.shadow.is_none()
+            && self.outline.is_none()
     }
 
     /// Whether a finish changes the surface (relief, texture or artistic):
@@ -872,6 +1369,7 @@ impl FinishStack {
             self.texture.as_ref().and_then(TextureFinish::problem),
             self.artistic.as_ref().and_then(ArtisticFinish::problem),
             self.shadow.as_ref().and_then(ShadowFinish::problem),
+            self.outline.as_ref().and_then(OutlineFinish::problem),
         ];
         problems.into_iter().flatten().next()
     }
@@ -981,7 +1479,7 @@ impl ShadowFinish {
                 (self.elevation_deg, (5.0, 85.0)),
                 (self.curve, UNIT),
             ],
-            &[Some(self.color)],
+            &[Some(self.color), self.second],
         );
         if own.is_some() {
             return own;

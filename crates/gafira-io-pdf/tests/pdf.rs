@@ -294,10 +294,10 @@ fn s73_01_text_stays_text() {
     assert!(hayro_syntax::Pdf::new(bytes).is_ok());
 }
 
-// S117-08: a text with a shadow alone keeps its text and its vectors: the
-// finish does not flatten the page.
+// S117-08, S121-08: a text with a soft shadow alone keeps its text and its
+// vectors: the shadow is one image under them, the page is not flattened.
 #[test]
-fn s117_08_pdf_keeps_text_with_shadow_only() {
+fn s121_08_pdf_keeps_text_with_a_soft_shadow() {
     let mut document = text_document();
     let page = document.pages()[0].clone();
     let mut page = (*page).clone();
@@ -309,13 +309,34 @@ fn s117_08_pdf_keeps_text_with_shadow_only() {
     let bytes = pdf_of(&document, &[]);
     assert!(holds(&bytes, b"/FontFile2"), "the text stays text");
     assert!(holds(&bytes, b"/ToUnicode"));
-    // No page image beyond the ones the page has without the shadow.
+    // One image more than without the shadow: the shadow, not the page.
     let images = |b: &[u8]| b.windows(6).filter(|w| *w == b"/Image").count();
-    assert_eq!(
-        images(&bytes),
-        images(&pdf_of(&text_document(), &[])),
-        "no page image"
+    let (with, without) = (images(&bytes), images(&pdf_of(&text_document(), &[])));
+    // An image names itself twice: its object and its use on the page.
+    assert!(
+        with > without && with - without <= 2,
+        "one image: the shadow"
     );
+}
+
+// S123-05: an outline is kept as paths: the text stays text and no image
+// is added for it.
+#[test]
+fn s123_05_pdf_keeps_the_outline_as_a_path() {
+    let mut document = text_document();
+    let page = document.pages()[0].clone();
+    let mut page = (*page).clone();
+    let id = NodeId::new(4);
+    let mut node = (**page.nodes.get(&id).expect("the text")).clone();
+    node.base.finish.outline = Some(gafira_doc::OutlineFinish::default());
+    page.nodes.insert(id, Arc::new(node));
+    document = Document::from_parts(5, Dpi::default(), vec![Arc::new(page)]).expect("valid");
+    let bytes = pdf_of(&document, &[]);
+    assert!(holds(&bytes, b"/FontFile2"), "the text stays text");
+    let images = |b: &[u8]| b.windows(6).filter(|w| *w == b"/Image").count();
+    let plain = pdf_of(&text_document(), &[]);
+    assert_eq!(images(&bytes), images(&plain), "no image for the outline");
+    assert!(bytes.len() > plain.len(), "the outline is in it");
 }
 
 // S73-02: «Aplanar» draws the page as one image, with no font.

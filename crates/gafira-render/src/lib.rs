@@ -16,6 +16,7 @@ mod fonts;
 mod frame;
 mod graph;
 mod key;
+mod outline;
 mod page;
 mod planner;
 mod pool;

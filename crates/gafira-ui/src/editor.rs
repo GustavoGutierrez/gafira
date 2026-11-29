@@ -928,8 +928,13 @@ struct Asked {
     /// The finishes «Acabados» sets, each element its own stack, one undo
     /// step (spec 117).
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
+    /// The colour of the lines of the selection (owner request).
+    line_color: Option<gafira_color::Color>,
     /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
     artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
+    /// «Convertir»: the shadows of earlier versions of these elements
+    /// become their shadow (spec 121 §6).
+    convert_shadows: Option<(PageId, Vec<NodeId>)>,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -2917,11 +2922,7 @@ impl Editor {
                                 )
                                 .small()
                                 .show(ui, theme);
-                                ui.label(
-                                    RichText::new(plain(texts, section))
-                                        .font(theme.font("ui-label"))
-                                        .color(theme.c("text")),
-                                );
+                                ui.label(widgets::section_text(ui, theme, plain(texts, section)));
                                 back.clicked()
                             })
                             .inner;
@@ -3266,12 +3267,9 @@ impl Editor {
                             );
                             for (title, pieces) in canvas::PIECE_SECTIONS {
                                 let more = crate::shapes::has_more(pieces.len());
+                                widgets::section_rule(ui, theme);
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(plain(texts, title))
-                                            .font(theme.font("ui-label"))
-                                            .color(theme.c("text")),
-                                    );
+                                    ui.label(widgets::section_text(ui, theme, plain(texts, title)));
                                     if more {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
@@ -3549,12 +3547,7 @@ impl Editor {
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                ui.label(
-                    RichText::new(plain(texts, kind_title(shape)))
-                        .font(theme.font("ui-label"))
-                        .color(theme.c("text")),
-                );
-                ui.add_space(8.0);
+                widgets::section_heading_top(ui, theme, plain(texts, kind_title(shape)));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -3750,7 +3743,20 @@ impl Editor {
                             // Any shape can become a light (spec 065, S65-06).
                             if plain_shape {
                                 ui.add_space(8.0);
-                                light_kind_row(ui, texts, None, asked);
+                                light_kind_row(ui, (theme, texts), None, asked);
+                            }
+                        } else if let Some((line, _)) = &shape.line {
+                            // The colour of a line, as the fill of a shape
+                            // (owner request).
+                            let design = design_fills(document, shape.page);
+                            let target = crate::presets::Target::Line(shape.page, shape.node);
+                            let now = Some(TextFill::Solid(line.color));
+                            let field =
+                                ColorField::new(plain(texts, "inspector.line_color"), target, now)
+                                    .solid_only()
+                                    .design(&design);
+                            if let Some(Picked::Fill(fill)) = field.show(ui, theme, texts) {
+                                apply_preset(target, fill, std::slice::from_ref(shape), asked);
                             }
                         }
                         if shape.effect.is_none()
@@ -3905,6 +3911,12 @@ impl Editor {
                 if let Some(relief) = found.iter().find_map(|n| n.base.finish.relief.as_ref()) {
                     self.finish_ui.family = crate::relief_panel::Family::of(relief.kind);
                 }
+                if let Some(shadow) = found.iter().find_map(|n| n.base.finish.shadow.as_ref()) {
+                    self.finish_ui.shadow_group = crate::shadow_panel::Group::of(shadow.kind);
+                }
+                if let Some(outline) = found.iter().find_map(|n| n.base.finish.outline.as_ref()) {
+                    self.finish_ui.outline_group = crate::outline_panel::Group::of(outline.kind);
+                }
                 if let Some(pick) = found
                     .iter()
                     .find_map(|n| n.base.finish.texture.as_ref())
@@ -3944,6 +3956,22 @@ impl Editor {
                 if self.artistic_new.is_some() {
                     self.artistic_new = Some(artistic);
                 }
+            }
+            crate::finish_panel::Ask::Shadow(shadow) => {
+                let stacks = crate::finish_panel::with_shadow(&targets, &shadow);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Outline(outline) => {
+                let stacks = crate::finish_panel::with_outline(&targets, &outline);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::ConvertLegacy => {
+                let ids = found.iter().map(|n| n.base.id).collect();
+                asked.convert_shadows = Some((page, ids));
             }
             crate::finish_panel::Ask::ArtisticReach(reach, artistic) => match reach {
                 crate::artistic_panel::Reach::Page => {
@@ -5071,20 +5099,9 @@ impl Editor {
         use gafira_doc::{BackgroundFit, PageBackground, PatternKind};
         let current = page.background.clone();
         let heading = |ui: &mut egui::Ui, key: &'static str| {
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(plain(texts, key))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
-            ui.add_space(6.0);
+            widgets::section_heading(ui, theme, plain(texts, key));
         };
-        ui.label(
-            RichText::new(plain(texts, "background.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
-        ui.add_space(8.0);
+        heading(ui, "background.title");
         // The search: «azul», «blue» or «#00c4cc».
         let found = {
             let mut query = self.background_query.borrow_mut();
@@ -5538,11 +5555,11 @@ impl Editor {
                         if back.clicked() {
                             view.1 = None;
                         }
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                     });
                     ui.add_space(6.0);
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
@@ -5552,12 +5569,13 @@ impl Editor {
                 for (index, collection) in collections().iter().enumerate() {
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
                     let popular = collection.key == "frames.popular";
+                    widgets::section_rule(ui, theme);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                         if !popular {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -6353,11 +6371,11 @@ impl Editor {
     fn fonts_panel(&self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
         let current = self.selection_font.clone();
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(plain(texts, "fonts.title"))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(
+                ui,
+                theme,
+                plain(texts, "fonts.title"),
+            ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(plain(texts, "fonts.close")).clicked() {
                     asked.font_panel = Some(false);
@@ -10196,6 +10214,44 @@ impl Editor {
         if let Some((page, stacks)) = &asked.set_finish {
             set_finishes(engine, *page, stacks.clone());
         }
+        // The colour of the selected lines, one undo step (owner request).
+        if let Some(color) = asked.line_color
+            && let Some(page) = self.selected.page()
+            && let Some(on) = engine
+                .edit()
+                .document()
+                .as_deref()
+                .and_then(|d| d.page(page))
+        {
+            let commands: Vec<Box<dyn Command>> = self
+                .selected
+                .nodes()
+                .iter()
+                .filter_map(|id| match on.node(*id).map(|n| &n.kind) {
+                    Some(gafira_doc::NodeKind::Line(line)) => {
+                        let mut next = line.clone();
+                        next.color = color;
+                        Some(Box::new(SetProperty::new(
+                            page,
+                            vec![*id],
+                            Property::Line(next),
+                            None,
+                        )) as Box<dyn Command>)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !commands.is_empty() {
+                let command = Transaction::new(MessageKey("edit.line"), commands);
+                if let Err(error) = engine.edit().execute(Box::new(command)) {
+                    eprintln!("line colour: {error}");
+                }
+            }
+        }
+        // The shadows of earlier versions converted, one undo step (spec 121).
+        if let Some((page, ids)) = &asked.convert_shadows {
+            convert_shadows(engine, *page, ids);
+        }
         // The artistic finish on the whole page, one undo step (spec 120).
         if let Some((page, artistic)) = &asked.artistic_page
             && let Some(on) = engine
@@ -11471,11 +11527,7 @@ impl Editor {
             if back.clicked() {
                 self.library_view.borrow_mut().0.info = None;
             }
-            ui.label(
-                RichText::new(name)
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(ui, theme, name.to_owned()));
         });
         ui.add_space(12.0);
         // A 3D model shows a picture of itself, drawn like its tile's (spec 100).
@@ -11526,9 +11578,7 @@ impl Editor {
                 Color32::WHITE,
             );
         }
-        ui.add_space(16.0);
-        ui.label(RichText::new(plain(texts, "library.details")).font(theme.font("ui-label")));
-        ui.add_space(8.0);
+        widgets::section_heading(ui, theme, plain(texts, "library.details"));
         let folder = file
             .parent()
             .and_then(|p| p.file_name())
@@ -13036,6 +13086,12 @@ impl Editor {
             cache: &self.path_textures,
         };
         let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
         let mut notice = self.finish_notice.take();
         let ctx_ = ctx.clone();
         let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
@@ -13077,9 +13133,12 @@ impl Editor {
                 asked.text_style = style.map(|(style, effects)| (at.0, at.1, style, effects));
                 asked.effects_close = asks.close;
             });
-        self.finish_ui.family = state.family;
-        self.finish_ui.advanced = state.advanced;
-        self.finish_ui.group = state.group;
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
         self.finish_notice = notice;
         if let (Some(ask), Some(node)) = (finish_ask, node) {
             self.finish_asked(ask, at.0, &[node], asked);
@@ -13532,6 +13591,12 @@ impl Editor {
             cache: &self.path_textures,
         };
         let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
         let mut notice = self.finish_notice.take();
         let ctx_ = ctx.clone();
         let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
@@ -13576,9 +13641,12 @@ impl Editor {
                 asked.image_close = asks.close;
                 finish_ask = asks.finish;
             });
-        self.finish_ui.family = state.family;
-        self.finish_ui.advanced = state.advanced;
-        self.finish_ui.group = state.group;
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
         self.finish_notice = notice;
         if let (Some(ask), Some(node)) = (finish_ask, node) {
             self.finish_asked(ask, at.0, &[node], asked);
@@ -14326,6 +14394,15 @@ impl Editor {
                 {
                     live.points.push(point);
                 }
+                // Shift: a straight stroke, across or down (owner request).
+                let straight = ui.input(|i| i.modifiers.shift);
+                let shown = |points: &[draw::Point]| {
+                    if straight {
+                        draw::straightened(points)
+                    } else {
+                        points.to_vec()
+                    }
+                };
                 if let Some(live) = &state.live
                     && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == live.page)
                 {
@@ -14333,7 +14410,7 @@ impl Editor {
                         |p: draw::Point| rect.min + Vec2::new(p[0] as f32, p[1] as f32) * zoom;
                     let colour = setting.colour.gamma_multiply(setting.opacity);
                     let mesh = draw::mesh(
-                        &live.points,
+                        &shown(&live.points),
                         (f64::from(setting.size), brush.cap, &setting.style),
                         screen,
                         colour,
@@ -14343,7 +14420,7 @@ impl Editor {
                 let done = response.drag_stopped() || response.clicked();
                 if done && let Some(live) = state.live.take() {
                     let outline = draw::outline(
-                        &live.points,
+                        &shown(&live.points),
                         f64::from(setting.size),
                         brush.cap,
                         &setting.style,
@@ -15765,6 +15842,8 @@ fn apply_preset(
         }
         // An outline takes no gradient: its full view shows none.
         (Target::Outline(..), TextFill::Gradient(_)) => {}
+        (Target::Line(..), TextFill::Solid(color)) => asked.line_color = Some(color),
+        (Target::Line(..), TextFill::Gradient(_)) => {}
     }
 }
 
@@ -16088,11 +16167,7 @@ fn arrange_buttons(
     asked: &mut Asked,
 ) {
     let heading = |ui: &mut egui::Ui, key| {
-        ui.label(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        widgets::section_heading(ui, theme, plain(texts, key));
     };
     heading(ui, "arrange.align");
     ui.horizontal_wrapped(|ui| {
@@ -16408,11 +16483,7 @@ fn crop_fields(
     asked: &mut Asked,
 ) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(plain(texts, "crop.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        ui.label(widgets::section_text(ui, theme, plain(texts, "crop.title")));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .button("×")
@@ -16510,12 +16581,7 @@ const CURVE_PRESET: f64 = 45.0;
 
 /// The title of a section of a side panel.
 fn section_title(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static str) {
-    ui.label(
-        RichText::new(plain(texts, key))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(8.0);
+    widgets::section_heading(ui, theme, plain(texts, key));
 }
 
 /// The rounded card of a side panel at `rect`, lighter under the pointer.
@@ -16860,7 +16926,7 @@ fn frame_fields(
 /// settings of the light, and «Ninguna» takes it off.
 fn light_kind_row(
     ui: &mut egui::Ui,
-    texts: &Texts,
+    (theme, texts): (&Theme, &Texts),
     effect: Option<&gafira_doc::ShapeEffect>,
     asked: &mut Asked,
 ) {
@@ -16870,7 +16936,13 @@ fn light_kind_row(
         Some(kind) => plain(texts, kind.key()),
         None => plain(texts, "effect.none"),
     };
-    ui.label(plain(texts, "effect.light"));
+    // «Luz»: a group of Propiedades, as «Relleno» and «Contorno».
+    ui.add_space(6.0);
+    ui.label(widgets::subsection_text(
+        ui,
+        theme,
+        plain(texts, "effect.light"),
+    ));
     let mut chosen = current;
     egui::ComboBox::from_id_salt("inspector.light")
         .width(ui.available_width())
@@ -16900,7 +16972,7 @@ fn effect_fields(
     asked: &mut Asked,
 ) {
     use gafira_doc::{Light, ShapeEffect};
-    light_kind_row(ui, texts, Some(effect), asked);
+    light_kind_row(ui, (theme, texts), Some(effect), asked);
     ui.add_space(12.0);
     use crate::slider::Slider;
     let setting =
@@ -18603,6 +18675,40 @@ fn opens_finish_panel(page: &Page, nodes: &[NodeId]) -> bool {
                 gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Text(_)
             )
     })
+}
+
+/// The shadows of earlier versions of `ids` as their shadow, the old ones
+/// taken off, in one undo step (spec 121 §6).
+fn convert_shadows(engine: &mut Gafira, page: PageId, ids: &[NodeId]) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(on) = document.page(page) else {
+        return;
+    };
+    let mut commands: Vec<Box<dyn Command>> = Vec::new();
+    for id in ids {
+        let Some(node) = on.node(*id) else {
+            continue;
+        };
+        let Some((stack, kind)) = crate::shadow_panel::converted(node) else {
+            continue;
+        };
+        let old = match kind {
+            gafira_doc::NodeKind::Image(image) => Property::Image(image),
+            gafira_doc::NodeKind::Text(text) => Property::TextEffects(text.effects),
+            _ => continue,
+        };
+        commands.push(Box::new(SetProperty::new(page, vec![*id], old, None)));
+        let value = Property::Finish(Box::new(stack));
+        commands.push(Box::new(SetProperty::new(page, vec![*id], value, None)));
+    }
+    if !commands.is_empty() {
+        let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("convert shadows: {error}");
+        }
+    }
 }
 
 /// Each element of `stacks` its own finish, in one undo step (spec 117).
@@ -21773,6 +21879,94 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // Owner request: a line takes a colour in Propiedades, as a shape does,
+    // in one undo step.
+    #[test]
+    fn a_line_takes_a_colour() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert: Some(canvas::Piece::LineArrow),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the line");
+        let red = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0));
+        let depth = undo_depth(&mut engine);
+        let paint = Asked {
+            line_color: Some(red),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, paint);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let Some(gafira_doc::NodeKind::Line(line)) = document
+            .page(at.0)
+            .and_then(|p| p.node(at.1))
+            .map(|n| &n.kind)
+        else {
+            panic!("a line");
+        };
+        assert_eq!(line.color, red);
+    }
+
+    // S121-06: «Convertir sombra de letras» gives the text its shadow and
+    // takes the letter shadow off, so it is not drawn twice, in one undo.
+    #[test]
+    fn s121_06_converting_a_text_drop_removes_the_text_effect() {
+        use gafira_doc::{TextEffect, TextEffectKind};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the text");
+        let effects = vec![
+            TextEffect::new(TextEffectKind::Drop),
+            TextEffect::new(TextEffectKind::Outline),
+        ];
+        let set = Asked {
+            text_effects: Some((at.0, at.1, effects)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, set);
+        let node = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("the text")
+                .clone()
+        };
+        let depth = undo_depth(&mut engine);
+        let convert = Asked {
+            convert_shadows: Some((at.0, vec![at.1])),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, convert);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        let now = node(&mut engine);
+        assert_eq!(
+            now.base.finish.shadow.as_ref().map(|s| s.kind),
+            Some(gafira_doc::FinishShadowKind::Soft)
+        );
+        let gafira_doc::NodeKind::Text(text) = &now.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 1, "the outline stays");
+        engine.edit().undo().expect("undo");
+        let back = node(&mut engine);
+        assert!(back.base.finish.shadow.is_none());
+        let gafira_doc::NodeKind::Text(text) = &back.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 2);
     }
 
     // S120-09: «Aplicar a toda la página» gives the artistic finish to the

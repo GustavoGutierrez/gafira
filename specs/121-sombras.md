@@ -1,6 +1,6 @@
 # 121 — Sombras: una sola sombra para todo, con tipos nuevos
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-29 — en curso en `feat/121-sombras`: dieciséis tipos y nueve estilos dibujados con su alcance, sombra dibujada (S120-08), conversión de las sombras de imagen y de letras, página «Sombra», PDF/SVG con vectores; falta arrastrar la sombra en el lienzo (S121-10), la sombra nativa en PPTX y la prueba del titular.
 > Quinta spec de la serie. Sustituye las tres sombras actuales por una sola y
 > añade los tipos que faltan, sin romper los documentos existentes.
 
@@ -399,3 +399,23 @@ Casos que deben fallar primero:
   siendo texto, pero la sombra no es vectorial. Es una limitación conocida.
 - **Nombres**: «Sombra», «Hundido», «Recorte» y «Sombra recortada» son la
   propuesta; el titular puede cambiarlos antes de implementar.
+
+## Cambios del titular (2026-11-29)
+
+- **Tipos nuevos**: «Eco» (`Echo`: tres copias del propio elemento a lo largo
+  de la luz, cada una más tenue) y «Distorsión» (`Split`: dos copias duras a
+  lados opuestos, de dos colores; campo `second`). Las letras con «Eco» y
+  «Distorsión» de la spec 089 se convierten a ellos.
+- **Grupo «Estilos»**: nueve estilos con nombre, que son un tipo con su color
+  y sus valores: Radioactivo, Retro, Medianoche, Malibú, Chroma, Digital,
+  Aura, VHS y Láser. «Atardecer» y «Metálico» de la referencia no son
+  sombras (relleno degradado y relieve) y no se incluyen.
+- **Sombra direccional**: la silueta se proyecta lejos de la luz conservando
+  su ancho, no se aplasta ni se estira hacia atrás.
+- **Contacto**: valores iniciales 8 / 12 / 0,6 (a 4 px quedaba tapada).
+- **Alcance de lectura**: toda sombra lee la silueta hasta
+  `distancia + extensión + difuminado`; sin ese margen «Hundido» mostraba
+  una costura entre baldosas.
+- **Editar imagen**: una sola sombra, la de «Efectos»; la antigua solo
+  aparece, con «Convertir», en las imágenes que la traen.
+

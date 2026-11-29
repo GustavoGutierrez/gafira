@@ -533,8 +533,7 @@ pub(crate) fn buttons(
         return None;
     }
     let mut ask = None;
-    ui.label(RichText::new(plain(texts, "vision.title")).font(theme.font("ui-label")));
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, plain(texts, "vision.title"));
     let wide = Vec2::new(ui.available_width(), 34.0);
     let button = |ui: &mut Ui, on: bool, key: &'static str, hint: &'static str| {
         ui.add_enabled_ui(on, |ui| {
@@ -706,8 +705,7 @@ impl Studio {
                         if of.is_empty() {
                             continue;
                         }
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(plain(texts, key)).font(theme.font("ui-label")));
+                        crate::widgets::subsection_heading(ui, theme, plain(texts, key));
                         for model in of {
                             if let Some(asked) = row(ui, theme, texts, model, !self.busy()) {
                                 pick = Some(asked);

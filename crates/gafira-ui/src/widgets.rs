@@ -875,3 +875,114 @@ mod rail_label_tests {
         assert_eq!(rail_lines("Elementosss", 60.0, &width), ["Elementosss"]);
     }
 }
+
+/// The room above a section of a side panel, its divider and its title
+/// (owner request: a section must read as one, with room to breathe).
+const SECTION_ROOM: f32 = 28.0;
+
+/// The title of a section of a side panel: room above, a thin divider
+/// across the panel and the title in the heading face (Manrope), so it does
+/// not read as the label of a control (owner request).
+pub(crate) fn section_heading(ui: &mut Ui, theme: &Theme, text: String) {
+    section_rule(ui, theme);
+    ui.label(section_text(ui, theme, text));
+    ui.add_space(8.0);
+}
+
+/// [`section_heading`] at the top of a panel: no divider above it.
+pub(crate) fn section_heading_top(ui: &mut Ui, theme: &Theme, text: String) {
+    ui.add_space(4.0);
+    ui.label(section_text(ui, theme, text));
+    ui.add_space(8.0);
+}
+
+/// [`section_heading`] with a link at its right; whether it was pressed.
+pub(crate) fn section_heading_with(
+    ui: &mut Ui,
+    theme: &Theme,
+    (text, link): (String, String),
+    on: bool,
+) -> bool {
+    section_rule(ui, theme);
+    let pressed = ui
+        .horizontal(|ui| {
+            ui.label(section_text(ui, theme, text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let link = egui::RichText::new(link)
+                    .font(theme.font("body-sm"))
+                    .color(theme.c("text.secondary"));
+                on && ui
+                    .add(egui::Button::new(link).frame(false))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(8.0);
+    pressed
+}
+
+/// A group inside a section (the stroke, the fill of a finish, a colour of
+/// Propiedades): the interface face in bold, the size of the labels, with
+/// a little room and no divider.
+pub(crate) fn subsection_heading(ui: &mut Ui, theme: &Theme, text: String) {
+    ui.add_space(14.0);
+    ui.label(subsection_text(ui, theme, text));
+    ui.add_space(4.0);
+}
+
+/// The text of a subsection title, for a heading of its own or a row.
+pub(crate) fn subsection_text(ui: &Ui, theme: &Theme, text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into())
+        .font(heading_font(ui, theme, "subsection"))
+        .color(theme.c("text"))
+}
+
+/// A subsection that folds, closed at first (an advanced or a rarely used
+/// group of a long page, egui-ui-design 1.1).
+pub(crate) fn folded_subsection<R>(
+    ui: &mut Ui,
+    theme: &Theme,
+    (id, text): (&str, String),
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    ui.add_space(10.0);
+    egui::CollapsingHeader::new(subsection_text(ui, theme, text))
+        .id_salt(id)
+        .default_open(false)
+        .show(ui, add)
+        .body_returned
+}
+
+pub(crate) fn section_text(ui: &Ui, theme: &Theme, text: String) -> egui::RichText {
+    egui::RichText::new(text)
+        .font(heading_font(ui, theme, "section"))
+        .color(theme.c("text"))
+}
+
+/// The bold face of `step`, or its regular face, or the interface face of
+/// its size, as far as the fonts are installed (a bare context in tests has
+/// none of them).
+fn heading_font(ui: &Ui, theme: &Theme, step: &str) -> egui::FontId {
+    let installed = |font: &egui::FontId| ui.ctx().fonts(|f| f.families().contains(&font.family));
+    let bold = theme.bold_font(step);
+    if installed(&bold) {
+        return bold;
+    }
+    let font = theme.font(step);
+    if installed(&font) {
+        font
+    } else {
+        egui::FontId::proportional(font.size)
+    }
+}
+
+/// The room above a section: no line, the space and the bold title mark
+/// it (owner review: lines look dated; whitespace first). The first one of
+/// a panel keeps only a little room. For a row of its own (a title with
+/// «Ver todo») call it before the row.
+pub(crate) fn section_rule(ui: &mut Ui, _theme: &Theme) {
+    let first = ui.min_rect().height() < 4.0;
+    ui.add_space(if first { 4.0 } else { SECTION_ROOM });
+}

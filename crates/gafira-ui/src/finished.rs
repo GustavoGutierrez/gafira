@@ -13,7 +13,10 @@ use gafira_raster::{ImageBuf, PixelBuf};
 
 /// Whether `node` is drawn through its finish on the canvas.
 pub(crate) fn drawn(node: &Node) -> bool {
-    FinishStack::supports(&node.kind) && gafira_raster::finish::is_drawn(&node.base.finish)
+    // The outline is drawn by the renderer too (spec 123).
+    FinishStack::supports(&node.kind)
+        && (gafira_raster::finish::is_drawn(&node.base.finish)
+            || node.base.finish.outline.is_some())
 }
 
 /// The box `node` and its finish cover on the page, in document units:
@@ -30,7 +33,7 @@ pub(crate) fn cover(node: &Node, scale: f32) -> [f64; 4] {
         x1 = x1.max(c.x);
         y1 = y1.max(c.y);
     }
-    let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale);
+    let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale, [p.w, p.h]);
     let px = f64::from(scale.max(f32::MIN_POSITIVE));
     // The shadow of «Editar imagen» reaches past the box (spec 085), with a
     // pixel to spare for its rounding.
@@ -64,7 +67,13 @@ pub(crate) fn region(cover: [f64; 4], scale: f32) -> IRect {
 /// The document of `node` alone on its page: its subtree moved by
 /// `(-dx, -dy)`, no background, the same assets, so the renderer draws
 /// nothing else and where the element is does not change its pixels.
-fn alone(document: &Document, page: &Page, node: NodeId, (dx, dy): (f64, f64)) -> Option<Document> {
+fn alone(
+    document: &Document,
+    page: &Page,
+    node: NodeId,
+    (dx, dy): (f64, f64),
+    (w, h): (f64, f64),
+) -> Option<Document> {
     let mut keep = BTreeSet::new();
     let mut stack = vec![node];
     while let Some(id) = stack.pop() {
@@ -84,6 +93,15 @@ fn alone(document: &Document, page: &Page, node: NodeId, (dx, dy): (f64, f64)) -
     }
     only.roots = vec![node];
     only.background = None;
+    // A page as large as the cover at least, so a long shadow is not cut by
+    // the edge of the page the element came from (spec 121).
+    if let Ok(px) = page.size.to_px(document.dpi()) {
+        use gafira_geom::{Length, Unit};
+        only.size = gafira_doc::PageSize {
+            width: Length::new(px.width().max(w.ceil()), Unit::Px),
+            height: Length::new(px.height().max(h.ceil()), Unit::Px),
+        };
+    }
     Document::from_parts_with_assets(
         document.next_id(),
         document.dpi(),
@@ -107,7 +125,8 @@ pub(crate) fn render(
     let on = document.page(page)?;
     let element = on.node(node)?;
     let cover = cover(element, scale);
-    let only = alone(document, on, node, (cover[0], cover[1]))?;
+    let extent = (cover[2] - cover[0], cover[3] - cover[1]);
+    let only = alone(document, on, node, (cover[0], cover[1]), extent)?;
     let renderer = pages.for_document(&only, images);
     let moved = [0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]];
     let request = PageRenderRequest {
@@ -311,14 +330,26 @@ mod tests {
     }
 
     fn document_with(stack: FinishStack) -> (Document, PageId, NodeId) {
+        document_in(
+            stack,
+            (200.0, 120.0),
+            Placement::new(30.0, 20.0, 90.0, 60.0),
+        )
+    }
+
+    fn document_in(
+        stack: FinishStack,
+        (pw, ph): (f64, f64),
+        placement: Placement,
+    ) -> (Document, PageId, NodeId) {
         let size = PageSize {
-            width: Length::new(200.0, Unit::Px),
-            height: Length::new(120.0, Unit::Px),
+            width: Length::new(pw, Unit::Px),
+            height: Length::new(ph, Unit::Px),
         };
         let page_id = PageId::new(1);
         let mut page = Page::new(page_id, String::new(), size);
         let node = NodeId::new(2);
-        let mut base = ElementBase::new(node, Placement::new(30.0, 20.0, 90.0, 60.0));
+        let mut base = ElementBase::new(node, placement);
         base.finish = stack;
         let mut shape = ShapeNode::new(ShapeGeometry::Rect);
         shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
@@ -421,6 +452,118 @@ mod tests {
         // The key changes with the scale and with the element.
         assert_ne!(key(&element, 1.0, 0), key(&element, 2.0, 0));
         assert_ne!(key(&element, 1.0, 0), key(&plain_node, 1.0, 0));
+    }
+
+    // S123-09: an outline on the canvas has the pixels of the export of its
+    // page over the same region (1/255).
+    #[test]
+    fn s123_09_canvas_and_export_match() {
+        let pages = crate::export::tests::pages();
+        for kind in [
+            gafira_doc::OutlineKind::Solid,
+            gafira_doc::OutlineKind::Shapes,
+            gafira_doc::OutlineKind::Wavy,
+        ] {
+            let (doc, page, node) = document_in(
+                FinishStack {
+                    outline: Some(gafira_doc::OutlineFinish::for_kind(kind)),
+                    ..FinishStack::default()
+                },
+                (400.0, 300.0),
+                Placement::new(150.0, 100.0, 90.0, 60.0),
+            );
+            let element = doc
+                .page(page)
+                .and_then(|p| p.node(node))
+                .expect("node")
+                .clone();
+            assert!(drawn(&element), "{kind:?} is drawn by the renderer");
+            let canvas =
+                render(pages.as_ref(), &doc, (page, node), 1.0, ImagePixels::new()).expect("drawn");
+            let request = PageRenderRequest {
+                page,
+                time: Default::default(),
+                scale: 1.0,
+                region: region(cover(&element, 1.0), 1.0),
+                transparent: true,
+            };
+            let export = pages
+                .for_document(&doc, ImagePixels::new())
+                .render(&request, &CancelToken::new())
+                .expect("exported");
+            let (a, b) = (bytes(&canvas), bytes(&export));
+            assert_eq!(a.len(), b.len());
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| x.abs_diff(*y))
+                .max()
+                .unwrap_or(0);
+            // A wave crosses itself in slivers at tight bends; there the
+            // single precision of the rasteriser, at another place on the
+            // page, can turn a px or two (spec 123, limitations).
+            let off = a
+                .iter()
+                .zip(&b)
+                .filter(|(x, y)| x.abs_diff(**y) > 1)
+                .count();
+            if kind == gafira_doc::OutlineKind::Wavy {
+                assert!(off * 1000 <= a.len(), "{kind:?}: {off} bytes off");
+            } else {
+                assert!(worst <= 1, "{kind:?}: worst difference {worst}/255");
+            }
+        }
+    }
+
+    // S121-11: a shadow on the canvas has the pixels of the export of its
+    // page over the same region (1/255), the far edge of the blur included.
+    #[test]
+    fn s121_11_canvas_and_export_match() {
+        let pages = crate::export::tests::pages();
+        for kind in [
+            gafira_doc::FinishShadowKind::Soft,
+            gafira_doc::FinishShadowKind::Directional,
+            gafira_doc::FinishShadowKind::Inset,
+        ] {
+            // A page the shadow fits in: past its edge the export draws
+            // nothing.
+            let (doc, page, node) = document_in(
+                FinishStack {
+                    shadow: Some(gafira_doc::ShadowFinish::for_kind(kind)),
+                    ..FinishStack::default()
+                },
+                (400.0, 300.0),
+                Placement::new(150.0, 100.0, 90.0, 60.0),
+            );
+            let element = doc
+                .page(page)
+                .and_then(|p| p.node(node))
+                .expect("node")
+                .clone();
+            assert!(drawn(&element));
+            let canvas =
+                render(pages.as_ref(), &doc, (page, node), 1.0, ImagePixels::new()).expect("drawn");
+            let request = PageRenderRequest {
+                page,
+                time: Default::default(),
+                scale: 1.0,
+                region: region(cover(&element, 1.0), 1.0),
+                transparent: true,
+            };
+            let export = pages
+                .for_document(&doc, ImagePixels::new())
+                .render(&request, &CancelToken::new())
+                .expect("exported");
+            let (a, b) = (bytes(&canvas), bytes(&export));
+            assert_eq!(a.len(), b.len());
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| x.abs_diff(*y))
+                .max()
+                .unwrap_or(0);
+            assert!(worst <= 1, "{kind:?}: worst difference {worst}/255");
+        }
     }
 
     // S120-12: an element drawn by hand on the canvas has the pixels of the

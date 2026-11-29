@@ -858,11 +858,8 @@ fn of(group: Group) -> impl Iterator<Item = Template> {
 }
 
 fn title(ui: &mut Ui, theme: &Theme, text: String) {
-    ui.label(
-        RichText::new(text)
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
+    crate::widgets::section_rule(ui, theme);
+    ui.label(crate::widgets::section_text(ui, theme, text));
 }
 
 #[cfg(test)]

@@ -38,6 +38,26 @@ impl Track {
 
 /// Where along `range` the value `v` sits, from 0 to 1; on a logarithmic
 /// scale each doubling is as long.
+/// The place of `v` on a track whose share grows as the square root of the
+/// value from `lo`: the first part of the track holds the small values
+/// (owner request: precise control of long ranges).
+pub(crate) fn soft_share_of(v: f64, (lo, hi): (f64, f64)) -> f64 {
+    share_of(v, (lo, hi), false).sqrt()
+}
+
+/// The value at `share` of a soft track, on its steps.
+pub(crate) fn soft_value_at(share: f64, range: (f64, f64), step: f64) -> f64 {
+    let share = share.clamp(0.0, 1.0);
+    value_at(share * share, range, false, step)
+}
+
+/// How much a drag of the pointer moves the knob: the whole track, or a
+/// tenth of it with Shift held (owner request).
+pub(crate) fn drag_share(dx: f32, width: f32, fine: bool) -> f64 {
+    let k = if fine { 0.1 } else { 1.0 };
+    f64::from(dx / width.max(1.0)) * k
+}
+
 pub(crate) fn share_of(v: f64, (lo, hi): (f64, f64), log: bool) -> f64 {
     let share = if log && lo > 0.0 && hi > lo {
         (v.max(lo) / lo).ln() / (hi / lo).ln()
@@ -92,6 +112,8 @@ pub(crate) struct Slider<'a> {
     suffix: String,
     track: Track,
     log: bool,
+    /// The track grows as a square: precise small values (owner request).
+    soft: bool,
     width: Option<f32>,
     name: String,
     compact: bool,
@@ -111,6 +133,7 @@ impl<'a> Slider<'a> {
             suffix: String::new(),
             track: Track::Plain,
             log: false,
+            soft: false,
             width: None,
             name,
             compact: false,
@@ -149,6 +172,13 @@ impl<'a> Slider<'a> {
     }
 
     /// The width of the track; the whole row by default.
+    /// A track of a long range (a length, a blur): the first part of it holds
+    /// the small values, so they can be set precisely.
+    pub(crate) fn soft(mut self) -> Self {
+        self.soft = true;
+        self
+    }
+
     pub(crate) fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
         self
@@ -179,16 +209,36 @@ impl<'a> Slider<'a> {
             suffix,
             track,
             log,
+            soft,
             width,
             name,
             compact,
             named,
         } = self;
+        let place = |v: f64| {
+            if soft {
+                soft_share_of(v, range)
+            } else {
+                share_of(v, range, log)
+            }
+        };
+        let value_of = |share: f64| {
+            if soft {
+                soft_value_at(share, range, step)
+            } else {
+                value_at(share, range, log, step)
+            }
+        };
         let before = *value;
         if !compact {
             ui.horizontal(|ui| {
                 if named {
-                    ui.label(RichText::new(name.as_str()).font(theme.font("body-sm")));
+                    // A control label: below the titles of the panel.
+                    ui.label(
+                        RichText::new(name.as_str())
+                            .font(theme.font("ui-label"))
+                            .color(theme.c("text.secondary")),
+                    );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let speed = if step > 0.0 {
@@ -214,15 +264,52 @@ impl<'a> Slider<'a> {
             ui.allocate_exact_size(Vec2::new(wide, height), Sense::click_and_drag());
         // The knob stays whole inside.
         let room = rect.shrink2(Vec2::new(knob_r + 1.0, 0.0));
+        // Where the knob is during a drag, unrounded, so small moves add up.
+        let held = response.id.with("held");
         if response.double_clicked() {
             *value = rest;
-        } else if (response.dragged() || response.clicked())
+        } else if response.drag_started() {
+            ui.data_mut(|d| d.insert_temp(held, place(*value)));
+        } else if response.dragged() {
+            // The knob follows the pointer from where it was, not to it; with
+            // Shift a tenth as fast (owner request).
+            let fine = ui.input(|i| i.modifiers.shift);
+            let dx = response.drag_delta().x;
+            let from = ui
+                .data(|d| d.get_temp::<f64>(held))
+                .unwrap_or_else(|| place(*value));
+            let share = (from + drag_share(dx, room.width(), fine)).clamp(0.0, 1.0);
+            ui.data_mut(|d| d.insert_temp(held, share));
+            *value = value_of(share);
+        } else if response.clicked()
             && let Some(at) = response.interact_pointer_pos()
         {
+            // A click on the track puts the knob there.
             let share = f64::from((at.x - room.left()) / room.width().max(1.0));
-            *value = value_at(share, range, log, step);
+            *value = value_of(share);
         }
-        let x_of = |v: f64| room.left() + room.width() * share_of(v, range, log) as f32;
+        // The keyboard: the arrows move it a step, Shift ten (egui-ui-design,
+        // better-desktop-interface).
+        if response.has_focus() {
+            let (left, right, shift) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                    i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp),
+                    i.modifiers.shift,
+                )
+            });
+            let unit = if step > 0.0 {
+                step
+            } else {
+                (range.1 - range.0) / 100.0
+            };
+            let by = unit * if shift { 10.0 } else { 1.0 };
+            if left || right {
+                let moved = if right { *value + by } else { *value - by };
+                *value = moved.clamp(range.0, range.1);
+            }
+        }
+        let x_of = |v: f64| room.left() + room.width() * place(v) as f32;
         let thick = if compact { 4.0 } else { 5.0 };
         let line = Rect::from_center_size(rect.center(), Vec2::new(room.width(), thick));
         let painter = ui.painter();
@@ -270,6 +357,22 @@ impl<'a> Slider<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Owner request: a soft track gives the first half of its length to the
+    // first quarter of the values; Shift moves a tenth as far.
+    #[test]
+    fn a_soft_track_is_precise_for_small_values() {
+        let range = (0.0, 500.0);
+        assert!((soft_value_at(0.5, range, 1.0) - 125.0).abs() < 1e-9);
+        assert!((soft_share_of(125.0, range) - 0.5).abs() < 1e-9);
+        assert_eq!(soft_value_at(0.0, range, 1.0), 0.0);
+        assert_eq!(soft_value_at(1.0, range, 1.0), 500.0);
+        // One pixel of a 270 px track near the start moves less than one unit.
+        let one = soft_value_at(0.1 + 1.0 / 270.0, range, 0.0) - soft_value_at(0.1, range, 0.0);
+        assert!(one < 1.0, "{one}");
+        assert!((drag_share(27.0, 270.0, false) - 0.1).abs() < 1e-6);
+        assert!((drag_share(27.0, 270.0, true) - 0.01).abs() < 1e-6);
+    }
 
     #[test]
     fn s98_06_a_linear_track_places_and_reads_values_evenly() {

@@ -283,7 +283,6 @@ pub(crate) fn header(
 pub(crate) fn settings(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
-    advanced: &mut bool,
     finish: &ArtisticFinish,
     element: Element,
 ) -> Option<ArtisticFinish> {
@@ -297,22 +296,21 @@ pub(crate) fn settings(
                   range: (f64, f64),
                   (suffix, k): (&str, f64)| {
         let mut shown = *value * k;
-        let moved = Slider::new(plain(texts, key), &mut shown, (range.0 * k, range.1 * k))
+        let mut slider = Slider::new(plain(texts, key), &mut shown, (range.0 * k, range.1 * k))
             .rest(rest * k)
-            .suffix(suffix.to_owned())
-            .show(ui, theme);
+            .suffix(suffix.to_owned());
+        // A long length from 0: its small values first (owner request).
+        if k == 1.0 && range.0 == 0.0 && range.1 >= 50.0 {
+            slider = slider.soft();
+        }
+        let moved = slider.show(ui, theme);
         if moved {
             *value = shown / k;
         }
         moved
     };
     let heading = |ui: &mut egui::Ui, key: &'static str| {
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        crate::widgets::subsection_heading(ui, theme, plain(texts, key));
     };
     changed |= slider(
         ui,
@@ -338,7 +336,11 @@ pub(crate) fn settings(
         (&percent, 100.0),
     );
     ui.horizontal(|ui| {
-        ui.label(plain(texts, "finish.art_color"));
+        ui.label(
+            RichText::new(plain(texts, "finish.art_color"))
+                .font(theme.font("ui-label"))
+                .color(theme.c("text.secondary")),
+        );
         let choices = [
             ("finish.art_color_object", OutlineColor::Object),
             ("finish.art_color_darker", OutlineColor::Darker),
@@ -447,29 +449,34 @@ pub(crate) fn settings(
         (0.0, 1.0),
         ("", 200.0),
     );
-    // «Sombra dibujada» (spec 121 draws the shadow).
-    heading(ui, "finish.art_shadow");
-    ui.horizontal_wrapped(|ui| {
-        changed |= ui
-            .checkbox(
-                &mut next.shadow_wave,
-                plain(texts, "finish.art_shadow_wave"),
-            )
-            .changed();
-        changed |= ui
-            .checkbox(
-                &mut next.shadow_clamp,
-                plain(texts, "finish.art_shadow_clamp"),
-            )
-            .changed();
-        changed |= ui
-            .checkbox(
-                &mut next.shadow_texturize,
-                plain(texts, "finish.art_shadow_texturize"),
-            )
-            .changed();
+    // «Sombra dibujada», folded: it shows when the element has a shadow.
+    let title = plain(texts, "finish.art_shadow");
+    let folded = crate::widgets::folded_subsection(ui, theme, ("finish.art_shadow", title), |ui| {
+        let mut moved = false;
+        ui.horizontal_wrapped(|ui| {
+            moved |= ui
+                .checkbox(
+                    &mut next.shadow_wave,
+                    plain(texts, "finish.art_shadow_wave"),
+                )
+                .changed();
+            moved |= ui
+                .checkbox(
+                    &mut next.shadow_clamp,
+                    plain(texts, "finish.art_shadow_clamp"),
+                )
+                .changed();
+            moved |= ui
+                .checkbox(
+                    &mut next.shadow_texturize,
+                    plain(texts, "finish.art_shadow_texturize"),
+                )
+                .changed();
+        });
+        muted(ui, theme, &plain(texts, "finish.art_shadow_note"));
+        moved
     });
-    muted(ui, theme, &plain(texts, "finish.art_shadow_note"));
+    changed |= folded.unwrap_or(false);
     // Where it goes.
     ui.add_space(6.0);
     changed |= ui
@@ -484,33 +491,38 @@ pub(crate) fn settings(
     changed |= ui
         .checkbox(&mut next.small_text, plain(texts, "finish.art_small_text"))
         .changed();
-    ui.checkbox(advanced, plain(texts, "finish.advanced"));
-    if *advanced {
-        egui::ComboBox::from_label(plain(texts, "finish.art_paint"))
-            .selected_text(plain(texts, paint_key(next.paint)))
-            .show_ui(ui, |ui| {
-                for p in PAINTS {
-                    if ui
-                        .selectable_value(&mut next.paint, p, plain(texts, paint_key(p)))
-                        .changed()
-                    {
-                        changed = true;
+    // «Avanzado», folded.
+    let title = plain(texts, "finish.advanced");
+    let folded =
+        crate::widgets::folded_subsection(ui, theme, ("finish.art_advanced", title), |ui| {
+            let mut moved = false;
+            egui::ComboBox::from_label(plain(texts, "finish.art_paint"))
+                .selected_text(plain(texts, paint_key(next.paint)))
+                .show_ui(ui, |ui| {
+                    for p in PAINTS {
+                        if ui
+                            .selectable_value(&mut next.paint, p, plain(texts, paint_key(p)))
+                            .changed()
+                        {
+                            moved = true;
+                        }
                     }
-                }
-            });
-        changed |= ui
-            .checkbox(
-                &mut next.size_relative,
-                plain(texts, "finish.art_size_relative"),
-            )
-            .changed();
-        changed |= ui
-            .checkbox(
-                &mut next.use_layer_alpha,
-                plain(texts, "finish.art_layer_alpha"),
-            )
-            .changed();
-    }
+                });
+            moved |= ui
+                .checkbox(
+                    &mut next.size_relative,
+                    plain(texts, "finish.art_size_relative"),
+                )
+                .changed();
+            moved |= ui
+                .checkbox(
+                    &mut next.use_layer_alpha,
+                    plain(texts, "finish.art_layer_alpha"),
+                )
+                .changed();
+            moved
+        });
+    changed |= folded.unwrap_or(false);
     for note in notes(&next, element) {
         muted(ui, theme, &plain(texts, note));
     }

@@ -14,6 +14,7 @@ mod lighting;
 mod noise;
 mod relief;
 mod sdf;
+mod shadow;
 mod texture;
 
 pub use artistic::{FinishTarget, SMALL_GLYPH_PX, small_text_warning};
@@ -22,6 +23,7 @@ pub use lighting::{AMBIENT, Light, SHININESS, normal_from_height};
 pub use noise::{fbm, value_noise};
 pub use relief::{profile, relief_is_clamped};
 pub use sdf::signed_distance;
+pub use shadow::{directional_length, reach as shadow_reach};
 pub use texture::{BUILTIN_SIDE, Geometry, Homography, TexturePixels, builtin};
 
 use std::sync::Arc;
@@ -104,6 +106,9 @@ pub struct FinishSpec {
     pub texture_height: Option<Arc<TexturePixels>>,
     /// The kind of element, for the artistic finish (spec 120).
     pub target: FinishTarget,
+    /// Only the shadow, the element left out: what a vector export lays
+    /// under the vectors of an element with a shadow alone (spec 121 §7).
+    pub shadow_only: bool,
 }
 
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
@@ -155,12 +160,13 @@ pub enum FinishError {
 /// The longest side of a finished layer (spec 117).
 pub const MAX_SIDE: u32 = 16_384;
 
-/// The margin `stack` needs at `scale`: the reach of its shadow (distance,
-/// spread and blur). Surface finishes stay inside the box in this version.
+/// The margin `stack` needs at `scale` around a box of `size` document
+/// units: the reach of its shadow (spec 121 §5), of the reliefs that reach
+/// past the box and of the artistic finish.
 #[must_use]
-pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
+pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let shadow = stack.shadow.as_ref().map_or_else(Bleed::default, |shadow| {
-        Bleed::even((shadow.distance + shadow.spread + shadow.blur) * f64::from(scale))
+        Bleed::even(shadow::reach(shadow, size) * f64::from(scale))
     });
     // The reliefs that reach past the box (spec 118).
     let relief = stack.relief.as_ref().map_or_else(Bleed::default, |relief| {
@@ -178,18 +184,30 @@ pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
     let artistic = stack.artistic.as_ref().map_or_else(Bleed::default, |a| {
         Bleed::even(f64::from(artistic::reach(a, scale)))
     });
-    shadow.max(relief).max(artistic)
+    // The outline, past the box (spec 123).
+    let outline = stack.outline.as_ref().map_or_else(Bleed::default, |o| {
+        Bleed::even(crate::outline::reach(o) * f64::from(scale))
+    });
+    shadow.max(relief).max(artistic).max(outline)
 }
 
 /// How far around a tile the pixels a finish reads reach: its bleed, and
 /// for a relief the width it measures the edge over inside the box, so
 /// every tile sees the same distances (spec 118).
 #[must_use]
-pub fn reach_of(stack: &FinishStack, scale: f32) -> Bleed {
+pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let inside = stack.relief.as_ref().map_or(0.0, |relief| {
         (relief.width * (1.0 + relief.softness) + 2.0) * f64::from(scale)
     });
-    bleed_of(stack, scale).max(Bleed::even(inside))
+    // A shadow reads the silhouette as far as it moves and blurs it, inside
+    // the box too: a hollow near the edge of a tile must see the element
+    // beyond it (owner report: a seam in «Hundido»).
+    let read = stack.shadow.as_ref().map_or(0.0, |s| {
+        (s.distance + s.spread + s.blur + 2.0) * f64::from(scale)
+    });
+    bleed_of(stack, scale, size)
+        .max(Bleed::even(inside))
+        .max(Bleed::even(read))
 }
 
 /// A linear premultiplied image of `width` × `height` from `px`.
@@ -204,7 +222,11 @@ fn linear_image(width: u32, height: u32, px: Vec<f32>) -> Option<ImageBuf> {
 pub fn is_drawn(stack: &FinishStack) -> bool {
     // Spec 118: the relief; spec 119: the texture; spec 120: the
     // artistic finish.
-    stack.relief.is_some() || stack.texture.is_some() || stack.artistic.is_some()
+    // The shadow, spec 121.
+    stack.relief.is_some()
+        || stack.texture.is_some()
+        || stack.artistic.is_some()
+        || stack.shadow.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -237,7 +259,7 @@ pub fn plan_finish(
         });
     }
     let mut plan = FinishPlan {
-        bleed: bleed_of(&spec.stack, spec.scale),
+        bleed: bleed_of(&spec.stack, spec.scale, spec.size),
         ..FinishPlan::default()
     };
     // Specs 118 to 121 add each finish here, in pipeline order: texture,
@@ -311,10 +333,101 @@ pub fn plan_finish(
         };
         surface = Some(artistic::draw(&layer, a, quality));
     }
+    // The shadow last, of the element as it is drawn (spec 121): the
+    // silhouette of the artistic finish when it follows it.
+    if let Some(shadow) = &spec.stack.shadow {
+        let [x0, y0, x1, y1] = spec.bounds;
+        let (ox, oy) = (input.origin.0 as f32, input.origin.1 as f32);
+        let drawn: Option<Vec<f32>> = surface
+            .as_ref()
+            .filter(|_| shadow.follows_artistic && spec.stack.artistic.is_some())
+            .map(|px| px.chunks_exact(4).map(|p| p[3].clamp(0.0, 1.0)).collect());
+        let silhouette = shadow::Silhouette {
+            rgba: surface.as_deref().unwrap_or(source),
+            mask: drawn.as_deref().unwrap_or(input.mask),
+            width: width as usize,
+            height: height as usize,
+            scale: spec.scale,
+            bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy],
+            origin: (
+                f64::from(input.origin.0) - f64::from(x0),
+                f64::from(input.origin.1) - f64::from(y0),
+            ),
+            seed: effective_seed(spec.seed, &FinishStack::default(), 0),
+        };
+        let cast = shadow::cast(&silhouette, shadow, spec.stack.artistic.as_ref());
+        if let Some(under) = cast.behind {
+            // Under what a relief already puts behind.
+            plan.behind = Some(match plan.behind.take() {
+                Some(glow) => over_planes(pixels_of(&glow), &under),
+                None => under,
+            })
+            .and_then(|px| linear_image(width, height, px));
+        }
+        plan.overlay = cast.overlay.and_then(|px| linear_image(width, height, px));
+        if let Some(instead) = cast.instead {
+            surface = Some(instead);
+        }
+    }
+    if spec.shadow_only {
+        // The shadow alone takes the place of the element.
+        let empty = || {
+            linear_image(
+                width,
+                height,
+                vec![0.0; width as usize * height as usize * 4],
+            )
+        };
+        plan.flattened = plan.behind.take().or_else(empty);
+        plan.overlay = None;
+        return Ok(plan);
+    }
     if let Some(done) = surface {
         plan.flattened = linear_image(width, height, done);
     }
     Ok(plan)
+}
+
+/// Whether a vector export keeps the vectors of an element with `stack`,
+/// its shadow drawn as an image under them (spec 121 §7): a shadow alone,
+/// of a kind that only draws behind the element.
+#[must_use]
+pub fn shadow_alone(stack: &FinishStack) -> bool {
+    use gafira_doc::FinishShadowKind as K;
+    stack.relief.is_none()
+        && stack.texture.is_none()
+        && stack.artistic.is_none()
+        && stack
+            .shadow
+            .as_ref()
+            .is_some_and(|s| !matches!(s.kind, K::Inset | K::InsetAndOuter | K::Knockout))
+}
+
+/// The linear pixels of a plan layer.
+fn pixels_of(image: &ImageBuf) -> &[f32] {
+    match image.data() {
+        PixelBuf::RgbaF32(px) => px,
+        _ => &[],
+    }
+}
+
+/// `top` over `under`, premultiplied, of the same size.
+fn over_planes(top: &[f32], under: &[f32]) -> Vec<f32> {
+    if top.len() != under.len() {
+        return under.to_vec();
+    }
+    top.chunks_exact(4)
+        .zip(under.chunks_exact(4))
+        .flat_map(|(t, u)| {
+            let keep = 1.0 - t[3];
+            [
+                t[0] + u[0] * keep,
+                t[1] + u[1] * keep,
+                t[2] + u[2] * keep,
+                t[3] + u[3] * keep,
+            ]
+        })
+        .collect()
 }
 
 /// The seed a finish draws its noise with: the node's, mixed with the

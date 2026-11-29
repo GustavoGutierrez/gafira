@@ -11,6 +11,7 @@ pub mod finish;
 mod light;
 pub mod look;
 mod mip;
+pub mod outline;
 mod palette;
 mod pattern;
 mod pixel;

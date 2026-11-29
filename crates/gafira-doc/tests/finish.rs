@@ -81,6 +81,10 @@ fn full() -> FinishStack {
         texture: Some(texture),
         artistic: Some(artistic),
         shadow: Some(shadow),
+        outline: Some(gafira_doc::OutlineFinish {
+            gradient: Some(Color::Srgb(Rgba::new(0.9, 0.2, 0.1, 1.0))),
+            ..gafira_doc::OutlineFinish::for_kind(gafira_doc::OutlineKind::Shapes)
+        }),
     }
 }
 
@@ -378,4 +382,192 @@ fn s120_05_the_initial_values_of_each_medium() {
         ArtisticFinish::for_medium(M::Pencil),
         ArtisticFinish::default()
     );
+}
+
+// S121-09 (initial values): each kind of shadow starts with its row of the
+// table; the layered one with its three layers, near to far.
+#[test]
+fn s121_the_initial_values_of_each_kind() {
+    use FinishShadowKind as K;
+    let table = [
+        (K::Soft, 12.0, 18.0, 0.0, 0.45, 45.0, 45.0, 0.0),
+        (K::Directional, 40.0, 12.0, 0.0, 0.45, 45.0, 35.0, 0.3),
+        (K::Glow, 0.0, 24.0, 8.0, 0.55, 0.0, 45.0, 0.0),
+        (K::Outline, 6.0, 0.0, 2.0, 0.65, 45.0, 45.0, 0.0),
+        (K::Gradient, 30.0, 10.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Contact, 8.0, 12.0, 0.0, 0.6, 90.0, 45.0, 0.0),
+        (K::Inset, 6.0, 10.0, 0.0, 0.55, 225.0, 45.0, 0.0),
+        (K::InsetAndOuter, 10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Halo, 0.0, 6.0, 12.0, 0.60, 0.0, 45.0, 0.0),
+        (K::Cutout, 10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Knockout, 12.0, 16.0, 0.0, 0.60, 45.0, 45.0, 0.0),
+        (K::Perspective, 60.0, 18.0, 0.6, 0.50, 90.0, 30.0, 0.0),
+        (K::Ambient, 0.0, 60.0, 20.0, 0.35, 0.0, 45.0, 0.0),
+    ];
+    // The layered one, «Eco» and «Distorsión» are checked apart.
+    assert_eq!(table.len() + 3, ShadowFinish::KINDS.len());
+    for (kind, distance, blur, spread, opacity, angle, elevation, curve) in table {
+        let s = ShadowFinish::for_kind(kind);
+        assert_eq!(s.kind, kind);
+        assert_eq!(
+            (s.distance, s.blur, s.spread, s.opacity),
+            (distance, blur, spread, opacity),
+            "{kind:?}"
+        );
+        assert_eq!(
+            (s.angle_deg, s.elevation_deg, s.curve),
+            (angle, elevation, curve),
+            "{kind:?}"
+        );
+        assert!(s.layers.is_empty());
+    }
+    let layered = ShadowFinish::for_kind(K::Layered);
+    let layers: Vec<(f64, f64, f64)> = layered
+        .layers
+        .iter()
+        .map(|l| (l.distance, l.blur, l.opacity))
+        .collect();
+    assert_eq!(
+        layers,
+        vec![(4.0, 4.0, 0.35), (12.0, 16.0, 0.25), (28.0, 40.0, 0.15)]
+    );
+    for kind in ShadowFinish::KINDS {
+        let stack = FinishStack {
+            shadow: Some(ShadowFinish::for_kind(kind)),
+            ..FinishStack::default()
+        };
+        assert!(document(stack).is_ok(), "{kind:?} is valid");
+    }
+    assert_eq!(ShadowFinish::for_kind(K::Soft), ShadowFinish::default());
+}
+
+// S121-06: an image shadow becomes the shadow of its kind with its colour,
+// opacity and angle, its lengths from shares of the shorter side to
+// document units; the letter shadow and glow of a text, from shares of its
+// size. Other letter effects are no shadow.
+#[test]
+fn s121_06_legacy_shadows_convert_to_one_shadow() {
+    use gafira_doc::{ImageShadow, ShadowKind, TextEffect, TextEffectKind};
+    let red = Color::Srgb(Rgba::new(0.8, 0.1, 0.1, 1.0));
+    let mut drop = ImageShadow::new(ShadowKind::Drop);
+    drop.color = red;
+    drop.opacity = 0.7;
+    drop.distance = 0.05;
+    drop.blur = 0.02;
+    drop.angle_deg = 30.0;
+    let s = ShadowFinish::from_image(&drop, 200.0);
+    assert_eq!(s.kind, FinishShadowKind::Soft);
+    assert_eq!((s.color, s.opacity, s.angle_deg), (red, 0.7, 30.0));
+    assert!((s.distance - 10.0).abs() < 1e-9, "5 % of 200");
+    assert!(
+        (s.blur - 12.0).abs() < 1e-9,
+        "seen to three times its radius"
+    );
+    let kinds = [
+        (ShadowKind::Glow, FinishShadowKind::Glow),
+        (ShadowKind::Outline, FinishShadowKind::Outline),
+        (ShadowKind::Curved, FinishShadowKind::Directional),
+        (ShadowKind::Floating, FinishShadowKind::Ambient),
+        (ShadowKind::Angled, FinishShadowKind::Directional),
+        (ShadowKind::Ground, FinishShadowKind::Perspective),
+    ];
+    for (from, to) in kinds {
+        let s = ShadowFinish::from_image(&ImageShadow::new(from), 300.0);
+        assert_eq!(s.kind, to, "{from:?}");
+        let stack = FinishStack {
+            shadow: Some(s),
+            ..FinishStack::default()
+        };
+        assert!(
+            document(stack).is_ok(),
+            "{from:?} converts to a valid shadow"
+        );
+    }
+    assert_eq!(
+        ShadowFinish::from_image(&ImageShadow::new(ShadowKind::Curved), 300.0).curve,
+        0.6
+    );
+    let mut letters = TextEffect::new(TextEffectKind::Drop);
+    letters.color = red;
+    let t = ShadowFinish::from_letters(&letters, 50.0).expect("a shadow");
+    assert_eq!(t.kind, FinishShadowKind::Soft);
+    assert!((t.opacity - 0.4).abs() < 1e-9 && t.color == red);
+    // 20 % of the far reach (0.4 em) of 50: 4 units.
+    assert!((t.distance - 4.0).abs() < 1e-9, "{}", t.distance);
+    assert_eq!(t.angle_deg, 45.0);
+    let glow = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Glow), 50.0);
+    assert_eq!(glow.map(|g| g.kind), Some(FinishShadowKind::Glow));
+    assert!(ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Outline), 50.0).is_none());
+}
+
+// Owner request (spec 121): «Eco» and «Distorsión» are kinds of their own,
+// the second with a second colour; the letter echo and glitch convert to
+// them; the named styles are valid shadows.
+#[test]
+fn s121_echo_and_split_kinds() {
+    use gafira_doc::{TextEffect, TextEffectKind};
+    assert_eq!(ShadowFinish::KINDS.len(), 16);
+    let echo = ShadowFinish::for_kind(FinishShadowKind::Echo);
+    assert!(echo.distance > 0.0 && echo.second.is_none());
+    let split = ShadowFinish::for_kind(FinishShadowKind::Split);
+    assert!(split.second.is_some() && split.second != Some(split.color));
+    let bad = FinishStack {
+        shadow: Some(ShadowFinish {
+            second: Some(Color::Srgb(Rgba::new(f32::NAN, 0.0, 0.0, 1.0))),
+            ..split.clone()
+        }),
+        ..FinishStack::default()
+    };
+    assert!(document(bad).is_err(), "the second colour is checked");
+    let from_echo = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Echo), 50.0);
+    assert_eq!(from_echo.map(|s| s.kind), Some(FinishShadowKind::Echo));
+    let from_glitch = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Glitch), 50.0);
+    assert_eq!(from_glitch.map(|s| s.kind), Some(FinishShadowKind::Split));
+    assert_eq!(ShadowFinish::STYLES.len(), 9);
+    for (name, style) in ShadowFinish::STYLES {
+        let stack = FinishStack {
+            shadow: Some(style()),
+            ..FinishStack::default()
+        };
+        assert!(document(stack).is_ok(), "{name} is valid");
+    }
+}
+
+// S123-08: an outline keeps its values in range; each kind starts valid;
+// an outline alone is a finish of its own.
+#[test]
+fn s123_08_outline_values_are_checked() {
+    use FinishProblem::{NotFinite, OutOfRange};
+    use gafira_doc::{OutlineFinish, OutlineKind};
+    assert_eq!(OutlineFinish::KINDS.len(), 13);
+    for kind in OutlineFinish::KINDS {
+        let o = OutlineFinish::for_kind(kind);
+        assert_eq!(o.kind, kind);
+        let stack = FinishStack {
+            outline: Some(o),
+            ..FinishStack::default()
+        };
+        assert!(!stack.is_empty());
+        assert!(document(stack).is_ok(), "{kind:?} is valid");
+    }
+    let with = |edit: fn(&mut OutlineFinish)| {
+        let mut o = OutlineFinish::default();
+        edit(&mut o);
+        FinishStack {
+            outline: Some(o),
+            ..FinishStack::default()
+        }
+    };
+    assert_eq!(refused(with(|o| o.width = 0.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.width = 500.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.distance = -500.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.count = 9)), OutOfRange);
+    assert_eq!(refused(with(|o| o.amplitude = f64::NAN)), NotFinite);
+    assert_eq!(
+        refused(with(
+            |o| o.gradient = Some(Color::Srgb(Rgba::new(f32::NAN, 0.0, 0.0, 1.0)))
+        )),
+        NotFinite
+    );
+    assert_eq!(OutlineFinish::default().kind, OutlineKind::Solid);
 }
