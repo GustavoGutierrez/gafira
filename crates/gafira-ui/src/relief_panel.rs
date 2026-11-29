@@ -1,7 +1,8 @@
 //! The controls of «Relieve» (spec 118) inside «Acabados»: the families,
-//! the kinds as cards drawn by the finish pipeline, and the controls in the
-//! order of the spec. Everything it changes comes back as one relief, which
-//! the editor writes to every element of the selection.
+//! the kinds as tiles drawn by the finish pipeline, like the shadows of
+//! «Editar imagen» (spec 119), and the settings in the order of the spec.
+//! Everything it changes comes back as one relief, which the editor writes
+//! to every element of the selection.
 
 use egui::{Pos2, RichText, Sense, Stroke, Vec2};
 use gafira_doc::{DEFAULT_LIGHT_AZIMUTH_DEG, ReliefFinish, ReliefKind, ReliefProfile};
@@ -10,9 +11,10 @@ use crate::slider::Slider;
 use crate::style::Theme;
 use crate::text::Texts;
 
-/// Draws a relief on the tile of the previews `side` points wide: its
+/// Draws a finish on the tile of the previews `side` points wide: its
 /// texture and its size.
-pub(crate) type Preview<'a> = dyn FnMut(&ReliefFinish, f32) -> Option<(egui::TextureId, Vec2)> + 'a;
+pub(crate) type Preview<'a> =
+    dyn FnMut(&gafira_doc::FinishStack, f32) -> Option<(egui::TextureId, Vec2)> + 'a;
 
 /// How the kinds are grouped in the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -172,88 +174,128 @@ fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     );
 }
 
-/// The controls of `relief`; the relief they make, when they change it.
-/// `preview` draws a relief on the element itself, fitted in a side in
-/// points, and gives its texture and size.
-pub(crate) fn controls(
+/// A choice of the gallery: a relief, or «Ninguno».
+pub(crate) type Chosen = Option<ReliefFinish>;
+
+/// The kinds the home of «Acabados» shows, one of each family.
+pub(crate) const HOME: [ReliefKind; 3] =
+    [ReliefKind::Rounded, ReliefKind::Sphere, ReliefKind::Trail];
+
+/// `kinds` as tiles drawn by the pipeline, in rows of three, after
+/// «Ninguno» when `none`; what was chosen, when a tile was pressed (spec
+/// 119: like the shadows of «Editar imagen»).
+pub(crate) fn tiles(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
-    (family, advanced): (&mut Family, &mut bool),
-    relief: &ReliefFinish,
-    element: Element,
+    (kinds, none): (&[ReliefKind], bool),
+    now: Option<&ReliefFinish>,
     preview: &mut Preview<'_>,
-) -> Option<ReliefFinish> {
-    let mut next = relief.clone();
-    let mut changed = false;
-    if element.mixed {
-        muted(ui, theme, &plain(texts, "finish.mixed_values"));
+) -> Option<Chosen> {
+    use crate::image_panel::{GAP, none_mark, picture_tile, tile_side};
+    let all: Vec<Option<ReliefKind>> = none
+        .then_some(None)
+        .into_iter()
+        .chain(kinds.iter().copied().map(Some))
+        .collect();
+    let side = tile_side(ui);
+    let mut chosen = None;
+    for row in all.chunks(3) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for kind in row {
+                let on = now.map(|r| r.kind) == *kind;
+                let name = plain(texts, kind.map_or("finish.none", kind_key));
+                let card = kind.map(ReliefFinish::for_kind);
+                let picture = card.as_ref().and_then(|card| {
+                    let stack = gafira_doc::FinishStack {
+                        relief: Some(card.clone()),
+                        ..gafira_doc::FinishStack::default()
+                    };
+                    preview(&stack, side)
+                });
+                let response = picture_tile(ui, theme, picture, name, (side, on));
+                if kind.is_none() {
+                    none_mark(ui, theme, &response, side);
+                }
+                if response.clicked() && !on {
+                    chosen = Some(card);
+                }
+            }
+        });
+        ui.add_space(6.0);
     }
-    // The preview of the section, through the same pipeline.
-    if let Some((texture, size)) = preview(relief, 96.0) {
-        ui.add(egui::Image::new((texture, size)));
-    }
-    // Families, then the kinds of the open one as cards.
+    chosen
+}
+
+/// The families as chips and the kinds of the open one as tiles, after
+/// «Ninguno»; what was chosen.
+pub(crate) fn gallery(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    family: &mut Family,
+    now: Option<&ReliefFinish>,
+    preview: &mut Preview<'_>,
+) -> Option<Chosen> {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
         for f in Family::ALL {
-            if ui
-                .selectable_label(*family == f, plain(texts, f.key()))
-                .clicked()
-            {
+            if crate::image_panel::chip(ui, theme, plain(texts, f.key()), *family == f).clicked() {
                 *family = f;
             }
         }
     });
-    ui.horizontal_wrapped(|ui| {
-        for kind in family.kinds() {
-            let card = ReliefFinish::for_kind(*kind);
-            let selected = relief.kind == *kind;
-            let name = plain(texts, kind_key(*kind));
-            let response = match preview(&card, 40.0) {
-                Some((texture, size)) => ui.add(
-                    egui::Button::image(egui::Image::new((texture, size)))
-                        .min_size(Vec2::splat(44.0))
-                        .selected(selected),
-                ),
-                None => ui.add(egui::Button::new(&name).selected(selected)),
-            };
-            if response.on_hover_text(&name).clicked() && !selected {
-                next = card;
-                changed = true;
-            }
-        }
-    });
-    ui.add_space(6.0);
+    ui.add_space(10.0);
+    tiles(ui, (theme, texts), (family.kinds(), true), now, preview)
+}
+
+/// The settings of `relief`, in the order of the spec; the relief they
+/// make, when they change it. A double click on a slider goes back to the
+/// value of its kind.
+pub(crate) fn settings(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    advanced: &mut bool,
+    relief: &ReliefFinish,
+    element: Element,
+) -> Option<ReliefFinish> {
+    let mut next = relief.clone();
+    let rest = ReliefFinish::for_kind(relief.kind);
+    let mut changed = false;
     let percent = crate::slider::percent(texts);
     let degrees = crate::slider::degrees(texts);
     let slider = |ui: &mut egui::Ui,
                   key: &'static str,
-                  value: &mut f64,
+                  (value, rest): (&mut f64, f64),
                   range: (f64, f64),
                   suffix: &str,
                   as_percent: bool| {
-        let mut shown = if as_percent { *value * 100.0 } else { *value };
-        let range = if as_percent {
-            (range.0 * 100.0, range.1 * 100.0)
-        } else {
-            range
-        };
-        let moved = Slider::new(plain(texts, key), &mut shown, range)
+        let k = if as_percent { 100.0 } else { 1.0 };
+        let mut shown = *value * k;
+        let moved = Slider::new(plain(texts, key), &mut shown, (range.0 * k, range.1 * k))
+            .rest(rest * k)
             .suffix(suffix.to_owned())
             .show(ui, theme);
         if moved {
-            *value = if as_percent { shown / 100.0 } else { shown };
+            *value = shown / k;
         }
         moved
     };
     changed |= slider(
         ui,
         "finish.width",
-        &mut next.width,
+        (&mut next.width, rest.width),
         (0.0, 200.0),
         "px",
         false,
     );
-    changed |= slider(ui, "finish.depth", &mut next.depth, (0.0, 100.0), "", false);
+    changed |= slider(
+        ui,
+        "finish.depth",
+        (&mut next.depth, rest.depth),
+        (0.0, 100.0),
+        "",
+        false,
+    );
     ui.horizontal(|ui| {
         ui.label(plain(texts, "finish.light"));
         if light_dial(ui, theme, texts, &mut next.light_azimuth_deg) {
@@ -263,7 +305,7 @@ pub(crate) fn controls(
     changed |= slider(
         ui,
         "finish.elevation",
-        &mut next.light_elevation_deg,
+        (&mut next.light_elevation_deg, rest.light_elevation_deg),
         (0.0, 90.0),
         &degrees,
         false,
@@ -271,7 +313,7 @@ pub(crate) fn controls(
     changed |= slider(
         ui,
         "finish.intensity",
-        &mut next.intensity,
+        (&mut next.intensity, rest.intensity),
         (0.0, 1.0),
         &percent,
         true,
@@ -279,7 +321,7 @@ pub(crate) fn controls(
     changed |= slider(
         ui,
         "finish.softness",
-        &mut next.softness,
+        (&mut next.softness, rest.softness),
         (0.0, 1.0),
         &percent,
         true,
@@ -288,7 +330,7 @@ pub(crate) fn controls(
         changed |= slider(
             ui,
             "finish.noise",
-            &mut next.noise,
+            (&mut next.noise, rest.noise),
             (0.0, 1.0),
             &percent,
             true,

@@ -2484,6 +2484,10 @@ hide_details = "Ocultar detalles"
 
 
 [finish]
+some_have_it = "Solo algunos elementos de la selección lo tienen; elegir uno lo pone en todos."
+see_all = "Ver todo"
+settings = "Ajustes"
+close = "Cerrar"
 title = "Acabados"
 relief = "Relieve"
 texture = "Textura"
