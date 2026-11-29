@@ -1866,6 +1866,23 @@ impl Editor {
                 .collect();
             asked.drop_at = i.pointer.latest_pos();
         });
+        // «Perspectiva» takes Enter (keep) and Esc (take back) even when a
+        // control of its panel has the focus, but not while a text is
+        // written (spec 119).
+        if self.perspective.is_some() {
+            let writing = ctx
+                .memory(|m| m.focused())
+                .is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+            if !writing {
+                ctx.input_mut(|i| {
+                    if i.consume_key(Modifiers::NONE, Key::Escape) {
+                        asked.perspective_end = Some(false);
+                    } else if i.consume_key(Modifiers::NONE, Key::Enter) {
+                        asked.perspective_end = Some(true);
+                    }
+                });
+            }
+        }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
         let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom;
@@ -1882,10 +1899,6 @@ impl Editor {
                 if i.key_pressed(egui::Key::Enter) && self.model3d_session.is_some() {
                     asked.model3d_apply = true;
                 }
-                // Enter confirms «Perspectiva» (spec 119).
-                if i.key_pressed(egui::Key::Enter) && self.perspective.is_some() {
-                    asked.perspective_end = Some(true);
-                }
                 // Enter applies what is cropped (spec 088).
                 if i.key_pressed(egui::Key::Enter)
                     && let Some(edit) = &mut self.image_edit
@@ -1895,11 +1908,8 @@ impl Editor {
                 // Esc leaves the group entered, selecting it; outside one it
                 // empties the selection (03 §9.1, spec 043).
                 if i.key_pressed(egui::Key::Escape) {
-                    // Esc takes «Perspectiva» back (spec 119).
-                    if self.perspective.is_some() {
-                        asked.perspective_end = Some(false);
-                    } else if self.model3d_session.is_some() {
-                        // Esc leaves the 3D editor without its changes (spec 100 §3.5).
+                    // Esc leaves the 3D editor without its changes (spec 100 §3.5).
+                    if self.model3d_session.is_some() {
                         asked.model3d_cancel = true;
                     } else if self.image_edit.as_mut().is_some_and(|edit| edit.leave()) {
                         // The zone is left, the image stays chosen.
@@ -8096,9 +8106,14 @@ impl Editor {
                                     t.offset_y = (t.offset_y + b.y - a.y).clamp(-1000.0, 1000.0);
                                     next = Some(t);
                                 }
-                                if body.hovered() || body.dragged() {
+                                let over = ui
+                                    .input(|i| i.pointer.hover_pos())
+                                    .is_some_and(|at| body.rect.contains(at));
+                                if over || body.dragged() {
                                     let (wheel, shift) = ui.input(|i| {
-                                        (i.raw_scroll_delta.y, i.modifiers.shift)
+                                        let d = i.raw_scroll_delta;
+                                        // Shift turns a wheel sideways on some systems.
+                                        (if d.y != 0.0 { d.y } else { d.x }, i.modifiers.shift)
                                     });
                                     if wheel != 0.0 {
                                         let mut t = next.clone().unwrap_or_else(|| texture.clone());
@@ -21758,6 +21773,77 @@ pub(crate) mod tests {
                 );
             }
         };
+        let mut spare = None;
+        // The wheel over the element scales the texture, Shift + wheel
+        // turns it 15°; Esc still takes all of it back.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        let b = placements(&mut engine, &[rect])[0];
+        let (_, area) = editor.page_rects[0];
+        let middle = area.min
+            + Vec2::new(
+                ((b.x + b.w / 2.0) as f32) * editor.zoom,
+                ((b.y + b.h / 2.0) as f32) * editor.zoom,
+            );
+        let wheel = |modifiers| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, 1.0),
+            modifiers,
+        };
+        let texture = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.texture.expect("texture")
+        };
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![egui::Event::PointerMoved(middle)],
+            Modifiers::NONE,
+            &mut spare,
+        );
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![wheel(Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut spare,
+        );
+        assert!(
+            (texture(&mut engine).scale - 1.1).abs() < 1e-9,
+            "the wheel scales"
+        );
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![wheel(Modifiers::SHIFT)],
+            Modifiers::SHIFT,
+            &mut spare,
+        );
+        assert_eq!(
+            texture(&mut engine).rotation_deg,
+            15.0,
+            "Shift + wheel turns"
+        );
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Escape),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert_eq!(texture(&mut engine), gafira_doc::TextureFinish::default());
         // Esc: as it was, and nothing to undo of the mode.
         ask(
             &mut engine,
