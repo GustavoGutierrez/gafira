@@ -68,6 +68,10 @@ pub(crate) struct PanelState {
     pub(crate) open: Option<Section>,
     pub(crate) family: crate::relief_panel::Family,
     pub(crate) advanced: bool,
+    /// The open group of textures (spec 119).
+    pub(crate) group: crate::texture_panel::Group,
+    /// What the last «Importar imagen» could not do (S119-12).
+    pub(crate) note: Option<&'static str>,
 }
 
 /// What a click in the panel asks for.
@@ -79,6 +83,10 @@ pub(crate) enum Ask {
     Relief(ReliefFinish),
     /// Open the page of a finish (spec 119).
     Open(Section),
+    /// The texture of every element of the selection (spec 119).
+    Texture(TextureFinish),
+    /// «Importar imagen» as the texture of the selection (spec 119).
+    ImportTexture,
     /// Open the panel of the letter effects of a text (spec 089).
     OpenLetters,
 }
@@ -159,6 +167,31 @@ pub(crate) fn with_relief(
         .filter_map(|(id, node)| {
             let mut next = node.base.finish.clone();
             next.relief = Some(relief.clone());
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
+/// The longest side of an image a texture takes (S119-12).
+pub(crate) const TEXTURE_MOST: u32 = 8192;
+
+/// Whether an image of `size` px may be a texture (S119-12).
+pub(crate) fn texture_fits((w, h): (u32, u32)) -> bool {
+    w > 0 && h > 0 && w <= TEXTURE_MOST && h <= TEXTURE_MOST
+}
+
+/// The stack each of `targets` gets with `texture`: the elements that take
+/// it, not a shape with a light (spec 119).
+pub(crate) fn with_texture(
+    targets: &[(NodeId, &Node)],
+    texture: &TextureFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind) && !has_light(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.texture = Some(texture.clone());
             (next != node.base.finish).then_some((*id, next))
         })
         .collect()
@@ -343,7 +376,7 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 1] = [Section::Relief];
+pub(crate) const SHOWN: [Section; 2] = [Section::Relief, Section::Texture];
 
 /// The title of the panel on `open`: «Acabados» or the finish.
 pub(crate) fn title_key(open: Option<Section>) -> &'static str {
@@ -372,6 +405,34 @@ fn shown_relief<'n>(
         mixed: reliefs.iter().any(|r| *r != relief),
     };
     Some((relief, element))
+}
+
+/// The texture the first element with one shows, and what the panel knows
+/// of that element.
+fn shown_texture<'n>(
+    takers: &[&'n Node],
+) -> Option<(&'n TextureFinish, crate::texture_panel::Element)> {
+    let textures: Vec<&TextureFinish> = takers
+        .iter()
+        .filter_map(|n| n.base.finish.texture.as_ref())
+        .collect();
+    let texture = *textures.first()?;
+    let primary = takers.iter().find(|n| n.base.finish.texture.is_some())?;
+    let element = crate::texture_panel::Element {
+        text: matches!(primary.kind, NodeKind::Text(_)),
+        mixed: textures.iter().any(|t| *t != texture),
+    };
+    Some((texture, element))
+}
+
+/// What a tile of the textures asks for.
+fn texture_ask(chosen: crate::texture_panel::Chosen, now: Option<&TextureFinish>) -> Ask {
+    use crate::texture_panel::Chosen;
+    match chosen {
+        Chosen::None => Ask::Set(Section::Texture, false),
+        Chosen::Builtin(texture) => Ask::Texture(crate::texture_panel::with_source(now, texture)),
+        Chosen::Import => Ask::ImportTexture,
+    }
 }
 
 /// The home: a row of each finish, with «Ver todo»; a tile applies its
@@ -404,7 +465,16 @@ pub(crate) fn home(
                     ask = Some(Ask::Relief(relief));
                 }
             }
-            Section::Texture | Section::Shadow | Section::Artistic => {}
+            Section::Texture => {
+                let now = shown_texture(takers).map(|(t, _)| t);
+                let list = (&crate::texture_panel::HOME[..], false, false);
+                if let Some(chosen) =
+                    crate::texture_panel::tiles(ui, (theme, texts), list, now, preview)
+                {
+                    ask = Some(texture_ask(chosen, now));
+                }
+            }
+            Section::Shadow | Section::Artistic => {}
         }
     }
     ask
@@ -452,7 +522,31 @@ fn page(
                 }
             }
         }
-        Section::Texture | Section::Shadow | Section::Artistic => {
+        Section::Texture => {
+            let shown = shown_texture(takers);
+            if shown.is_some_and(|(_, e)| e.mixed) {
+                muted(ui, theme, &plain(texts, "finish.mixed_values"));
+            }
+            if let Some(note) = panel_state.note {
+                muted(ui, theme, &plain(texts, note));
+            }
+            let now = shown.map(|(t, _)| t);
+            let group = &mut panel_state.group;
+            if let Some(chosen) =
+                crate::texture_panel::gallery(ui, (theme, texts), group, now, preview)
+            {
+                ask = Some(texture_ask(chosen, now));
+            }
+            if let Some((texture, element)) = shown {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) =
+                    crate::texture_panel::settings(ui, (theme, texts), texture, element)
+                {
+                    ask = Some(Ask::Texture(next));
+                }
+            }
+        }
+        Section::Shadow | Section::Artistic => {
             muted(ui, theme, &plain(texts, "finish.pending"));
         }
     }
@@ -599,5 +693,25 @@ mod tests {
         assert_eq!(on_group, None);
         assert_eq!(skipped.len(), 3);
         let _ = Arc::new(());
+    }
+
+    // S119-12: an image of more than 8192 px a side is no texture; one
+    // texture for the whole selection, not on a shape with a light.
+    #[test]
+    fn s119_12_texture_limits_and_one_texture_for_all() {
+        assert!(texture_fits((8192, 10)) && texture_fits((1, 1)));
+        assert!(!texture_fits((8193, 10)) && !texture_fits((10, 9000)));
+        assert!(!texture_fits((0, 10)));
+        let (a, b, c) = (shape(1), shape(2), light(3));
+        let targets = [(a.base.id, &a), (b.base.id, &b), (c.base.id, &c)];
+        let wood = crate::texture_panel::with_source(None, gafira_doc::BuiltinTexture::Wood);
+        let stacks = with_texture(&targets, &wood);
+        let ids: Vec<NodeId> = stacks.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![a.base.id, b.base.id]);
+        assert!(
+            stacks
+                .iter()
+                .all(|(_, s)| s.texture.as_ref() == Some(&wood))
+        );
     }
 }

@@ -986,6 +986,8 @@ struct Asked {
     /// «Acabados» opens at the left for the selection, or closes (spec 119).
     finish_open: bool,
     finish_close: bool,
+    /// «Importar imagen» as the texture of these elements (spec 119).
+    texture_import: Option<(PageId, Vec<NodeId>)>,
     text_effects: Option<(PageId, NodeId, Vec<gafira_doc::TextEffect>)>,
     text_style: Option<(
         PageId,
@@ -3816,10 +3818,29 @@ impl Editor {
             }
             crate::finish_panel::Ask::Open(section) => {
                 self.finish_ui.open = Some(section);
-                // The page of «Relieve» opens on the family of its relief.
+                self.finish_ui.note = None;
+                // The page of «Relieve» opens on the family of its relief,
+                // the one of «Textura» on the group of its texture.
                 if let Some(relief) = found.iter().find_map(|n| n.base.finish.relief.as_ref()) {
                     self.finish_ui.family = crate::relief_panel::Family::of(relief.kind);
                 }
+                if let Some(gafira_doc::TextureSource::Builtin(texture)) = found
+                    .iter()
+                    .find_map(|n| n.base.finish.texture.as_ref())
+                    .map(|t| t.source)
+                {
+                    self.finish_ui.group = crate::texture_panel::Group::of(texture);
+                }
+            }
+            crate::finish_panel::Ask::Texture(texture) => {
+                let stacks = crate::finish_panel::with_texture(&targets, &texture);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::ImportTexture => {
+                let ids = found.iter().map(|n| n.base.id).collect();
+                asked.texture_import = Some((page, ids));
             }
             crate::finish_panel::Ask::OpenLetters => {
                 if let [node] = found {
@@ -4694,11 +4715,13 @@ impl Editor {
     /// how many there are.
     fn finish_images(&self, node: &gafira_doc::Node) -> (gafira_ports::export::ImagePixels, usize) {
         let mut images = gafira_ports::export::ImagePixels::new();
-        let gafira_doc::NodeKind::Image(image) = &node.kind else {
-            return (images, 0);
+        // The photos of an image, and the image of its texture (spec 119).
+        let shown: Vec<gafira_doc::AssetRef> = match &node.kind {
+            gafira_doc::NodeKind::Image(image) => image.assets().collect(),
+            _ => Vec::new(),
         };
         let mut pixels = self.finish_pixels.borrow_mut();
-        for asset in image.assets() {
+        for asset in shown.into_iter().chain(node.base.finish.assets()) {
             let hash = asset.as_hash();
             if let Some(buf) = pixels.get(&hash) {
                 images.insert(asset, Arc::clone(buf));
@@ -8928,6 +8951,9 @@ impl Editor {
         self.qr_codes(engine, asked, window);
         self.tables(engine, asked, window);
         self.charts(engine, asked, window);
+        if let Some((page, nodes)) = &asked.texture_import {
+            self.import_texture(engine, (*page, nodes), window);
+        }
         self.images(engine, asked);
         self.image_looks(engine, asked);
         self.model3d_asks(engine, asked);
@@ -10298,6 +10324,15 @@ impl Editor {
                     self.photos
                         .entry(hash)
                         .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
+                // The image of a texture is decoded once (spec 119).
+                if let Some(node) = page.node(shape.node) {
+                    for asset in node.base.finish.assets() {
+                        let hash = asset.as_hash();
+                        self.photos
+                            .entry(hash)
+                            .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                    }
                 }
                 let Some(asset) = shape.image else { continue };
                 let hash = asset.as_hash();
@@ -13534,6 +13569,76 @@ impl Editor {
         let command = SetProperty::new(page, vec![node], Property::Qr(Box::new(code)), gesture);
         if let Err(error) = engine.edit().execute(Box::new(command)) {
             eprintln!("QR code: {error}");
+        }
+    }
+
+    /// «Importar imagen» of «Textura» (spec 119): asks for an image, brings
+    /// it into the document and makes it the texture of `nodes`, keeping
+    /// their settings; one undo step. An image of more than 8192 px a side
+    /// is refused with a note (S119-12).
+    fn import_texture(
+        &mut self,
+        engine: &mut Gafira,
+        (page, nodes): (PageId, &[NodeId]),
+        window: Option<&eframe::Frame>,
+    ) {
+        let Some(path) = crate::files::picker(window)
+            .add_filter("Imagen", &crate::files::IMAGES)
+            .pick_file()
+        else {
+            return;
+        };
+        self.finish_ui.note = None;
+        match crate::files::dimensions(&path) {
+            None => {
+                self.finish_ui.note = Some("finish.texture_unreadable");
+                return;
+            }
+            Some(size) if !crate::finish_panel::texture_fits(size) => {
+                self.finish_ui.note = Some("finish.texture_too_big");
+                return;
+            }
+            Some(_) => {}
+        }
+        let asset = match engine.assets().import(&path) {
+            Ok(asset) => asset,
+            Err(error) => {
+                eprintln!("texture: {error}");
+                self.finish_ui.note = Some("finish.texture_unreadable");
+                return;
+            }
+        };
+        let hash = asset.as_hash();
+        self.photos
+            .entry(hash)
+            .or_insert_with(|| decode(engine, hash).map(Arc::new));
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let targets: Vec<(NodeId, &gafira_doc::Node)> =
+            found.iter().map(|n| (n.base.id, *n)).collect();
+        let mut texture = found
+            .iter()
+            .find_map(|n| n.base.finish.texture.clone())
+            .unwrap_or_default();
+        texture.source = gafira_doc::TextureSource::Asset(asset);
+        let stacks = crate::finish_panel::with_texture(&targets, &texture);
+        let commands: Vec<Box<dyn Command>> = stacks
+            .into_iter()
+            .map(|(node, stack)| {
+                let value = Property::Finish(Box::new(stack));
+                Box::new(SetProperty::new(page, vec![node], value, None)) as Box<dyn Command>
+            })
+            .collect();
+        if !commands.is_empty() {
+            let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("texture: {error}");
+            }
         }
     }
 

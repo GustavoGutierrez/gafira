@@ -97,6 +97,7 @@ mod templates;
 mod text;
 mod text_effects;
 mod textbox;
+mod texture_panel;
 mod transfer;
 mod versions;
 mod vision;
