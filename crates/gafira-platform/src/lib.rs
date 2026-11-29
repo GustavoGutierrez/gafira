@@ -2,7 +2,7 @@
 //! system behind the ports the engine needs to run in the desktop app —
 //! files, time, project identities, processes, the system language, notices,
 //! the settings file, the recent projects (spec 025), the app's data folder
-//! and «Mostrar en carpeta» (spec 039).
+//! «Mostrar en carpeta» (spec 039) and «Imprimir» (spec 124).
 
 #![forbid(unsafe_code)]
 
@@ -22,6 +22,7 @@ mod library;
 mod locale;
 mod monitor;
 mod notify;
+mod print;
 mod processes;
 mod recent;
 mod reveal;
@@ -36,6 +37,7 @@ pub use library::{ImportedFile, ImportedFiles, MAX_IMPORTED};
 pub use locale::EnvLocale;
 pub use monitor::{MonitorBox, pointer_monitor};
 pub use notify::StderrNotifier;
+pub use print::{SystemPrinting, open_printer_settings, print_pdf, printers};
 pub use processes::SystemProcesses;
 pub use recent::{MAX_RECENT, RecentProject, RecentProjects, push};
 pub use reveal::{reveal_command, show_in_folder};

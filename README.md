@@ -23,7 +23,7 @@
 
 Gafira is a local-first graphic design app for everyone and for content creators, written in Rust (egui). Pick a template, make it yours and share it. It runs on Windows, macOS and Linux, in Spanish and English. It is free and open source software under the GPL, version 3 or later.
 
-Current version: `0.8.0` (see `CHANGELOG.md`).
+Current version: `0.9.0` (see `CHANGELOG.md`).
 
 Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). Its source is in `website/`.
 
@@ -44,7 +44,8 @@ Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). I
 - **Work:** several projects open at once in tabs (reorder, right-click, Ctrl+Tab); resize several selected elements together from the box around them, and drop a copy with a right click while dragging; resize the whole design to any catalogue or custom size with its content fitted, in place or in a copy; side panels that fold away and Ctrl+. for the canvas alone; «Ayuda» with every shortcut.
 - **Effects:** one «Efectos» panel for shapes, texts, images and lines: twenty reliefs with a light you turn on the canvas, textures and eleven bundled materials with a perspective you set by hand, an artistic effect with twelve mediums (pencil, watercolour, ink, engraving…), sixteen kinds of shadow and nine named styles, and thirteen kinds of outline (double, dashed, wavy, zigzag, shapes, sticker, neon…) that follow the real silhouette, also of a cut-out photo, and stay vectors in PDF and SVG.
 - **Light effects:** fourteen customisable lights, from lens flare and bokeh to moonlight, spotlight, aurora, comet trail, light leak and a ring of light.
-- **Organise:** Layers with drag and drop, lock and hide; guides, snapping, rulers, align and distribute; versions inside the `.gaf` file and crash recovery.
+- **Organise:** Layers with drag and drop, lock and hide; guides, column and row layouts of guides, page margins, snapping, rulers, align and distribute; versions inside the `.gaf` file and crash recovery.
+- **Print:** print any or all pages on a system printer from File → Print (Ctrl+P), with copies, paper, orientation, scale, greyscale and two-sided; it prints the same vector PDF as the export.
 - **Brand and packages:** brand kits (logos, colours, text styles, fonts) shared as `.gafkit`; asset packages (`.gafpack`), with signed and verified publishers, installed from Home and uninstalled from Settings or from their panel.
 - **Bulk create:** connect a CSV, Excel or pasted table to a design, put its fields in the texts as `{{field}}` (drag, buttons or autocomplete) and generate one design per row as a combined PDF, a PDF per row, images in any export format and an editable `.gaf`, in the background with progress and cancel. The table is saved inside the `.gaf`.
 - **Right-click and copy style:** a menu with the usual actions on every element and a painter to copy the style, effects or properties (Ctrl+Shift+C / Ctrl+Shift+V).

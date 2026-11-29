@@ -54,6 +54,7 @@ fn field<'a>(page: &'a Page, zoom: f64, moving: &'a [NodeId]) -> Field<'a> {
         dpi: 96.0,
         zoom,
         guides: true,
+        margins: false,
         active: true,
         moving,
     }
@@ -319,4 +320,31 @@ fn s47_05_from_the_centre_the_snap_is_mirrored() {
 
 fn boxed(p: &Placement) -> (f64, f64, f64, f64) {
     (p.x, p.y, p.w, p.h)
+}
+
+// Ver → Márgenes (owner request): a page without margins has the default
+// safe area, a tenth of its shorter side; shown, its edges attract, and
+// hidden they do not.
+#[test]
+fn shown_margins_attract() {
+    let page = page(&[place(0.0, 0.0, 1.0, 1.0)]);
+    let inner = margin_box(&page, 96.0).expect("a box");
+    assert_eq!(inner, Rect::new(80.0, 80.0, 920.0, 720.0));
+    let moving = [n(1)];
+    let mut f = field(&page, 1.0, &moving);
+    f.margins = true;
+    let snap = snap_box(&f, rect(84.0, 433.0, 50.0, 50.0));
+    assert_eq!((snap.dx, snap.x), (-4.0, Some(80.0)));
+    f.margins = false;
+    let off = snap_box(&f, rect(84.0, 433.0, 50.0, 50.0));
+    assert_eq!(off.x, None);
+}
+
+// The page's own margins win over the default safe area.
+#[test]
+fn page_margins_make_the_box() {
+    let mut page = page(&[]);
+    page.margins.left = Length::new(50.0, Unit::Px);
+    let inner = margin_box(&page, 96.0).expect("a box");
+    assert_eq!(inner, Rect::new(50.0, 0.0, 1000.0, 800.0));
 }

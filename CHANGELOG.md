@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
+Printing, page margins, column and row guides, and clearer guides and pages on the canvas.
+
+### Added
+
+- Print (spec 124): File → Print… (Ctrl+P) sends the pages to a printer of the system: the default printer first, copies, all pages, the current one or a range, paper, orientation, fit to paper or actual size, colour or greyscale and two-sided, with a preview of the sheet; «Set up printers…» opens the system's printer settings. It prints the same vector PDF as the export, one sheet per page. Linux and macOS print through CUPS; Windows through the program PDFs open with.
+- View → Margins: the page margins as a dashed box (a tenth of the shorter side when the page has none); the magnet snaps to them and the box lights up in coral.
+- View → Add guides…: 12 columns, 3 columns, a 3×3 grid or your own columns and rows with gap and margin, previewed dashed on the page and fitted to its width; View → Delete guides and Lock guides once the page has guides.
+- A guide holding an element turns mint and shows its position on the ruler, locked or not.
+- An icon of one colour comes in as one shape, with its colour and effects in Properties.
+
+### Changed
+
+- Guides are brand coral in both themes, a plain line without the light band beside it, locked ones too.
+- The active page and the page under the pointer are ringed in coral.
+
+### Fixed
+
+- A calligraphy stroke crossing itself is filled at the crossing.
+
 ## [0.8.0] - 2026-11-29
 
 Effects for every element: relief, texture, an artistic look, sixteen kinds of shadow and thirteen kinds of outline, in one «Efectos» panel; clearer side panels and new drawing tools.

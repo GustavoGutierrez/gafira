@@ -42,6 +42,10 @@ pub struct ViewSettings {
     pub guides: bool,
     /// The magnet (Imán) snaps moves and resizes.
     pub magnet: bool,
+    /// The page margins are drawn as a dashed box (owner request). Off by
+    /// default, and not written while off, so the file stays as before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub margins: bool,
 }
 
 impl Default for ViewSettings {
@@ -58,7 +62,15 @@ impl ViewSettings {
             rulers,
             guides,
             magnet,
+            margins: false,
         }
+    }
+
+    /// These switches with Márgenes on or off.
+    #[must_use]
+    pub const fn with_margins(mut self, margins: bool) -> Self {
+        self.margins = margins;
+        self
     }
 
     /// Whether every switch has its default value.

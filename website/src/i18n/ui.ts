@@ -232,6 +232,31 @@ const es: Copy = {
         text: 'Catorce luces personalizables: destellos, bokeh, luz de luna, foco, aurora boreal, estela de cometa, fuga de luz y anillo luminoso.',
       },
       {
+        icon: 'drop-half',
+        title: 'Efectos para todo',
+        text: 'Relieve, textura y materiales como oro o papel acuarela, y un efecto artístico de lápiz, acuarela o tinta, para formas, textos e imágenes desde un mismo panel.',
+      },
+      {
+        icon: 'selection-background',
+        title: 'Sombras',
+        text: 'Dieciséis tipos de sombra, de la difusa a la de perspectiva, el eco o la distorsión, y nueve estilos listos como Radioactivo, Retro o Aura.',
+      },
+      {
+        icon: 'circle-dashed',
+        title: 'Contornos',
+        text: 'Trece contornos que siguen la forma real, también la de una foto sin fondo: doble, punteado, ondulado, pegatina, con estrellas y más, en vector.',
+      },
+      {
+        icon: 'printer',
+        title: 'Imprimir',
+        text: 'Imprime todas o algunas páginas en tu impresora con copias, papel, orientación, escala y doble cara; sale el mismo PDF vectorial de la exportación.',
+      },
+      {
+        icon: 'columns',
+        title: 'Guías y márgenes',
+        text: 'Columnas y filas de guías en un clic, márgenes de página visibles y un imán que se pega a ellos y te dice la posición en la regla.',
+      },
+      {
         icon: 'text-t',
         title: 'Corrector ortográfico',
         text: 'Al escribir, las palabras mal escritas se subrayan en rojo; un clic derecho te ofrece la forma correcta. En español o inglés, según el idioma de Gafira.',
@@ -725,6 +750,31 @@ const en: Copy = {
         icon: 'sparkle',
         title: 'Light effects',
         text: 'Fourteen customisable lights: flares, bokeh, moonlight, spotlight, northern lights, comet trail, light leak and a ring of light.',
+      },
+      {
+        icon: 'drop-half',
+        title: 'Effects for everything',
+        text: 'Relief, texture and materials such as gold or watercolour paper, and an artistic look in pencil, watercolour or ink, for shapes, texts and images from one panel.',
+      },
+      {
+        icon: 'selection-background',
+        title: 'Shadows',
+        text: 'Sixteen kinds of shadow, from soft to perspective, echo or split, and nine ready styles such as Radioactive, Retro or Aura.',
+      },
+      {
+        icon: 'circle-dashed',
+        title: 'Outlines',
+        text: 'Thirteen outlines that follow the real shape, also of a photo without its background: double, dotted, wavy, sticker, with stars and more, as vectors.',
+      },
+      {
+        icon: 'printer',
+        title: 'Print',
+        text: 'Print all or some pages on your printer with copies, paper, orientation, scale and two-sided; out comes the same vector PDF as the export.',
+      },
+      {
+        icon: 'columns',
+        title: 'Guides and margins',
+        text: 'Columns and rows of guides in one click, visible page margins and a magnet that snaps to them and shows the position on the ruler.',
       },
       {
         icon: 'text-t',
