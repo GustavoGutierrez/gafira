@@ -311,6 +311,23 @@ rulers = "Reglas"
 guides = "Guías"
 magnet = "Imán"
 margins = "Márgenes"
+add_guides = "Agregar guías…"
+delete_guides = "Borrar guías"
+lock_guides = "Bloquear guías"
+unlock_guides = "Desbloquear guías"
+
+[guides]
+title = "Agregar guías"
+twelve = "12 columnas"
+three = "3 columnas"
+grid = "Cuadrícula 3×3"
+custom = "Personalizar"
+columns = "Columnas"
+rows = "Filas"
+gap = "Espacio"
+margin = "Margen"
+add = "Agregar guías"
+cancel = "Cancelar"
 
 [nav]
 brand = "Marca"

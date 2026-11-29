@@ -48,6 +48,7 @@ mod format;
 mod frames;
 mod gradients;
 mod group;
+mod guide_layout;
 mod help;
 mod home;
 mod icon_library;

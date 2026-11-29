@@ -311,6 +311,23 @@ rulers = "Rulers"
 guides = "Guides"
 magnet = "Magnet"
 margins = "Margins"
+add_guides = "Add guides…"
+delete_guides = "Delete guides"
+lock_guides = "Lock guides"
+unlock_guides = "Unlock guides"
+
+[guides]
+title = "Add guides"
+twelve = "12 columns"
+three = "3 columns"
+grid = "3×3 grid"
+custom = "Custom"
+columns = "Columns"
+rows = "Rows"
+gap = "Gap"
+margin = "Margin"
+add = "Add guides"
+cancel = "Cancel"
 
 [nav]
 brand = "Brand"

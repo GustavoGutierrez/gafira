@@ -389,6 +389,8 @@ pub(crate) struct Editor {
     shown_loaded: bool,
     /// A guide being dragged from a ruler or along the page (spec 044).
     guide_drag: Option<GuideDrag>,
+    /// Ver → Agregar guías, while its card is open (owner request).
+    guide_card: Option<crate::guide_layout::Card>,
     /// What the magnet snapped to in the drag in progress, for the smart
     /// guides (spec 044).
     snapped: Option<(PageId, Snap)>,
@@ -713,6 +715,7 @@ impl Default for Editor {
             shown: ViewSettings::default(),
             shown_loaded: false,
             guide_drag: None,
+            guide_card: None,
             snapped: None,
             renaming: None,
             row_drag: None,
@@ -893,6 +896,8 @@ struct Asked {
     shown: Option<ViewSettings>,
     /// A guide created, moved or deleted: the page's new guide set.
     guides: Option<(PageId, GuideSet)>,
+    /// Open the card «Agregar guías» (owner request).
+    guide_card: bool,
     /// Turn every selected element by these degrees about its centre
     /// (Edición, Inspector; spec 041).
     turn: Option<f64>,
@@ -2498,6 +2503,36 @@ impl Editor {
                 {
                     asked.shown = Some(now.with_margins(!now.margins));
                     ui.close();
+                }
+                // Agregar, Borrar and Bloquear guías (owner request): the
+                // last two while the page has guides.
+                ui.separator();
+                if ui.button(plain(texts, "view.add_guides")).clicked() {
+                    asked.guide_card = true;
+                    ui.close();
+                }
+                let page = document
+                    .as_deref()
+                    .and_then(|d| self.current_page(d).map(|p| (p.id, p.guides.clone())));
+                if let Some((id, set)) = page.filter(|(_, set)| !set.0.is_empty()) {
+                    if ui.button(plain(texts, "view.delete_guides")).clicked() {
+                        asked.guides = Some((id, GuideSet(Vec::new())));
+                        ui.close();
+                    }
+                    let locked = set.0.iter().all(|g| g.locked);
+                    let key = if locked {
+                        "view.unlock_guides"
+                    } else {
+                        "view.lock_guides"
+                    };
+                    if ui.button(plain(texts, key)).clicked() {
+                        let mut next = set.clone();
+                        for guide in &mut next.0 {
+                            guide.locked = !locked;
+                        }
+                        asked.guides = Some((id, next));
+                        ui.close();
+                    }
                 }
                 ui.separator();
                 // Only the canvas, and the page as wide as it (owner request).
@@ -7081,6 +7116,7 @@ impl Editor {
             self.grid_view(ctx, engine, (theme, texts), document, asked);
             return;
         }
+        self.guide_card_view(ctx, (theme, texts), document, asked);
         // The wheel over the element being edited in 3D zooms its camera,
         // not the page (spec 100 §3.4).
         if let Some(session) = self.model3d_session.as_mut() {
@@ -7863,6 +7899,21 @@ impl Editor {
                                     {
                                         asked.begin_crop = Some((page_doc.id, node));
                                     }
+                                }
+                                // The guides the card «Agregar guías» would
+                                // add, dashed (owner request).
+                                if let Some(card) = &self.guide_card {
+                                    let size = (
+                                        f64::from(page.width() / zoom),
+                                        f64::from(page.height() / zoom),
+                                    );
+                                    draw_guide_preview(
+                                        painter,
+                                        theme,
+                                        &card.preview(size),
+                                        page,
+                                        zoom,
+                                    );
                                 }
                                 if self.shown.margins {
                                     let lit = self
@@ -9267,6 +9318,9 @@ impl Editor {
                 }
                 Err(error) => eprintln!("icon: {error}"),
             }
+        }
+        if asked.guide_card {
+            self.guide_card = Some(crate::guide_layout::Card::default());
         }
         if asked.grid_toggle {
             self.apply_model3d(engine);
@@ -13234,6 +13288,50 @@ impl Editor {
             });
     }
 
+    /// The card «Agregar guías» while it is open (owner request): the
+    /// guides it adds join those of the page, which are the same on every
+    /// page (D-99), and Guías turns on.
+    fn guide_card_view(
+        &mut self,
+        ctx: &egui::Context,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        asked: &mut Asked,
+    ) {
+        let Some(document) = document.filter(|_| self.guide_card.is_some()) else {
+            return;
+        };
+        let Some(page) = self.current_page(document) else {
+            return;
+        };
+        let dpi = f64::from(document.dpi().get());
+        let (Ok(w), Ok(h)) = (page.size.width.to_px(dpi), page.size.height.to_px(dpi)) else {
+            return;
+        };
+        let Some(card) = self.guide_card.as_mut() else {
+            return;
+        };
+        let size = (w, h);
+        match card.show(ctx, (theme, texts), size) {
+            Some(crate::guide_layout::Ask::Add(new)) => {
+                let mut set = page.guides.clone();
+                for (axis, px) in new {
+                    set = ruler::added(&set, axis, px);
+                }
+                asked.guides = Some((page.id, set));
+                if !self.shown.guides {
+                    asked.shown = Some(
+                        ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
+                            .with_margins(self.shown.margins),
+                    );
+                }
+                self.guide_card = None;
+            }
+            Some(crate::guide_layout::Ask::Cancel) => self.guide_card = None,
+            None => {}
+        }
+    }
+
     /// Opens or closes the grid; closing it shows the page chosen last (spec 102).
     fn toggle_grid(&mut self) {
         match self.grid.take() {
@@ -14662,6 +14760,32 @@ fn draw_margins(
             3.0,
             2.0,
         ));
+    }
+}
+
+/// The guides the card «Agregar guías» would add (`(axis, px of page)`),
+/// dashed across the page drawn at `page` (owner request).
+fn draw_guide_preview(
+    painter: &egui::Painter,
+    theme: &Theme,
+    guides: &[(GuideAxis, f64)],
+    page: Rect,
+    zoom: f32,
+) {
+    let stroke = Stroke::new(1.0, theme.c("canvas.guide"));
+    for (axis, px) in guides {
+        let at = (*px as f32 * zoom).round() + 0.5;
+        let points = match axis {
+            GuideAxis::Vertical => [
+                Pos2::new(page.min.x + at, page.min.y),
+                Pos2::new(page.min.x + at, page.max.y),
+            ],
+            GuideAxis::Horizontal => [
+                Pos2::new(page.min.x, page.min.y + at),
+                Pos2::new(page.max.x, page.min.y + at),
+            ],
+        };
+        painter.extend(egui::Shape::dashed_line(&points, stroke, 4.0, 3.0));
     }
 }
 
