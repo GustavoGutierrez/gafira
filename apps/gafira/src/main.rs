@@ -279,6 +279,8 @@ fn main() -> eframe::Result {
         }),
         // Spec 039: «Mostrar en carpeta» opens the system file manager.
         show_in_folder: Box::new(gafira_platform::show_in_folder),
+        // Spec 124: «Imprimir» on the system's printers.
+        printing: Some(std::sync::Arc::new(gafira_platform::SystemPrinting)),
         system_fonts,
         // Spec 093: the brand kits, in the data folder.
         brand: Box::new(brand::Brand::new(data_dir.join("brand"), brand_fonts)),

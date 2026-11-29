@@ -74,6 +74,7 @@ mod perspective;
 mod photos;
 mod present;
 mod presets;
+mod print;
 mod qr;
 mod recent;
 mod recolor;

@@ -54,6 +54,9 @@ pub struct UiConfig {
     pub library: Box<dyn crate::LibraryStore>,
     /// «Mostrar en carpeta» after an export (spec 039).
     pub show_in_folder: ShowInFolder,
+    /// The printers of the system (spec 124); `None` hides nothing but
+    /// lists none.
+    pub printing: Option<Arc<dyn gafira_ports::print::Printing>>,
     /// The fonts installed on the system, filled in the background (spec
     /// 062).
     pub system_fonts: crate::SystemFonts,
@@ -152,11 +155,26 @@ pub(crate) enum Go {
     Export(Option<gafira_doc::PageId>),
     /// Open «Exportar en lote» for the connected data (spec 104).
     BulkExport,
+    /// Open «Imprimir» for the page of the selection, if any (spec 124).
+    Print(Option<gafira_doc::PageId>),
     /// Save a named version (spec 031), on its thread (spec 036).
     SaveVersion(String),
     /// «Copiar y redimensionar» (spec 108): open the copy saved at this
     /// path as a new design and resize it.
     CopyResized(PathBuf, crate::design_resize::Resize),
+}
+
+/// A print on its way (spec 124): the PDF being made, then the system
+/// taking it.
+enum Printing {
+    Making {
+        running: export::Running,
+        options: gafira_ports::print::PrintOptions,
+    },
+    Sending {
+        printer: String,
+        answer: std::sync::mpsc::Receiver<std::io::Result<String>>,
+    },
 }
 
 /// What to do once a save on its thread succeeded (spec 036).
@@ -218,6 +236,10 @@ struct Shell {
     export: Option<export::Dialog>,
     /// The export running on its thread (spec 035).
     exporting: Option<export::Running>,
+    /// «Imprimir», while its dialog is open (spec 124).
+    print: Option<crate::print::Dialog>,
+    /// The PDF of a print being made, then sent (spec 124).
+    printing: Option<Printing>,
     /// The first file of the last export that ended well, while its card
     /// offers «Mostrar en carpeta» (spec 039).
     exported: Option<PathBuf>,
@@ -227,6 +249,7 @@ struct Shell {
     bulk_run: Option<crate::bulk_run::Run>,
     bulk_done: Option<(crate::bulk_run::Status, bool)>,
     show_in_folder: ShowInFolder,
+    printers: Option<Arc<dyn gafira_ports::print::Printing>>,
     /// The save running on its thread and what follows it (spec 036).
     saving: Option<(Saving, AfterSave)>,
     /// Repaints the window from the threads of a save.
@@ -338,11 +361,14 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 closing: Vec::new(),
                 export: None,
                 exporting: None,
+                print: None,
+                printing: None,
                 exported: None,
                 bulk_dialog: None,
                 bulk_run: None,
                 bulk_done: None,
                 show_in_folder: config.show_in_folder,
+                printers: config.printing,
                 saving: None,
                 waker: cc.egui_ctx.clone(),
                 thumbs: Thumbs::default(),
@@ -757,6 +783,138 @@ impl Shell {
         }
     }
 
+    /// «Imprimir» (spec 124): the dialog; «Imprimir» makes the PDF of the
+    /// pages on its thread, as an export does, and the system prints it.
+    fn print_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = self.print.as_mut() else {
+            return;
+        };
+        match crate::print::show(ctx, &self.theme, &self.texts, &mut self.engine, dialog) {
+            crate::print::Answer::Open => {}
+            crate::print::Answer::Cancel => self.print = None,
+            crate::print::Answer::Refresh => {
+                if let Some(printing) = &self.printers {
+                    dialog.refresh(printing.as_ref());
+                }
+            }
+            crate::print::Answer::Configure => {
+                if let Some(Err(error)) = self.printers.as_ref().map(|p| p.open_settings()) {
+                    eprintln!("printer settings: {error}");
+                    self.notice = Some(self.texts.t(&gafira_doc::msg!("print.settings_failed")));
+                }
+            }
+            crate::print::Answer::Print => {
+                let Some(dialog) = self.print.take() else {
+                    return;
+                };
+                if self.printing.is_some() || self.exporting.is_some() {
+                    self.notice = Some(self.texts.t(&gafira_doc::msg!("export.busy")));
+                    return;
+                }
+                let title = self
+                    .engine
+                    .projects()
+                    .path()
+                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| "Gafira".to_owned());
+                let Some(options) = dialog.options(title) else {
+                    return;
+                };
+                let path = std::env::temp_dir().join(format!(
+                    "gafira-print-{}-{}.pdf",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis())
+                ));
+                match export::prepare(&mut self.engine, dialog.export(), path) {
+                    Ok(job) => {
+                        let waker = ctx.clone();
+                        let running = export::spawn(job, Arc::new(move || waker.request_repaint()));
+                        self.printing = Some(Printing::Making { running, options });
+                    }
+                    Err(error) => {
+                        eprintln!("print: {error}");
+                        self.notice = Some(self.texts.t(&gafira_doc::msg!(
+                            "print.failed",
+                            reason = Text(error.to_string())
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The print on its way: the progress of its PDF, then the answer of
+    /// the system (S124-06).
+    fn pump_print(&mut self, ctx: &egui::Context) {
+        match self.printing.as_mut() {
+            None => {}
+            Some(Printing::Making { running, options }) => {
+                let Some(outcome) = running.poll() else {
+                    if export::progress(ctx, &self.theme, &self.texts, running.fraction()) {
+                        running.cancel();
+                    }
+                    return;
+                };
+                let path = running.path().to_path_buf();
+                let options = options.clone();
+                self.printing = None;
+                match outcome {
+                    Outcome::Done => {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let printer = options.printer.clone();
+                        let waker = ctx.clone();
+                        let Some(printing) = self.printers.clone() else {
+                            return;
+                        };
+                        std::thread::spawn(move || {
+                            let answer = printing.print_pdf(&path, &options);
+                            // CUPS has its own copy once `lp` returned.
+                            if !cfg!(target_os = "windows") {
+                                let _ = std::fs::remove_file(&path);
+                            }
+                            let _ = tx.send(answer);
+                            waker.request_repaint();
+                        });
+                        self.printing = Some(Printing::Sending {
+                            printer,
+                            answer: rx,
+                        });
+                    }
+                    Outcome::Cancelled | Outcome::Shown(_) => {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                    Outcome::Failed(message, detail) => {
+                        eprintln!("print: {detail}");
+                        let _ = std::fs::remove_file(&path);
+                        self.notice = Some(self.texts.t(&message));
+                    }
+                }
+                ctx.request_repaint();
+            }
+            Some(Printing::Sending { printer, answer }) => {
+                let Ok(result) = answer.try_recv() else {
+                    return;
+                };
+                self.notice = Some(match result {
+                    Ok(said) => {
+                        eprintln!("print: {said}");
+                        crate::print::sent(&self.texts, printer)
+                    }
+                    Err(error) => {
+                        eprintln!("print: {error}");
+                        self.texts.t(&gafira_doc::msg!(
+                            "print.failed",
+                            reason = Text(error.to_string())
+                        ))
+                    }
+                });
+                self.printing = None;
+            }
+        }
+    }
+
     /// The export on its thread (spec 035): its card while it runs, and the
     /// notice when it ends; one that ended well leaves its card with
     /// «Mostrar en carpeta» (spec 039).
@@ -919,6 +1077,10 @@ impl Shell {
         }
         if self.export.is_some() {
             self.export(ctx, window);
+            return true;
+        }
+        if self.print.is_some() {
+            self.print_dialog(ctx);
             return true;
         }
         if let Some(to) = self.leaving.clone() {
@@ -1253,6 +1415,7 @@ impl eframe::App for Shell {
         self.show_pack(ctx);
         let blocked = self.dialogs(ctx, frame);
         self.pump_export(ctx);
+        self.pump_print(ctx);
         self.pump_bulk(ctx);
         self.pump_save(ctx);
         let go = if blocked { Go::Stay } else { go };
@@ -1364,6 +1527,16 @@ impl eframe::App for Shell {
                         export::formats(&self.engine),
                         self.export_presets.as_ref(),
                         set,
+                    ));
+                }
+            }
+            Go::Print(page) => {
+                self.notice = None;
+                if let Some(printing) = self.printers.clone() {
+                    self.print = Some(crate::print::Dialog::new(
+                        &self.engine,
+                        printing.as_ref(),
+                        page,
                     ));
                 }
             }
