@@ -4826,8 +4826,18 @@ impl Editor {
             gafira_doc::NodeKind::Image(image) => image.assets().collect(),
             _ => Vec::new(),
         };
-        let images = self.pixels_of(shown.into_iter().chain(node.base.finish.pixels()));
-        let ready = images.len();
+        let mut images = self.pixels_of(shown.into_iter().chain(node.base.finish.pixels()));
+        let mut ready = images.len() * 2;
+        // An image with filters, a crop or a shadow is drawn from its pixels
+        // with that look, kept under their own key; the whole ones count
+        // apart from the small ones so the picture is redrawn when they come.
+        if let gafira_doc::NodeKind::Image(image) = &node.kind
+            && !image.is_plain()
+            && let Some((pixels, whole)) = self.looks.pixels(image)
+        {
+            images.insert(image.shown(), pixels);
+            ready += 2 + usize::from(whole);
+        }
         (images, ready)
     }
 

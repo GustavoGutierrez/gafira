@@ -32,11 +32,21 @@ pub(crate) fn cover(node: &Node, scale: f32) -> [f64; 4] {
     }
     let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale);
     let px = f64::from(scale.max(f32::MIN_POSITIVE));
+    // The shadow of «Editar imagen» reaches past the box (spec 085), with a
+    // pixel to spare for its rounding.
+    let shadow = match &node.kind {
+        gafira_doc::NodeKind::Image(image) => image
+            .look
+            .as_ref()
+            .and_then(|look| look.shadow)
+            .map_or(0.0, |shadow| shadow.reach() * p.w.max(p.h) + 1.0 / px),
+        _ => 0.0,
+    };
     [
-        x0 - f64::from(bleed.left) / px,
-        y0 - f64::from(bleed.top) / px,
-        x1 + f64::from(bleed.right) / px,
-        y1 + f64::from(bleed.bottom) / px,
+        x0 - f64::from(bleed.left) / px - shadow,
+        y0 - f64::from(bleed.top) / px - shadow,
+        x1 + f64::from(bleed.right) / px + shadow,
+        y1 + f64::from(bleed.bottom) / px + shadow,
     ]
 }
 
@@ -460,5 +470,63 @@ mod tests {
                 .unwrap_or(0);
             assert!(worst <= 1, "scale {scale}: worst difference {worst}/255");
         }
+    }
+
+    // Owner report (spec 118, 085): an image with a filter or a shadow and a
+    // relief or a texture is drawn from its pixels with the look, kept under
+    // their own key; given only the photo, the renderer draws nothing, so
+    // the canvas hands it those pixels too.
+    #[test]
+    fn a_filtered_image_with_a_relief_is_drawn() {
+        use gafira_doc::{
+            AssetEntry, AssetRef, AssetStorage, ContentHash, Dpi, ElementBase, ImageLook,
+            ImageNode, ImageShadow, NodeKind, PageSize, Placement,
+        };
+        use gafira_geom::{Length, Unit};
+        let pages = crate::export::tests::pages();
+        let photo = AssetRef::new(ContentHash([4; 32]));
+        let mut look = ImageLook::default();
+        look.adjust.contrast = 20.0;
+        look.shadow = Some(ImageShadow::new(gafira_doc::ShadowKind::Drop));
+        let image = ImageNode::new(photo).looking(look);
+        let shown = image.shown();
+        let size = PageSize {
+            width: Length::new(120.0, Unit::Px),
+            height: Length::new(120.0, Unit::Px),
+        };
+        let page_id = PageId::new(1);
+        let mut page = Page::new(page_id, String::new(), size);
+        let node = NodeId::new(2);
+        let mut base = ElementBase::new(node, Placement::new(20.0, 20.0, 60.0, 60.0));
+        base.finish.relief = Some(ReliefFinish::for_kind(ReliefKind::Rounded));
+        page.nodes
+            .insert(node, Arc::new(Node::new(base, NodeKind::Image(image))));
+        page.roots = vec![node];
+        let mut assets = gafira_doc::AssetTable::default();
+        assets.insert(
+            photo,
+            AssetEntry {
+                name: "photo.png".to_owned(),
+                storage: AssetStorage::Embedded,
+            },
+        );
+        let doc = Document::from_parts_with_assets(3, Dpi::new(96), vec![Arc::new(page)], assets)
+            .expect("valid");
+        let pixels = || {
+            Arc::new(
+                ImageBuf::new(8, 8, PixelBuf::Rgba8([200, 120, 40, 255].repeat(64))).expect("px"),
+            )
+        };
+        let mut raw = ImagePixels::new();
+        raw.insert(photo, pixels());
+        let alone = render(pages.as_ref(), &doc, (page_id, node), 1.0, raw.clone()).expect("drawn");
+        assert!(
+            bytes(&alone).iter().all(|b| *b == 0),
+            "the photo alone is not what it shows"
+        );
+        let mut looked = raw;
+        looked.insert(shown, pixels());
+        let drawn = render(pages.as_ref(), &doc, (page_id, node), 1.0, looked).expect("drawn");
+        assert!(bytes(&drawn).iter().any(|b| *b != 0), "it is drawn");
     }
 }
