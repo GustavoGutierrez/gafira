@@ -247,6 +247,16 @@ const es: Copy = {
         text: 'Trece contornos que siguen la forma real, también la de una foto sin fondo: doble, punteado, ondulado, pegatina, con estrellas y más, en vector.',
       },
       {
+        icon: 'printer',
+        title: 'Imprimir',
+        text: 'Imprime todas o algunas páginas en tu impresora con copias, papel, orientación, escala y doble cara; sale el mismo PDF vectorial de la exportación.',
+      },
+      {
+        icon: 'columns',
+        title: 'Guías y márgenes',
+        text: 'Columnas y filas de guías en un clic, márgenes de página visibles y un imán que se pega a ellos y te dice la posición en la regla.',
+      },
+      {
         icon: 'text-t',
         title: 'Corrector ortográfico',
         text: 'Al escribir, las palabras mal escritas se subrayan en rojo; un clic derecho te ofrece la forma correcta. En español o inglés, según el idioma de Gafira.',
@@ -755,6 +765,16 @@ const en: Copy = {
         icon: 'circle-dashed',
         title: 'Outlines',
         text: 'Thirteen outlines that follow the real shape, also of a photo without its background: double, dotted, wavy, sticker, with stars and more, as vectors.',
+      },
+      {
+        icon: 'printer',
+        title: 'Print',
+        text: 'Print all or some pages on your printer with copies, paper, orientation, scale and two-sided; out comes the same vector PDF as the export.',
+      },
+      {
+        icon: 'columns',
+        title: 'Guides and margins',
+        text: 'Columns and rows of guides in one click, visible page margins and a magnet that snaps to them and shows the position on the ruler.',
       },
       {
         icon: 'text-t',
