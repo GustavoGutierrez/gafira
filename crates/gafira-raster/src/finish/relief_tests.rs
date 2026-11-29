@@ -156,6 +156,19 @@ fn s118_04_edge_draws_a_band_inside_the_mask() {
         "the middle is untouched"
     );
     assert_eq!(px(&out, LO - 2, 24), [0.0; 4], "nothing outside");
+    // With no light colour the band is the colour of the element, lighter:
+    // it still shows (owner review of the twenty kinds).
+    let plain = run(&ReliefFinish {
+        width: 4.0,
+        ..kind(ReliefKind::Edge)
+    })
+    .layer;
+    let band = px(&plain, LO + 1, 24);
+    assert!(
+        band[0] > 0.6 && (band[0] - band[2]).abs() < 1e-5,
+        "lighter grey: {band:?}"
+    );
+    assert_eq!(px(&plain, 24, 24), [0.5, 0.5, 0.5, 1.0]);
     for kind in [ReliefKind::SoftEdge, ReliefKind::ReliefOnly] {
         let out = run(&self::kind(kind)).layer;
         let (rim, middle) = (px(&out, LO, 24)[3], px(&out, 24, 24)[3]);

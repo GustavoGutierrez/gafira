@@ -7,6 +7,8 @@
 //! relief with no depth leaves the colour as it is and a flat middle keeps
 //! the colour of the fill.
 
+use std::ops::Range;
+
 use gafira_color::Color;
 use gafira_doc::{ReliefFinish, ReliefKind, ReliefProfile};
 
@@ -144,7 +146,9 @@ pub(super) fn relieve(
                 let band = (width_px - d[i] + 0.5).clamp(0.0, 1.0) * intensity;
                 let px = &mut out[i * 4..i * 4 + 4];
                 let base = straight(px);
-                let paint = color.unwrap_or(base);
+                // With no light colour, the colour of the element half way
+                // to white: the band still marks the edge.
+                let paint = color.unwrap_or([0, 1, 2].map(|c| lerp(base[c], 1.0, 0.5)));
                 for c in 0..3 {
                     px[c] = lerp(base[c], paint[c], band) * px[3];
                 }
@@ -196,17 +200,22 @@ pub(super) fn relieve(
             );
             let strength = width_px / box_w.max(box_h);
             // As many samples as the longest step needs, one every 1.5 px.
+            // The farthest corner of what is drawn from the focus.
+            let (fx, fy) = filled_box(layer.mask, w, h).unwrap_or((0..w, 0..h));
             let far = [
-                (0.0, 0.0),
-                (w as f32, 0.0),
-                (0.0, h as f32),
-                (w as f32, h as f32),
+                (fx.start as f32, fy.start as f32),
+                (fx.end as f32, fy.start as f32),
+                (fx.start as f32, fy.end as f32),
+                (fx.end as f32, fy.end as f32),
             ]
             .iter()
             .map(|(x, y)| (x - focus.0).hypot(y - focus.1))
             .fold(0.0f32, f32::max);
             let n = n.min(((far * strength) / 1.5).ceil().max(4.0) as usize);
-            let zoomed = zoom(layer, n, focus, strength);
+            // 2^passes samples: 8 in preview, 32 for export, fewer when
+            // the longest step is short.
+            let passes = (n as f32).log2().ceil().max(2.0) as u32;
+            let zoomed = zoom(layer, passes, focus, strength);
             blend_into(&mut out, &zoomed, intensity);
         }
         ReliefKind::Backlight => {
@@ -523,117 +532,164 @@ fn block(
     out
 }
 
-/// «Zoom»: the layer averaged over `n` copies scaled about `focus` by
-/// `1 / (1 + k·strength)`, each weighted `(1 − k)²`; every copy is one tight
-/// bilinear pass, row by row.
-fn zoom(layer: &Layer<'_>, n: usize, focus: (f32, f32), strength: f32) -> Vec<f32> {
+/// «Zoom»: the layer averaged over copies scaled about `focus`, up to
+/// `1 / (1 + strength)`, with falling weights. Built by doubling: each pass
+/// mixes the layer with a copy of itself scaled by twice the step of the
+/// pass before, so `passes` passes give `2^passes` samples for the work of
+/// `2·passes`. The weights fall geometrically, the last sample at 1 %.
+fn zoom(layer: &Layer<'_>, passes: u32, focus: (f32, f32), strength: f32) -> Vec<f32> {
     let (w, h) = (layer.width, layer.height);
-    let mut acc = vec![0.0f32; w * h * 4];
-    let mut total = 0.0f32;
-    let texel = |x: isize, y: isize| -> Option<usize> {
-        (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h)
-            .then(|| (y as usize * w + x as usize) * 4)
+    let Some(filled) = filled_box(layer.mask, w, h) else {
+        return vec![0.0; w * h * 4];
     };
-    for i in 0..n {
-        let k = i as f32 / n as f32;
-        let weight = (1.0 - k).powi(2);
-        total += weight;
-        let inv = 1.0 / (1.0 + k * strength);
-        for y in 0..h {
+    if w < 2 || h < 2 {
+        return vec![0.0; w * h * 4];
+    }
+    let samples = 1u32 << passes;
+    // The fall of the weight per sample: the last one weighs 1 % of the first.
+    let fall = 0.01f32.powf(1.0 / (samples - 1).max(1) as f32);
+    let mut current = layer.rgba.to_vec();
+    // What the layer covers grows towards the focus... and away from it, as
+    // the copies are scaled: keep the box of what is filled up to date.
+    let mut reach = (
+        filled.0.start as f32,
+        filled.1.start as f32,
+        filled.0.end as f32,
+        filled.1.end as f32,
+    );
+    for pass in 0..passes {
+        let span = (1u32 << pass) as f32 / samples as f32;
+        let inv = 1.0 / (1.0 + strength).powf(span);
+        let r = fall.powf((1u32 << pass) as f32);
+        let (a, b) = (1.0 / (1.0 + r), r / (1.0 + r));
+        let mut next: Vec<f32> = current.iter().map(|v| v * a).collect();
+        // The outputs whose scaled source lands in what is filled.
+        let out_of = |src: f32, f: f32| (src + 0.5 - f) / inv + f - 0.5;
+        let xs = out_of((reach.0 - 1.0).max(0.0), focus.0).ceil().max(0.0) as usize
+            ..((out_of(reach.2.min(w as f32 - 1.001), focus.0).floor() + 1.0).clamp(0.0, w as f32))
+                as usize;
+        let ys = out_of((reach.1 - 1.0).max(0.0), focus.1).ceil().max(0.0) as usize
+            ..((out_of(reach.3.min(h as f32 - 1.001), focus.1).floor() + 1.0).clamp(0.0, h as f32))
+                as usize;
+        for y in ys.clone() {
             let sy = focus.1 + (y as f32 + 0.5 - focus.1) * inv - 0.5;
-            let y0 = sy.floor();
+            let y0 = sy.floor().max(0.0);
             let ty = sy - y0;
-            let y0 = y0 as isize;
-            for x in 0..w {
-                let sx = focus.0 + (x as f32 + 0.5 - focus.0) * inv - 0.5;
-                let x0 = sx.floor();
-                let tx = sx - x0;
-                let x0 = x0 as isize;
+            let y0 = (y0 as usize).min(h - 2);
+            let (r0, r1) = (y0 * w, (y0 + 1) * w);
+            let mut sx = focus.0 + (xs.start as f32 + 0.5 - focus.0) * inv - 0.5;
+            for x in xs.clone() {
+                let x0f = sx.floor().max(0.0);
+                let tx = sx - x0f;
+                sx += inv;
+                let x0 = (x0f as usize).min(w - 2);
                 let o = (y * w + x) * 4;
-                for (dx, dy, wt) in [
-                    (0, 0, (1.0 - tx) * (1.0 - ty)),
-                    (1, 0, tx * (1.0 - ty)),
-                    (0, 1, (1.0 - tx) * ty),
-                    (1, 1, tx * ty),
+                for (t, wt) in [
+                    (r0 + x0, (1.0 - tx) * (1.0 - ty)),
+                    (r0 + x0 + 1, tx * (1.0 - ty)),
+                    (r1 + x0, (1.0 - tx) * ty),
+                    (r1 + x0 + 1, tx * ty),
                 ] {
-                    if let Some(t) = texel(x0 + dx, y0 + dy) {
-                        let wt = wt * weight;
-                        for c in 0..4 {
-                            acc[o + c] += layer.rgba[t + c] * wt;
-                        }
+                    let wt = wt * b;
+                    let t = t * 4;
+                    for c in 0..4 {
+                        next[o + c] += current[t + c] * wt;
                     }
                 }
             }
         }
+        reach = (
+            reach.0.min(xs.start as f32),
+            reach.1.min(ys.start as f32),
+            reach.2.max(xs.end as f32),
+            reach.3.max(ys.end as f32),
+        );
+        current = next;
     }
-    for v in &mut acc {
-        *v /= total;
-    }
-    acc
+    current
 }
 
 /// «Estela»: the layer averaged over `n` copies moved along `step`, each
-/// weighted `(1 − k)²`; every copy is one shifted, bilinear pass.
+/// weighted `(1 − k)²`. The copies sit on one line, so each is moved by
+/// whole pixels and the copies that land on the same pixel are merged: one
+/// read per pixel and distinct step, `O(length)` passes at most.
 fn trail(layer: &Layer<'_>, n: usize, step: (f32, f32)) -> Vec<f32> {
     let (w, h) = (layer.width, layer.height);
-    let mut acc = vec![0.0f32; w * h * 4];
+    // The weight of each distinct whole-pixel offset, in the order met.
+    let mut offsets: Vec<((isize, isize), f32)> = Vec::new();
     let mut total = 0.0f32;
     for i in 0..n {
         let k = i as f32 / n as f32;
         let weight = (1.0 - k).powi(2);
         total += weight;
-        add_shifted(
+        let at = ((step.0 * k).round() as isize, (step.1 * k).round() as isize);
+        match offsets.iter_mut().find(|(o, _)| *o == at) {
+            Some((_, wt)) => *wt += weight,
+            None => offsets.push((at, weight)),
+        }
+    }
+    // Only the rows and columns with something in them move anything.
+    let Some(filled) = filled_box(layer.mask, w, h) else {
+        return vec![0.0; w * h * 4];
+    };
+    let mut acc = vec![0.0f32; w * h * 4];
+    for ((ox, oy), weight) in offsets {
+        add_moved(
             layer.rgba,
             (w, h),
-            (step.0 * k, step.1 * k),
-            weight,
+            filled.clone(),
+            (ox, oy),
+            weight / total,
             &mut acc,
         );
-    }
-    for v in &mut acc {
-        *v /= total;
     }
     acc
 }
 
-/// Adds `weight` × the layer read at `p + (dx, dy)` (bilinear, transparent
-/// outside) to `acc`.
-fn add_shifted(
+/// The columns and rows of `mask` with some coverage: `(x0..x1, y0..y1)`.
+fn filled_box(mask: &[f32], w: usize, h: usize) -> Option<(Range<usize>, Range<usize>)> {
+    let row = |y: usize| &mask[y * w..(y + 1) * w];
+    let y0 = (0..h).find(|y| row(*y).iter().any(|a| *a > 0.0))?;
+    let y1 = (0..h).rev().find(|y| row(*y).iter().any(|a| *a > 0.0))? + 1;
+    let x0 = (y0..y1)
+        .filter_map(|y| row(y).iter().position(|a| *a > 0.0))
+        .min()?;
+    let x1 = (y0..y1)
+        .filter_map(|y| row(y).iter().rposition(|a| *a > 0.0))
+        .max()?
+        + 1;
+    Some((x0..x1, y0..y1))
+}
+
+/// Adds `weight` × the layer read at `p + (ox, oy)` to `acc`, row by row;
+/// transparent outside `filled`, the columns and rows with something in
+/// them (always inside the layer).
+fn add_moved(
     rgba: &[f32],
     (w, h): (usize, usize),
-    (dx, dy): (f32, f32),
+    (fx, fy): (Range<usize>, Range<usize>),
+    (ox, oy): (isize, isize),
     weight: f32,
     acc: &mut [f32],
 ) {
-    let (x0, y0) = (dx.floor(), dy.floor());
-    let (fx, fy) = (dx - x0, dy - y0);
-    let (x0, y0) = (x0 as isize, y0 as isize);
-    let taps = [
-        (0, 0, (1.0 - fx) * (1.0 - fy)),
-        (1, 0, fx * (1.0 - fy)),
-        (0, 1, (1.0 - fx) * fy),
-        (1, 1, fx * fy),
-    ];
-    for (tx, ty, tw) in taps {
-        let wt = tw * weight;
-        if wt == 0.0 {
-            continue;
-        }
-        let (ox, oy) = (x0 + tx, y0 + ty);
-        // The output rows and columns whose source is inside the layer.
-        let ys = (-oy).max(0) as usize..((h as isize - oy).min(h as isize)).max(0) as usize;
-        let xs = (-ox).max(0) as usize..((w as isize - ox).min(w as isize)).max(0) as usize;
-        if xs.is_empty() {
-            continue;
-        }
-        for y in ys {
-            let sy = (y as isize + oy) as usize;
-            let src = &rgba[(sy * w + (xs.start as isize + ox) as usize) * 4
-                ..(sy * w + (xs.end as isize + ox) as usize) * 4];
-            let dst = &mut acc[(y * w + xs.start) * 4..(y * w + xs.end) * 4];
-            for (a, s) in dst.iter_mut().zip(src) {
-                *a += s * wt;
-            }
+    // The output rows and columns whose source is filled.
+    let span = |filled: Range<usize>, o: isize, side: usize| {
+        let lo = (filled.start as isize - o).max(0) as usize;
+        let hi = (filled.end as isize - o).clamp(0, side as isize) as usize;
+        lo..hi.max(lo)
+    };
+    let ys = span(fy, oy, h);
+    let xs = span(fx, ox, w);
+    if xs.is_empty() {
+        return;
+    }
+    for y in ys {
+        let sy = (y as isize + oy) as usize;
+        let from = (sy * w) as isize + xs.start as isize + ox;
+        let src = &rgba[from as usize * 4..(from as usize + xs.len()) * 4];
+        let dst = &mut acc[(y * w + xs.start) * 4..(y * w + xs.end) * 4];
+        for (a, s) in dst.iter_mut().zip(src) {
+            *a += s * weight;
         }
     }
 }
