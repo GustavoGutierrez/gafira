@@ -123,4 +123,10 @@ fn s44_12_view_switches_round_trip_and_default_to_on() {
         partial.rulers && partial.guides && !partial.magnet,
         "a missing switch reads as on"
     );
+    // Márgenes (owner request): off by default, written only when on.
+    assert!(!view.margins);
+    let margins = Settings::default().with_view(view.with_margins(true));
+    let json = serde_json::to_string(&margins).expect("writes");
+    assert!(json.contains(r#""margins":true"#), "{json}");
+    assert_eq!(read(&json).expect("reads"), margins);
 }

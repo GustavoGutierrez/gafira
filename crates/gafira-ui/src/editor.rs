@@ -2468,19 +2468,22 @@ impl Editor {
                         "view.rulers",
                         RULERS,
                         now.rulers,
-                        ViewSettings::new(!now.rulers, now.guides, now.magnet),
+                        ViewSettings::new(!now.rulers, now.guides, now.magnet)
+                            .with_margins(now.margins),
                     ),
                     (
                         "view.guides",
                         GUIDES,
                         now.guides,
-                        ViewSettings::new(now.rulers, !now.guides, now.magnet),
+                        ViewSettings::new(now.rulers, !now.guides, now.magnet)
+                            .with_margins(now.margins),
                     ),
                     (
                         "view.magnet",
                         MAGNET,
                         now.magnet,
-                        ViewSettings::new(now.rulers, now.guides, !now.magnet),
+                        ViewSettings::new(now.rulers, now.guides, !now.magnet)
+                            .with_margins(now.margins),
                     ),
                 ] {
                     let shortcut = keys_text(ui.ctx(), &keys);
@@ -2488,6 +2491,13 @@ impl Editor {
                         asked.shown = Some(flip);
                         ui.close();
                     }
+                }
+                // Márgenes: the page margins as a dashed box (owner request).
+                if widgets::check_item(ui, now.margins, plain(texts, "view.margins"), None)
+                    .clicked()
+                {
+                    asked.shown = Some(now.with_margins(!now.margins));
+                    ui.close();
                 }
                 ui.separator();
                 // Only the canvas, and the page as wide as it (owner request).
@@ -2697,8 +2707,10 @@ impl Editor {
                             .show(ui, theme)
                             .clicked()
                         {
-                            asked.shown =
-                                Some(ViewSettings::new(now.rulers, now.guides, !now.magnet));
+                            asked.shown = Some(
+                                ViewSettings::new(now.rulers, now.guides, !now.magnet)
+                                    .with_margins(now.margins),
+                            );
                         }
                     });
                 });
@@ -7852,6 +7864,22 @@ impl Editor {
                                         asked.begin_crop = Some((page_doc.id, node));
                                     }
                                 }
+                                if self.shown.margins {
+                                    let lit = self
+                                        .snapped
+                                        .filter(|(on, _)| *on == page_doc.id)
+                                        .is_some_and(|(_, snap)| {
+                                            snapped_to_margin(&snap, page_doc, dpi)
+                                        });
+                                    draw_margins(
+                                        painter,
+                                        theme,
+                                        (page_doc, dpi),
+                                        page,
+                                        zoom,
+                                        lit,
+                                    );
+                                }
                                 // Page guides, and the smart guides of the
                                 // magnet while it holds (FD-03, FD-06).
                                 if self.shown.guides {
@@ -9011,11 +9039,10 @@ impl Editor {
         };
         asked.guides = Some((id, next));
         if !self.shown.guides {
-            asked.shown = Some(ViewSettings::new(
-                self.shown.rulers,
-                true,
-                self.shown.magnet,
-            ));
+            asked.shown = Some(
+                ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
+                    .with_margins(self.shown.margins),
+            );
         }
     }
 }
@@ -9899,6 +9926,7 @@ impl Editor {
                 dpi: f64::from(dpi.get()),
                 zoom: f64::from(zoom),
                 guides: self.shown.guides,
+                margins: self.shown.margins,
                 active: self.shown.magnet && !asked.free,
                 moving: &moving,
             });
@@ -14591,6 +14619,64 @@ fn add_page_bar(
             asked.page_action = Some(PageAction::Duplicate(last));
         }
     });
+}
+
+/// Ver → Márgenes (owner request): the margin box of `page_doc` on the
+/// page drawn at `page`, thin and dashed; solid in the snap colour while
+/// the magnet holds an element to it (`lit`).
+fn draw_margins(
+    painter: &egui::Painter,
+    theme: &Theme,
+    (page_doc, dpi): (&Page, f64),
+    page: Rect,
+    zoom: f32,
+    lit: bool,
+) {
+    let Some(inner) = magnet::margin_box(page_doc, dpi) else {
+        return;
+    };
+    // On whole px plus a half, so the 1 px line is crisp.
+    let at = |v: f64, from: f32| (from + (v * f64::from(zoom)) as f32).round() + 0.5;
+    let (x0, y0, x1, y1) = (
+        at(inner.x0, page.min.x),
+        at(inner.y0, page.min.y),
+        at(inner.x1, page.min.x),
+        at(inner.y1, page.min.y),
+    );
+    let points = [
+        Pos2::new(x0, y0),
+        Pos2::new(x1, y0),
+        Pos2::new(x1, y1),
+        Pos2::new(x0, y1),
+        Pos2::new(x0, y0),
+    ];
+    if lit {
+        painter.add(egui::Shape::line(
+            points.to_vec(),
+            Stroke::new(1.0, theme.c("canvas.margin.snap")),
+        ));
+    } else {
+        painter.extend(egui::Shape::dashed_line(
+            &points,
+            Stroke::new(1.0, theme.c("canvas.margin")),
+            3.0,
+            2.0,
+        ));
+    }
+}
+
+/// Whether the magnet holds `snap` to an edge of the margin box of
+/// `page_doc`.
+fn snapped_to_margin(snap: &Snap, page_doc: &Page, dpi: f64) -> bool {
+    let Some(inner) = magnet::margin_box(page_doc, dpi) else {
+        return false;
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    snap.x
+        .is_some_and(|x| near(x, inner.x0) || near(x, inner.x1))
+        || snap
+            .y
+            .is_some_and(|y| near(y, inner.y0) || near(y, inner.y1))
 }
 
 /// The guides of `page_doc` on the page drawn at `page`: a vertical one

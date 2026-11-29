@@ -310,6 +310,7 @@ dark_mode = "Dark mode"
 rulers = "Rulers"
 guides = "Guides"
 magnet = "Magnet"
+margins = "Margins"
 
 [nav]
 brand = "Brand"

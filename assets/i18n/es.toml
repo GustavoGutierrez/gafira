@@ -310,6 +310,7 @@ dark_mode = "Modo oscuro"
 rulers = "Reglas"
 guides = "Guías"
 magnet = "Imán"
+margins = "Márgenes"
 
 [nav]
 brand = "Marca"

@@ -479,6 +479,7 @@ mod tests {
         "view.rulers",
         "view.guides",
         "view.magnet",
+        "view.margins",
         "menu.edit",
         "menu.view",
         "menu.size",

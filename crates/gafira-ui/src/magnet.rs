@@ -47,6 +47,8 @@ pub(crate) struct Field<'a> {
     pub(crate) zoom: f64,
     /// Ver → Guías: hidden guides do not attract (FD-06).
     pub(crate) guides: bool,
+    /// Ver → Márgenes: shown margins attract (owner request).
+    pub(crate) margins: bool,
     /// The magnet is on and Ctrl (Cmd on macOS) is not held (FD-06, D-90).
     pub(crate) active: bool,
     /// What moves: it does not attract itself (FD-06 «Quién no atrae»).
@@ -67,8 +69,11 @@ pub(crate) fn snap_box(field: &Field<'_>, moving: Rect) -> Snap {
     let input = SnapInput {
         moving,
         page: Rect::new(0.0, 0.0, field.width, field.height),
-        // Márgenes have no interface yet; they would attract here.
-        margins: None,
+        margins: if field.margins {
+            margin_box(field.page, field.dpi)
+        } else {
+            None
+        },
         elements: &elements,
         guides: &field.page.guides.0,
         guides_visible: field.guides,
@@ -87,6 +92,25 @@ pub(crate) fn snap_box(field: &Field<'_>, moving: Rect) -> Snap {
             y: result.y.target.map(|t| t.coordinate),
         },
     )
+}
+
+/// The margin box of `page` in px of page; the default safe area, a tenth
+/// of its shorter side on every side, when the page has no margins
+/// (Ver → Márgenes, owner request). `None` when it leaves no room.
+pub(crate) fn margin_box(page: &Page, dpi: f64) -> Option<Rect> {
+    let m = &page.margins;
+    let px = |l: gafira_geom::Length| l.to_px(dpi).ok();
+    let (top, right, bottom, left) = (px(m.top)?, px(m.right)?, px(m.bottom)?, px(m.left)?);
+    let w = page.size.width.to_px(dpi).ok()?;
+    let h = page.size.height.to_px(dpi).ok()?;
+    let (top, right, bottom, left) = if top > 0.0 || right > 0.0 || bottom > 0.0 || left > 0.0 {
+        (top, right, bottom, left)
+    } else {
+        let safe = w.min(h) / 10.0;
+        (safe, safe, safe, safe)
+    };
+    let inner = Rect::new(left, top, w - right, h - bottom);
+    (inner.width() > 0.0 && inner.height() > 0.0).then_some(inner)
 }
 
 /// Snaps the edges a resize handle drags: `x` and `y` are where they are
