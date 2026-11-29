@@ -319,6 +319,26 @@ fn s121_08_pdf_keeps_text_with_a_soft_shadow() {
     );
 }
 
+// S123-05: an outline is kept as paths: the text stays text and no image
+// is added for it.
+#[test]
+fn s123_05_pdf_keeps_the_outline_as_a_path() {
+    let mut document = text_document();
+    let page = document.pages()[0].clone();
+    let mut page = (*page).clone();
+    let id = NodeId::new(4);
+    let mut node = (**page.nodes.get(&id).expect("the text")).clone();
+    node.base.finish.outline = Some(gafira_doc::OutlineFinish::default());
+    page.nodes.insert(id, Arc::new(node));
+    document = Document::from_parts(5, Dpi::default(), vec![Arc::new(page)]).expect("valid");
+    let bytes = pdf_of(&document, &[]);
+    assert!(holds(&bytes, b"/FontFile2"), "the text stays text");
+    let images = |b: &[u8]| b.windows(6).filter(|w| *w == b"/Image").count();
+    let plain = pdf_of(&text_document(), &[]);
+    assert_eq!(images(&bytes), images(&plain), "no image for the outline");
+    assert!(bytes.len() > plain.len(), "the outline is in it");
+}
+
 // S73-02: «Aplanar» draws the page as one image, with no font.
 #[test]
 fn s73_02_flatten_draws_pixels() {

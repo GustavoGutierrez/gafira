@@ -1125,6 +1125,16 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                     let at = sub.ops.len() - 1;
                     sub.ops.insert(at, op);
                 }
+                // The outline after the element, as paths (spec 123, D-136):
+                // outside the layer, so the finishes and filters inside it
+                // go on as they are.
+                if !matches!(record.kind, RecordKind::Group)
+                    && sub.ops.len() > mark + 1
+                    && let Some(outline) = record.base.finish.outline.as_ref()
+                {
+                    let ops = crate::outline::outline_ops(&sub.ops[mark..], outline, self.scale);
+                    sub.ops.extend(ops);
+                }
             }
 
             // Leave the open nodes whose children are done, from the top.

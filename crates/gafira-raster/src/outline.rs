@@ -113,7 +113,9 @@ pub fn levels(d: &[f32], w: usize, h: usize, level: f32) -> Vec<Vec<Pt>> {
         if x == 0 || y == 0 || x > w || y > h {
             -1.0e6
         } else {
-            f64::from(d[(y - 1) * w + (x - 1)] - level)
+            // A hair off the level: a distance that falls on it exactly (a
+            // straight edge at a half px) would leave the curve undecided.
+            f64::from(d[(y - 1) * w + (x - 1)]) - f64::from(level) - 1.0e-3
         }
     };
     // A point on the edge between two samples, where the field is 0.
@@ -198,22 +200,26 @@ pub fn levels(d: &[f32], w: usize, h: usize, level: f32) -> Vec<Vec<Pt>> {
                 13 => &[(0, 1)],
                 _ => &[(3, 0)],
             };
-            // The field inside the cell, bilinear, to orient each segment.
-            let field = |(px_, py_): Pt| -> f64 {
-                let (u, v) = (px_ - x as f64, py_ - y as f64);
-                let top = tl + (tr - tl) * u;
-                let bottom = bl + (br - bl) * u;
-                top + (bottom - top) * v
+            // A corner the segment cuts off, whose side is known: the one
+            // its two edges share, or the top-left one for edges facing
+            // each other.
+            let corner = |a: u8, b: u8| -> (Pt, bool) {
+                let (lo, hi) = (a.min(b), a.max(b));
+                let (cx, cy, inside_now) = match (lo, hi) {
+                    (0, 1) => (x + 1, y, inside[1]),
+                    (1, 2) => (x + 1, y + 1, inside[2]),
+                    (2, 3) => (x, y + 1, inside[3]),
+                    _ => (x, y, inside[0]),
+                };
+                ((cx as f64, cy as f64), inside_now)
             };
             for (a, b) in pairs {
                 let (mut from, mut to) = (point(*a), point(*b));
+                let ((cx, cy), corner_inside) = corner(*a, *b);
                 let (dx, dy) = (to.1.0 - from.1.0, to.1.1 - from.1.1);
-                let len = dx.hypot(dy).max(1e-9);
-                // The left of the way it runs, y down, a little off the
-                // middle: inside there, or it runs the other way.
-                let mid = ((from.1.0 + to.1.0) / 2.0, (from.1.1 + to.1.1) / 2.0);
-                let probe = (mid.0 + dy / len * 0.05, mid.1 - dx / len * 0.05);
-                if field(probe) <= 0.0 {
+                // On the left of the way it runs, y down.
+                let left = (cx - from.1.0) * dy - (cy - from.1.1) * dx > 0.0;
+                if left != corner_inside {
                     std::mem::swap(&mut from, &mut to);
                 }
                 let back = |(id, (px_, py_)): (u64, Pt)| (id, (px_ - 0.5, py_ - 0.5));
@@ -454,12 +460,9 @@ pub fn pieces(d: &[f32], (w, h): (usize, usize), outline: &OutlineFinish, px: f6
             // A soft glow of widening rings, then the line.
             let (a, b) = line(dist);
             for (k, alpha) in [(4.0f32, 0.12f32), (3.0, 0.18), (2.0, 0.26), (1.0, 0.36)] {
+                // Outwards only: the element keeps its own colour.
                 let spread = k * width;
-                out.push(piece(
-                    ring(d, (w, h), (a - spread, b + spread)),
-                    Ink::First,
-                    alpha,
-                ));
+                out.push(piece(ring(d, (w, h), (a, b + spread)), Ink::First, alpha));
             }
             out.push(piece(ring(d, (w, h), (a, b)), Ink::First, 1.0));
         }

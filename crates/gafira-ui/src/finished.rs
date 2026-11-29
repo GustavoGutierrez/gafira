@@ -13,7 +13,10 @@ use gafira_raster::{ImageBuf, PixelBuf};
 
 /// Whether `node` is drawn through its finish on the canvas.
 pub(crate) fn drawn(node: &Node) -> bool {
-    FinishStack::supports(&node.kind) && gafira_raster::finish::is_drawn(&node.base.finish)
+    // The outline is drawn by the renderer too (spec 123).
+    FinishStack::supports(&node.kind)
+        && (gafira_raster::finish::is_drawn(&node.base.finish)
+            || node.base.finish.outline.is_some())
 }
 
 /// The box `node` and its finish cover on the page, in document units:
@@ -449,6 +452,67 @@ mod tests {
         // The key changes with the scale and with the element.
         assert_ne!(key(&element, 1.0, 0), key(&element, 2.0, 0));
         assert_ne!(key(&element, 1.0, 0), key(&plain_node, 1.0, 0));
+    }
+
+    // S123-09: an outline on the canvas has the pixels of the export of its
+    // page over the same region (1/255).
+    #[test]
+    fn s123_09_canvas_and_export_match() {
+        let pages = crate::export::tests::pages();
+        for kind in [
+            gafira_doc::OutlineKind::Solid,
+            gafira_doc::OutlineKind::Shapes,
+            gafira_doc::OutlineKind::Wavy,
+        ] {
+            let (doc, page, node) = document_in(
+                FinishStack {
+                    outline: Some(gafira_doc::OutlineFinish::for_kind(kind)),
+                    ..FinishStack::default()
+                },
+                (400.0, 300.0),
+                Placement::new(150.0, 100.0, 90.0, 60.0),
+            );
+            let element = doc
+                .page(page)
+                .and_then(|p| p.node(node))
+                .expect("node")
+                .clone();
+            assert!(drawn(&element), "{kind:?} is drawn by the renderer");
+            let canvas =
+                render(pages.as_ref(), &doc, (page, node), 1.0, ImagePixels::new()).expect("drawn");
+            let request = PageRenderRequest {
+                page,
+                time: Default::default(),
+                scale: 1.0,
+                region: region(cover(&element, 1.0), 1.0),
+                transparent: true,
+            };
+            let export = pages
+                .for_document(&doc, ImagePixels::new())
+                .render(&request, &CancelToken::new())
+                .expect("exported");
+            let (a, b) = (bytes(&canvas), bytes(&export));
+            assert_eq!(a.len(), b.len());
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| x.abs_diff(*y))
+                .max()
+                .unwrap_or(0);
+            // A wave crosses itself in slivers at tight bends; there the
+            // single precision of the rasteriser, at another place on the
+            // page, can turn a px or two (spec 123, limitations).
+            let off = a
+                .iter()
+                .zip(&b)
+                .filter(|(x, y)| x.abs_diff(**y) > 1)
+                .count();
+            if kind == gafira_doc::OutlineKind::Wavy {
+                assert!(off * 1000 <= a.len(), "{kind:?}: {off} bytes off");
+            } else {
+                assert!(worst <= 1, "{kind:?}: worst difference {worst}/255");
+            }
+        }
     }
 
     // S121-11: a shadow on the canvas has the pixels of the export of its

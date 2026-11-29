@@ -185,3 +185,30 @@ fn s123_03_kinds_make_their_geometry() {
         }
     }
 }
+
+// A straight edge whose distances fall on the level exactly still gives a
+// whole curve: dots on every side of a rectangle.
+#[test]
+fn dots_go_round_a_rectangle() {
+    let (w, h) = (100usize, 80usize);
+    let mut m = vec![0.0f32; w * h];
+    for y in 10..70 {
+        for x in 10..90 {
+            m[y * w + x] = 1.0;
+        }
+    }
+    let d = distance(&m, w, h);
+    let ps = pieces(
+        &d,
+        (w, h),
+        &OutlineFinish::for_kind(OutlineKind::Dotted),
+        1.0,
+    );
+    let cov = fill(&ps[0].polygons, w, h);
+    let side = |x: usize| (20..60).map(|y| cov[y * w + x]).fold(0.0f32, f32::max);
+    assert!(
+        side(7) > 0.5 && side(92) > 0.5,
+        "dots on the left and the right"
+    );
+    assert_eq!(levels(&d, w, h, -2.5).len(), 1, "one closed curve");
+}

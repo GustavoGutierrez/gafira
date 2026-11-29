@@ -184,7 +184,11 @@ pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let artistic = stack.artistic.as_ref().map_or_else(Bleed::default, |a| {
         Bleed::even(f64::from(artistic::reach(a, scale)))
     });
-    shadow.max(relief).max(artistic)
+    // The outline, past the box (spec 123).
+    let outline = stack.outline.as_ref().map_or_else(Bleed::default, |o| {
+        Bleed::even(crate::outline::reach(o) * f64::from(scale))
+    });
+    shadow.max(relief).max(artistic).max(outline)
 }
 
 /// How far around a tile the pixels a finish reads reach: its bleed, and
