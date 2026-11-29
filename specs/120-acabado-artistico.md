@@ -1,6 +1,6 @@
 # 120 — Acabado artístico: lápiz, tinta, acuarela y más
 
-> **Estado:** in-progress — 2026-11-29 — en curso en `feat/120-acabado-artistico`: valores iniciales de los doce medios hechos; el trazo sale de la distancia al borde (D-135).
+> **Estado:** in-progress — 2026-11-29 — en curso en `feat/120-acabado-artistico`: doce medios, trazo por distancia al borde (D-135), relleno, carga de color, papel, onda, texto pequeño, página «Acabado artístico» de «Efectos» y aplicación a selección, página y nuevos hechos; S120-08 espera a la sombra de la spec 121; falta la prueba del titular.
 > Cuarta spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -344,3 +344,46 @@ Casos que deben fallar primero:
   guarda como asset.
 - **Nombres**: «Acabado artístico», «Medio», «Trazo» y «Relleno» son la
   propuesta; el titular puede cambiarlos antes de implementar.
+
+## Implementación (2026-11-29)
+
+Lo que hay y en qué se aparta del texto de arriba:
+
+- **Trazo (D-135)**: banda de la distancia con signo al borde, con dureza,
+  grano del pincel, temblor de posición y grosor y una segunda pasada si
+  «Solapar»; no hay polilínea ni estampado muestra a muestra.
+- **Ruido sobre el elemento**: todo el ruido se mide en unidades del
+  documento desde la esquina de la caja del elemento, no de la página; el
+  lienzo dibuja el elemento movido a una esquina y así coincide con la
+  exportación (S120-12). Los campos lentos (flujo, onda, manchas) van en una
+  rejilla de 4 px sobre el elemento, igual en cada baldosa.
+- **Coste**: multicapa toma 4 muestras en vista previa y 8 en exportación
+  (no 16), con `K = 8`; sin multicapa, 1 muestra y `K = 12`. Medido en un
+  megapíxel: unos 0,5 s sin multicapa y 1,8 s con ella.
+- **Aplicar a textos / a imágenes**: deciden a qué elementos llegan
+  «Aplicar a toda la página» y «Aplicar a los nuevos»; un elemento que tiene
+  el acabado lo dibuja siempre (aplicar a la selección también llega a
+  textos e imágenes). No hay marca «excluido».
+- **Aplicar a los nuevos** es un paso de deshacer propio, después del que
+  creó el elemento; no se aplica al abrir otro documento ni al deshacer.
+- **Medios**: elegir un medio pone sus valores y conserva a dónde se aplica,
+  la semilla y la sombra dibujada; no se guarda un estado por medio y nodo.
+- **Pinceles y papeles del usuario** (`BrushSource::Asset`,
+  `PaperSource::Asset`) se dibujan como el pincel redondo y el papel de
+  grano hasta que haya forma de elegirlos.
+- **Sombra dibujada** (S120-08): los tres interruptores se guardan; se verán
+  cuando la spec 121 dibuje la sombra.
+- **Texto pequeño**: la altura de las letras se estima como 0,7 × el tamaño
+  de la letra más pequeña del texto, a la escala del render.
+
+## Evidencia
+
+- Tests: `s120_05_the_initial_values_of_each_medium` (gafira-doc);
+  `s120_01`, `s120_02`, `s120_03`, `s120_04` (dos), `s120_05`, `s120_06`,
+  `s120_07`, `s120_10`, `s120_11` en `gafira-raster/src/finish/artistic_tests.rs`;
+  `s120_05`, `s120_09`, `s120_10` del panel; `s120_09_global_apply_is_one_undo`
+  del editor; `s120_12_canvas_and_export_match` (lienzo y exportación, 1/255,
+  escalas 1 y 2).
+- Pendiente: S120-08 (spec 121), la tabla visual de los doce medios y la
+  prueba del titular.
+
