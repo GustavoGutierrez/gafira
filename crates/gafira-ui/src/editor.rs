@@ -12600,11 +12600,13 @@ impl Editor {
             return false;
         };
         let nodes: Vec<NodeId> = self.selected.nodes().to_vec();
+        // Images show theirs inside «Editar imagen»: a selection of images
+        // alone closes this one.
         let takes = document.and_then(|d| d.page(page)).is_some_and(|on| {
-            nodes
-                .iter()
-                .filter_map(|id| on.node(*id))
-                .any(|n| crate::finish_panel::takes_finish(&n.kind))
+            nodes.iter().filter_map(|id| on.node(*id)).any(|n| {
+                crate::finish_panel::takes_finish(&n.kind)
+                    && !matches!(n.kind, gafira_doc::NodeKind::Image(_))
+            })
         });
         if !takes {
             self.finish_open = false;
