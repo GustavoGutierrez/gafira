@@ -379,3 +379,59 @@ fn s120_05_the_initial_values_of_each_medium() {
         ArtisticFinish::default()
     );
 }
+
+// S121-09 (initial values): each kind of shadow starts with its row of the
+// table; the layered one with its three layers, near to far.
+#[test]
+fn s121_the_initial_values_of_each_kind() {
+    use FinishShadowKind as K;
+    let table = [
+        (K::Soft, 12.0, 18.0, 0.0, 0.45, 45.0, 45.0, 0.0),
+        (K::Directional, 40.0, 12.0, 0.0, 0.45, 45.0, 35.0, 0.3),
+        (K::Glow, 0.0, 24.0, 8.0, 0.55, 0.0, 45.0, 0.0),
+        (K::Outline, 6.0, 0.0, 2.0, 0.65, 45.0, 45.0, 0.0),
+        (K::Gradient, 30.0, 10.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Contact, 4.0, 8.0, 0.0, 0.45, 90.0, 45.0, 0.0),
+        (K::Inset, 6.0, 10.0, 0.0, 0.55, 225.0, 45.0, 0.0),
+        (K::InsetAndOuter, 10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Halo, 0.0, 6.0, 12.0, 0.60, 0.0, 45.0, 0.0),
+        (K::Cutout, 10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+        (K::Knockout, 12.0, 16.0, 0.0, 0.60, 45.0, 45.0, 0.0),
+        (K::Perspective, 60.0, 18.0, 0.6, 0.50, 90.0, 30.0, 0.0),
+        (K::Ambient, 0.0, 60.0, 20.0, 0.35, 0.0, 45.0, 0.0),
+    ];
+    assert_eq!(table.len() + 1, ShadowFinish::KINDS.len());
+    for (kind, distance, blur, spread, opacity, angle, elevation, curve) in table {
+        let s = ShadowFinish::for_kind(kind);
+        assert_eq!(s.kind, kind);
+        assert_eq!(
+            (s.distance, s.blur, s.spread, s.opacity),
+            (distance, blur, spread, opacity),
+            "{kind:?}"
+        );
+        assert_eq!(
+            (s.angle_deg, s.elevation_deg, s.curve),
+            (angle, elevation, curve),
+            "{kind:?}"
+        );
+        assert!(s.layers.is_empty());
+    }
+    let layered = ShadowFinish::for_kind(K::Layered);
+    let layers: Vec<(f64, f64, f64)> = layered
+        .layers
+        .iter()
+        .map(|l| (l.distance, l.blur, l.opacity))
+        .collect();
+    assert_eq!(
+        layers,
+        vec![(4.0, 4.0, 0.35), (12.0, 16.0, 0.25), (28.0, 40.0, 0.15)]
+    );
+    for kind in ShadowFinish::KINDS {
+        let stack = FinishStack {
+            shadow: Some(ShadowFinish::for_kind(kind)),
+            ..FinishStack::default()
+        };
+        assert!(document(stack).is_ok(), "{kind:?} is valid");
+    }
+    assert_eq!(ShadowFinish::for_kind(K::Soft), ShadowFinish::default());
+}

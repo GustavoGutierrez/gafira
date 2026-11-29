@@ -1,6 +1,6 @@
 # 121 — Sombras: una sola sombra para todo, con tipos nuevos
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-29 — en curso en `feat/121-sombras`: valores iniciales de los catorce tipos hechos. Incluye S120-08 (sombra dibujada) de la spec 120.
 > Quinta spec de la serie. Sustituye las tres sombras actuales por una sola y
 > añade los tipos que faltan, sin romper los documentos existentes.
 

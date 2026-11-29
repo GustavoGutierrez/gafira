@@ -766,6 +766,74 @@ pub enum FinishShadowKind {
 
 impl ShadowFinish {
     pub const MAX_LAYERS: usize = 3;
+
+    /// The fourteen kinds, in the order of the panel: «Básicas»,
+    /// «Interiores», «Especiales» (spec 121).
+    pub const KINDS: [FinishShadowKind; 14] = [
+        FinishShadowKind::Soft,
+        FinishShadowKind::Directional,
+        FinishShadowKind::Glow,
+        FinishShadowKind::Outline,
+        FinishShadowKind::Gradient,
+        FinishShadowKind::Contact,
+        FinishShadowKind::Inset,
+        FinishShadowKind::InsetAndOuter,
+        FinishShadowKind::Halo,
+        FinishShadowKind::Cutout,
+        FinishShadowKind::Knockout,
+        FinishShadowKind::Perspective,
+        FinishShadowKind::Ambient,
+        FinishShadowKind::Layered,
+    ];
+
+    /// The initial values of `kind` (spec 121, «Valores iniciales»); the
+    /// layered one has its three layers, near, middle and far.
+    #[must_use]
+    pub fn for_kind(kind: FinishShadowKind) -> Self {
+        use FinishShadowKind as K;
+        let (distance, blur, spread, opacity, angle, elevation, curve) = match kind {
+            K::Soft | K::Layered => (12.0, 18.0, 0.0, 0.45, 45.0, 45.0, 0.0),
+            K::Directional => (40.0, 12.0, 0.0, 0.45, 45.0, 35.0, 0.3),
+            K::Glow => (0.0, 24.0, 8.0, 0.55, 0.0, 45.0, 0.0),
+            K::Outline => (6.0, 0.0, 2.0, 0.65, 45.0, 45.0, 0.0),
+            K::Gradient => (30.0, 10.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+            K::Contact => (4.0, 8.0, 0.0, 0.45, 90.0, 45.0, 0.0),
+            K::Inset => (6.0, 10.0, 0.0, 0.55, 225.0, 45.0, 0.0),
+            K::InsetAndOuter | K::Cutout => (10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
+            K::Halo => (0.0, 6.0, 12.0, 0.60, 0.0, 45.0, 0.0),
+            K::Knockout => (12.0, 16.0, 0.0, 0.60, 45.0, 45.0, 0.0),
+            K::Perspective => (60.0, 18.0, 0.6, 0.50, 90.0, 30.0, 0.0),
+            K::Ambient => (0.0, 60.0, 20.0, 0.35, 0.0, 45.0, 0.0),
+        };
+        let layers = if kind == K::Layered {
+            let layer = |distance, blur, opacity| ShadowLayer {
+                distance,
+                blur,
+                spread: 0.0,
+                opacity,
+                angle_deg: 45.0,
+            };
+            vec![
+                layer(4.0, 4.0, 0.35),
+                layer(12.0, 16.0, 0.25),
+                layer(28.0, 40.0, 0.15),
+            ]
+        } else {
+            Vec::new()
+        };
+        Self {
+            kind,
+            opacity,
+            blur,
+            distance,
+            spread,
+            angle_deg: angle,
+            elevation_deg: elevation,
+            curve,
+            layers,
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for ShadowFinish {
