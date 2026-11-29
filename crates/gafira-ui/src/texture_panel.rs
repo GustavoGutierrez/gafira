@@ -1,17 +1,53 @@
-//! The controls of «Textura» (spec 119) inside «Acabados»: the groups as
-//! chips, the procedural textures of Gafira as tiles drawn by the finish
-//! pipeline, «Importar imagen», and the settings in the order of the spec,
-//! each shown only where its mode uses it. No words of bitmaps or normals.
+//! The controls of «Textura» (spec 119) inside «Efectos»: the groups as
+//! chips, the textures of Gafira (procedural ones and the materials that
+//! come with the app, D-134) as tiles drawn by the finish pipeline,
+//! «Importar imagen», and the settings in the order of the spec, each shown
+//! only where its mode uses it. No words of bitmaps or normals.
 
 use egui::{RichText, Vec2};
-use gafira_doc::{BuiltinTexture, TextureFinish, TextureMode, TextureSource, TextureWrap};
+use gafira_doc::{
+    BuiltinTexture, MaterialTexture, TextureFinish, TextureMode, TextureSource, TextureWrap,
+};
 
 use crate::relief_panel::{Preview, light_dial};
 use crate::slider::Slider;
 use crate::style::Theme;
 use crate::text::Texts;
 
-/// How the procedural textures are grouped in the panel.
+/// A texture of Gafira the panel offers: procedural, or a material.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    Builtin(BuiltinTexture),
+    Material(MaterialTexture),
+}
+
+impl Pick {
+    /// What a texture with it shows.
+    pub(crate) fn source(self) -> TextureSource {
+        match self {
+            Self::Builtin(texture) => TextureSource::Builtin(texture),
+            Self::Material(material) => TextureSource::Material(material),
+        }
+    }
+
+    /// The texture of Gafira `source` shows, if it is one.
+    pub(crate) fn of(source: TextureSource) -> Option<Self> {
+        match source {
+            TextureSource::Builtin(texture) => Some(Self::Builtin(texture)),
+            TextureSource::Material(material) => Some(Self::Material(material)),
+            TextureSource::Asset(_) => None,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Builtin(texture) => texture_key(texture),
+            Self::Material(material) => material_key(material),
+        }
+    }
+}
+
+/// How the textures of Gafira are grouped in the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Group {
     #[default]
@@ -47,35 +83,64 @@ impl Group {
         }
     }
 
-    /// The textures of the group, in the order of the panel.
-    pub(crate) fn textures(self) -> &'static [BuiltinTexture] {
-        use BuiltinTexture::*;
+    /// The textures of the group, in the order of the panel: the
+    /// materials first, then the procedural ones.
+    pub(crate) fn textures(self) -> &'static [Pick] {
+        use BuiltinTexture as B;
+        use MaterialTexture as M;
+        use Pick::{Builtin as P, Material as T};
         match self {
-            Self::Paper => &[Paper, Grain],
-            Self::Fabric => &[Canvas, Fabric],
-            Self::Stone => &[Stone, Cracks],
-            Self::Wood => &[Wood],
-            Self::Metal => &[Metal],
-            Self::Nature => &[Clouds, Noise],
-            Self::Shapes => &[Dots, Lines],
+            Self::Paper => &[T(M::WatercolorPaper), P(B::Paper), P(B::Grain)],
+            Self::Fabric => &[T(M::RusticLinen), P(B::Canvas), P(B::Fabric)],
+            Self::Stone => &[T(M::CrackedConcrete), P(B::Stone), P(B::Cracks)],
+            Self::Wood => &[T(M::AgedOak), P(B::Wood)],
+            Self::Metal => &[
+                T(M::Gold),
+                T(M::Silver),
+                T(M::Bronze),
+                T(M::Copper),
+                T(M::Brass),
+                T(M::StainlessSteel),
+                T(M::BrushedAluminium),
+                P(B::Metal),
+            ],
+            Self::Nature => &[P(B::Clouds), P(B::Noise)],
+            Self::Shapes => &[P(B::Dots), P(B::Lines)],
         }
     }
 
-    /// The group of `texture`.
-    pub(crate) fn of(texture: BuiltinTexture) -> Self {
+    /// The group of `pick`.
+    pub(crate) fn of(pick: Pick) -> Self {
         Self::ALL
             .into_iter()
-            .find(|g| g.textures().contains(&texture))
+            .find(|g| g.textures().contains(&pick))
             .unwrap_or_default()
     }
 }
 
-/// The textures the home of «Acabados» shows.
-pub(crate) const HOME: [BuiltinTexture; 3] = [
-    BuiltinTexture::Paper,
-    BuiltinTexture::Canvas,
-    BuiltinTexture::Wood,
+/// The textures the home of «Efectos» shows.
+pub(crate) const HOME: [Pick; 3] = [
+    Pick::Material(MaterialTexture::WatercolorPaper),
+    Pick::Material(MaterialTexture::AgedOak),
+    Pick::Material(MaterialTexture::Gold),
 ];
+
+fn material_key(material: MaterialTexture) -> &'static str {
+    use MaterialTexture::*;
+    match material {
+        WatercolorPaper => "finish.mat_watercolor_paper",
+        RusticLinen => "finish.mat_rustic_linen",
+        AgedOak => "finish.mat_aged_oak",
+        BrushedAluminium => "finish.mat_brushed_aluminium",
+        CrackedConcrete => "finish.mat_cracked_concrete",
+        Gold => "finish.mat_gold",
+        Silver => "finish.mat_silver",
+        Bronze => "finish.mat_bronze",
+        Copper => "finish.mat_copper",
+        Brass => "finish.mat_brass",
+        StainlessSteel => "finish.mat_stainless_steel",
+    }
+}
 
 fn texture_key(texture: BuiltinTexture) -> &'static str {
     use BuiltinTexture::*;
@@ -204,16 +269,16 @@ pub(crate) fn notes(texture: &TextureFinish, element: Element) -> Vec<&'static s
 pub(crate) enum Chosen {
     /// «Ninguna»: the texture off.
     None,
-    Builtin(BuiltinTexture),
+    Pick(Pick),
     /// «Importar imagen».
     Import,
 }
 
 /// The texture `now` becomes with `texture` chosen: the same settings with
 /// another source, or the settings of a new texture.
-pub(crate) fn with_source(now: Option<&TextureFinish>, texture: BuiltinTexture) -> TextureFinish {
+pub(crate) fn with_source(now: Option<&TextureFinish>, source: TextureSource) -> TextureFinish {
     let mut next = now.cloned().unwrap_or_default();
-    next.source = TextureSource::Builtin(texture);
+    next.source = source;
     next
 }
 
@@ -238,7 +303,7 @@ fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 pub(crate) fn tiles(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
-    (list, none, import): (&[BuiltinTexture], bool, bool),
+    (list, none, import): (&[Pick], bool, bool),
     now: Option<&TextureFinish>,
     preview: &mut Preview<'_>,
 ) -> Option<Chosen> {
@@ -246,13 +311,12 @@ pub(crate) fn tiles(
     let all: Vec<Chosen> = none
         .then_some(Chosen::None)
         .into_iter()
-        .chain(list.iter().copied().map(Chosen::Builtin))
+        .chain(list.iter().copied().map(Chosen::Pick))
         .chain(import.then_some(Chosen::Import))
         .collect();
     let current = match now.map(|t| t.source) {
         None => Chosen::None,
-        Some(TextureSource::Builtin(texture)) => Chosen::Builtin(texture),
-        Some(TextureSource::Asset(_)) => Chosen::Import,
+        Some(source) => Pick::of(source).map_or(Chosen::Import, Chosen::Pick),
     };
     let side = tile_side(ui);
     let mut chosen = None;
@@ -264,12 +328,12 @@ pub(crate) fn tiles(
                 let (name, picture) = match choice {
                     Chosen::None => (plain(texts, "finish.none_texture"), None),
                     Chosen::Import => (plain(texts, "finish.import_image"), None),
-                    Chosen::Builtin(texture) => {
+                    Chosen::Pick(pick) => {
                         let stack = gafira_doc::FinishStack {
-                            texture: Some(with_source(now, *texture)),
+                            texture: Some(with_source(now, pick.source())),
                             ..gafira_doc::FinishStack::default()
                         };
-                        (plain(texts, texture_key(*texture)), preview(&stack, side))
+                        (plain(texts, pick.key()), preview(&stack, side))
                     }
                 };
                 let response = picture_tile(ui, theme, picture, name, (side, on));
@@ -288,7 +352,7 @@ pub(crate) fn tiles(
                             ink,
                         );
                     }
-                    Chosen::Builtin(_) => {}
+                    Chosen::Pick(_) => {}
                 }
                 // «Importar imagen» asks again even when an image is shown:
                 // it changes the image.
@@ -477,23 +541,27 @@ pub(crate) fn settings(
 mod tests {
     use super::*;
 
-    // S119-01 (panel): every procedural texture belongs to one group, the
-    // twelve of the spec; the home shows three of them.
+    // S119-01 (panel), D-134: every procedural texture and every material
+    // belongs to one group, each once, with a name of its own; the home
+    // shows three of them.
     #[test]
-    fn s119_groups_hold_the_twelve_textures() {
-        let all: Vec<BuiltinTexture> = Group::ALL
+    fn s119_groups_hold_every_texture() {
+        let all: Vec<Pick> = Group::ALL
             .iter()
             .flat_map(|g| g.textures().iter().copied())
             .collect();
-        assert_eq!(all.len(), 12);
-        for texture in &all {
-            assert!(Group::of(*texture).textures().contains(texture));
-            assert_ne!(texture_key(*texture), "");
+        assert_eq!(all.len(), 12 + MaterialTexture::ALL.len());
+        for pick in &all {
+            assert!(Group::of(*pick).textures().contains(pick));
+            assert_eq!(Pick::of(pick.source()), Some(*pick));
         }
-        let mut keys: Vec<&str> = all.iter().map(|t| texture_key(*t)).collect();
+        for material in MaterialTexture::ALL {
+            assert!(all.contains(&Pick::Material(material)), "{material:?}");
+        }
+        let mut keys: Vec<&str> = all.iter().map(|t| t.key()).collect();
         keys.sort_unstable();
         keys.dedup();
-        assert_eq!(keys.len(), 12, "a name of its own each");
+        assert_eq!(keys.len(), all.len(), "a name of its own each");
         assert!(HOME.iter().all(|t| all.contains(t)));
     }
 
@@ -514,14 +582,15 @@ mod tests {
     // from the initial values; a text with a relief is told.
     #[test]
     fn s119_choosing_a_texture_keeps_the_settings() {
-        let first = with_source(None, BuiltinTexture::Wood);
+        let first = with_source(None, TextureSource::Builtin(BuiltinTexture::Wood));
         assert_eq!(first.source, TextureSource::Builtin(BuiltinTexture::Wood));
         assert_eq!(first.scale, TextureFinish::default().scale);
         let mut now = first.clone();
         now.scale = 3.0;
         now.mode = TextureMode::Relief;
-        let next = with_source(Some(&now), BuiltinTexture::Stone);
-        assert_eq!(next.source, TextureSource::Builtin(BuiltinTexture::Stone));
+        let gold = TextureSource::Material(MaterialTexture::Gold);
+        let next = with_source(Some(&now), gold);
+        assert_eq!(next.source, gold);
         assert_eq!((next.scale, next.mode), (3.0, TextureMode::Relief));
         let text = Element {
             text: true,

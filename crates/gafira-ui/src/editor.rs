@@ -3856,12 +3856,12 @@ impl Editor {
                 if let Some(relief) = found.iter().find_map(|n| n.base.finish.relief.as_ref()) {
                     self.finish_ui.family = crate::relief_panel::Family::of(relief.kind);
                 }
-                if let Some(gafira_doc::TextureSource::Builtin(texture)) = found
+                if let Some(pick) = found
                     .iter()
                     .find_map(|n| n.base.finish.texture.as_ref())
-                    .map(|t| t.source)
+                    .and_then(|t| crate::texture_panel::Pick::of(t.source))
                 {
-                    self.finish_ui.group = crate::texture_panel::Group::of(texture);
+                    self.finish_ui.group = crate::texture_panel::Group::of(pick);
                 }
             }
             crate::finish_panel::Ask::Texture(texture) => {
@@ -4748,20 +4748,41 @@ impl Editor {
         crate::finished::Tiles {
             pages: self.finish_pages.as_ref(),
             cache: &self.path_textures,
+            images: self.material_pixels(),
         }
     }
 
     /// The pixels of the photos `node` shows, ready for the renderer, and
     /// how many there are.
     fn finish_images(&self, node: &gafira_doc::Node) -> (gafira_ports::export::ImagePixels, usize) {
-        let mut images = gafira_ports::export::ImagePixels::new();
-        // The photos of an image, and the image of its texture (spec 119).
+        // The photos of an image, and the images of its texture (spec 119).
         let shown: Vec<gafira_doc::AssetRef> = match &node.kind {
             gafira_doc::NodeKind::Image(image) => image.assets().collect(),
             _ => Vec::new(),
         };
+        let images = self.pixels_of(shown.into_iter().chain(node.base.finish.pixels()));
+        let ready = images.len();
+        (images, ready)
+    }
+
+    /// The images of the materials already decoded, for the previews of
+    /// «Textura» (D-134).
+    fn material_pixels(&self) -> gafira_ports::export::ImagePixels {
+        self.pixels_of(
+            gafira_doc::MaterialTexture::ALL
+                .into_iter()
+                .flat_map(|m| std::iter::once(m.color()).chain(m.height())),
+        )
+    }
+
+    /// The decoded pixels of `assets` that are ready, for the renderer.
+    fn pixels_of(
+        &self,
+        assets: impl Iterator<Item = gafira_doc::AssetRef>,
+    ) -> gafira_ports::export::ImagePixels {
+        let mut images = gafira_ports::export::ImagePixels::new();
         let mut pixels = self.finish_pixels.borrow_mut();
-        for asset in shown.into_iter().chain(node.base.finish.assets()) {
+        for asset in assets {
             let hash = asset.as_hash();
             if let Some(buf) = pixels.get(&hash) {
                 images.insert(asset, Arc::clone(buf));
@@ -4779,8 +4800,7 @@ impl Editor {
                 }
             }
         }
-        let ready = images.len();
-        (images, ready)
+        images
     }
 
     /// Draws `shape` from its finish when it has one that draws and is not
@@ -10442,6 +10462,18 @@ impl Editor {
     /// scaled down to 2048 px for the canvas.
     fn load_textures(&mut self, ctx: &egui::Context, engine: &Gafira, document: Option<&Document>) {
         let Some(document) = document else { return };
+        // The materials of «Textura», for its previews, while a panel that
+        // shows them is open (D-134).
+        if self.finish_open || self.text_edit.is_some() || self.image_edit.is_some() {
+            for material in gafira_doc::MaterialTexture::ALL {
+                for asset in std::iter::once(material.color()).chain(material.height()) {
+                    let hash = asset.as_hash();
+                    self.photos
+                        .entry(hash)
+                        .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
+            }
+        }
         for page in document.pages() {
             // The image of a page background, decoded once (spec 069).
             if let Some(asset) = page
@@ -10470,9 +10502,9 @@ impl Editor {
                         .entry(hash)
                         .or_insert_with(|| decode(engine, hash).map(Arc::new));
                 }
-                // The image of a texture is decoded once (spec 119).
+                // The images of a texture are decoded once (spec 119).
                 if let Some(node) = page.node(shape.node) {
-                    for asset in node.base.finish.assets() {
+                    for asset in node.base.finish.pixels() {
                         let hash = asset.as_hash();
                         self.photos
                             .entry(hash)
@@ -12911,6 +12943,7 @@ impl Editor {
             .and_then(|d| d.page(at.0))
             .and_then(|p| p.node(at.1));
         let tiles = crate::finished::Tiles {
+            images: self.material_pixels(),
             pages: self.finish_pages.as_ref(),
             cache: &self.path_textures,
         };
@@ -13391,6 +13424,7 @@ impl Editor {
         asked: &mut Asked,
     ) -> bool {
         self.looks.compare = None;
+        let materials = self.material_pixels();
         let Some(edit) = self.image_edit.as_mut() else {
             return false;
         };
@@ -13405,6 +13439,7 @@ impl Editor {
             .and_then(|d| d.page(at.0))
             .and_then(|p| p.node(at.1));
         let tiles = crate::finished::Tiles {
+            images: materials,
             pages: self.finish_pages.as_ref(),
             cache: &self.path_textures,
         };

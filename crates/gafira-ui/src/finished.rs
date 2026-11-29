@@ -248,6 +248,8 @@ pub(crate) fn cached(
 pub(crate) struct Tiles<'a> {
     pub(crate) pages: Option<&'a Arc<dyn PageRenderers>>,
     pub(crate) cache: &'a Textures,
+    /// The decoded images a preview may show: the materials (D-134).
+    pub(crate) images: ImagePixels,
 }
 
 impl Tiles<'_> {
@@ -264,16 +266,16 @@ impl Tiles<'_> {
         let (page, node) = TILE_AT;
         let element = tile.page(page)?.node(node)?;
         let scale = side * ctx.pixels_per_point() / TILE;
-        let key = key(element, scale, 0);
+        // The images of its finish that are already decoded: the preview is
+        // drawn again when the rest arrive.
+        let images: ImagePixels = finish
+            .pixels()
+            .filter_map(|asset| self.images.get(&asset).map(|i| (asset, Arc::clone(i))))
+            .collect();
+        let key = key(element, scale, images.len());
         let texture = cached(self.cache, ctx, key, || {
-            render(
-                pages.as_ref(),
-                &tile,
-                (page, node),
-                scale,
-                ImagePixels::new(),
-            )
-            .and_then(|image| color_image(&image))
+            render(pages.as_ref(), &tile, (page, node), scale, images)
+                .and_then(|image| color_image(&image))
         })?;
         Some((texture, egui::Vec2::splat(side)))
     }

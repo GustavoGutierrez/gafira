@@ -95,8 +95,11 @@ pub struct FinishSpec {
     pub to_local: [f64; 6],
     /// The size of the local box, document units.
     pub size: [f64; 2],
-    /// The pixels of the user's image of a texture, when it has one.
+    /// The pixels of the user's image of a texture, or of a material's
+    /// colour image, when it has one.
     pub texture: Option<Arc<TexturePixels>>,
+    /// The height of a material, when it has one (D-134).
+    pub texture_height: Option<Arc<TexturePixels>>,
 }
 
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
@@ -236,9 +239,10 @@ pub fn plan_finish(
     // The texture first (spec 119).
     let mut surface: Option<Vec<f32>> = None;
     if let Some(texture) = &spec.stack.texture {
-        let pixels = match texture.source {
-            TextureSource::Builtin(kind) => Some(texture::builtin(kind)),
-            TextureSource::Asset(_) => spec.texture.clone(),
+        let (pixels, heights) = match texture.source {
+            TextureSource::Builtin(kind) => (Some(texture::builtin(kind)), None),
+            TextureSource::Asset(_) => (spec.texture.clone(), None),
+            TextureSource::Material(_) => (spec.texture.clone(), spec.texture_height.clone()),
         };
         if let Some(pixels) = pixels {
             let [a, b, c, d, e, f] = spec.to_local;
@@ -251,7 +255,13 @@ pub fn plan_finish(
             };
             let size = (width as usize, height as usize);
             surface = Some(texture::apply(
-                source, input.mask, size, texture, &pixels, &geometry, quality,
+                source,
+                input.mask,
+                size,
+                texture,
+                (&pixels, heights.as_deref()),
+                &geometry,
+                quality,
             ));
         }
     }

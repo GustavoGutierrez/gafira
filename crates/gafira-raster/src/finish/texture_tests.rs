@@ -106,7 +106,27 @@ fn textured(texture: &TextureFinish, pixels: &TexturePixels, n: usize, base: [f3
         &mask,
         (n, n),
         texture,
-        pixels,
+        (pixels, None),
+        &geometry,
+        FinishQuality::Export,
+    )
+}
+
+/// [`textured`] with the height of a material.
+fn textured_with(
+    texture: &TextureFinish,
+    (pixels, heights): (&TexturePixels, &TexturePixels),
+    n: usize,
+    base: [f32; 4],
+) -> Vec<f32> {
+    let (rgba, mask) = layer(base, n);
+    let geometry = Geometry::upright(0.0, 0.0, n as f64, n as f64, 1.0);
+    apply(
+        &rgba,
+        &mask,
+        (n, n),
+        texture,
+        (pixels, Some(heights)),
         &geometry,
         FinishQuality::Export,
     )
@@ -204,6 +224,31 @@ fn s119_04_relief_light_and_dark_sides() {
         out.chunks(4).all(|p| (p[0] - 0.5).abs() < 1e-4),
         "no depth, no relief"
     );
+}
+
+// D-134: a material lights its own height, not the brightness of its
+// colour: a flat height gives no relief over a ridged colour, and the ridge
+// as height lights its sides like the brightness did.
+#[test]
+fn s119_material_relief_follows_its_height() {
+    let base = [0.5, 0.5, 0.5, 1.0];
+    let t = TextureFinish {
+        mode: TextureMode::Relief,
+        depth: 40.0,
+        wrap: TextureWrap::Clamp,
+        ..TextureFinish::default()
+    };
+    let n = 32;
+    let flat = TexturePixels::new(1, 1, vec![0.5, 0.5, 0.5, 1.0]).expect("flat");
+    let out = textured_with(&t, (&ridge(), &flat), n, base);
+    assert!(
+        out.chunks(4).all(|p| (p[0] - 0.5).abs() < 1e-4),
+        "a flat height is flat"
+    );
+    let uniform = TexturePixels::new(1, 1, vec![0.5, 0.5, 0.5, 1.0]).expect("uniform");
+    let out = textured_with(&t, (&uniform, &ridge()), n, base);
+    let at = |x: usize| out[(16 * n + x) * 4];
+    assert!(at(10) > at(22) + 0.02, "{} {}", at(10), at(22));
 }
 
 // S119-05: «Relieve suave» lowers the spread of the normals.

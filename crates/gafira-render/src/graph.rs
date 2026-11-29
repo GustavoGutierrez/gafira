@@ -303,6 +303,9 @@ pub struct RenderGraphBuilder<'a, P: WorkerPool> {
     page_px: Option<(f64, f64)>,
 }
 
+/// The pixels of a texture, when there are.
+type Texture = Option<Arc<gafira_raster::finish::TexturePixels>>;
+
 impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
     /// A builder over the page of the view.
     pub fn new(view: &PageView<'a>, params: GraphParams, pool: P) -> Self {
@@ -1157,21 +1160,32 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
         Ok(sub)
     }
 
-    /// The pixels of the user's image a texture shows (spec 119), from the
-    /// decoded images of the render.
-    fn texture_pixels(
+    /// The pixels of `asset` from the decoded images of the render, as a
+    /// texture (spec 119).
+    fn texture_of(
         &self,
-        finish: &gafira_doc::FinishStack,
+        asset: gafira_doc::AssetRef,
     ) -> Option<Arc<gafira_raster::finish::TexturePixels>> {
-        let gafira_doc::TextureSource::Asset(asset) = finish.texture.as_ref()?.source else {
-            return None;
-        };
         let image = self.images.get(&asset)?;
         let gafira_raster::PixelBuf::Rgba8(bytes) = image.data() else {
             return None;
         };
         let (w, h) = (image.width() as usize, image.height() as usize);
         gafira_raster::finish::TexturePixels::from_premultiplied_srgb8(w, h, bytes).map(Arc::new)
+    }
+
+    /// The image a texture shows and the height of a material (spec 119,
+    /// D-134), from the decoded images of the render: the user's image, or
+    /// a material's, which come with the app.
+    fn texture_pixels(&self, finish: &gafira_doc::FinishStack) -> (Texture, Texture) {
+        match finish.texture.as_ref().map(|t| t.source) {
+            Some(gafira_doc::TextureSource::Asset(asset)) => (self.texture_of(asset), None),
+            Some(gafira_doc::TextureSource::Material(material)) => (
+                self.texture_of(material.color()),
+                material.height().and_then(|h| self.texture_of(h)),
+            ),
+            Some(gafira_doc::TextureSource::Builtin(_)) | None => (None, None),
+        }
     }
 
     /// The box of `base` on the page, in device px (spec 118).
@@ -1196,6 +1210,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
         if !gafira_raster::finish::is_drawn(&base.finish) {
             return None;
         }
+        let (texture, texture_height) = self.texture_pixels(&base.finish);
         Some(RenderOp::ApplyFinish {
             spec: Arc::new(gafira_raster::finish::FinishSpec {
                 stack: base.finish.clone(),
@@ -1204,7 +1219,8 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 bounds: self.finish_bounds(base),
                 to_local: self.transform_of(&base.placement).inverse().as_coeffs(),
                 size: [base.placement.w, base.placement.h],
-                texture: self.texture_pixels(&base.finish),
+                texture,
+                texture_height,
             }),
         })
     }

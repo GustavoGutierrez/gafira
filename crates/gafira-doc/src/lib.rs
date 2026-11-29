@@ -58,9 +58,9 @@ pub use error::{NodeField, PathProblem, ValidationError};
 pub use finish::{
     ArtisticFinish, ArtisticMedium, BrushSource, BuiltinBrush, BuiltinPaper, BuiltinTexture,
     DEFAULT_LIGHT_AZIMUTH_DEG, DEFAULT_LIGHT_ELEVATION_DEG, FinishProblem, FinishShadowKind,
-    FinishStack, OutlineColor, PaintKind, PaperSource, ReliefFinish, ReliefKind, ReliefProfile,
-    ShadowFinish, ShadowLayer, TextureCorner, TextureFinish, TextureMode, TextureSource,
-    TextureWrap,
+    FinishStack, MaterialTexture, OutlineColor, PaintKind, PaperSource, ReliefFinish, ReliefKind,
+    ReliefProfile, ShadowFinish, ShadowLayer, TextureCorner, TextureFinish, TextureMode,
+    TextureSource, TextureWrap,
 };
 pub use frame::{Fit, FrameContent, FrameNode};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};

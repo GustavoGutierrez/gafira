@@ -2484,6 +2484,17 @@ hide_details = "Ocultar detalles"
 
 
 [finish]
+mat_watercolor_paper = "Papel acuarela"
+mat_rustic_linen = "Lino rústico"
+mat_aged_oak = "Roble envejecido"
+mat_brushed_aluminium = "Aluminio cepillado"
+mat_cracked_concrete = "Concreto agrietado"
+mat_gold = "Oro"
+mat_silver = "Plata"
+mat_bronze = "Bronce"
+mat_copper = "Cobre"
+mat_brass = "Latón"
+mat_stainless_steel = "Acero inoxidable"
 perspective = "Perspectiva"
 perspective_done = "Listo"
 perspective_reset = "Restablecer"

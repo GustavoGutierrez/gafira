@@ -434,7 +434,7 @@ fn texture_ask(chosen: crate::texture_panel::Chosen, now: Option<&TextureFinish>
     use crate::texture_panel::Chosen;
     match chosen {
         Chosen::None => Ask::Set(Section::Texture, false),
-        Chosen::Builtin(texture) => Ask::Texture(crate::texture_panel::with_source(now, texture)),
+        Chosen::Pick(pick) => Ask::Texture(crate::texture_panel::with_source(now, pick.source())),
         Chosen::Import => Ask::ImportTexture,
     }
 }
@@ -743,7 +743,10 @@ mod tests {
         assert!(!texture_fits((0, 10)));
         let (a, b, c) = (shape(1), shape(2), light(3));
         let targets = [(a.base.id, &a), (b.base.id, &b), (c.base.id, &c)];
-        let wood = crate::texture_panel::with_source(None, gafira_doc::BuiltinTexture::Wood);
+        let wood = crate::texture_panel::with_source(
+            None,
+            gafira_doc::TextureSource::Builtin(gafira_doc::BuiltinTexture::Wood),
+        );
         let stacks = with_texture(&targets, &wood);
         let ids: Vec<NodeId> = stacks.iter().map(|(id, _)| *id).collect();
         assert_eq!(ids, vec![a.base.id, b.base.id]);

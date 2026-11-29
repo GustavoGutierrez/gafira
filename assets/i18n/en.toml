@@ -2484,6 +2484,17 @@ hide_details = "Hide details"
 
 
 [finish]
+mat_watercolor_paper = "Watercolour paper"
+mat_rustic_linen = "Rustic linen"
+mat_aged_oak = "Aged oak"
+mat_brushed_aluminium = "Brushed aluminium"
+mat_cracked_concrete = "Cracked concrete"
+mat_gold = "Gold"
+mat_silver = "Silver"
+mat_bronze = "Bronze"
+mat_copper = "Copper"
+mat_brass = "Brass"
+mat_stainless_steel = "Stainless steel"
 perspective = "Perspective"
 perspective_done = "Done"
 perspective_reset = "Reset"

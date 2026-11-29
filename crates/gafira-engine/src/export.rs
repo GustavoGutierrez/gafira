@@ -468,8 +468,8 @@ fn decode_images_until(
                     NodeKind::Qr(qr) => qr.logo.map(|logo| logo.asset),
                     _ => None,
                 }))
-                // The image of a texture (spec 119).
-                .chain(page.nodes.values().flat_map(|node| node.base.finish.assets()))
+                // The image of a texture and of a material (spec 119).
+                .chain(page.nodes.values().flat_map(|node| node.base.finish.pixels()))
         })
         .collect();
     let mut decoded = ImagePixels::new();

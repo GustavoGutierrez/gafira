@@ -1,6 +1,6 @@
 # 119 — Textura: imagen, color y relieve en la superficie
 
-> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`: núcleo, panel «Efectos» a la izquierda (D-133) y página Textura hechos; faltan la perspectiva en el lienzo y la prueba del titular.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`: núcleo, panel «Efectos» a la izquierda (D-133), página Textura, perspectiva en el lienzo y once materiales incluidos (D-134) hechos; falta la prueba del titular. Pendiente: el crédito de IA en «Acerca de».
 > Tercera spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -98,6 +98,17 @@ Cada una se genera con value noise/fBm, una función de transferencia y un
 patrón propio; el resultado es una imagen de 512 × 512 con ajuste sin costura
 (se genera con coordenadas periódicas). La semilla es fija por textura; el
 usuario no la edita en v1.
+
+### Materiales incluidos (D-134)
+
+Once materiales en imagen, sin costura, vienen con la app: papel acuarela,
+lino rústico, roble envejecido, concreto agrietado, aluminio cepillado, oro,
+plata, bronce, cobre, latón y acero inoxidable. Están en `assets/textures/`
+en WebP a 1024 px; diez traen su mapa de altura, que los modos de relieve
+usan en lugar del brillo del color. El documento guarda solo su nombre
+(`TextureSource::Material`); la app los pone en el almacén de contenido al
+arrancar. En el panel van primero en su grupo (Papel, Tela, Piedra, Madera,
+Metal), antes de las procedurales.
 
 Las imágenes del usuario se importan con `Importar imagen`, se decodifican a
 RGBA, se limitan a 8192 px por lado y se guardan en la tabla de assets del

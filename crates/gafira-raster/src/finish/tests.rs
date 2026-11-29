@@ -197,6 +197,7 @@ fn s117_02_plan_of_an_empty_stack_and_its_bleed() {
         to_local: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
         size: [1.0, 1.0],
         texture: None,
+        texture_height: None,
     };
     let empty = plan_finish(
         &input,

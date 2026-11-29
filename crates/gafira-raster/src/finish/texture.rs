@@ -625,14 +625,15 @@ fn normalize([x, y, z]: [f32; 3]) -> [f32; 3] {
 }
 
 /// The layer `rgba` (premultiplied linear, coverage `mask`, `size`) with
-/// `texture` of `pixels` on it.
+/// `texture` of `pixels` on it; `heights`, a material's own height, is what
+/// the relief modes light in place of the brightness of `pixels` (D-134).
 #[must_use]
 pub fn apply(
     rgba: &[f32],
     mask: &[f32],
     size: (usize, usize),
     texture: &TextureFinish,
-    pixels: &TexturePixels,
+    (pixels, heights): (&TexturePixels, Option<&TexturePixels>),
     geometry: &Geometry,
     quality: FinishQuality,
 ) -> Vec<f32> {
@@ -688,7 +689,22 @@ pub fn apply(
             }
         }
         TextureMode::Relief | TextureMode::ReliefColor | TextureMode::ReliefSoft => {
-            let mut height: Vec<f32> = samples.iter().map(|c| luma(*c)).collect();
+            let mut height: Vec<f32> = match heights {
+                // The material's height, at the same place of the texture.
+                Some(heights) => {
+                    let level = level_for(texels, heights);
+                    uvs.iter()
+                        .zip(mask)
+                        .map(|(uv, m)| match uv {
+                            Some(uv) if *m > 0.0 => {
+                                luma(sample(heights, *uv, texture.wrap, level, quality))
+                            }
+                            _ => 0.0,
+                        })
+                        .collect()
+                }
+                None => samples.iter().map(|c| luma(*c)).collect(),
+            };
             if texture.invert {
                 height.iter_mut().for_each(|v| *v = 1.0 - *v);
             }
