@@ -376,9 +376,7 @@ fn chip_if(ui: &mut Ui, theme: &Theme, text: String, (on, enabled): (bool, bool)
 
 /// The name of a part of the panel.
 pub(crate) fn heading(ui: &mut Ui, theme: &Theme, text: String) {
-    ui.add_space(12.0);
-    ui.label(RichText::new(text).font(theme.font("ui-label")));
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, text);
 }
 
 /// [`heading`] with a link at its right; whether it was pressed.
@@ -388,22 +386,7 @@ pub(crate) fn heading_with(
     (text, link): (String, String),
     on: bool,
 ) -> bool {
-    ui.add_space(12.0);
-    let pressed = ui
-        .horizontal(|ui| {
-            ui.label(RichText::new(text).font(theme.font("ui-label")));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let link = RichText::new(link).font(theme.font("body-sm"));
-                on && ui
-                    .add(egui::Button::new(link).frame(false))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-            })
-            .inner
-        })
-        .inner;
-    ui.add_space(6.0);
-    pressed
+    crate::widgets::section_heading_with(ui, theme, (text, link), on)
 }
 
 /// A square with a shape to cut to, and its name under it.

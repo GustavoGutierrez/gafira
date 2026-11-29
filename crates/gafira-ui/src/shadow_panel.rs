@@ -336,11 +336,8 @@ pub(crate) fn settings(
                 opacity: 0.25,
                 angle_deg: 45.0,
             });
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(plain(texts, names.get(at).copied().unwrap_or(names[2])))
-                    .font(theme.font("ui-label")),
-            );
+            let name = names.get(at).copied().unwrap_or(names[2]);
+            crate::widgets::subsection_heading(ui, theme, plain(texts, name));
             changed |= slider(
                 ui,
                 "finish.sh_distance",

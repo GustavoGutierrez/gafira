@@ -3552,12 +3552,7 @@ impl Editor {
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                ui.label(
-                    RichText::new(plain(texts, kind_title(shape)))
-                        .font(theme.font("ui-label"))
-                        .color(theme.c("text")),
-                );
-                ui.add_space(8.0);
+                widgets::section_heading(ui, theme, plain(texts, kind_title(shape)));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -5087,20 +5082,9 @@ impl Editor {
         use gafira_doc::{BackgroundFit, PageBackground, PatternKind};
         let current = page.background.clone();
         let heading = |ui: &mut egui::Ui, key: &'static str| {
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(plain(texts, key))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
-            ui.add_space(6.0);
+            widgets::section_heading(ui, theme, plain(texts, key));
         };
-        ui.label(
-            RichText::new(plain(texts, "background.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
-        ui.add_space(8.0);
+        heading(ui, "background.title");
         // The search: «azul», «blue» or «#00c4cc».
         let found = {
             let mut query = self.background_query.borrow_mut();
@@ -16108,11 +16092,7 @@ fn arrange_buttons(
     asked: &mut Asked,
 ) {
     let heading = |ui: &mut egui::Ui, key| {
-        ui.label(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        widgets::section_heading(ui, theme, plain(texts, key));
     };
     heading(ui, "arrange.align");
     ui.horizontal_wrapped(|ui| {
@@ -16530,12 +16510,7 @@ const CURVE_PRESET: f64 = 45.0;
 
 /// The title of a section of a side panel.
 fn section_title(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static str) {
-    ui.label(
-        RichText::new(plain(texts, key))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(8.0);
+    widgets::section_heading(ui, theme, plain(texts, key));
 }
 
 /// The rounded card of a side panel at `rect`, lighter under the pointer.

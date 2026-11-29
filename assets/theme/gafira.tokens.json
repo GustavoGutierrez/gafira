@@ -161,6 +161,8 @@
       "body-sm": { "family": "ui", "size": 14, "line": 22, "weight": 400 },
       "caption": { "family": "ui", "size": 12, "line": 18, "weight": 500 },
       "ui-label": { "family": "ui", "size": 13, "line": 20, "weight": 500 },
+      "section": { "family": "display", "size": 15, "line": 22, "weight": 700 },
+      "subsection": { "family": "display", "size": 13, "line": 20, "weight": 650 },
       "mono-num": { "family": "ui", "size": 13, "line": 20, "weight": 500, "features": ["tnum"] }
     }
   },

@@ -307,12 +307,7 @@ pub(crate) fn settings(
         moved
     };
     let heading = |ui: &mut egui::Ui, key: &'static str| {
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        crate::widgets::subsection_heading(ui, theme, plain(texts, key));
     };
     changed |= slider(
         ui,

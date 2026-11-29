@@ -875,3 +875,88 @@ mod rail_label_tests {
         assert_eq!(rail_lines("Elementosss", 60.0, &width), ["Elementosss"]);
     }
 }
+
+/// The room above a section of a side panel, its divider and its title
+/// (owner request: a section must read as one, with room to breathe).
+const SECTION_ROOM: f32 = 20.0;
+
+/// The title of a section of a side panel: room above, a thin divider
+/// across the panel and the title in the heading face (Manrope), so it does
+/// not read as the label of a control (owner request).
+pub(crate) fn section_heading(ui: &mut Ui, theme: &Theme, text: String) {
+    section_rule(ui, theme);
+    ui.label(section_text(ui, theme, text));
+    ui.add_space(8.0);
+}
+
+/// [`section_heading`] with a link at its right; whether it was pressed.
+pub(crate) fn section_heading_with(
+    ui: &mut Ui,
+    theme: &Theme,
+    (text, link): (String, String),
+    on: bool,
+) -> bool {
+    section_rule(ui, theme);
+    let pressed = ui
+        .horizontal(|ui| {
+            ui.label(section_text(ui, theme, text));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let link = egui::RichText::new(link)
+                    .font(theme.font("body-sm"))
+                    .color(theme.c("text.secondary"));
+                on && ui
+                    .add(egui::Button::new(link).frame(false))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            })
+            .inner
+        })
+        .inner;
+    ui.add_space(8.0);
+    pressed
+}
+
+/// A group inside a section (the stroke, the fill of a finish): the
+/// heading face, smaller, with a little room and no divider.
+pub(crate) fn subsection_heading(ui: &mut Ui, theme: &Theme, text: String) {
+    ui.add_space(12.0);
+    ui.label(
+        egui::RichText::new(text)
+            .font(heading_font(ui, theme, "subsection"))
+            .color(theme.c("text")),
+    );
+    ui.add_space(4.0);
+}
+
+fn section_text(ui: &Ui, theme: &Theme, text: String) -> egui::RichText {
+    egui::RichText::new(text)
+        .font(heading_font(ui, theme, "section"))
+        .color(theme.c("text"))
+}
+
+/// The heading face of `step`, or the interface face of its size where the
+/// heading face is not installed (a bare context, as in the tests).
+fn heading_font(ui: &Ui, theme: &Theme, step: &str) -> egui::FontId {
+    let font = theme.font(step);
+    let installed = ui.ctx().fonts(|f| f.families().contains(&font.family));
+    if installed {
+        font
+    } else {
+        egui::FontId::proportional(font.size)
+    }
+}
+
+/// The room and the divider above a section; the first one of a panel
+/// keeps only a little room.
+fn section_rule(ui: &mut Ui, theme: &Theme) {
+    let first = ui.min_rect().height() < 4.0;
+    if first {
+        ui.add_space(4.0);
+        return;
+    }
+    ui.add_space(SECTION_ROOM);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme.c("border"));
+    ui.add_space(10.0);
+}
