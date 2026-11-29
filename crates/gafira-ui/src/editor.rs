@@ -13453,7 +13453,6 @@ impl Editor {
                 asked.image_close = asks.close;
                 finish_ask = asks.finish;
             });
-        drop(with);
         self.finish_ui.family = state.family;
         self.finish_ui.advanced = state.advanced;
         self.finish_ui.group = state.group;

@@ -213,6 +213,72 @@ impl Jobs {
     }
 }
 
+/// The cache of the textures the canvas uploads, by key.
+pub(crate) type Textures = std::cell::RefCell<BTreeMap<u64, egui::TextureHandle>>;
+
+/// The texture `key` names in `cache`, made by `make` the first time; `None`
+/// when it cannot be made. The cache is emptied when it grows past 256, so
+/// a resize or a zoom does not keep every size it went through.
+pub(crate) fn cached(
+    cache: &Textures,
+    ctx: &egui::Context,
+    key: u64,
+    make: impl FnOnce() -> Option<egui::ColorImage>,
+) -> Option<egui::TextureId> {
+    let mut cache = cache.borrow_mut();
+    if let Some(texture) = cache.get(&key) {
+        return Some(texture.id());
+    }
+    if cache.len() > 256 {
+        cache.clear();
+    }
+    let texture = ctx.load_texture(
+        format!("path-{key:x}"),
+        make()?,
+        egui::TextureOptions::LINEAR,
+    );
+    let id = texture.id();
+    cache.insert(key, texture);
+    Some(id)
+}
+
+/// What draws the previews of the finishes (spec 119): the page renderer
+/// of the exports and the cache of the canvas, borrowed apart from the rest
+/// of the editor, so a panel that holds the editor can still draw them.
+pub(crate) struct Tiles<'a> {
+    pub(crate) pages: Option<&'a Arc<dyn PageRenderers>>,
+    pub(crate) cache: &'a Textures,
+}
+
+impl Tiles<'_> {
+    /// `finish` on the tile of the previews, `side` points wide, drawn once
+    /// and kept for every element: its texture and its size.
+    pub(crate) fn preview(
+        &self,
+        ctx: &egui::Context,
+        finish: &FinishStack,
+        side: f32,
+    ) -> Option<(egui::TextureId, egui::Vec2)> {
+        let pages = self.pages?;
+        let tile = tile(finish)?;
+        let (page, node) = TILE_AT;
+        let element = tile.page(page)?.node(node)?;
+        let scale = side * ctx.pixels_per_point() / TILE;
+        let key = key(element, scale, 0);
+        let texture = cached(self.cache, ctx, key, || {
+            render(
+                pages.as_ref(),
+                &tile,
+                (page, node),
+                scale,
+                ImagePixels::new(),
+            )
+            .and_then(|image| color_image(&image))
+        })?;
+        Some((texture, egui::Vec2::splat(side)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gafira_doc::{
@@ -337,71 +403,5 @@ mod tests {
         // The key changes with the scale and with the element.
         assert_ne!(key(&element, 1.0, 0), key(&element, 2.0, 0));
         assert_ne!(key(&element, 1.0, 0), key(&plain_node, 1.0, 0));
-    }
-}
-
-/// The cache of the textures the canvas uploads, by key.
-pub(crate) type Textures = std::cell::RefCell<BTreeMap<u64, egui::TextureHandle>>;
-
-/// The texture `key` names in `cache`, made by `make` the first time; `None`
-/// when it cannot be made. The cache is emptied when it grows past 256, so
-/// a resize or a zoom does not keep every size it went through.
-pub(crate) fn cached(
-    cache: &Textures,
-    ctx: &egui::Context,
-    key: u64,
-    make: impl FnOnce() -> Option<egui::ColorImage>,
-) -> Option<egui::TextureId> {
-    let mut cache = cache.borrow_mut();
-    if let Some(texture) = cache.get(&key) {
-        return Some(texture.id());
-    }
-    if cache.len() > 256 {
-        cache.clear();
-    }
-    let texture = ctx.load_texture(
-        format!("path-{key:x}"),
-        make()?,
-        egui::TextureOptions::LINEAR,
-    );
-    let id = texture.id();
-    cache.insert(key, texture);
-    Some(id)
-}
-
-/// What draws the previews of the finishes (spec 119): the page renderer
-/// of the exports and the cache of the canvas, borrowed apart from the rest
-/// of the editor, so a panel that holds the editor can still draw them.
-pub(crate) struct Tiles<'a> {
-    pub(crate) pages: Option<&'a Arc<dyn PageRenderers>>,
-    pub(crate) cache: &'a Textures,
-}
-
-impl Tiles<'_> {
-    /// `finish` on the tile of the previews, `side` points wide, drawn once
-    /// and kept for every element: its texture and its size.
-    pub(crate) fn preview(
-        &self,
-        ctx: &egui::Context,
-        finish: &FinishStack,
-        side: f32,
-    ) -> Option<(egui::TextureId, egui::Vec2)> {
-        let pages = self.pages?;
-        let tile = tile(finish)?;
-        let (page, node) = TILE_AT;
-        let element = tile.page(page)?.node(node)?;
-        let scale = side * ctx.pixels_per_point() / TILE;
-        let key = key(element, scale, 0);
-        let texture = cached(self.cache, ctx, key, || {
-            render(
-                pages.as_ref(),
-                &tile,
-                (page, node),
-                scale,
-                ImagePixels::new(),
-            )
-            .and_then(|image| color_image(&image))
-        })?;
-        Some((texture, egui::Vec2::splat(side)))
     }
 }

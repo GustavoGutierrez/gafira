@@ -306,8 +306,9 @@ impl Homography {
             for row in 0..8 {
                 if row != col {
                     let f = m[row][col] / m[col][col];
-                    for k in col..9 {
-                        m[row][k] -= f * m[col][k];
+                    let pivot_row = m[col];
+                    for (cell, p) in m[row].iter_mut().zip(pivot_row).skip(col) {
+                        *cell -= f * p;
                     }
                 }
             }
