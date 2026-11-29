@@ -435,3 +435,62 @@ fn s121_the_initial_values_of_each_kind() {
     }
     assert_eq!(ShadowFinish::for_kind(K::Soft), ShadowFinish::default());
 }
+
+// S121-06: an image shadow becomes the shadow of its kind with its colour,
+// opacity and angle, its lengths from shares of the shorter side to
+// document units; the letter shadow and glow of a text, from shares of its
+// size. Other letter effects are no shadow.
+#[test]
+fn s121_06_legacy_shadows_convert_to_one_shadow() {
+    use gafira_doc::{ImageShadow, ShadowKind, TextEffect, TextEffectKind};
+    let red = Color::Srgb(Rgba::new(0.8, 0.1, 0.1, 1.0));
+    let mut drop = ImageShadow::new(ShadowKind::Drop);
+    drop.color = red;
+    drop.opacity = 0.7;
+    drop.distance = 0.05;
+    drop.blur = 0.02;
+    drop.angle_deg = 30.0;
+    let s = ShadowFinish::from_image(&drop, 200.0);
+    assert_eq!(s.kind, FinishShadowKind::Soft);
+    assert_eq!((s.color, s.opacity, s.angle_deg), (red, 0.7, 30.0));
+    assert!((s.distance - 10.0).abs() < 1e-9, "5 % of 200");
+    assert!(
+        (s.blur - 12.0).abs() < 1e-9,
+        "seen to three times its radius"
+    );
+    let kinds = [
+        (ShadowKind::Glow, FinishShadowKind::Glow),
+        (ShadowKind::Outline, FinishShadowKind::Outline),
+        (ShadowKind::Curved, FinishShadowKind::Directional),
+        (ShadowKind::Floating, FinishShadowKind::Ambient),
+        (ShadowKind::Angled, FinishShadowKind::Directional),
+        (ShadowKind::Ground, FinishShadowKind::Perspective),
+    ];
+    for (from, to) in kinds {
+        let s = ShadowFinish::from_image(&ImageShadow::new(from), 300.0);
+        assert_eq!(s.kind, to, "{from:?}");
+        let stack = FinishStack {
+            shadow: Some(s),
+            ..FinishStack::default()
+        };
+        assert!(
+            document(stack).is_ok(),
+            "{from:?} converts to a valid shadow"
+        );
+    }
+    assert_eq!(
+        ShadowFinish::from_image(&ImageShadow::new(ShadowKind::Curved), 300.0).curve,
+        0.6
+    );
+    let mut letters = TextEffect::new(TextEffectKind::Drop);
+    letters.color = red;
+    let t = ShadowFinish::from_letters(&letters, 50.0).expect("a shadow");
+    assert_eq!(t.kind, FinishShadowKind::Soft);
+    assert!((t.opacity - 0.4).abs() < 1e-9 && t.color == red);
+    // 20 % of the far reach (0.4 em) of 50: 4 units.
+    assert!((t.distance - 4.0).abs() < 1e-9, "{}", t.distance);
+    assert_eq!(t.angle_deg, 45.0);
+    let glow = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Glow), 50.0);
+    assert_eq!(glow.map(|g| g.kind), Some(FinishShadowKind::Glow));
+    assert!(ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Echo), 50.0).is_none());
+}

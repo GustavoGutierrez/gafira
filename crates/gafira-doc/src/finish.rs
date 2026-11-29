@@ -786,6 +786,96 @@ impl ShadowFinish {
         FinishShadowKind::Layered,
     ];
 
+    /// The shadow of «Editar imagen» (spec 085) as this one (spec 121 §6):
+    /// its lengths, shares of the shorter side `side` of the image, as
+    /// document units; its blur is seen to three times its radius.
+    #[must_use]
+    pub fn from_image(shadow: &crate::ImageShadow, side: f64) -> Self {
+        use crate::ShadowKind as I;
+        use FinishShadowKind as K;
+        let side = side.max(0.0);
+        let length = |share: f64, most: f64| (share * side).clamp(0.0, most);
+        let distance = length(shadow.distance, 500.0);
+        let blur = length(3.0 * shadow.blur, 200.0);
+        let size = length(shadow.size, 200.0);
+        let (kind, rest) = match shadow.kind {
+            I::Drop => (K::Soft, Self::for_kind(K::Soft)),
+            I::Glow => (K::Glow, Self::for_kind(K::Glow)),
+            I::Outline => (K::Outline, Self::for_kind(K::Outline)),
+            I::Curved => (
+                K::Directional,
+                Self {
+                    curve: 0.6,
+                    elevation_deg: 35.0,
+                    ..Self::for_kind(K::Directional)
+                },
+            ),
+            I::Angled => (
+                K::Directional,
+                Self {
+                    curve: 0.0,
+                    ..Self::for_kind(K::Directional)
+                },
+            ),
+            I::Floating => (K::Ambient, Self::for_kind(K::Ambient)),
+            I::Ground => (K::Perspective, Self::for_kind(K::Perspective)),
+        };
+        let mut out = Self {
+            kind,
+            color: shadow.color,
+            opacity: shadow.opacity.clamp(0.0, 1.0),
+            blur,
+            angle_deg: shadow.angle_deg.clamp(-360.0, 360.0),
+            ..rest
+        };
+        match kind {
+            K::Soft | K::Directional | K::Perspective => out.distance = distance,
+            K::Glow | K::Ambient => out.spread = size,
+            K::Outline => {
+                out.distance = 0.0;
+                out.blur = 0.0;
+                out.spread = size;
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The letter shadow or glow of a text of `size` (spec 089) as this
+    /// one (spec 121 §6); none for the other letter effects. The lengths
+    /// follow the drawing of the letter effects: the shadow moves its share
+    /// of 0.4 em and blurs with σ its share of 0.15 em.
+    #[must_use]
+    pub fn from_letters(effect: &crate::TextEffect, size: f64) -> Option<Self> {
+        use crate::TextEffectKind as T;
+        let share = |v: f64| v / 100.0;
+        let em = size.max(0.0);
+        match effect.kind {
+            T::Drop => Some(Self {
+                kind: FinishShadowKind::Soft,
+                color: effect.color,
+                opacity: share(effect.opacity).clamp(0.0, 1.0),
+                distance: (share(effect.distance) * 0.4 * em).clamp(0.0, 500.0),
+                blur: (3.0 * share(effect.blur) * 0.15 * em).clamp(0.0, 200.0),
+                angle_deg: effect.angle_deg.clamp(-360.0, 360.0),
+                ..Self::for_kind(FinishShadowKind::Soft)
+            }),
+            T::Glow => {
+                let strength = share(effect.intensity).clamp(0.0, 1.0);
+                let wide = (0.04 + 0.16 * strength) * em;
+                Some(Self {
+                    kind: FinishShadowKind::Glow,
+                    color: effect.color,
+                    opacity: 0.4 + 0.5 * strength,
+                    blur: (3.0 * wide).clamp(0.0, 200.0),
+                    spread: 0.0,
+                    ..Self::for_kind(FinishShadowKind::Glow)
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// The initial values of `kind` (spec 121, «Valores iniciales»); the
     /// layered one has its three layers, near, middle and far.
     #[must_use]
