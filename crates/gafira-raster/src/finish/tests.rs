@@ -62,6 +62,38 @@ fn s117_02_sdf_of_a_rectangle() {
     assert!(signed_distance(&[1.0; 9], 3, 3).iter().all(|v| *v > 0.0));
 }
 
+// S118-04 regression (owner report): an element that fills its layer up to
+// the edges has its edge there on every side, not only where a row of
+// background happens to be: outside the layer is background.
+#[test]
+fn s118_04_an_element_touching_the_layer_edges_has_its_edge_there() {
+    let n = 9;
+    let d = signed_distance(&vec![1.0; n * n], n, n);
+    let at = |x: usize, y: usize| d[y * n + x];
+    for i in 0..n {
+        assert!(near(at(0, i), 0.5), "left {}", at(0, i));
+        assert!(near(at(n - 1, i), 0.5), "right {}", at(n - 1, i));
+        assert!(near(at(i, 0), 0.5), "top {}", at(i, 0));
+        assert!(near(at(i, n - 1), 0.5), "bottom {}", at(i, n - 1));
+    }
+    assert!(near(at(4, 4), 4.5), "the middle {}", at(4, 4));
+    // Touching on two sides only: the same distances on all four.
+    let mut mask = vec![0.0; n * n];
+    for y in 0..n - 2 {
+        for x in 2..n {
+            mask[y * n + x] = 1.0;
+        }
+    }
+    let d = signed_distance(&mask, n, n);
+    assert!(near(d[3 * n + 2], 0.5), "left edge {}", d[3 * n + 2]);
+    assert!(
+        near(d[3 * n + (n - 1)], 0.5),
+        "right edge at the layer {}",
+        d[3 * n + n - 1]
+    );
+    assert!(near(d[5], 0.5), "top edge at the layer {}", d[5]);
+}
+
 // S117-02: the shared blur keeps a constant field constant away from its
 // edges, and keeps its energy.
 #[test]
