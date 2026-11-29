@@ -14833,18 +14833,9 @@ fn draw_guides(
                 Pos2::new(row.max.x, page.min.y + at),
             ],
         };
-        if guide.locked {
-            // A locked guide is a fold or a fixed line (spec 076): dashed.
-            painter.add(egui::Shape::dashed_line(
-                &points,
-                Stroke::new(1.0, color),
-                6.0,
-                4.0,
-            ));
-        } else {
-            // Only the line: no light band beside it over the elements.
-            painter.line_segment(points, Stroke::new(1.0, color));
-        }
+        // Locked or not, a guide is the same plain line (owner request); a
+        // locked one only does not move.
+        painter.line_segment(points, Stroke::new(1.0, color));
     }
 }
 
