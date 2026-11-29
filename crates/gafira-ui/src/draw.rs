@@ -986,15 +986,42 @@ fn icon_bytes(id: &str) -> Option<&'static [u8]> {
     })
 }
 
-/// The icon `id` fitted and centred in `art`.
+/// The width over the height of an SVG, from its `viewBox`; 1 when it
+/// has none.
+fn aspect(svg: &[u8]) -> f32 {
+    let text = std::str::from_utf8(svg).unwrap_or_default();
+    let Some(at) = text.find("viewBox=\"") else {
+        return 1.0;
+    };
+    let rest = &text[at + 9..];
+    let numbers: Vec<f32> = rest
+        .split('"')
+        .next()
+        .unwrap_or_default()
+        .split([' ', ','])
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    match numbers.as_slice() {
+        [_, _, w, h] if *w > 0.0 && *h > 0.0 => w / h,
+        _ => 1.0,
+    }
+}
+
+/// The icon `id` as large as it fits in `art`, centred, in its own
+/// proportions (owner report: «Seleccionar» and «Borrador» were stretched).
 fn paint_icon(ui: &egui::Ui, art: Rect, id: &str) {
     let Some(bytes) = icon_bytes(id) else {
         return;
     };
-    let side = art.width().min(art.height());
-    let at = Rect::from_center_size(art.center(), Vec2::splat(side));
+    let ratio = aspect(bytes);
+    let (w, h) = if art.width() / art.height() > ratio {
+        (art.height() * ratio, art.height())
+    } else {
+        (art.width(), art.width() / ratio)
+    };
+    let at = Rect::from_center_size(art.center(), Vec2::new(w, h));
     egui::Image::from_bytes(format!("bytes://draw/{id}.svg"), bytes)
-        .fit_to_exact_size(Vec2::splat(side))
+        .fit_to_exact_size(Vec2::new(w, h))
         .paint_at(ui, at);
 }
 
@@ -1146,6 +1173,10 @@ mod tests {
             assert!(std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg")));
         }
         assert!(icon_bytes("select").is_some() && icon_bytes("eraser").is_some());
+        // Owner report: drawn in their own proportions, read from the SVG.
+        let select = aspect(icon_bytes("select").expect("select"));
+        assert!((select - 102.0 / 153.0).abs() < 1e-3, "{select}");
+        assert_eq!(aspect(b"<svg width=\"4\">"), 1.0);
     }
 
     // Owner request: with Shift the stroke is straight from where it began,
