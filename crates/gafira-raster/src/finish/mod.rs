@@ -13,14 +13,18 @@ mod lighting;
 mod noise;
 mod relief;
 mod sdf;
+mod texture;
 
 pub use cache::{FinishCache, FinishKey};
 pub use lighting::{AMBIENT, Light, SHININESS, normal_from_height};
 pub use noise::{fbm, value_noise};
 pub use relief::{profile, relief_is_clamped};
 pub use sdf::signed_distance;
+pub use texture::{BUILTIN_SIDE, Geometry, Homography, TexturePixels, builtin};
 
-use gafira_doc::FinishStack;
+use std::sync::Arc;
+
+use gafira_doc::{FinishStack, TextureSource};
 
 use crate::{ImageBuf, ImageView, PixelBuf, PixelData};
 
@@ -85,6 +89,17 @@ pub struct FinishSpec {
     /// (spec 118: the sphere, the bulge, the zoom and the gradient light are
     /// laid over it, whatever part of it a tile holds).
     pub bounds: [f32; 4],
+    /// From the page, in device px, to the local box of the element, in
+    /// document units: `[a, b, c, d, e, f]` (spec 119: a texture follows a
+    /// turned element).
+    pub to_local: [f64; 6],
+    /// The size of the local box, document units.
+    pub size: [f64; 2],
+    /// The pixels of the user's image of a texture, or of a material's
+    /// colour image, when it has one.
+    pub texture: Option<Arc<TexturePixels>>,
+    /// The height of a material, when it has one (D-134).
+    pub texture_height: Option<Arc<TexturePixels>>,
 }
 
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
@@ -179,8 +194,8 @@ fn linear_image(width: u32, height: u32, px: Vec<f32>) -> Option<ImageBuf> {
 /// finish step and exports keep their vectors.
 #[must_use]
 pub fn is_drawn(stack: &FinishStack) -> bool {
-    // Spec 118: the relief.
-    stack.relief.is_some()
+    // Spec 118: the relief; spec 119: the texture.
+    stack.relief.is_some() || stack.texture.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -218,7 +233,40 @@ pub fn plan_finish(
     };
     // Specs 118 to 121 add each finish here, in pipeline order: texture,
     // relief, artistic finish, shadow.
-    if let (Some(relief), PixelData::RgbaF32(rgba)) = (&spec.stack.relief, input.rgba.data()) {
+    let PixelData::RgbaF32(source) = input.rgba.data() else {
+        return Ok(plan);
+    };
+    // The texture first (spec 119).
+    let mut surface: Option<Vec<f32>> = None;
+    if let Some(texture) = &spec.stack.texture {
+        let (pixels, heights) = match texture.source {
+            TextureSource::Builtin(kind) => (Some(texture::builtin(kind)), None),
+            TextureSource::Asset(_) => (spec.texture.clone(), None),
+            TextureSource::Material(_) => (spec.texture.clone(), spec.texture_height.clone()),
+        };
+        if let Some(pixels) = pixels {
+            let [a, b, c, d, e, f] = spec.to_local;
+            let (ox, oy) = (f64::from(input.origin.0), f64::from(input.origin.1));
+            let geometry = texture::Geometry {
+                to_local: [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f],
+                width: spec.size[0],
+                height: spec.size[1],
+                scale: f64::from(spec.scale),
+            };
+            let size = (width as usize, height as usize);
+            surface = Some(texture::apply(
+                source,
+                input.mask,
+                size,
+                texture,
+                (&pixels, heights.as_deref()),
+                &geometry,
+                quality,
+            ));
+        }
+    }
+    let rgba: &[f32] = surface.as_deref().unwrap_or(source);
+    if let Some(relief) = &spec.stack.relief {
         let (ox, oy) = (input.origin.0 as f32, input.origin.1 as f32);
         let [x0, y0, x1, y1] = spec.bounds;
         let layer = relief::Layer {
@@ -233,6 +281,8 @@ pub fn plan_finish(
         let done = relief::relieve(&layer, relief, quality);
         plan.flattened = linear_image(width, height, done.layer);
         plan.behind = done.behind.and_then(|px| linear_image(width, height, px));
+    } else if let Some(textured) = surface {
+        plan.flattened = linear_image(width, height, textured);
     }
     Ok(plan)
 }

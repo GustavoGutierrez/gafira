@@ -1,6 +1,8 @@
 //! «Acabados» (spec 117, D-132): one panel for shapes, texts, images and
-//! lines, never one per kind of element. Each finish is a section with its
-//! switch, «Quitar» and a fold, one open at a time; a selection of several
+//! lines, never one per kind of element. Since spec 119 it is a panel at the
+//! left, like «Editar imagen», and the images show it inside theirs: a home
+//! with a row of each finish and «Ver todo», and a page of each finish with
+//! its tiles, «Ninguno» first, and its settings. A selection of several
 //! shows what they share and «Varios» where they differ. The effects of
 //! earlier specs show as «Efectos heredados», read only.
 
@@ -27,7 +29,7 @@ pub(crate) enum Section {
 impl Section {
     pub(crate) const ALL: [Self; 4] = [Self::Relief, Self::Texture, Self::Shadow, Self::Artistic];
 
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Relief => "finish.relief",
             Self::Texture => "finish.texture",
@@ -36,7 +38,7 @@ impl Section {
         }
     }
 
-    fn is_on(self, stack: &FinishStack) -> bool {
+    pub(crate) fn is_on(self, stack: &FinishStack) -> bool {
         match self {
             Self::Relief => stack.relief.is_some(),
             Self::Texture => stack.texture.is_some(),
@@ -66,6 +68,12 @@ pub(crate) struct PanelState {
     pub(crate) open: Option<Section>,
     pub(crate) family: crate::relief_panel::Family,
     pub(crate) advanced: bool,
+    /// The open group of textures (spec 119).
+    pub(crate) group: crate::texture_panel::Group,
+    /// What the last «Importar imagen» could not do (S119-12).
+    pub(crate) note: Option<&'static str>,
+    /// Whether the hands of «Perspectiva» are on the canvas (spec 119).
+    pub(crate) perspective: bool,
 }
 
 /// What a click in the panel asks for.
@@ -75,6 +83,14 @@ pub(crate) enum Ask {
     Set(Section, bool),
     /// The relief of every element of the selection (spec 118).
     Relief(ReliefFinish),
+    /// Open the page of a finish (spec 119).
+    Open(Section),
+    /// The texture of every element of the selection (spec 119).
+    Texture(TextureFinish),
+    /// «Importar imagen» as the texture of the selection (spec 119).
+    ImportTexture,
+    /// The hands of «Perspectiva» on the canvas, or confirmed (spec 119).
+    Perspective(bool),
     /// Open the panel of the letter effects of a text (spec 089).
     OpenLetters,
 }
@@ -155,6 +171,31 @@ pub(crate) fn with_relief(
         .filter_map(|(id, node)| {
             let mut next = node.base.finish.clone();
             next.relief = Some(relief.clone());
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
+/// The longest side of an image a texture takes (S119-12).
+pub(crate) const TEXTURE_MOST: u32 = 8192;
+
+/// Whether an image of `size` px may be a texture (S119-12).
+pub(crate) fn texture_fits((w, h): (u32, u32)) -> bool {
+    w > 0 && h > 0 && w <= TEXTURE_MOST && h <= TEXTURE_MOST
+}
+
+/// The stack each of `targets` gets with `texture`: the elements that take
+/// it, not a shape with a light (spec 119).
+pub(crate) fn with_texture(
+    targets: &[(NodeId, &Node)],
+    texture: &TextureFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind) && !has_light(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.texture = Some(texture.clone());
             (next != node.base.finish).then_some((*id, next))
         })
         .collect()
@@ -267,8 +308,6 @@ pub(crate) fn panel(
         unsupported(ui, theme, texts);
         return None;
     }
-    ui.add_space(12.0);
-    title(ui, theme, texts);
     if let Some(skipped) = notice.clone() {
         let text = texts.t(&gafira_doc::msg!(
             "finish.skipped",
@@ -282,84 +321,22 @@ pub(crate) fn panel(
             }
         });
     }
-    let stacks: Vec<&FinishStack> = takers.iter().map(|n| &n.base.finish).collect();
     let light = takers.iter().any(|n| has_light(&n.kind));
-    let mut ask = None;
-    for section in Section::ALL {
-        let blocked = light && section.blocked_by_light();
-        let state = state(&stacks, section);
-        let is_open = panel_state.open == Some(section);
-        ui.horizontal(|ui| {
-            // The name folds the section; it is lit while open.
-            let label = plain(texts, section.key());
-            if ui
-                .add_enabled(!blocked, egui::Button::selectable(is_open, label))
-                .clicked()
-            {
-                panel_state.open = if is_open { None } else { Some(section) };
-                // Opening «Relieve» shows the family of the relief it has.
-                if !is_open
-                    && section == Section::Relief
-                    && let Some(relief) = stacks.iter().find_map(|s| s.relief.as_ref())
-                {
-                    panel_state.family = crate::relief_panel::Family::of(relief.kind);
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if state != State::Off && ui.small_button(plain(texts, "finish.remove")).clicked() {
-                    ask = Some(Ask::Set(section, false));
-                }
-                let mut on = state == State::On;
-                let label = plain(
-                    texts,
-                    match state {
-                        State::On => "finish.on",
-                        State::Off => "finish.off",
-                        State::Mixed => "finish.mixed",
-                    },
-                );
-                let switch = ui.add_enabled(!blocked, egui::Checkbox::new(&mut on, label));
-                if switch.changed() {
-                    ask = Some(Ask::Set(section, on));
-                }
-            });
-        });
-        if blocked {
-            muted(ui, theme, &plain(texts, "finish.light_blocks"));
-        } else if is_open && section == Section::Relief {
-            // The first element with a relief shows its values (spec 118).
-            let reliefs: Vec<&ReliefFinish> = takers
-                .iter()
-                .filter_map(|n| n.base.finish.relief.as_ref())
-                .collect();
-            if let Some(relief) = reliefs.first() {
-                let primary = takers.iter().find(|n| n.base.finish.relief.is_some());
-                let element = crate::relief_panel::Element {
-                    shorter_side: primary
-                        .map_or(f64::MAX, |n| n.base.placement.w.min(n.base.placement.h)),
-                    textured: primary.is_some_and(|n| n.base.finish.texture.is_some()),
-                    mixed: reliefs.iter().any(|r| r != relief),
-                };
-                let relief = (*relief).clone();
-                ui.indent(section.key(), |ui| {
-                    if let Some(next) = crate::relief_panel::controls(
-                        ui,
-                        (theme, texts),
-                        (&mut panel_state.family, &mut panel_state.advanced),
-                        &relief,
-                        element,
-                        preview,
-                    ) {
-                        ask = Some(Ask::Relief(next));
-                    }
-                });
-            }
-        } else if is_open {
-            ui.indent(section.key(), |ui| {
-                muted(ui, theme, &plain(texts, "finish.pending"));
-            });
-        }
+    let ask = match panel_state.open {
+        None => home(ui, (theme, texts), &takers, light, preview),
+        Some(section) => page(
+            ui,
+            (theme, texts),
+            panel_state,
+            section,
+            (&takers, light),
+            preview,
+        ),
+    };
+    if panel_state.open.is_some() {
+        return ask;
     }
+    let mut ask = ask;
     let legacy = Legacy::of(nodes);
     if legacy.any() {
         ui.add_space(8.0);
@@ -396,6 +373,220 @@ pub(crate) fn panel(
                 )
                 .on_disabled_hover_text(plain(texts, "finish.convert_later"));
             });
+        }
+    }
+    ask
+}
+
+/// The finishes the panel offers, in its order; the others come with
+/// their specs.
+pub(crate) const SHOWN: [Section; 2] = [Section::Relief, Section::Texture];
+
+/// The title of the panel on `open`: «Acabados» or the finish.
+pub(crate) fn title_key(open: Option<Section>) -> &'static str {
+    open.map_or("finish.title", Section::key)
+}
+
+/// Whether «Quitar» of `section` has something to take off `nodes`.
+pub(crate) fn removable(nodes: &[&Node], section: Section) -> bool {
+    nodes.iter().any(|n| section.is_on(&n.base.finish))
+}
+
+/// The relief the first element with one shows, and what the panel knows
+/// of that element.
+fn shown_relief<'n>(
+    takers: &[&'n Node],
+) -> Option<(&'n ReliefFinish, crate::relief_panel::Element)> {
+    let reliefs: Vec<&ReliefFinish> = takers
+        .iter()
+        .filter_map(|n| n.base.finish.relief.as_ref())
+        .collect();
+    let relief = *reliefs.first()?;
+    let primary = takers.iter().find(|n| n.base.finish.relief.is_some())?;
+    let element = crate::relief_panel::Element {
+        shorter_side: primary.base.placement.w.min(primary.base.placement.h),
+        textured: primary.base.finish.texture.is_some(),
+        mixed: reliefs.iter().any(|r| *r != relief),
+    };
+    Some((relief, element))
+}
+
+/// The texture the first element with one shows, and what the panel knows
+/// of that element.
+fn shown_texture<'n>(
+    takers: &[&'n Node],
+) -> Option<(&'n TextureFinish, crate::texture_panel::Element)> {
+    let textures: Vec<&TextureFinish> = takers
+        .iter()
+        .filter_map(|n| n.base.finish.texture.as_ref())
+        .collect();
+    let texture = *textures.first()?;
+    let primary = takers.iter().find(|n| n.base.finish.texture.is_some())?;
+    let element = crate::texture_panel::Element {
+        text: matches!(primary.kind, NodeKind::Text(_)),
+        mixed: textures.iter().any(|t| *t != texture),
+    };
+    Some((texture, element))
+}
+
+/// What a tile of the textures asks for.
+fn texture_ask(chosen: crate::texture_panel::Chosen, now: Option<&TextureFinish>) -> Ask {
+    use crate::texture_panel::Chosen;
+    match chosen {
+        Chosen::None => Ask::Set(Section::Texture, false),
+        Chosen::Pick(pick) => Ask::Texture(crate::texture_panel::with_source(now, pick.source())),
+        Chosen::Import => Ask::ImportTexture,
+    }
+}
+
+/// The home: a row of each finish, with «Ver todo»; a tile applies its
+/// finish at once, like the filters of «Editar imagen».
+pub(crate) fn home(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    takers: &[&Node],
+    light: bool,
+    preview: &mut Preview<'_>,
+) -> Option<Ask> {
+    let mut ask = None;
+    for section in SHOWN {
+        let blocked = light && section.blocked_by_light();
+        let link = (plain(texts, section.key()), plain(texts, "finish.see_all"));
+        if crate::image_panel::heading_with(ui, theme, link, !blocked) {
+            ask = Some(Ask::Open(section));
+        }
+        if blocked {
+            muted(ui, theme, &plain(texts, "finish.light_blocks"));
+            continue;
+        }
+        match section {
+            Section::Relief => {
+                let now = shown_relief(takers).map(|(r, _)| r);
+                let kinds = (&crate::relief_panel::HOME[..], false);
+                if let Some(Some(relief)) =
+                    crate::relief_panel::tiles(ui, (theme, texts), kinds, now, preview)
+                {
+                    ask = Some(Ask::Relief(relief));
+                }
+            }
+            Section::Texture => {
+                let now = shown_texture(takers).map(|(t, _)| t);
+                let list = (&crate::texture_panel::HOME[..], false, false);
+                if let Some(chosen) =
+                    crate::texture_panel::tiles(ui, (theme, texts), list, now, preview)
+                {
+                    ask = Some(texture_ask(chosen, now));
+                }
+            }
+            Section::Shadow | Section::Artistic => {}
+        }
+    }
+    ask
+}
+
+/// The page of `section`: its tiles, «Ninguno» first, and its settings.
+fn page(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    panel_state: &mut PanelState,
+    section: Section,
+    (takers, light): (&[&Node], bool),
+    preview: &mut Preview<'_>,
+) -> Option<Ask> {
+    if light && section.blocked_by_light() {
+        muted(ui, theme, &plain(texts, "finish.light_blocks"));
+        return None;
+    }
+    // Some of the selection have it and some do not (S117-05).
+    let stacks: Vec<&FinishStack> = takers.iter().map(|n| &n.base.finish).collect();
+    if state(&stacks, section) == State::Mixed {
+        muted(ui, theme, &plain(texts, "finish.some_have_it"));
+    }
+    let mut ask = None;
+    match section {
+        Section::Relief => {
+            let shown = shown_relief(takers);
+            if shown.is_some_and(|(_, e)| e.mixed) {
+                muted(ui, theme, &plain(texts, "finish.mixed_values"));
+            }
+            let now = shown.map(|(r, _)| r);
+            let family = &mut panel_state.family;
+            match crate::relief_panel::gallery(ui, (theme, texts), family, now, preview) {
+                Some(Some(relief)) => ask = Some(Ask::Relief(relief)),
+                Some(None) => ask = Some(Ask::Set(Section::Relief, false)),
+                None => {}
+            }
+            if let Some((relief, element)) = shown {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                let advanced = &mut panel_state.advanced;
+                if let Some(next) =
+                    crate::relief_panel::settings(ui, (theme, texts), advanced, relief, element)
+                {
+                    ask = Some(Ask::Relief(next));
+                }
+            }
+        }
+        Section::Texture => {
+            let shown = shown_texture(takers);
+            if shown.is_some_and(|(_, e)| e.mixed) {
+                muted(ui, theme, &plain(texts, "finish.mixed_values"));
+            }
+            if let Some(note) = panel_state.note {
+                muted(ui, theme, &plain(texts, note));
+            }
+            let now = shown.map(|(t, _)| t);
+            let group = &mut panel_state.group;
+            if let Some(chosen) =
+                crate::texture_panel::gallery(ui, (theme, texts), group, now, preview)
+            {
+                ask = Some(texture_ask(chosen, now));
+            }
+            if let Some((texture, element)) = shown {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) =
+                    crate::texture_panel::settings(ui, (theme, texts), texture, element)
+                {
+                    ask = Some(Ask::Texture(next));
+                }
+                // «Perspectiva»: the hands on the canvas, for one element.
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.perspective"));
+                let one = takers.len() == 1;
+                // What the hands do, above the buttons so it is in sight.
+                if panel_state.perspective {
+                    muted(ui, theme, &plain(texts, "finish.perspective_hint"));
+                } else if !one {
+                    muted(ui, theme, &plain(texts, "finish.perspective_one"));
+                }
+                ui.horizontal(|ui| {
+                    let on = panel_state.perspective;
+                    let label = plain(
+                        texts,
+                        if on {
+                            "finish.perspective_done"
+                        } else {
+                            "finish.perspective"
+                        },
+                    );
+                    if ui
+                        .add_enabled(one, egui::Button::new(label).selected(on))
+                        .clicked()
+                    {
+                        ask = Some(Ask::Perspective(!on));
+                    }
+                    if texture.perspective.is_some()
+                        && ui
+                            .button(plain(texts, "finish.perspective_reset"))
+                            .clicked()
+                    {
+                        let flat =
+                            crate::perspective::with_corners(texture, crate::perspective::IDENTITY);
+                        ask = Some(Ask::Texture(flat));
+                    }
+                });
+            }
+        }
+        Section::Shadow | Section::Artistic => {
+            muted(ui, theme, &plain(texts, "finish.pending"));
         }
     }
     ask
@@ -541,5 +732,28 @@ mod tests {
         assert_eq!(on_group, None);
         assert_eq!(skipped.len(), 3);
         let _ = Arc::new(());
+    }
+
+    // S119-12: an image of more than 8192 px a side is no texture; one
+    // texture for the whole selection, not on a shape with a light.
+    #[test]
+    fn s119_12_texture_limits_and_one_texture_for_all() {
+        assert!(texture_fits((8192, 10)) && texture_fits((1, 1)));
+        assert!(!texture_fits((8193, 10)) && !texture_fits((10, 9000)));
+        assert!(!texture_fits((0, 10)));
+        let (a, b, c) = (shape(1), shape(2), light(3));
+        let targets = [(a.base.id, &a), (b.base.id, &b), (c.base.id, &c)];
+        let wood = crate::texture_panel::with_source(
+            None,
+            gafira_doc::TextureSource::Builtin(gafira_doc::BuiltinTexture::Wood),
+        );
+        let stacks = with_texture(&targets, &wood);
+        let ids: Vec<NodeId> = stacks.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, vec![a.base.id, b.base.id]);
+        assert!(
+            stacks
+                .iter()
+                .all(|(_, s)| s.texture.as_ref() == Some(&wood))
+        );
     }
 }

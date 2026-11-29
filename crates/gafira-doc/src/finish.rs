@@ -10,7 +10,7 @@
 use gafira_color::{Color, Rgba};
 use serde::{Deserialize, Serialize};
 
-use crate::{AssetRef, BlendMode, NodeKind};
+use crate::{AssetRef, BlendMode, ContentHash, NodeKind};
 
 /// The finishes of an element. Empty by default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -224,6 +224,148 @@ pub enum TextureSource {
     Builtin(BuiltinTexture),
     /// An image of the user, in the asset table by content hash.
     Asset(AssetRef),
+    /// A material of Gafira: an image that comes with the app, with its
+    /// height (spec 119, D-134).
+    Material(MaterialTexture),
+}
+
+/// A material of Gafira (spec 119, D-134): a seamless image that comes with
+/// the app, and the height its relief modes light, where it has one. The
+/// `.gaf` keeps only its name: its pixels are in the content store by the
+/// hashes here, put there when the app starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterialTexture {
+    WatercolorPaper,
+    RusticLinen,
+    AgedOak,
+    BrushedAluminium,
+    CrackedConcrete,
+    Gold,
+    Silver,
+    Bronze,
+    Copper,
+    Brass,
+    StainlessSteel,
+}
+
+/// 64 hex digits as 32 bytes, at compile time.
+const fn hex32(hex: &str) -> [u8; 32] {
+    const fn digit(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            _ => panic!("not a hex digit"),
+        }
+    }
+    let bytes = hex.as_bytes();
+    assert!(bytes.len() == 64, "64 hex digits");
+    let mut out = [0_u8; 32];
+    let mut i = 0;
+    while i < 32 {
+        out[i] = digit(bytes[2 * i]) * 16 + digit(bytes[2 * i + 1]);
+        i += 1;
+    }
+    out
+}
+
+impl MaterialTexture {
+    pub const ALL: [Self; 11] = [
+        Self::WatercolorPaper,
+        Self::RusticLinen,
+        Self::AgedOak,
+        Self::BrushedAluminium,
+        Self::CrackedConcrete,
+        Self::Gold,
+        Self::Silver,
+        Self::Bronze,
+        Self::Copper,
+        Self::Brass,
+        Self::StainlessSteel,
+    ];
+
+    /// The stem of its files in `assets/textures/`.
+    #[must_use]
+    pub const fn stem(self) -> &'static str {
+        match self {
+            Self::WatercolorPaper => "watercolor_paper",
+            Self::RusticLinen => "rustic_linen",
+            Self::AgedOak => "aged_oak",
+            Self::BrushedAluminium => "brushed_aluminium",
+            Self::CrackedConcrete => "cracked_concrete",
+            Self::Gold => "gold",
+            Self::Silver => "silver",
+            Self::Bronze => "bronze",
+            Self::Copper => "copper",
+            Self::Brass => "brass",
+            Self::StainlessSteel => "stainless_steel",
+        }
+    }
+
+    /// The BLAKE3 hashes of its colour image and of its height image.
+    const fn hashes(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::WatercolorPaper => (
+                "c3ea1cbcabd692a9ea52a5b455b556c6157fb16f7ca6ebdc92b58e41f755cf0c",
+                Some("86b952a42d9935d3b8088ecda75ad883c31e857cd892a7fc8cb608d5806f1f66"),
+            ),
+            Self::RusticLinen => (
+                "2135be6a90947db07f1a7e952551437571798f169e94c77794fb893c853bfcb6",
+                Some("c90f056fd5c4242bf1b574db8e2b3b8d47ed2847a092aaac72865dce152d826b"),
+            ),
+            Self::AgedOak => (
+                "442b142c60a6a3f775460cf79ff90a5fb7a88c87d571e8739dc89e8229d240f7",
+                Some("d0537ac1a401072b5ff725b03d9c07f8516d770b0a1ba8d3b7ba0116c25fbebd"),
+            ),
+            Self::BrushedAluminium => (
+                "52c430ccbc7c111b084d3eb66596d08fd0812646d19b26eb3730ad09f6d5851d",
+                None,
+            ),
+            Self::CrackedConcrete => (
+                "926354dfabb9bcf610f08d403934c16985b45105c7b281f9f94a20e7f49f38db",
+                Some("a372fc8c2b041412be227d41bd946c4235d973f6c4b282c09713155ba7747eeb"),
+            ),
+            Self::Gold => (
+                "658622181bd95360cf2ad7f19ae42503842f12a81962c825457989221167cd0a",
+                Some("17299c4b35bf0552b4daa812b881f512e8d90c8c9aab73f2915063d152f93e9d"),
+            ),
+            Self::Silver => (
+                "34c6c8e2a678334ea88f169109d82210ebfdea718adb812289fbd919e431972d",
+                Some("56f6ffad49d4ec8da33bef045d95c85105a04eaae3c95261e417ad10c0bd4869"),
+            ),
+            Self::Bronze => (
+                "0724a9e903277111691d00008c5ce35d0b1294392cc5321a5410b609300e05ac",
+                Some("39f8af8b29d4c0f08931c9eb29c05f0cc7475d1bfa1c0b47378999612f5088de"),
+            ),
+            Self::Copper => (
+                "d8416e34d3b548bad85938c2fe850f8a1351f7f070ef7a89868c8d6eecd1bd7e",
+                Some("7da333dcaf015146e83aabde69ff106ebdfcbe3f5dfa2503af4e7f15bb6aa3f0"),
+            ),
+            Self::Brass => (
+                "5af1e9996a0deb22c2cd80e77984e2173e09e53561b14f200881d732f7887a64",
+                Some("3fb95e1caae41ee3d80194e6942c22f45cc6622263cedd6c02a5372a694b5adc"),
+            ),
+            Self::StainlessSteel => (
+                "4278c291e5ddb5945b4efd1f19e54e7c8ebcf4eeff4bce4027262f5aac47e367",
+                Some("5deaee6b21e3f2dd038d005b35cb2927d28ba68dce2d2a42291c580e04f448d2"),
+            ),
+        }
+    }
+
+    /// Its colour image in the content store.
+    #[must_use]
+    pub const fn color(self) -> AssetRef {
+        AssetRef::new(ContentHash(hex32(self.hashes().0)))
+    }
+
+    /// Its height image in the content store, where it has one.
+    #[must_use]
+    pub const fn height(self) -> Option<AssetRef> {
+        match self.hashes().1 {
+            Some(hex) => Some(AssetRef::new(ContentHash(hex32(hex)))),
+            None => None,
+        }
+    }
 }
 
 impl Default for TextureSource {
@@ -592,7 +734,7 @@ impl FinishStack {
     pub fn assets(&self) -> impl Iterator<Item = AssetRef> + '_ {
         let texture = self.texture.as_ref().and_then(|t| match t.source {
             TextureSource::Asset(asset) => Some(asset),
-            TextureSource::Builtin(_) => None,
+            TextureSource::Builtin(_) | TextureSource::Material(_) => None,
         });
         let artistic = self.artistic.as_ref();
         let brushes = artistic
@@ -607,6 +749,20 @@ impl FinishStack {
             PaperSource::Builtin(_) => None,
         });
         texture.into_iter().chain(brushes).chain(paper)
+    }
+
+    /// The images its pixels come from: [`Self::assets`] and the images of a
+    /// material, which come with the app and are in the content store, not
+    /// in the asset table (spec 119).
+    pub fn pixels(&self) -> impl Iterator<Item = AssetRef> + '_ {
+        let material = self.texture.as_ref().and_then(|t| match t.source {
+            TextureSource::Material(m) => Some(m),
+            TextureSource::Builtin(_) | TextureSource::Asset(_) => None,
+        });
+        let images = material
+            .into_iter()
+            .flat_map(|m| std::iter::once(m.color()).chain(m.height()));
+        self.assets().chain(images)
     }
 
     /// What is wrong with the stack on an element of `kind`, if anything;

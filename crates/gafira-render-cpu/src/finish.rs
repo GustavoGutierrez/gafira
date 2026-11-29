@@ -204,6 +204,10 @@ mod tests {
                 scale: 1.0,
                 seed: 1,
                 bounds: [70.0, 60.0, 130.0, 100.0],
+                to_local: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                size: [1.0, 1.0],
+                texture: None,
+                texture_height: None,
             };
             let drawn = IRect::new(0, 0, w as i32, h as i32);
             let mut cropped = layer.clone();
@@ -236,6 +240,10 @@ mod tests {
             scale: 1.0,
             seed: 1,
             bounds: [0.0, 0.0, 16.0, 16.0],
+            to_local: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            size: [1.0, 1.0],
+            texture: None,
+            texture_height: None,
         };
         run(&spec, &mut empty, (16, 16), IRect::new(0, 0, 16, 16)).expect("run");
         assert!(empty.iter().all(|v| *v == 0.0));

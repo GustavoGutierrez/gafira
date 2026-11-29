@@ -310,3 +310,21 @@ fn s118_01_each_relief_kind_has_its_initial_values() {
     assert_eq!(ReliefFinish::for_kind(Noise).noise, 0.35);
     assert_eq!(ReliefFinish::for_kind(Rounded), ReliefFinish::default());
 }
+
+// D-134: a material is kept by its name; it needs no entry in the asset
+// table (its images come with the app) and it saves and loads as it was.
+#[test]
+fn s119_material_is_kept_by_name() {
+    use gafira_doc::{MaterialTexture, TextureSource};
+    let stack = texture(|t| t.source = TextureSource::Material(MaterialTexture::Gold));
+    let doc = document(stack.clone()).expect("valid without the asset table");
+    let json = doc.to_json().expect("json");
+    assert!(json.contains("\"material\":\"gold\""), "{json}");
+    let back = Document::from_json(json.as_bytes()).expect("loads");
+    let node = back.pages()[0].nodes.values().next().expect("node").clone();
+    assert_eq!(node.base.finish, stack);
+    assert_eq!(stack.assets().count(), 0, "nothing for the asset table");
+    let gold = MaterialTexture::Gold;
+    let pixels: Vec<_> = stack.pixels().collect();
+    assert_eq!(pixels, vec![gold.color(), gold.height().expect("a height")]);
+}

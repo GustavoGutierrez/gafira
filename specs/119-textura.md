@@ -1,6 +1,6 @@
 # 119 — Textura: imagen, color y relieve en la superficie
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`: núcleo, panel «Efectos» a la izquierda (D-133), página Textura, perspectiva en el lienzo y once materiales incluidos (D-134) hechos; falta la prueba del titular. Pendiente: el crédito de IA en «Acerca de».
 > Tercera spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -98,6 +98,17 @@ Cada una se genera con value noise/fBm, una función de transferencia y un
 patrón propio; el resultado es una imagen de 512 × 512 con ajuste sin costura
 (se genera con coordenadas periódicas). La semilla es fija por textura; el
 usuario no la edita en v1.
+
+### Materiales incluidos (D-134)
+
+Once materiales en imagen, sin costura, vienen con la app: papel acuarela,
+lino rústico, roble envejecido, concreto agrietado, aluminio cepillado, oro,
+plata, bronce, cobre, latón y acero inoxidable. Están en `assets/textures/`
+en WebP a 1024 px; diez traen su mapa de altura, que los modos de relieve
+usan en lugar del brillo del color. El documento guarda solo su nombre
+(`TextureSource::Material`); la app los pone en el almacén de contenido al
+arrancar. En el panel van primero en su grupo (Papel, Tela, Piedra, Madera,
+Metal), antes de las procedurales.
 
 Las imágenes del usuario se importan con `Importar imagen`, se decodifican a
 RGBA, se limitan a 8192 px por lado y se guardan en la tabla de assets del
@@ -269,7 +280,14 @@ relieve, uno pequeño lo aplana. La luz por defecto es 225° y 45°.
 
 ## Panel e interacción
 
-- Sección **Textura** del panel de la 117, con interruptor y «Quitar».
+El panel se llama «Efectos» y está a la izquierda (D-133): un texto lo
+abre desde su botón «Efectos», una imagen desde «Editar imagen» y una forma,
+una línea o una selección desde el botón «Efectos» de Propiedades. La
+portada muestra una fila de Relieve y otra de Textura con «Ver todo»; cada
+página tiene sus baldosas, «Ninguno» o «Ninguna» primero, sus ajustes y
+«Quitar» al pie, como Filtros y Sombras de «Editar imagen».
+
+- Página **Textura** del panel «Efectos», con «Ninguna» y «Quitar».
 - Origen: una cuadrícula de texturas por grupos y un botón **Importar
   imagen**. Cada baldosa muestra la textura; la seleccionada se marca.
 - Modo: lista desplegable con los ocho nombres llanos y una línea de ayuda.

@@ -116,9 +116,9 @@ pub(crate) const TILE: f32 = 240.0;
 /// The page and the element of the tile.
 pub(crate) const TILE_AT: (PageId, NodeId) = (PageId::new(1), NodeId::new(2));
 
-/// The tile of the previews: a rounded square of 200 units with `relief`,
+/// The tile of the previews: a rounded square of 200 units with `finish`,
 /// on a transparent page of [`TILE`] units.
-pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Option<Document> {
+pub(crate) fn tile(finish: &FinishStack) -> Option<Document> {
     use gafira_doc::{Dpi, ElementBase, NodeKind, PageSize, Placement, ShapeGeometry, ShapeNode};
     use gafira_geom::{Length, Unit};
     let (page_id, node) = TILE_AT;
@@ -129,7 +129,7 @@ pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Option<Document> {
     };
     let mut page = Page::new(page_id, String::new(), size);
     let mut base = ElementBase::new(node, Placement::new(20.0, 20.0, side - 40.0, side - 40.0));
-    base.finish.relief = Some(relief.clone());
+    base.finish = finish.clone();
     let mut shape = ShapeNode::new(ShapeGeometry::Rect);
     shape.corner_radius = 36.0;
     shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
@@ -210,6 +210,74 @@ impl Jobs {
     #[cfg(test)]
     pub(crate) fn busy(&self) -> bool {
         !self.running.is_empty()
+    }
+}
+
+/// The cache of the textures the canvas uploads, by key.
+pub(crate) type Textures = std::cell::RefCell<BTreeMap<u64, egui::TextureHandle>>;
+
+/// The texture `key` names in `cache`, made by `make` the first time; `None`
+/// when it cannot be made. The cache is emptied when it grows past 256, so
+/// a resize or a zoom does not keep every size it went through.
+pub(crate) fn cached(
+    cache: &Textures,
+    ctx: &egui::Context,
+    key: u64,
+    make: impl FnOnce() -> Option<egui::ColorImage>,
+) -> Option<egui::TextureId> {
+    let mut cache = cache.borrow_mut();
+    if let Some(texture) = cache.get(&key) {
+        return Some(texture.id());
+    }
+    if cache.len() > 256 {
+        cache.clear();
+    }
+    let texture = ctx.load_texture(
+        format!("path-{key:x}"),
+        make()?,
+        egui::TextureOptions::LINEAR,
+    );
+    let id = texture.id();
+    cache.insert(key, texture);
+    Some(id)
+}
+
+/// What draws the previews of the finishes (spec 119): the page renderer
+/// of the exports and the cache of the canvas, borrowed apart from the rest
+/// of the editor, so a panel that holds the editor can still draw them.
+pub(crate) struct Tiles<'a> {
+    pub(crate) pages: Option<&'a Arc<dyn PageRenderers>>,
+    pub(crate) cache: &'a Textures,
+    /// The decoded images a preview may show: the materials (D-134).
+    pub(crate) images: ImagePixels,
+}
+
+impl Tiles<'_> {
+    /// `finish` on the tile of the previews, `side` points wide, drawn once
+    /// and kept for every element: its texture and its size.
+    pub(crate) fn preview(
+        &self,
+        ctx: &egui::Context,
+        finish: &FinishStack,
+        side: f32,
+    ) -> Option<(egui::TextureId, egui::Vec2)> {
+        let pages = self.pages?;
+        let tile = tile(finish)?;
+        let (page, node) = TILE_AT;
+        let element = tile.page(page)?.node(node)?;
+        let scale = side * ctx.pixels_per_point() / TILE;
+        // The images of its finish that are already decoded: the preview is
+        // drawn again when the rest arrive.
+        let images: ImagePixels = finish
+            .pixels()
+            .filter_map(|asset| self.images.get(&asset).map(|i| (asset, Arc::clone(i))))
+            .collect();
+        let key = key(element, scale, images.len());
+        let texture = cached(self.cache, ctx, key, || {
+            render(pages.as_ref(), &tile, (page, node), scale, images)
+                .and_then(|image| color_image(&image))
+        })?;
+        Some((texture, egui::Vec2::splat(side)))
     }
 }
 
@@ -325,7 +393,11 @@ mod tests {
             render(pages.as_ref(), &doc, (page, node), 1.0, ImagePixels::new()).expect("drawn");
         assert_ne!(bytes(&plain_pixels), bytes(&relief), "the relief shows");
         // A preview draws the variant on the tile through the same renderer.
-        let tile = tile(&ReliefFinish::for_kind(ReliefKind::InnerFrame)).expect("the tile");
+        let tile = tile(&FinishStack {
+            relief: Some(ReliefFinish::for_kind(ReliefKind::InnerFrame)),
+            ..FinishStack::default()
+        })
+        .expect("the tile");
         let scale = 40.0 / TILE;
         let card = render(pages.as_ref(), &tile, TILE_AT, scale, ImagePixels::new()).expect("card");
         assert!(card.width() <= 41 && card.height() <= 41, "fits a card");

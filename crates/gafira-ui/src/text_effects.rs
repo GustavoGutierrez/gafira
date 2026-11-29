@@ -1,7 +1,9 @@
 //! «Efectos» of a text (spec 089): the panel with the effects, the numbers of
 //! the one chosen under its row, «Curvar» and the styles that are ready.
+//! Since spec 119 it also holds the relief and the texture of the text, a
+//! row of each with «Ver todo» and a page of each, so «Efectos» is one panel.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use egui::{Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
@@ -24,6 +26,8 @@ pub(crate) struct Editing {
     pub page: PageId,
     pub node: NodeId,
     samples: RefCell<BTreeMap<String, Option<(egui::TextureHandle, Vec2)>>>,
+    /// The page of a finish open, or the home (spec 119).
+    view: Cell<Option<crate::finish_panel::Section>>,
 }
 
 /// What the panel asks for.
@@ -35,6 +39,8 @@ pub(crate) struct Asks {
     /// A style: its font, its colour and its effects, in one step.
     pub style: Option<(SpanStyle, Vec<TextEffect>)>,
     pub close: bool,
+    /// What the relief or the texture asked for (spec 119).
+    pub finish: Option<crate::finish_panel::Ask>,
 }
 
 pub(crate) fn key(kind: K) -> &'static str {
@@ -215,13 +221,34 @@ impl Editing {
             page,
             node,
             samples: RefCell::default(),
+            view: Cell::new(None),
         }
     }
 
-    pub fn panel(&self, ui: &mut Ui, theme: &Theme, texts: &Texts, text: &TextNode) -> Asks {
+    /// The panel; `finish` is the stack of the text and what draws the
+    /// home of its finishes (`None`) or the page of one (spec 119).
+    pub fn panel(
+        &self,
+        ui: &mut Ui,
+        (theme, texts): (&Theme, &Texts),
+        text: &TextNode,
+        finish: Option<(
+            &gafira_doc::FinishStack,
+            &mut crate::image_panel::FinishPart<'_>,
+        )>,
+    ) -> Asks {
         let mut asks = Asks::default();
+        let view = self.view.get();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(plain(texts, "effects.title")).font(theme.font("h3")));
+            if view.is_some() {
+                let back =
+                    widgets::IconButton::new(crate::icons::Icon::Back, plain(texts, "image.back"));
+                if back.small().show(ui, theme).clicked() {
+                    self.view.set(None);
+                }
+            }
+            let title = view.map_or("effects.title", crate::finish_panel::Section::key);
+            ui.label(RichText::new(plain(texts, title)).font(theme.font("h3")));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let close = ui
                     .add(egui::Button::new(RichText::new("×").size(22.0)).frame(false))
@@ -235,27 +262,59 @@ impl Editing {
             bottom: 8,
             ..egui::Margin::ZERO
         });
+        let stack = finish.as_ref().map(|(stack, _)| *stack);
         egui::TopBottomPanel::bottom("effects.actions")
             .show_separator_line(false)
             .frame(footer)
-            .show_inside(ui, |ui| {
-                let on = !text.effects.is_empty();
-                ui.add_enabled_ui(on, |ui| {
-                    let remove = plain(texts, "effects.remove");
-                    if widgets::secondary(ui, theme, remove).clicked() {
-                        asks.effects = Some(Vec::new());
-                    }
-                });
+            .show_inside(ui, |ui| match view {
+                None => {
+                    let on = !text.effects.is_empty();
+                    ui.add_enabled_ui(on, |ui| {
+                        let remove = plain(texts, "effects.remove");
+                        if widgets::secondary(ui, theme, remove).clicked() {
+                            asks.effects = Some(Vec::new());
+                        }
+                    });
+                }
+                Some(section) => {
+                    let on = stack.is_some_and(|stack| section.is_on(stack));
+                    ui.add_enabled_ui(on, |ui| {
+                        let remove = plain(texts, "finish.remove");
+                        if widgets::secondary(ui, theme, remove).clicked() {
+                            asks.finish = Some(crate::finish_panel::Ask::Set(section, false));
+                        }
+                    });
+                }
             });
+        let mut part = finish.map(|(_, part)| part);
         egui::ScrollArea::vertical()
-            .id_salt("effects.panel")
+            .id_salt(("effects.panel", view.map(crate::finish_panel::Section::key)))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 // Room for the scroll bar, beside the controls.
                 ui.set_max_width(ui.available_width() - 14.0);
-                self.effects(ui, theme, texts, text, &mut asks);
-                self.curve(ui, theme, texts, text, &mut asks);
-                self.styles(ui, theme, texts, text, &mut asks);
+                match view {
+                    None => {
+                        self.effects(ui, theme, texts, text, &mut asks);
+                        self.curve(ui, theme, texts, text, &mut asks);
+                        self.styles(ui, theme, texts, text, &mut asks);
+                        // The relief and the texture, a row of each.
+                        if let Some(part) = part.as_mut() {
+                            match part(ui, None) {
+                                Some(crate::finish_panel::Ask::Open(section)) => {
+                                    self.view.set(Some(section));
+                                }
+                                other => asks.finish = other.or(asks.finish.take()),
+                            }
+                        }
+                    }
+                    Some(section) => {
+                        if let Some(part) = part.as_mut() {
+                            let asked = part(ui, Some(section));
+                            asks.finish = asked.or(asks.finish.take());
+                        }
+                    }
+                }
                 ui.add_space(16.0);
             });
         asks
