@@ -3,7 +3,8 @@
 //! kept in a band around it.
 //!
 //! The coverage is cut at one half; the exact Euclidean distance to the
-//! nearest pixel of the other side comes from the transform of
+//! nearest pixel of the other side (outside the layer is background)
+//! comes from the transform of
 //! Felzenszwalb and Huttenlocher, separable by columns and rows, `O(W·H)`.
 //! The edge lies half way between an inside and an outside pixel, so each
 //! side is shifted by half a pixel. A pixel partly covered, in the band of
@@ -20,18 +21,28 @@ pub fn signed_distance(mask: &[f32], width: usize, height: usize) -> Vec<f32> {
     if len == 0 || mask.len() != len {
         return vec![0.0; mask.len()];
     }
-    let inside: Vec<bool> = mask.iter().map(|a| *a >= 0.5).collect();
+    // Outside the layer is background: the distances are measured on the
+    // layer with a ring of one background pixel around it, so an element
+    // that reaches the edge of its layer has its edge there.
+    let (pw, ph) = (width + 2, height + 2);
+    let mut inside = vec![false; pw * ph];
+    for y in 0..height {
+        for x in 0..width {
+            inside[(y + 1) * pw + x + 1] = mask[y * width + x] >= 0.5;
+        }
+    }
     // Squared distance to the nearest outside pixel, and to the nearest
     // inside one.
-    let to_out = squared(&inside, false, width, height);
-    let to_in = squared(&inside, true, width, height);
+    let to_out = squared(&inside, false, pw, ph);
+    let to_in = squared(&inside, true, pw, ph);
     let cap = (width + height) as f32;
     let mut d: Vec<f32> = (0..len)
         .map(|i| {
-            if inside[i] {
-                far_or(to_out[i], cap) - 0.5
+            let p = (i / width + 1) * pw + i % width + 1;
+            if inside[p] {
+                far_or(to_out[p], cap) - 0.5
             } else {
-                -(far_or(to_in[i], cap) - 0.5)
+                -(far_or(to_in[p], cap) - 0.5)
             }
         })
         .collect();

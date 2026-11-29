@@ -139,6 +139,52 @@ impl Default for ReliefFinish {
     }
 }
 
+impl ReliefFinish {
+    /// The initial values of `kind` (spec 118).
+    #[must_use]
+    pub fn for_kind(kind: ReliefKind) -> Self {
+        use ReliefKind::*;
+        use ReliefProfile as P;
+        let (width, depth, intensity, softness, profile) = match kind {
+            Rounded => (24.0, 24.0, 0.85, 0.2, P::Rounded),
+            ReliefOnly => (24.0, 24.0, 1.0, 0.2, P::Rounded),
+            Sunken | Noise => (24.0, 20.0, 0.85, 0.2, P::Rounded),
+            Chamfered => (20.0, 16.0, 0.85, 0.0, P::Linear),
+            Frame => (40.0, 20.0, 0.85, 0.15, P::Hyperbolic),
+            Edge => (4.0, 0.0, 1.0, 0.0, P::Linear),
+            SoftEdge => (12.0, 0.0, 1.0, 0.0, P::Rounded),
+            InnerFrame => (40.0, 18.0, 0.85, 0.2, P::Hyperbolic),
+            Sphere => (0.0, 60.0, 0.9, 0.0, P::Rounded),
+            Block => (24.0, 24.0, 0.9, 0.0, P::Linear),
+            Bulged => (0.0, 30.0, 0.85, 0.2, P::Rounded),
+            Glass => (24.0, 30.0, 0.8, 0.15, P::Rounded),
+            Trail | Zoom => (60.0, 0.0, 0.7, 0.0, P::Linear),
+            Backlight => (40.0, 0.0, 0.8, 0.15, P::Rounded),
+            Blur => (20.0, 0.0, 1.0, 0.0, P::Linear),
+            GradientLight => (0.0, 0.0, 0.5, 0.0, P::Linear),
+            TexturedRelief => (32.0, 30.0, 0.85, 0.15, P::Rounded),
+            SpotHighlight => (24.0, 24.0, 1.0, 0.1, P::Rounded),
+        };
+        Self {
+            kind,
+            width,
+            depth,
+            intensity,
+            softness,
+            profile,
+            // «Hundido»: the hollow of a pressed button, lit from the lower right.
+            invert: kind == Sunken,
+            light_azimuth_deg: if kind == Sunken {
+                45.0
+            } else {
+                DEFAULT_LIGHT_AZIMUTH_DEG
+            },
+            noise: if kind == Noise { 0.35 } else { 0.0 },
+            ..Self::default()
+        }
+    }
+}
+
 /// «Textura»: an image or a pattern on the surface (spec 119).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

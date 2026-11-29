@@ -493,10 +493,20 @@ pub(crate) struct Editor {
     spell_menu: Option<crate::spell::Menu>,
     /// Words «Ignorar» took out until Gafira closes.
     spell_ignored: std::collections::BTreeSet<String>,
-    /// The section of «Acabados» unfolded, one at a time (spec 117).
-    finish_open: Option<crate::finish_panel::Section>,
+    /// The section of «Acabados» unfolded, one at a time, and its family
+    /// and «Avanzado» (specs 117, 118).
+    finish_ui: crate::finish_panel::PanelState,
     /// What the last paste of style left out of the finishes.
     finish_notice: Option<Vec<crate::finish_panel::Section>>,
+    /// The page renderer of the exports, the engine's: the canvas draws an
+    /// element with a finish through it (spec 118).
+    finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
+    /// The renders of finished elements, off the interface thread.
+    finish_jobs: std::cell::RefCell<crate::finished::Jobs>,
+    /// The pixels of the photos a finish draws, made once per photo.
+    finish_pixels: std::cell::RefCell<
+        std::collections::BTreeMap<gafira_doc::ContentHash, Arc<gafira_raster::ImageBuf>>,
+    >,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -730,8 +740,11 @@ impl Default for Editor {
             spell: None,
             spell_menu: None,
             spell_ignored: std::collections::BTreeSet::new(),
-            finish_open: None,
+            finish_ui: crate::finish_panel::PanelState::default(),
             finish_notice: None,
+            finish_pages: None,
+            finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
+            finish_pixels: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -1703,6 +1716,10 @@ impl Editor {
         // it over every frame copies nothing.
         if clipboard.is_some() {
             self.clip.clone_from(clipboard);
+        }
+        // The renderer of the exports, for the finishes (spec 118).
+        if self.finish_pages.is_none() {
+            self.finish_pages = Some(Arc::clone(&engine.ports().pages));
         }
         let go = self.frame(ctx, engine, theme, texts, notice, window);
         if std::mem::take(&mut self.copied)
@@ -3747,18 +3764,34 @@ impl Editor {
             return;
         };
         let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let mut state = self.finish_ui;
+        let mut notice = self.finish_notice.take();
+        let ctx = ui.ctx().clone();
+        let mut preview =
+            |relief: &gafira_doc::ReliefFinish, side: f32| self.finish_preview(&ctx, relief, side);
         let ask = crate::finish_panel::panel(
             ui,
             (theme, texts),
-            &mut self.finish_open,
-            &mut self.finish_notice,
+            &mut state,
+            &mut notice,
             &found,
+            &mut preview,
         );
+        self.finish_ui = state;
+        self.finish_notice = notice;
         match ask {
             Some(crate::finish_panel::Ask::Set(section, value)) => {
                 let targets: Vec<(NodeId, &gafira_doc::Node)> =
                     found.iter().map(|n| (n.base.id, *n)).collect();
                 let stacks = crate::finish_panel::changes(&targets, section, value);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            Some(crate::finish_panel::Ask::Relief(relief)) => {
+                let targets: Vec<(NodeId, &gafira_doc::Node)> =
+                    found.iter().map(|n| (n.base.id, *n)).collect();
+                let stacks = crate::finish_panel::with_relief(&targets, &relief);
                 if !stacks.is_empty() {
                     asked.set_finish = Some((page, stacks));
                 }
@@ -4628,6 +4661,132 @@ impl Editor {
     /// The texture `key` names, made by `make` the first time; `None` when
     /// it cannot be made. The cache is emptied when it grows past 256, so
     /// a resize or a zoom does not keep every size it went through.
+    /// `relief` on the tile of the previews (a rounded square of a common
+    /// size), `side` points wide, drawn by the renderer of the exports once
+    /// and kept for every element (spec 118). Its texture and its size.
+    fn finish_preview(
+        &self,
+        ctx: &egui::Context,
+        relief: &gafira_doc::ReliefFinish,
+        side: f32,
+    ) -> Option<(egui::TextureId, Vec2)> {
+        let pages = self.finish_pages.as_ref()?;
+        let tile = crate::finished::tile(relief)?;
+        let (page, node) = crate::finished::TILE_AT;
+        let element = tile.page(page)?.node(node)?;
+        let scale = side * ctx.pixels_per_point() / crate::finished::TILE;
+        let key = crate::finished::key(element, scale, 0);
+        let texture = self.path_texture(ctx, key, || {
+            crate::finished::render(
+                pages.as_ref(),
+                &tile,
+                (page, node),
+                scale,
+                Default::default(),
+            )
+            .and_then(|image| crate::finished::color_image(&image))
+        })?;
+        Some((texture, Vec2::splat(side)))
+    }
+
+    /// The pixels of the photos `node` shows, ready for the renderer, and
+    /// how many there are.
+    fn finish_images(&self, node: &gafira_doc::Node) -> (gafira_ports::export::ImagePixels, usize) {
+        let mut images = gafira_ports::export::ImagePixels::new();
+        let gafira_doc::NodeKind::Image(image) = &node.kind else {
+            return (images, 0);
+        };
+        let mut pixels = self.finish_pixels.borrow_mut();
+        for asset in image.assets() {
+            let hash = asset.as_hash();
+            if let Some(buf) = pixels.get(&hash) {
+                images.insert(asset, Arc::clone(buf));
+                continue;
+            }
+            if let Some(Some(photo)) = self.photos.get(&hash) {
+                let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+                let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
+                if let Ok(buf) =
+                    gafira_raster::ImageBuf::new(w, h, gafira_raster::PixelBuf::Rgba8(bytes))
+                {
+                    let buf = Arc::new(buf);
+                    pixels.insert(hash, Arc::clone(&buf));
+                    images.insert(asset, buf);
+                }
+            }
+        }
+        let ready = images.len();
+        (images, ready)
+    }
+
+    /// Draws `shape` from its finish when it has one that draws and is not
+    /// being written in (spec 118); whether it did.
+    fn paint_finished(
+        &self,
+        ctx: &egui::Context,
+        clip: &egui::Painter,
+        document: Option<&Document>,
+        (page, zoom): (Rect, f32),
+        shape: &Shape,
+    ) -> bool {
+        let Some(document) = document else {
+            return false;
+        };
+        let Some(node) = document.page(shape.page).and_then(|p| p.node(shape.node)) else {
+            return false;
+        };
+        let writing = self.editing.as_ref().is_some_and(|e| e.node == shape.node);
+        let Some(pages) = self.finish_pages.as_ref() else {
+            return false;
+        };
+        if writing || !crate::finished::drawn(node) {
+            return false;
+        }
+        let scale = zoom * ctx.pixels_per_point();
+        let (images, ready) = self.finish_images(node);
+        let key = crate::finished::key(node, scale, ready);
+        let cached = self
+            .path_textures
+            .borrow()
+            .get(&key)
+            .map(egui::TextureHandle::id);
+        let texture = match cached {
+            Some(texture) => texture,
+            None => {
+                // Not drawn yet at this size and look: render it on its own
+                // thread and draw the element as it is meanwhile.
+                let pages = Arc::clone(pages);
+                let document = document.clone();
+                let at = (shape.page, shape.node);
+                let image = self.finish_jobs.borrow_mut().poll(ctx, key, move || {
+                    crate::finished::render(pages.as_ref(), &document, at, scale, images)
+                        .and_then(|image| crate::finished::color_image(&image))
+                });
+                match image.and_then(|image| self.path_texture(ctx, key, || Some(image))) {
+                    Some(texture) => texture,
+                    None => return false,
+                }
+            }
+        };
+        let cover = crate::finished::cover(node, scale);
+        let region =
+            crate::finished::region([0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]], scale);
+        let s = f64::from(scale);
+        let placed = Placement::new(
+            cover[0],
+            cover[1],
+            f64::from(region.width()) / s,
+            f64::from(region.height()) / s,
+        );
+        clip.add(canvas::image_mesh(
+            texture,
+            rotation::to_screen(page, zoom, &placed),
+            &placed,
+            Color32::WHITE,
+        ));
+        true
+    }
+
     fn path_texture(
         &self,
         ctx: &egui::Context,
@@ -6998,6 +7157,11 @@ impl Editor {
                                     let turn = rotation::to_screen(page, zoom, &shape.placement);
                                     let upright = rotation::upright(&shape.placement);
                                     let outline = rotation::corners(turn, &shape.placement);
+                                    // An element with a finish that draws: the
+                                    // pixels of the exports (spec 118).
+                                    if self.paint_finished(ctx, &clip, document, (page, zoom), shape) {
+                                        continue;
+                                    }
                                     if let Some(asset) = shape.image {
                                         let asset = match self.looks.compare {
                                             Some((node, other)) if node == shape.node => other,
@@ -7787,6 +7951,62 @@ impl Editor {
                                     && let Some(handle) = canvas::handle_hit(turn, &frame, pos)
                                 {
                                     grabbed = Some(Hold::Resize(handle));
+                                }
+                            }
+                            // The light dial of «Relieve» around the element,
+                            // while the section is open (spec 118): drag its
+                            // point to turn the light; a double click goes
+                            // back to the upper left.
+                            if self.finish_ui.open == Some(crate::finish_panel::Section::Relief)
+                                && !cropping
+                                && let Some((at_page, at_node)) = single
+                                && at_page == page_doc.id
+                                && let Some(node) = page_doc.node(at_node)
+                                && let Some(relief) = node.base.finish.relief.as_ref()
+                            {
+                                let rect = canvas::on_screen(page, zoom, &node.base.placement);
+                                let centre = rect.center();
+                                let radius = rect.size().length() / 2.0 + 18.0;
+                                painter.circle_stroke(
+                                    centre,
+                                    radius,
+                                    Stroke::new(1.0, selection.gamma_multiply(0.6)),
+                                );
+                                let point = crate::relief_panel::dial_point(
+                                    centre,
+                                    radius,
+                                    relief.light_azimuth_deg,
+                                );
+                                let knob = ui.interact(
+                                    Rect::from_center_size(point, Vec2::splat(20.0)),
+                                    egui::Id::new(("finish.light_dial", at_node)),
+                                    egui::Sense::click_and_drag(),
+                                );
+                                let mut turned = None;
+                                if knob.double_clicked() {
+                                    turned = Some(gafira_doc::DEFAULT_LIGHT_AZIMUTH_DEG);
+                                } else if knob.dragged()
+                                    && let Some(at) = knob.interact_pointer_pos()
+                                {
+                                    turned = Some(crate::relief_panel::dial_angle(centre, at).round());
+                                }
+                                if knob.hovered() || knob.dragged() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                }
+                                painter.circle(
+                                    point,
+                                    7.0,
+                                    theme.c("surface"),
+                                    Stroke::new(2.0, selection),
+                                );
+                                if let Some(degrees) = turned
+                                    && (degrees - relief.light_azimuth_deg).abs() > f64::EPSILON
+                                {
+                                    let mut stack = node.base.finish.clone();
+                                    if let Some(r) = stack.relief.as_mut() {
+                                        r.light_azimuth_deg = degrees;
+                                    }
+                                    asked.set_finish = Some((at_page, vec![(at_node, stack)]));
                                 }
                             }
                             // The cells, the borders and the buttons of the
@@ -10091,6 +10311,12 @@ impl Editor {
                 }
                 let Some(asset) = shape.image else { continue };
                 let hash = asset.as_hash();
+                // An image with a finish is drawn from its pixels (spec 118).
+                if page.node(shape.node).is_some_and(crate::finished::drawn) {
+                    self.photos
+                        .entry(hash)
+                        .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
                 // While an image is dragged its pixels are kept too, for the
                 // preview in a frame (spec 066).
                 if self.drag.is_some()
@@ -20783,6 +21009,182 @@ pub(crate) mod tests {
             finish_of(&mut engine, ellipse),
             shadow,
             "drawing changes nothing"
+        );
+    }
+
+    // S118-11: an element with a relief is drawn on the canvas from the
+    // renderer of the exports, on a thread of its own; once drawn it is kept,
+    // and moving it draws nothing again (owner report: moving froze).
+    #[test]
+    fn s118_11_the_canvas_draws_a_relief_through_the_export_renderer() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let before = editor.path_textures.borrow().len();
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        // The render runs off the interface thread: frames go on meanwhile.
+        let settle = |engine: &mut Gafira, editor: &mut Editor| {
+            for _ in 0..400 {
+                frame(&ctx, editor, engine, None);
+                if !editor.finish_jobs.borrow().busy() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            frame(&ctx, editor, engine, None);
+        };
+        settle(&mut engine, &mut editor);
+        let after = editor.path_textures.borrow().len();
+        assert_eq!(after, before + 1, "one texture for the relieved element");
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "once per change"
+        );
+        // Moving it reuses the same texture: no render, no new texture.
+        let mut moved = placements(&mut engine, &[rect])[0];
+        moved.x += 37.0;
+        moved.y -= 12.5;
+        editor.selected = Selection::one(page, rect);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                place: Some(moved),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(
+            !editor.finish_jobs.borrow().busy(),
+            "moving renders nothing"
+        );
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "the same texture"
+        );
+    }
+
+    // S118-02: the light dial on the canvas: dragging its point to the right
+    // of the element turns the light to 0°; a double click brings it back to
+    // the upper left (225°).
+    #[test]
+    fn s118_02_the_canvas_dial_turns_the_light() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        editor.selected = Selection::one(page, rect);
+        editor.finish_ui.open = Some(crate::finish_panel::Section::Relief);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let b = placements(&mut engine, &[rect])[0];
+        let on = |x: f64, y: f64| area.min + Vec2::new((x as f32) * zoom, (y as f32) * zoom);
+        let centre = on(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        let radius = (Vec2::new(b.w as f32, b.h as f32) * zoom).length() / 2.0 + 18.0;
+        let knob = crate::relief_panel::dial_point(centre, radius, 225.0);
+        let right = centre + Vec2::new(radius, 0.0);
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let light = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.relief.expect("relief").light_azimuth_deg
+        };
+        let mut path = vec![egui::Event::PointerMoved(knob), button(knob, true)];
+        for k in 1..=8 {
+            let t = k as f32 / 8.0;
+            path.push(egui::Event::PointerMoved(knob + (right - knob) * t));
+        }
+        path.push(button(right, false));
+        for event in path {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        let turned = light(&mut engine);
+        assert!(turned.min(360.0 - turned) < 2.0, "to the right: {turned}");
+        assert!(
+            editor.selected.single() == Some((page, rect)),
+            "the element stays selected"
+        );
+        assert_eq!(
+            placements(&mut engine, &[rect])[0],
+            b,
+            "the element did not move"
+        );
+        let point = crate::relief_panel::dial_point(centre, radius, turned);
+        for _ in 0..45 {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        for event in [
+            egui::Event::PointerMoved(point),
+            button(point, true),
+            button(point, false),
+            button(point, true),
+            button(point, false),
+        ] {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        assert_eq!(
+            light(&mut engine),
+            225.0,
+            "a double click goes back to the upper left"
         );
     }
 

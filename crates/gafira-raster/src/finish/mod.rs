@@ -11,16 +11,18 @@
 mod cache;
 mod lighting;
 mod noise;
+mod relief;
 mod sdf;
 
 pub use cache::{FinishCache, FinishKey};
 pub use lighting::{AMBIENT, Light, SHININESS, normal_from_height};
 pub use noise::{fbm, value_noise};
+pub use relief::{profile, relief_is_clamped};
 pub use sdf::signed_distance;
 
 use gafira_doc::FinishStack;
 
-use crate::{ImageBuf, ImageView, PixelData};
+use crate::{ImageBuf, ImageView, PixelBuf, PixelData};
 
 /// How carefully a plan is made: the preview takes fewer samples and
 /// smaller kernels, never another geometry (spec 117).
@@ -79,6 +81,10 @@ pub struct FinishSpec {
     pub scale: f32,
     /// The stable seed of the node.
     pub seed: u64,
+    /// The box of the element on the page, in device px: `[x0, y0, x1, y1]`
+    /// (spec 118: the sphere, the bulge, the zoom and the gradient light are
+    /// laid over it, whatever part of it a tile holds).
+    pub bounds: [f32; 4],
 }
 
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
@@ -134,9 +140,38 @@ pub const MAX_SIDE: u32 = 16_384;
 /// spread and blur). Surface finishes stay inside the box in this version.
 #[must_use]
 pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
-    stack.shadow.as_ref().map_or_else(Bleed::default, |shadow| {
+    let shadow = stack.shadow.as_ref().map_or_else(Bleed::default, |shadow| {
         Bleed::even((shadow.distance + shadow.spread + shadow.blur) * f64::from(scale))
-    })
+    });
+    // The reliefs that reach past the box (spec 118).
+    let relief = stack.relief.as_ref().map_or_else(Bleed::default, |relief| {
+        use gafira_doc::ReliefKind::*;
+        let px = f64::from(scale);
+        Bleed::even(match relief.kind {
+            Trail | Zoom | Blur => relief.width * px,
+            // The band around the edge (2 widths) and its blur (1.5).
+            Backlight => 4.0 * relief.width * px,
+            Block => relief.depth * px,
+            _ => 0.0,
+        })
+    });
+    shadow.max(relief)
+}
+
+/// How far around a tile the pixels a finish reads reach: its bleed, and
+/// for a relief the width it measures the edge over inside the box, so
+/// every tile sees the same distances (spec 118).
+#[must_use]
+pub fn reach_of(stack: &FinishStack, scale: f32) -> Bleed {
+    let inside = stack.relief.as_ref().map_or(0.0, |relief| {
+        (relief.width * (1.0 + relief.softness) + 2.0) * f64::from(scale)
+    });
+    bleed_of(stack, scale).max(Bleed::even(inside))
+}
+
+/// A linear premultiplied image of `width` × `height` from `px`.
+fn linear_image(width: u32, height: u32, px: Vec<f32>) -> Option<ImageBuf> {
+    ImageBuf::new(width, height, PixelBuf::RgbaF32(px)).ok()
 }
 
 /// Whether `stack` draws anything yet. A finish turns this on when its
@@ -144,8 +179,8 @@ pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
 /// finish step and exports keep their vectors.
 #[must_use]
 pub fn is_drawn(stack: &FinishStack) -> bool {
-    let _ = stack;
-    false
+    // Spec 118: the relief.
+    stack.relief.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -160,7 +195,6 @@ pub fn plan_finish(
     spec: &FinishSpec,
     quality: FinishQuality,
 ) -> Result<FinishPlan, FinishError> {
-    let _ = quality;
     if !(spec.scale.is_finite() && spec.scale > 0.0) {
         return Err(FinishError::BadScale);
     }
@@ -178,11 +212,29 @@ pub fn plan_finish(
             actual: input.mask.len(),
         });
     }
-    // Specs 118 to 121 add each finish here, in pipeline order.
-    Ok(FinishPlan {
+    let mut plan = FinishPlan {
         bleed: bleed_of(&spec.stack, spec.scale),
         ..FinishPlan::default()
-    })
+    };
+    // Specs 118 to 121 add each finish here, in pipeline order: texture,
+    // relief, artistic finish, shadow.
+    if let (Some(relief), PixelData::RgbaF32(rgba)) = (&spec.stack.relief, input.rgba.data()) {
+        let (ox, oy) = (input.origin.0 as f32, input.origin.1 as f32);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let layer = relief::Layer {
+            rgba,
+            mask: input.mask,
+            width: width as usize,
+            height: height as usize,
+            scale: spec.scale,
+            bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy],
+            seed: effective_seed(spec.seed, &FinishStack::default(), 0),
+        };
+        let done = relief::relieve(&layer, relief, quality);
+        plan.flattened = linear_image(width, height, done.layer);
+        plan.behind = done.behind.and_then(|px| linear_image(width, height, px));
+    }
+    Ok(plan)
 }
 
 /// The seed a finish draws its noise with: the node's, mixed with the
