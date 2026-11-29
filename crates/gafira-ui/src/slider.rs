@@ -288,6 +288,27 @@ impl<'a> Slider<'a> {
             let share = f64::from((at.x - room.left()) / room.width().max(1.0));
             *value = value_of(share);
         }
+        // The keyboard: the arrows move it a step, Shift ten (egui-ui-design,
+        // better-desktop-interface).
+        if response.has_focus() {
+            let (left, right, shift) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                    i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp),
+                    i.modifiers.shift,
+                )
+            });
+            let unit = if step > 0.0 {
+                step
+            } else {
+                (range.1 - range.0) / 100.0
+            };
+            let by = unit * if shift { 10.0 } else { 1.0 };
+            if left || right {
+                let moved = if right { *value + by } else { *value - by };
+                *value = moved.clamp(range.0, range.1);
+            }
+        }
         let x_of = |v: f64| room.left() + room.width() * place(v) as f32;
         let thick = if compact { 4.0 } else { 5.0 };
         let line = Rect::from_center_size(rect.center(), Vec2::new(room.width(), thick));

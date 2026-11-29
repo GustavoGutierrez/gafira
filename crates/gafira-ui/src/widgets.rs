@@ -878,7 +878,7 @@ mod rail_label_tests {
 
 /// The room above a section of a side panel, its divider and its title
 /// (owner request: a section must read as one, with room to breathe).
-const SECTION_ROOM: f32 = 20.0;
+const SECTION_ROOM: f32 = 28.0;
 
 /// The title of a section of a side panel: room above, a thin divider
 /// across the panel and the title in the heading face (Manrope), so it does
@@ -978,18 +978,11 @@ fn heading_font(ui: &Ui, theme: &Theme, step: &str) -> egui::FontId {
     }
 }
 
-/// The room and the divider above a section; the first one of a panel
-/// keeps only a little room. For a row of its own (a title with «Ver
-/// todo») call it before the row.
-pub(crate) fn section_rule(ui: &mut Ui, theme: &Theme) {
+/// The room above a section: no line, the space and the bold title mark
+/// it (owner review: lines look dated; whitespace first). The first one of
+/// a panel keeps only a little room. For a row of its own (a title with
+/// «Ver todo») call it before the row.
+pub(crate) fn section_rule(ui: &mut Ui, _theme: &Theme) {
     let first = ui.min_rect().height() < 4.0;
-    if first {
-        ui.add_space(4.0);
-        return;
-    }
-    ui.add_space(SECTION_ROOM);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::Vec2::new(width, 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, theme.c("border"));
-    ui.add_space(10.0);
+    ui.add_space(if first { 4.0 } else { SECTION_ROOM });
 }
