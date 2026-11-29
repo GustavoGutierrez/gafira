@@ -208,6 +208,7 @@ mod tests {
                 size: [1.0, 1.0],
                 texture: None,
                 texture_height: None,
+                target: gafira_raster::finish::FinishTarget::Shape,
             };
             let drawn = IRect::new(0, 0, w as i32, h as i32);
             let mut cropped = layer.clone();
@@ -244,6 +245,7 @@ mod tests {
             size: [1.0, 1.0],
             texture: None,
             texture_height: None,
+            target: gafira_raster::finish::FinishTarget::Shape,
         };
         run(&spec, &mut empty, (16, 16), IRect::new(0, 0, 16, 16)).expect("run");
         assert!(empty.iter().all(|v| *v == 0.0));
