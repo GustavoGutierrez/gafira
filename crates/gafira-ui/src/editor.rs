@@ -130,6 +130,8 @@ const ALIGN_BOTTOM: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key
 const RULERS: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::R);
 const GUIDES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon);
+/// Archivo → Imprimir… (spec 124).
+const PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
 /// Presentar en pantalla completa (spec 101).
 const PRESENT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::P);
@@ -1173,6 +1175,8 @@ struct Asked {
     settings: bool,
     /// «Exportar» was pressed (spec 030).
     export: bool,
+    /// Archivo → Imprimir… (spec 124).
+    print: bool,
     /// A zoom button, menu item or shortcut (spec 037).
     zoom: Option<ZoomAsk>,
 }
@@ -1955,6 +1959,9 @@ impl Editor {
                 if i.modifiers.matches_exact(Modifiers::COMMAND) && i.key_pressed(egui::Key::D) {
                     asked.duplicate = true;
                 }
+                if i.modifiers.matches_exact(Modifiers::COMMAND) && i.key_pressed(egui::Key::P) {
+                    asked.print = true;
+                }
                 // The window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard
                 // events. A paste carries the system clipboard: it pastes the
                 // clip only when that text is the one the copy put there;
@@ -2353,6 +2360,13 @@ impl Editor {
                     .clicked()
                 {
                     asked.save_version = true;
+                    ui.close();
+                }
+                // Spec 124: print on the system's printer.
+                let print = egui::Button::new(texts.t(&gafira_doc::msg!("file.print")))
+                    .shortcut_text(keys(ui, PRINT));
+                if ui.add(print).clicked() {
+                    asked.print = true;
                     ui.close();
                 }
                 // Spec 093: the design as a template of a brand kit.
@@ -7286,14 +7300,16 @@ impl Editor {
                             {
                                 self.paint_background(ctx, painter, page, zoom, background);
                             }
-                            // The active page is ringed (S50-02).
-                            if self.active.is_some()
-                                && self.active == pages.get(index).map(|p| p.id)
-                            {
+                            // The active page is ringed (S50-02), and the
+                            // page under the pointer too, in brand coral
+                            // (owner request).
+                            let active = self.active.is_some()
+                                && self.active == pages.get(index).map(|p| p.id);
+                            if active || ui.rect_contains_pointer(page) {
                                 painter.rect_stroke(
                                     page,
                                     0.0,
-                                    Stroke::new(2.0, selection),
+                                    Stroke::new(2.0, theme.c("canvas.page.ring")),
                                     egui::StrokeKind::Outside,
                                 );
                             }
@@ -7953,7 +7969,7 @@ impl Editor {
                                 if let Some((_, snap)) =
                                     self.snapped.filter(|(on, _)| *on == page_doc.id)
                                 {
-                                    draw_snap(painter, theme, &snap, page, zoom);
+                                    draw_snap(painter, theme, &snap, (page_doc, dpi), page, zoom);
                                 }
                                 if self.shown.guides
                                     && response.drag_started()
@@ -9008,6 +9024,32 @@ impl Editor {
             }
             let corner = Rect::from_min_size(area.min, Vec2::splat(ruler::RULER));
             ui.painter().rect_filled(corner, 0.0, theme.c("surface"));
+            // A guide holding an element shows where it is on its ruler, as
+            // a dragged one does (owner request).
+            if let Some((on, snap)) = self.snapped
+                && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == on)
+                && let Some(document) = document
+                && let Some(page_doc) = document.page(on)
+            {
+                let dpi = f64::from(document.dpi().get());
+                let unit = page_doc.size.width.unit();
+                let per = gafira_geom::Length::new(1.0, unit)
+                    .to_px(dpi)
+                    .unwrap_or(1.0);
+                for (axis, at) in snapped_guides(&snap, page_doc, dpi) {
+                    let along = match axis {
+                        GuideAxis::Vertical => rect.min.x + at as f32 * zoom,
+                        GuideAxis::Horizontal => rect.min.y + at as f32 * zoom,
+                    };
+                    guide_badge(
+                        ui.painter(),
+                        theme,
+                        (axis, along, area),
+                        ruler::position_label(at / per, unit),
+                        "canvas.guide.snap",
+                    );
+                }
+            }
         }
         let Some(held) = self.guide_drag else {
             return;
@@ -9050,24 +9092,17 @@ impl Editor {
                     .to_px(document.map_or(96.0, |d| f64::from(d.dpi().get())))
                     .unwrap_or(1.0);
                 let text = ruler::position_label(px / per, unit);
-                let font = egui::FontId::proportional(11.0);
-                let galley = ui.painter().layout_no_wrap(text, font, Color32::WHITE);
-                let size = galley.size() + Vec2::new(8.0, 2.0);
-                let centre = match held.axis {
-                    GuideAxis::Vertical => Pos2::new(points[0].x, area.min.y + ruler::RULER / 2.0),
-                    GuideAxis::Horizontal => {
-                        Pos2::new(area.min.x + ruler::RULER / 2.0, points[0].y)
-                    }
+                let along = match held.axis {
+                    GuideAxis::Vertical => points[0].x,
+                    GuideAxis::Horizontal => points[0].y,
                 };
-                let mut badge = Rect::from_center_size(centre, size);
-                if held.axis == GuideAxis::Horizontal {
-                    // Kept inside the left ruler's width, reading across.
-                    badge =
-                        badge.translate(Vec2::new(badge.width() / 2.0 - ruler::RULER / 2.0, 0.0));
-                }
-                let painter = ui.painter();
-                painter.rect_filled(badge, 3.0, theme.c("canvas.guide"));
-                painter.galley(badge.min + Vec2::new(4.0, 1.0), galley, Color32::WHITE);
+                guide_badge(
+                    ui.painter(),
+                    theme,
+                    (held.axis, along, area),
+                    text,
+                    "canvas.guide",
+                );
             }
         }
         if !released {
@@ -10490,6 +10525,8 @@ impl Editor {
             Go::SaveVersion(name.clone())
         } else if asked.export {
             Go::Export(self.selected.page())
+        } else if asked.print {
+            Go::Print(self.selected.page())
         } else if asked.bulk.as_ref().is_some_and(|asks| asks.export) {
             Go::BulkExport
         } else if asked.home {
@@ -14839,21 +14876,92 @@ fn draw_guides(
     }
 }
 
+/// The page guides the magnet holds `snap` to, locked or not: their axis
+/// and where they are in px of page.
+fn snapped_guides(snap: &Snap, page_doc: &Page, dpi: f64) -> Vec<(GuideAxis, f64)> {
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let mut out = Vec::new();
+    for (axis, at) in [
+        (GuideAxis::Vertical, snap.x),
+        (GuideAxis::Horizontal, snap.y),
+    ] {
+        let Some(at) = at else {
+            continue;
+        };
+        if page_doc
+            .guides
+            .0
+            .iter()
+            .any(|g| g.axis == axis && ruler::guide_px(g, dpi).is_some_and(|px| near(px, at)))
+        {
+            out.push((axis, at));
+        }
+    }
+    out
+}
+
+/// Where a guide is, on its ruler: a small label in `color` (a token)
+/// centred on `along` (screen) on the top ruler for a vertical guide, on
+/// the left one for a horizontal guide; ink on the brand colours.
+fn guide_badge(
+    painter: &egui::Painter,
+    theme: &Theme,
+    (axis, along, area): (GuideAxis, f32, Rect),
+    text: String,
+    color: &str,
+) {
+    let ink = theme.c("primary.fg");
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(11.0), ink);
+    let size = galley.size() + Vec2::new(8.0, 2.0);
+    let centre = match axis {
+        GuideAxis::Vertical => Pos2::new(along, area.min.y + ruler::RULER / 2.0),
+        GuideAxis::Horizontal => Pos2::new(area.min.x + ruler::RULER / 2.0, along),
+    };
+    let mut badge = Rect::from_center_size(centre, size);
+    if axis == GuideAxis::Horizontal {
+        // Kept inside the left ruler's width, reading across.
+        badge = badge.translate(Vec2::new(badge.width() / 2.0 - ruler::RULER / 2.0, 0.0));
+    }
+    painter.rect_filled(badge, 3.0, theme.c(color));
+    painter.galley(badge.min + Vec2::new(4.0, 1.0), galley, ink);
+}
+
 /// The smart guides of the magnet (FD-06): a dashed line across the page
-/// where each axis snapped.
-fn draw_snap(painter: &egui::Painter, theme: &Theme, snap: &Snap, page: Rect, zoom: f32) {
+/// where each axis snapped; a page guide that holds the element turns the
+/// snap colour, solid (owner request).
+fn draw_snap(
+    painter: &egui::Painter,
+    theme: &Theme,
+    snap: &Snap,
+    (page_doc, dpi): (&Page, f64),
+    page: Rect,
+    zoom: f32,
+) {
     let stroke = Stroke::new(1.0, theme.c("canvas.guide"));
-    let mut lines = Vec::new();
-    if let Some(x) = snap.x {
-        let x = page.min.x + x as f32 * zoom;
-        lines.push([Pos2::new(x, page.min.y), Pos2::new(x, page.max.y)]);
-    }
-    if let Some(y) = snap.y {
-        let y = page.min.y + y as f32 * zoom;
-        lines.push([Pos2::new(page.min.x, y), Pos2::new(page.max.x, y)]);
-    }
-    for line in lines {
-        painter.extend(egui::Shape::dashed_line(&line, stroke, 4.0, 3.0));
+    let held = snapped_guides(snap, page_doc, dpi);
+    let line = |axis: GuideAxis, at: f64| match axis {
+        GuideAxis::Vertical => {
+            let x = page.min.x + at as f32 * zoom;
+            [Pos2::new(x, page.min.y), Pos2::new(x, page.max.y)]
+        }
+        GuideAxis::Horizontal => {
+            let y = page.min.y + at as f32 * zoom;
+            [Pos2::new(page.min.x, y), Pos2::new(page.max.x, y)]
+        }
+    };
+    for (axis, at) in [
+        (GuideAxis::Vertical, snap.x),
+        (GuideAxis::Horizontal, snap.y),
+    ] {
+        let Some(at) = at else {
+            continue;
+        };
+        let points = line(axis, at);
+        if held.iter().any(|(a, _)| *a == axis) {
+            painter.line_segment(points, Stroke::new(2.0, theme.c("canvas.guide.snap")));
+        } else {
+            painter.extend(egui::Shape::dashed_line(&points, stroke, 4.0, 3.0));
+        }
     }
 }
 
