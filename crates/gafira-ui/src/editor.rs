@@ -13028,6 +13028,12 @@ impl Editor {
             cache: &self.path_textures,
         };
         let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
         let mut notice = self.finish_notice.take();
         let ctx_ = ctx.clone();
         let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
@@ -13069,9 +13075,12 @@ impl Editor {
                 asked.text_style = style.map(|(style, effects)| (at.0, at.1, style, effects));
                 asked.effects_close = asks.close;
             });
-        self.finish_ui.family = state.family;
-        self.finish_ui.advanced = state.advanced;
-        self.finish_ui.group = state.group;
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
         self.finish_notice = notice;
         if let (Some(ask), Some(node)) = (finish_ask, node) {
             self.finish_asked(ask, at.0, &[node], asked);
@@ -13524,6 +13533,12 @@ impl Editor {
             cache: &self.path_textures,
         };
         let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
         let mut notice = self.finish_notice.take();
         let ctx_ = ctx.clone();
         let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
@@ -13568,9 +13583,12 @@ impl Editor {
                 asked.image_close = asks.close;
                 finish_ask = asks.finish;
             });
-        self.finish_ui.family = state.family;
-        self.finish_ui.advanced = state.advanced;
-        self.finish_ui.group = state.group;
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
         self.finish_notice = notice;
         if let (Some(ask), Some(node)) = (finish_ask, node) {
             self.finish_asked(ask, at.0, &[node], asked);
