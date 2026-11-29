@@ -38,9 +38,10 @@ fn s14_01_embedded_tokens_load() {
     assert_eq!(t.light.get("bg"), Some(hex("#FAFAF7")));
     assert_eq!(t.dark.get("surface.raised"), Some(hex("#223250")));
     // 45 tokens, the three 3D gizmo axis colours of spec 100 and the ground of a
-    // presentation and its yellow marker (spec 101).
-    assert_eq!(t.light.len(), 50);
-    assert_eq!(t.dark.len(), 50);
+    // presentation and its yellow marker (spec 101), the margin box, its
+    // snap, a guide that holds and the page ring (0.9.0).
+    assert_eq!(t.light.len(), 54);
+    assert_eq!(t.dark.len(), 54);
     let h3 = &t.typography.scale["h3"];
     assert_eq!(
         (h3.family.as_str(), h3.size, h3.line, h3.weight),

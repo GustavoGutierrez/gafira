@@ -23,7 +23,7 @@
 
 Gafira es un programa de diseño gráfico local para todas las personas y creadores de contenido, escrito en Rust (egui). Elige una plantilla, personalízala y compártela. Funciona en Windows, macOS y Linux, en español e inglés. Es software libre y de código abierto bajo la GPL, versión 3 o posterior.
 
-Versión actual: `0.8.0` (ver `CHANGELOG.md`).
+Versión actual: `0.9.0` (ver `CHANGELOG.md`).
 
 Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su código está en `website/`.
 
@@ -44,7 +44,8 @@ Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su c
 - **Trabajar:** varios proyectos abiertos a la vez en pestañas (reordenar, clic derecho, Ctrl+Tab); redimensionar a la vez varios elementos seleccionados desde la caja que los une y soltar una copia con clic derecho al arrastrar; redimensionar todo el diseño a un tamaño del catálogo o a medida con su contenido encajado, en el mismo diseño o en una copia; paneles laterales plegables y Ctrl+. para ver solo el lienzo; «Ayuda» con todos los atajos.
 - **Efectos:** un mismo panel «Efectos» para formas, textos, imágenes y líneas: veinte relieves con una luz que se gira en el lienzo, texturas y once materiales incluidos con una perspectiva que se ajusta a mano, un efecto artístico con doce medios (lápiz, acuarela, tinta, grabado…), dieciséis tipos de sombra y nueve estilos con nombre, y trece tipos de contorno (doble, discontinuo, ondulado, zigzag, formas, pegatina, neón…) que siguen la silueta real, también la de una foto recortada, y quedan como vectores en PDF y SVG.
 - **Efectos de luz:** catorce luces personalizables, desde el destello de lente y el bokeh hasta la luz de luna, el foco, la aurora boreal, la estela de cometa, la fuga de luz y el anillo luminoso.
-- **Organizar:** Capas con arrastrar y soltar, bloquear y ocultar; guías, ajuste magnético, reglas, alinear y distribuir; versiones dentro del archivo `.gaf` y recuperación tras un cierre inesperado.
+- **Organizar:** Capas con arrastrar y soltar, bloquear y ocultar; guías, columnas y filas de guías, márgenes de página, ajuste magnético, reglas, alinear y distribuir; versiones dentro del archivo `.gaf` y recuperación tras un cierre inesperado.
+- **Imprimir:** imprime todas o algunas páginas en una impresora del sistema desde Archivo → Imprimir (Ctrl+P), con copias, papel, orientación, escala, escala de grises y doble cara; imprime el mismo PDF vectorial de la exportación.
 - **Marca y paquetes:** kits de marca (logotipos, colores, estilos de texto, fuentes) que se comparten como `.gafkit`; paquetes de recursos (`.gafpack`), con autor firmado y verificado, que se instalan desde Inicio y se desinstalan desde Ajustes o desde su panel.
 - **Crear en lote:** conecta una tabla CSV, Excel o pegada a un diseño, pon sus campos en los textos como `{{campo}}` (arrastrando, con botones, desde el clic derecho o con autocompletado) y genera un diseño por fila: un PDF con todo, un PDF por fila, imágenes en cualquier formato de exportación y un `.gaf` editable, en segundo plano con progreso y cancelación. La tabla se guarda dentro del `.gaf`.
 - **Clic derecho y copiar estilo:** menú con las acciones comunes en cada elemento y un pincel para copiar el estilo, los efectos o las propiedades (Ctrl+Mayús+C / Ctrl+Mayús+V).
