@@ -585,9 +585,94 @@ pub enum BuiltinPaper {
     Watercolor,
 }
 
+impl ArtisticFinish {
+    /// The twelve mediums, in the order of the panel (spec 120).
+    pub const MEDIUMS: [ArtisticMedium; 12] = [
+        ArtisticMedium::Pencil,
+        ArtisticMedium::Charcoal,
+        ArtisticMedium::Watercolor,
+        ArtisticMedium::Oil,
+        ArtisticMedium::Marker,
+        ArtisticMedium::Crayon,
+        ArtisticMedium::Ink,
+        ArtisticMedium::Engraving,
+        ArtisticMedium::Gouache,
+        ArtisticMedium::ColoredPencil,
+        ArtisticMedium::DryBrush,
+        ArtisticMedium::InkWater,
+    ];
+
+    /// The initial values of `medium` (spec 120, «Valores iniciales por
+    /// medio»): its outline, fill, paint, brushes, paper and wave; the rest
+    /// as [`Self::default`].
+    #[must_use]
+    pub fn for_medium(medium: ArtisticMedium) -> Self {
+        use ArtisticMedium as M;
+        use BuiltinBrush as B;
+        use BuiltinPaper as P;
+        let (width, hardness, fill, thinning, paper, strength, wave) = match medium {
+            M::Pencil => (2.0, 0.7, 0.55, 0.15, P::Grain, 0.55, 8.0),
+            M::Charcoal => (6.0, 0.9, 0.70, 0.10, P::Rough, 0.70, 18.0),
+            M::Watercolor => (2.0, 0.2, 0.60, 0.55, P::Watercolor, 0.65, 28.0),
+            M::Oil => (5.0, 0.8, 0.90, 0.05, P::Canvas, 0.30, 12.0),
+            M::Marker => (3.0, 1.0, 0.95, 0.00, P::Smooth, 0.10, 2.0),
+            M::Crayon => (4.0, 0.6, 0.65, 0.05, P::Grain, 0.75, 16.0),
+            M::Ink => (3.0, 1.0, 0.80, 0.00, P::Smooth, 0.05, 2.0),
+            M::Engraving => (1.0, 1.0, 0.75, 0.00, P::Smooth, 0.05, 0.0),
+            M::Gouache => (4.0, 0.5, 0.90, 0.10, P::Canvas, 0.25, 6.0),
+            M::ColoredPencil => (3.0, 0.6, 0.65, 0.05, P::Grain, 0.60, 10.0),
+            M::DryBrush => (5.0, 0.8, 0.50, 0.20, P::Rough, 0.70, 22.0),
+            M::InkWater => (3.0, 0.8, 0.70, 0.45, P::Watercolor, 0.60, 30.0),
+        };
+        let (paint, brush) = match medium {
+            M::Pencil => (PaintKind::Pencil, B::Pencil),
+            M::Charcoal => (PaintKind::Chalk, B::Chalk),
+            M::Watercolor => (PaintKind::Watercolor, B::Round),
+            M::Oil => (PaintKind::Oil, B::Flat),
+            M::Marker => (PaintKind::Marker, B::Marker),
+            M::Crayon => (PaintKind::Chalk, B::Crayon),
+            M::Ink | M::Engraving => (PaintKind::Ink, B::Ink),
+            M::Gouache => (PaintKind::Gouache, B::Round),
+            M::ColoredPencil => (PaintKind::ColoredPencil, B::Pencil),
+            M::DryBrush => (PaintKind::Acrylic, B::Dry),
+            M::InkWater => (PaintKind::InkWater, B::Ink),
+        };
+        // Black lines for the inks and the engraving, a darker colour of
+        // the element for the rest.
+        let outline_color = match medium {
+            M::Ink | M::Engraving | M::InkWater | M::Charcoal => {
+                OutlineColor::Fixed(Color::Srgb(Rgba::new(0.08, 0.08, 0.09, 1.0)))
+            }
+            M::Marker | M::Gouache => OutlineColor::Object,
+            _ => OutlineColor::Darker,
+        };
+        Self {
+            medium,
+            outline_width: width,
+            outline_hardness: hardness,
+            outline_color,
+            outline_brush: BrushSource::Builtin(brush),
+            fill_brush: BrushSource::Builtin(brush),
+            fill_intensity: fill,
+            paint,
+            thinning,
+            paper: PaperSource::Builtin(paper),
+            paper_strength: strength,
+            wave,
+            ..Self::pencil()
+        }
+    }
+}
+
 impl Default for ArtisticFinish {
     /// «Lápiz» (spec 120, initial values).
     fn default() -> Self {
+        Self::pencil()
+    }
+}
+
+impl ArtisticFinish {
+    fn pencil() -> Self {
         Self {
             medium: ArtisticMedium::Pencil,
             intensity: 1.0,

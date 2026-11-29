@@ -1109,7 +1109,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 if !matches!(record.kind, RecordKind::Group)
                     && sub.ops.len() > mark + 1
                     && matches!(sub.ops.last(), Some(RenderOp::PopLayer { .. }))
-                    && let Some(op) = self.finish_op(id, &record.base)
+                    && let Some(op) = self.finish_op(id, &record.base, &record.kind)
                 {
                     let at = sub.ops.len() - 1;
                     sub.ops.insert(at, op);
@@ -1206,10 +1206,19 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
 
     /// The finish step of an element, when its finishes draw anything
     /// (spec 117).
-    fn finish_op(&self, id: NodeId, base: &ElementBase) -> Option<RenderOp> {
+    fn finish_op(&self, id: NodeId, base: &ElementBase, kind: &RecordKind) -> Option<RenderOp> {
         if !gafira_raster::finish::is_drawn(&base.finish) {
             return None;
         }
+        // What the artistic finish draws on (spec 120): a text measures the
+        // height of its smallest letters, about seven tenths of their size.
+        let target = match kind {
+            RecordKind::Text(text) => gafira_raster::finish::FinishTarget::Text {
+                glyph_px: (smallest_size(text) * 0.7 * self.scale) as f32,
+            },
+            RecordKind::Image(..) => gafira_raster::finish::FinishTarget::Image,
+            _ => gafira_raster::finish::FinishTarget::Shape,
+        };
         let (texture, texture_height) = self.texture_pixels(&base.finish);
         Some(RenderOp::ApplyFinish {
             spec: Arc::new(gafira_raster::finish::FinishSpec {
@@ -1221,6 +1230,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 size: [base.placement.w, base.placement.h],
                 texture,
                 texture_height,
+                target,
             }),
         })
     }
@@ -2526,6 +2536,17 @@ fn check_color(color: &Color, field: &'static str) -> Result<(), GraphError> {
     } else {
         Err(GraphError::NonFinite { field })
     }
+}
+
+/// The size of the smallest written letters of `text`, document units
+/// (spec 120, small texts).
+fn smallest_size(text: &TextNode) -> f64 {
+    text.content
+        .spans()
+        .filter(|span| !span.text.trim().is_empty())
+        .map(|span| span.style.size)
+        .fold(f64::INFINITY, f64::min)
+        .min(1.0e6)
 }
 
 #[cfg(test)]

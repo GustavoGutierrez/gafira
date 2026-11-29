@@ -16,7 +16,7 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 
 | Doc | Contenido | Estado |
 | --- | --- | --- |
-| [00](00-decisiones.md) | Decisiones del titular (`D-nn`); prevalecen sobre 01-07 y no se reabren sin el titular | Vigente (D-01 a D-134) |
+| [00](00-decisiones.md) | Decisiones del titular (`D-nn`); prevalecen sobre 01-07 y no se reabren sin el titular | Vigente (D-01 a D-135) |
 | [01](01-producto-y-calidad.md) | Producto, calidad y criterios de aceptación (`RF-`, `RNF-`, `CAL-`) | Aprobado (D-83, 2026-11-16) |
 | [02](02-arquitectura-software.md) | Arquitectura de software por capas y crates (`ARQ-`) | Aprobado (D-83, 2026-11-16) |
 | [03](backlog/03-diseno-visual-e-interaccion.md) | Diseño visual e interacción (`DIS-`); en `backlog/` | Borrador para revisión |
@@ -137,6 +137,7 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 105 | [Menú contextual de los elementos y copiar estilo](done/105-menu-contextual-y-copiar-estilo.md) | Clic derecho con las acciones comunes, copiar y pegar estilo, efectos y propiedades con pincel y Ctrl+Mayús+C/V; pruebas `s105_*`; aceptada por el titular |
 | 106 | [Estilos por palabra dentro de un texto](done/106-estilos-por-palabra.md) | Letras elegidas con tamaño, negrita, cursiva, color, degradado y fuente desde Propiedades y «Fuente»; composición por tramos (`FaceRun`), dibujo y exportación por color; escribir conserva los estilos; pruebas `s106_*`; aceptada por el titular |
 | 118 | [Relieve: altura, luz y borde para cualquier elemento](done/118-relieve.md) | Veinte variantes con altura, normal y luz comunes, perfiles, panel con familias, tarjetas y dial, dial en el lienzo; el lienzo dibuja los acabados con el renderizador de las exportaciones en segundo plano; pruebas `s118_*`; aceptada por el titular |
+| 120 | [Acabado artístico: lápiz, tinta, acuarela y más](done/120-acabado-artistico.md) | Doce medios no destructivos: trazo por distancia al borde (D-135), relleno por flujo, carga de color, papel, onda y texto pequeño; aplicar a selección, página y nuevos; paridad lienzo/exportación; pruebas `s120_*`; aceptada por el titular; S120-08 pasa a la 121 |
 | 117 | [Acabados: un modelo y un panel para formas, textos e imágenes](done/117-acabados-modelo-y-panel.md) | `FinishStack` en `ElementBase`, validación, `Property::Finish`, pipeline `plan_finish` (SDF, luz, ruido, caché), `ApplyFinish` en grafo, CPU, PDF y SVG, panel «Acabados» único y copiar estilo; pruebas `s117_*`; aceptada por el titular |
 | 113 | [Redimensionar una selección múltiple sin agrupar](done/113-redimensionar-seleccion-multiple.md) | Tiradores en la caja de varios elementos que escalan el conjunto como un grupo, con proporción, `Shift`, `Alt`, Imán y letras, en un paso de deshacer; pruebas `s113_*`; aceptada por el titular |
 | 115 | [Los clics al escribir en una caja de texto](done/115-clics-al-escribir-en-una-caja-de-texto.md) | Doble clic entra a escribir con todo el texto elegido, un clic pone el cursor, un clic fuera termina y elige lo que toca o nada; prueba por el ratón `s115_*`; aceptada por el titular |
@@ -162,7 +163,6 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 008 | [Formato de proyecto GAF v1](backlog/008-gaf-format-v1.md) | Propuesta técnica del titular; pendiente de las decisiones de §17 y de la orden de empezar |
 | 066 | [Marcos y Foto collage](066-marcos-y-cuadriculas.md) | in-progress: fase 1 hecha, marcos con una foto recortada (FD-18, D-107); fases 2 (reencuadre, Foto collage) y 3 (SVG, PDF) pendientes |
 | 107 | [Creación en lote: ampliaciones](backlog/107-creacion-en-lote-ampliaciones.md) | Lo que quedó fuera de la 104: imágenes conectadas, texto que no cabe, formatos, pausar y reanudar, filtros, mediciones; falta priorizar |
-| 120 | [Acabado artístico: lápiz, tinta, acuarela y más](backlog/120-acabado-artistico.md) | Doce medios no destructivos con pincel, papel, onda y sombra dibujada; depende de la 117 |
 | 121 | [Sombras: una sola sombra para todo, con tipos nuevos](backlog/121-sombras.md) | Unifica las tres sombras actuales con conversión opt-in y añade contacto, perspectiva, ambiente y multicapa; depende de la 117 |
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 

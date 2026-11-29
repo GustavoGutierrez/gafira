@@ -293,6 +293,14 @@ mod tests {
     use super::*;
 
     fn document(relief: bool) -> (Document, PageId, NodeId) {
+        let mut stack = FinishStack::default();
+        if relief {
+            stack.relief = Some(ReliefFinish::for_kind(ReliefKind::Rounded));
+        }
+        document_with(stack)
+    }
+
+    fn document_with(stack: FinishStack) -> (Document, PageId, NodeId) {
         let size = PageSize {
             width: Length::new(200.0, Unit::Px),
             height: Length::new(120.0, Unit::Px),
@@ -301,9 +309,7 @@ mod tests {
         let mut page = Page::new(page_id, String::new(), size);
         let node = NodeId::new(2);
         let mut base = ElementBase::new(node, Placement::new(30.0, 20.0, 90.0, 60.0));
-        if relief {
-            base.finish.relief = Some(ReliefFinish::for_kind(ReliefKind::Rounded));
-        }
+        base.finish = stack;
         let mut shape = ShapeNode::new(ShapeGeometry::Rect);
         shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
             0.2, 0.5, 0.8, 1.0,
@@ -405,5 +411,54 @@ mod tests {
         // The key changes with the scale and with the element.
         assert_ne!(key(&element, 1.0, 0), key(&element, 2.0, 0));
         assert_ne!(key(&element, 1.0, 0), key(&plain_node, 1.0, 0));
+    }
+
+    // S120-12: an element drawn by hand on the canvas has the pixels of the
+    // export of its page over the same region (1/255), at two scales.
+    #[test]
+    fn s120_12_canvas_and_export_match() {
+        let pages = crate::export::tests::pages();
+        let (doc, page, node) = document_with(FinishStack {
+            artistic: Some(gafira_doc::ArtisticFinish::for_medium(
+                gafira_doc::ArtisticMedium::Watercolor,
+            )),
+            ..FinishStack::default()
+        });
+        let element = doc
+            .page(page)
+            .and_then(|p| p.node(node))
+            .expect("node")
+            .clone();
+        assert!(drawn(&element));
+        for scale in [1.0_f32, 2.0] {
+            let canvas = render(
+                pages.as_ref(),
+                &doc,
+                (page, node),
+                scale,
+                ImagePixels::new(),
+            )
+            .expect("drawn");
+            let request = PageRenderRequest {
+                page,
+                time: Default::default(),
+                scale,
+                region: region(cover(&element, scale), scale),
+                transparent: true,
+            };
+            let export = pages
+                .for_document(&doc, ImagePixels::new())
+                .render(&request, &CancelToken::new())
+                .expect("exported");
+            let (a, b) = (bytes(&canvas), bytes(&export));
+            assert_eq!(a.len(), b.len());
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| x.abs_diff(*y))
+                .max()
+                .unwrap_or(0);
+            assert!(worst <= 1, "scale {scale}: worst difference {worst}/255");
+        }
     }
 }

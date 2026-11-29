@@ -505,6 +505,9 @@ pub(crate) struct Editor {
     finish_open: bool,
     /// What the last paste of style left out of the finishes.
     finish_notice: Option<Vec<crate::finish_panel::Section>>,
+    /// «Aplicar a los nuevos»: the artistic finish the elements made from
+    /// now on take (spec 120 §9).
+    artistic_new: Option<gafira_doc::ArtisticFinish>,
     /// The page renderer of the exports, the engine's: the canvas draws an
     /// element with a finish through it (spec 118).
     finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
@@ -750,6 +753,7 @@ impl Default for Editor {
             finish_ui: crate::finish_panel::PanelState::default(),
             finish_open: false,
             finish_notice: None,
+            artistic_new: None,
             finish_pages: None,
             finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
             finish_pixels: std::cell::RefCell::new(std::collections::BTreeMap::new()),
@@ -924,6 +928,8 @@ struct Asked {
     /// The finishes «Acabados» sets, each element its own stack, one undo
     /// step (spec 117).
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
+    /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
+    artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -3804,6 +3810,13 @@ impl Editor {
         };
         let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
         let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change (spec 120).
+        let shown = found
+            .iter()
+            .find_map(|n| n.base.finish.artistic.clone())
+            .unwrap_or_default();
+        state.page_count = artistic_page(on, &shown).len();
+        state.new_on = self.artistic_new.is_some();
         let mut notice = self.finish_notice.take();
         let ctx = ui.ctx().clone();
         let tiles = self.finish_tiles();
@@ -3821,6 +3834,42 @@ impl Editor {
         self.finish_notice = notice;
         if let Some(ask) = ask {
             self.finish_asked(ask, page, &found, asked);
+        }
+    }
+
+    /// The artistic finish of «Aplicar a los nuevos» on the elements that
+    /// are on the pages now and were not in `before` (spec 120 §9). It is a
+    /// step of its own after the one that made them.
+    fn artistic_to_new(&self, engine: &mut Gafira, before: Option<&Document>) {
+        let Some(artistic) = &self.artistic_new else {
+            return;
+        };
+        let Some(before) = before else {
+            return;
+        };
+        let Some(now) = engine.edit().document() else {
+            return;
+        };
+        // Another document opened is not made of new elements; within one,
+        // a new element has an id it did not hand out before.
+        if now.project_id() != before.project_id() || now.next_id() <= before.next_id() {
+            return;
+        }
+        for page in now.pages() {
+            let old = before.page(page.id);
+            let targets: Vec<(NodeId, &gafira_doc::Node)> = page
+                .nodes
+                .iter()
+                .filter(|(id, _)| id.get() >= before.next_id())
+                .filter(|(id, _)| old.is_none_or(|o| o.node(**id).is_none()))
+                .filter(|(_, n)| crate::artistic_panel::reaches(artistic, &n.kind))
+                .filter(|(_, n)| n.base.finish.artistic.is_none())
+                .map(|(id, n)| (*id, n.as_ref()))
+                .collect();
+            let stacks = crate::finish_panel::with_artistic(&targets, artistic);
+            if !stacks.is_empty() {
+                set_finishes(engine, page.id, stacks);
+            }
         }
     }
 
@@ -3887,6 +3936,23 @@ impl Editor {
                     asked.effects_open = Some((page, node.base.id));
                 }
             }
+            crate::finish_panel::Ask::Artistic(artistic) => {
+                let stacks = crate::finish_panel::with_artistic(&targets, &artistic);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+                if self.artistic_new.is_some() {
+                    self.artistic_new = Some(artistic);
+                }
+            }
+            crate::finish_panel::Ask::ArtisticReach(reach, artistic) => match reach {
+                crate::artistic_panel::Reach::Page => {
+                    asked.artistic_page = Some((page, artistic));
+                }
+                crate::artistic_panel::Reach::New(on) => {
+                    self.artistic_new = on.then_some(artistic);
+                }
+            },
         }
     }
 
@@ -10118,19 +10184,23 @@ impl Editor {
         self.perspective_asks(engine, asked);
         // «Acabados»: each element its own stack, one undo step (spec 117).
         if let Some((page, stacks)) = &asked.set_finish {
-            let commands: Vec<Box<dyn Command>> = stacks
+            set_finishes(engine, *page, stacks.clone());
+        }
+        // The artistic finish on the whole page, one undo step (spec 120).
+        if let Some((page, artistic)) = &asked.artistic_page
+            && let Some(on) = engine
+                .edit()
+                .document()
+                .as_deref()
+                .and_then(|d| d.page(*page))
+        {
+            let ids = artistic_page(on, artistic);
+            let targets: Vec<(NodeId, &gafira_doc::Node)> = ids
                 .iter()
-                .map(|(node, stack)| {
-                    let value = Property::Finish(Box::new(stack.clone()));
-                    Box::new(SetProperty::new(*page, vec![*node], value, None)) as Box<dyn Command>
-                })
+                .filter_map(|id| on.node(*id).map(|n| (*id, n)))
                 .collect();
-            if !commands.is_empty() {
-                let command = Transaction::new(MessageKey("edit.set_finish"), commands);
-                if let Err(error) = engine.edit().execute(Box::new(command)) {
-                    eprintln!("finish: {error}");
-                }
-            }
+            let stacks = crate::finish_panel::with_artistic(&targets, artistic);
+            set_finishes(engine, *page, stacks);
         }
         if let (Some(placement), Some((page, node))) = (asked.place, self.selected.single()) {
             let now = engine.edit().document();
@@ -10247,6 +10317,11 @@ impl Editor {
             if let Some(command) = command {
                 log("delete", engine.edit().execute(command).map(drop));
             }
+        }
+        // «Aplicar a los nuevos»: what this action made takes the artistic
+        // finish (spec 120 §9).
+        if !(undo || redo) {
+            self.artistic_to_new(engine, document.as_deref());
         }
         if let Some((path, resize)) = self.resized_copy.take() {
             Go::CopyResized(path, resize)
@@ -18520,6 +18595,42 @@ fn opens_finish_panel(page: &Page, nodes: &[NodeId]) -> bool {
     })
 }
 
+/// Each element of `stacks` its own finish, in one undo step (spec 117).
+fn set_finishes(engine: &mut Gafira, page: PageId, stacks: Vec<(NodeId, gafira_doc::FinishStack)>) {
+    let commands: Vec<Box<dyn Command>> = stacks
+        .into_iter()
+        .map(|(node, stack)| {
+            let value = Property::Finish(Box::new(stack));
+            Box::new(SetProperty::new(page, vec![node], value, None)) as Box<dyn Command>
+        })
+        .collect();
+    if !commands.is_empty() {
+        let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("finish: {error}");
+        }
+    }
+}
+
+/// The elements of `page` «Aplicar a toda la página» gives `artistic`:
+/// the ones that take it, texts and images by their switches, not a shape
+/// with a light, and not the ones that have it already (spec 120 §9).
+fn artistic_page(page: &Page, artistic: &gafira_doc::ArtisticFinish) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = page
+        .nodes
+        .iter()
+        .filter(|(_, n)| {
+            crate::finish_panel::takes_finish(&n.kind)
+                && crate::artistic_panel::reaches(artistic, &n.kind)
+                && !matches!(&n.kind, gafira_doc::NodeKind::Shape(s) if s.effect.is_some())
+                && n.base.finish.artistic.as_ref() != Some(artistic)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    out.sort_unstable();
+    out
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io;
@@ -21652,6 +21763,78 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // S120-09: «Aplicar a toda la página» gives the artistic finish to the
+    // shapes and leaves the text out (its switch is on by default, here
+    // off), in one undo step; «Aplicar a los nuevos» gives it to what is
+    // made next.
+    #[test]
+    fn s120_09_global_apply_is_one_undo() {
+        use gafira_doc::{ArtisticFinish, ArtisticMedium};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, circle) = two_pieces(&mut engine, &mut editor);
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, text) = editor.selected.single().expect("the text");
+        let ink = ArtisticFinish {
+            apply_to_text: false,
+            ..ArtisticFinish::for_medium(ArtisticMedium::Ink)
+        };
+        let artistic_of = |engine: &mut Gafira, node: NodeId| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(page)
+                .and_then(|p| p.node(node))
+                .and_then(|n| n.base.finish.artistic.clone())
+        };
+        let depth = undo_depth(&mut engine);
+        let mut asked = Asked::default();
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(
+                crate::artistic_panel::Reach::Page,
+                ink.clone(),
+            ),
+            page,
+            &[],
+            &mut asked,
+        );
+        ask(&mut engine, &mut editor, asked);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        assert_eq!(artistic_of(&mut engine, rect), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, circle), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, text), None, "texts stay out");
+        engine.edit().undo().expect("undo");
+        assert_eq!(artistic_of(&mut engine, rect), None);
+        // The new ones.
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(
+                crate::artistic_panel::Reach::New(true),
+                ink.clone(),
+            ),
+            page,
+            &[],
+            &mut Asked::default(),
+        );
+        let insert = Asked {
+            insert: Some(canvas::Piece::Square),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, made) = editor.selected.single().expect("the new square");
+        assert_eq!(artistic_of(&mut engine, made), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, rect), None, "the old ones stay");
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(crate::artistic_panel::Reach::New(false), ink),
+            page,
+            &[],
+            &mut Asked::default(),
+        );
+        assert!(editor.artistic_new.is_none());
     }
 
     // Owner request (spec 119): the bar over a shape offers «Efectos»; a

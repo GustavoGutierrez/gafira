@@ -8,6 +8,7 @@
 //! they share: the signed distance, the light, the seeded noise, the cache
 //! and the contract.
 
+mod artistic;
 mod cache;
 mod lighting;
 mod noise;
@@ -15,6 +16,7 @@ mod relief;
 mod sdf;
 mod texture;
 
+pub use artistic::{FinishTarget, SMALL_GLYPH_PX, small_text_warning};
 pub use cache::{FinishCache, FinishKey};
 pub use lighting::{AMBIENT, Light, SHININESS, normal_from_height};
 pub use noise::{fbm, value_noise};
@@ -100,6 +102,8 @@ pub struct FinishSpec {
     pub texture: Option<Arc<TexturePixels>>,
     /// The height of a material, when it has one (D-134).
     pub texture_height: Option<Arc<TexturePixels>>,
+    /// The kind of element, for the artistic finish (spec 120).
+    pub target: FinishTarget,
 }
 
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
@@ -170,7 +174,11 @@ pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
             _ => 0.0,
         })
     });
-    shadow.max(relief)
+    // The outline and the wave of the artistic finish (spec 120).
+    let artistic = stack.artistic.as_ref().map_or_else(Bleed::default, |a| {
+        Bleed::even(f64::from(artistic::reach(a, scale)))
+    });
+    shadow.max(relief).max(artistic)
 }
 
 /// How far around a tile the pixels a finish reads reach: its bleed, and
@@ -194,8 +202,9 @@ fn linear_image(width: u32, height: u32, px: Vec<f32>) -> Option<ImageBuf> {
 /// finish step and exports keep their vectors.
 #[must_use]
 pub fn is_drawn(stack: &FinishStack) -> bool {
-    // Spec 118: the relief; spec 119: the texture.
-    stack.relief.is_some() || stack.texture.is_some()
+    // Spec 118: the relief; spec 119: the texture; spec 120: the
+    // artistic finish.
+    stack.relief.is_some() || stack.texture.is_some() || stack.artistic.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -279,10 +288,31 @@ pub fn plan_finish(
             seed: effective_seed(spec.seed, &FinishStack::default(), 0),
         };
         let done = relief::relieve(&layer, relief, quality);
-        plan.flattened = linear_image(width, height, done.layer);
+        surface = Some(done.layer);
         plan.behind = done.behind.and_then(|px| linear_image(width, height, px));
-    } else if let Some(textured) = surface {
-        plan.flattened = linear_image(width, height, textured);
+    }
+    // The artistic finish over the texture and the relief (spec 120).
+    if let Some(a) = &spec.stack.artistic {
+        let [x0, y0, x1, y1] = spec.bounds;
+        let rgba: &[f32] = surface.as_deref().unwrap_or(source);
+        let layer = artistic::Layer {
+            rgba,
+            mask: input.mask,
+            width: width as usize,
+            height: height as usize,
+            scale: spec.scale,
+            origin: (
+                f64::from(input.origin.0) - f64::from(x0),
+                f64::from(input.origin.1) - f64::from(y0),
+            ),
+            box_size: (x1 - x0, y1 - y0),
+            seed: effective_seed(spec.seed, &FinishStack::default(), a.seed),
+            target: spec.target,
+        };
+        surface = Some(artistic::draw(&layer, a, quality));
+    }
+    if let Some(done) = surface {
+        plan.flattened = linear_image(width, height, done);
     }
     Ok(plan)
 }
