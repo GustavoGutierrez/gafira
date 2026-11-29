@@ -1,6 +1,6 @@
 # 119 — Textura: imagen, color y relieve en la superficie
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`; núcleo de la textura en `gafira-raster` primero.
 > Tercera spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
