@@ -397,11 +397,19 @@ pub(crate) fn sides(points: &[Point], size: f64, style: &Style) -> Sides {
     let mut right = Vec::with_capacity(n);
     for i in 0..n {
         let (p, w, m) = (line[i].0, widths[i], normal(i));
-        // Calligraphy keeps the nib's angle: its edge points along the nib.
+        // Calligraphy keeps the nib's angle: its edge points along the nib,
+        // turned to the left of the way so the outline goes one way round
+        // and a stroke crossing itself has no hole (owner report). It turns
+        // where the stroke runs along the nib, where it is thinnest.
         let m = match style.nib {
             Some(nib) => {
                 let a = f64::from(nib).to_radians();
-                [a.cos(), a.sin()]
+                let edge = [a.cos(), a.sin()];
+                if edge[0] * m[0] + edge[1] * m[1] < 0.0 {
+                    [-edge[0], -edge[1]]
+                } else {
+                    edge
+                }
             }
             None => m,
         };
@@ -1293,6 +1301,46 @@ mod tests {
             hi - lo
         };
         assert!(spread(&wide, 0) > spread(&thin, 1) * 3.0);
+    }
+
+    // Owner report: a calligraphy stroke that crosses itself is filled at
+    // the crossing. Its outline keeps one way round wherever the stroke
+    // heads (the nib flips to the left of the way), so the non-zero fill
+    // never cancels where two parts of it meet.
+    #[test]
+    fn a_calligraphy_stroke_crossing_itself_has_no_hole() {
+        let nib = style(0.0, (0.0, 0.0), 0.0, Some(30.0), 0.0);
+        // A loop: right, round up and back left, down across its start.
+        let mut pts: Vec<Point> = (0..=40).map(|k| [f64::from(k) * 5.0, 100.0]).collect();
+        for k in 1..=60 {
+            let a = f64::from(k) / 60.0 * std::f64::consts::TAU * 0.85;
+            pts.push([200.0 + 60.0 * a.sin(), 40.0 + 60.0 * a.cos()]);
+        }
+        let last = *pts.last().expect("a point");
+        for k in 1..=40 {
+            pts.push([last[0] - f64::from(k) * 1.0, last[1] + f64::from(k) * 4.0]);
+        }
+        let Sides::Edges { left, right, .. } = sides(&pts, 16.0, &nib) else {
+            panic!("a stroke");
+        };
+        // Every piece of the ribbon turns the same way: the cross product
+        // of the way the stroke goes and the way to its left edge.
+        let mut signs = Vec::new();
+        for i in 1..left.len() {
+            let (l, r) = (left[i], right[i]);
+            let centre = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0];
+            let prev = [
+                (left[i - 1][0] + right[i - 1][0]) / 2.0,
+                (left[i - 1][1] + right[i - 1][1]) / 2.0,
+            ];
+            let (gx, gy) = (centre[0] - prev[0], centre[1] - prev[1]);
+            let (sx, sy) = (l[0] - centre[0], l[1] - centre[1]);
+            let cross = gx * sy - gy * sx;
+            if cross.abs() > 1e-3 {
+                signs.push(cross.signum());
+            }
+        }
+        assert!(signs.iter().all(|s| *s == signs[0]), "the ribbon twists");
     }
 
     // Spec 079: the eraser touches a stroke inside it or near its edge,
