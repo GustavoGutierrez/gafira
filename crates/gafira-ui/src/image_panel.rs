@@ -506,7 +506,14 @@ pub(crate) fn picture_tile(
     name: String,
     (side, on): (f32, bool),
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(side, side + 20.0), Sense::click());
+    // The name whole, in two rows at most, under the picture.
+    let mut job =
+        egui::text::LayoutJob::simple(name.clone(), theme.font("caption"), theme.c("text"), side);
+    job.wrap.max_rows = 2;
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let room = galley.size().y.max(14.0) + 6.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(side, side + room), Sense::click());
     let square = Rect::from_min_size(rect.min, Vec2::splat(side));
     let painter = ui.painter();
     painter.rect_filled(square, theme.radius_md(), theme.c("surface.sunken"));
@@ -526,11 +533,13 @@ pub(crate) fn picture_tile(
         let stroke = Stroke::new(if on { 2.5 } else { 1.5 }, color);
         painter.rect_stroke(square, theme.radius_md(), stroke, StrokeKind::Inside);
     }
-    let galley = painter.layout_no_wrap(name.clone(), theme.font("caption"), theme.c("text"));
-    let x = square.center().x - (galley.size().x / 2.0).min(side / 2.0);
     painter
         .with_clip_rect(rect.intersect(ui.clip_rect()))
-        .galley(Pos2::new(x, square.bottom() + 3.0), galley, theme.c("text"));
+        .galley(
+            Pos2::new(square.center().x, square.bottom() + 3.0),
+            galley,
+            theme.c("text"),
+        );
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, name.clone())
     });

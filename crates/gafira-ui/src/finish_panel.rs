@@ -551,6 +551,12 @@ fn page(
                 // «Perspectiva»: the hands on the canvas, for one element.
                 crate::image_panel::heading(ui, theme, plain(texts, "finish.perspective"));
                 let one = takers.len() == 1;
+                // What the hands do, above the buttons so it is in sight.
+                if panel_state.perspective {
+                    muted(ui, theme, &plain(texts, "finish.perspective_hint"));
+                } else if !one {
+                    muted(ui, theme, &plain(texts, "finish.perspective_one"));
+                }
                 ui.horizontal(|ui| {
                     let on = panel_state.perspective;
                     let label = plain(
@@ -577,11 +583,6 @@ fn page(
                         ask = Some(Ask::Texture(flat));
                     }
                 });
-                if panel_state.perspective {
-                    muted(ui, theme, &plain(texts, "finish.perspective_hint"));
-                } else if !one {
-                    muted(ui, theme, &plain(texts, "finish.perspective_one"));
-                }
             }
         }
         Section::Shadow | Section::Artistic => {

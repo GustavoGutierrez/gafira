@@ -388,13 +388,13 @@ pub(crate) fn settings(
     {
         changed = true;
     }
-    changed |= slider(
-        ui,
-        "finish.scale",
-        (&mut next.scale, rest.scale),
-        (0.05, 20.0),
-        ("×", 1.0),
-    );
+    // The scale goes by ratios: as much room from 0.5× to 1× as from 1× to 2×.
+    changed |= Slider::new(plain(texts, "finish.scale"), &mut next.scale, (0.05, 20.0))
+        .rest(rest.scale)
+        .logarithmic()
+        .step(0.01, 2)
+        .suffix("×")
+        .show(ui, theme);
     changed |= slider(
         ui,
         "finish.rotation",
