@@ -49,6 +49,17 @@ impl Theme {
         FontId::new(px(style.size), family)
     }
 
+    /// The bold face of a step of the type scale, from the font library
+    /// (Manrope Bold for the display steps, Inter Bold for the others): what
+    /// the titles of the panels are set in (owner request).
+    pub(crate) fn bold_font(&self, step: &str) -> FontId {
+        let Some(style) = self.tokens.typography.scale.get(step) else {
+            return FontId::proportional(14.0);
+        };
+        let key = gafira_doc::face_key(&style.family, true, false);
+        FontId::new(px(style.size), FontFamily::Name(key.into()))
+    }
+
     pub(crate) fn radius_md(&self) -> CornerRadius {
         CornerRadius::same(clamp_u8(self.tokens.radius.md))
     }

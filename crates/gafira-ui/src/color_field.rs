@@ -104,11 +104,12 @@ impl<'a> ColorField<'a> {
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(self.title.as_str())
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        )
+                        // The colour of a group: a subsection of the panel.
+                        egui::Label::new(crate::widgets::subsection_text(
+                            ui,
+                            theme,
+                            self.title.as_str(),
+                        ))
                         .truncate(),
                     );
                 });

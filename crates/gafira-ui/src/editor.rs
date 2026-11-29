@@ -3552,7 +3552,7 @@ impl Editor {
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                widgets::section_heading(ui, theme, plain(texts, kind_title(shape)));
+                widgets::section_heading_top(ui, theme, plain(texts, kind_title(shape)));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -3748,7 +3748,7 @@ impl Editor {
                             // Any shape can become a light (spec 065, S65-06).
                             if plain_shape {
                                 ui.add_space(8.0);
-                                light_kind_row(ui, texts, None, asked);
+                                light_kind_row(ui, (theme, texts), None, asked);
                             }
                         }
                         if shape.effect.is_none()
@@ -16855,7 +16855,7 @@ fn frame_fields(
 /// settings of the light, and «Ninguna» takes it off.
 fn light_kind_row(
     ui: &mut egui::Ui,
-    texts: &Texts,
+    (theme, texts): (&Theme, &Texts),
     effect: Option<&gafira_doc::ShapeEffect>,
     asked: &mut Asked,
 ) {
@@ -16865,7 +16865,13 @@ fn light_kind_row(
         Some(kind) => plain(texts, kind.key()),
         None => plain(texts, "effect.none"),
     };
-    ui.label(plain(texts, "effect.light"));
+    // «Luz»: a group of Propiedades, as «Relleno» and «Contorno».
+    ui.add_space(6.0);
+    ui.label(widgets::subsection_text(
+        ui,
+        theme,
+        plain(texts, "effect.light"),
+    ));
     let mut chosen = current;
     egui::ComboBox::from_id_salt("inspector.light")
         .width(ui.available_width())
@@ -16895,7 +16901,7 @@ fn effect_fields(
     asked: &mut Asked,
 ) {
     use gafira_doc::{Light, ShapeEffect};
-    light_kind_row(ui, texts, Some(effect), asked);
+    light_kind_row(ui, (theme, texts), Some(effect), asked);
     ui.add_space(12.0);
     use crate::slider::Slider;
     let setting =

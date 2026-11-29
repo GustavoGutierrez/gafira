@@ -188,7 +188,12 @@ impl<'a> Slider<'a> {
         if !compact {
             ui.horizontal(|ui| {
                 if named {
-                    ui.label(RichText::new(name.as_str()).font(theme.font("body-sm")));
+                    // A control label: below the titles of the panel.
+                    ui.label(
+                        RichText::new(name.as_str())
+                            .font(theme.font("ui-label"))
+                            .color(theme.c("text.secondary")),
+                    );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let speed = if step > 0.0 {

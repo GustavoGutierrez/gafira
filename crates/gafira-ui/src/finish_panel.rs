@@ -733,9 +733,8 @@ fn page(
             }
             if let Some((artistic, element)) = shown {
                 crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
-                let advanced = &mut panel_state.advanced;
                 if let Some(next) =
-                    crate::artistic_panel::settings(ui, (theme, texts), advanced, artistic, element)
+                    crate::artistic_panel::settings(ui, (theme, texts), artistic, element)
                 {
                     ask = Some(Ask::Artistic(next));
                 }
