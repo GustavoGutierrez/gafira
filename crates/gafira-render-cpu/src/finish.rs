@@ -13,7 +13,7 @@ use gafira_raster::{ImageBuf, ImageView, PixelBuf, PixelData};
 /// Where the element of `spec` and what its finish reads and draws can be
 /// on the page, in device px: its box grown by the reach.
 pub(crate) fn area(spec: &FinishSpec) -> IRect {
-    let reach = reach_of(&spec.stack, spec.scale);
+    let reach = reach_of(&spec.stack, spec.scale, spec.size);
     let [x0, y0, x1, y1] = spec.bounds;
     let side = |px: u32| px as f32;
     IRect::new(
@@ -37,7 +37,7 @@ pub(crate) fn grow(spec: &FinishSpec, grown: IRect) -> IRect {
     if !meets(spec, grown) {
         return grown;
     }
-    let bleed = reach_of(&spec.stack, spec.scale);
+    let bleed = reach_of(&spec.stack, spec.scale, spec.size);
     let side = |px: u32| i32::try_from(px).unwrap_or(i32::MAX);
     IRect::new(
         grown.x0.saturating_sub(side(bleed.left)),
@@ -73,7 +73,7 @@ pub(crate) fn run(
     let Some((x0, y0, x1, y1)) = filled(target, w, h) else {
         return Ok(());
     };
-    let reach = reach_of(&spec.stack, spec.scale);
+    let reach = reach_of(&spec.stack, spec.scale, spec.size);
     let grow = |v: usize, by: u32| v.saturating_sub(by as usize);
     let (cx0, cy0) = (grow(x0, reach.left), grow(y0, reach.top));
     let cx1 = (x1 + reach.right as usize).min(w);
@@ -209,6 +209,7 @@ mod tests {
                 texture: None,
                 texture_height: None,
                 target: gafira_raster::finish::FinishTarget::Shape,
+                shadow_only: false,
             };
             let drawn = IRect::new(0, 0, w as i32, h as i32);
             let mut cropped = layer.clone();
@@ -246,6 +247,7 @@ mod tests {
             texture: None,
             texture_height: None,
             target: gafira_raster::finish::FinishTarget::Shape,
+            shadow_only: false,
         };
         run(&spec, &mut empty, (16, 16), IRect::new(0, 0, 16, 16)).expect("run");
         assert!(empty.iter().all(|v| *v == 0.0));

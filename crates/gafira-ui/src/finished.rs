@@ -30,7 +30,7 @@ pub(crate) fn cover(node: &Node, scale: f32) -> [f64; 4] {
         x1 = x1.max(c.x);
         y1 = y1.max(c.y);
     }
-    let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale);
+    let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale, [p.w, p.h]);
     let px = f64::from(scale.max(f32::MIN_POSITIVE));
     // The shadow of «Editar imagen» reaches past the box (spec 085), with a
     // pixel to spare for its rounding.

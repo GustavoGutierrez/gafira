@@ -301,6 +301,8 @@ pub struct RenderGraphBuilder<'a, P: WorkerPool> {
     /// The size of the page in px, which «Destello de lente» spreads over
     /// (spec 065); without it the flare draws its star alone.
     page_px: Option<(f64, f64)>,
+    /// Draw only the shadows of the finishes (spec 121 §7).
+    shadow_only: bool,
 }
 
 /// The pixels of a texture, when there are.
@@ -318,7 +320,16 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             fonts: Arc::new(FontBook::new()),
             images: Arc::new(ImagePixels::new()),
             page_px: None,
+            shadow_only: false,
         }
+    }
+
+    /// The builder that draws only the shadow of each finish, the element
+    /// left out: the image a vector export lays under its vectors (spec 121).
+    #[must_use]
+    pub fn shadow_only(mut self) -> Self {
+        self.shadow_only = true;
+        self
     }
 
     /// The builder that knows the size of the page in px (spec 065).
@@ -1231,6 +1242,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 texture,
                 texture_height,
                 target,
+                shadow_only: self.shadow_only,
             }),
         })
     }
@@ -1307,8 +1319,9 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
         // The finishes change the pixels (spec 117).
         if !base.finish.is_empty() {
             params.push(KeyParam::Text(format!(
-                "finish {:016x}",
-                gafira_raster::finish::stack_hash(&base.finish)
+                "finish {:016x}{}",
+                gafira_raster::finish::stack_hash(&base.finish),
+                if self.shadow_only { " shadow" } else { "" }
             )));
         }
         content_key(node_type, self.params.lod, inputs, &params)
