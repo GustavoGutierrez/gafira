@@ -1160,7 +1160,11 @@ impl Editing {
         }
         with.looks
             .want_thumbs(ui.ctx(), with.store, Set::Filters, image);
-        let first: Vec<&str> = FILTER_GROUPS.iter().take(3).map(|g| g.filters[0]).collect();
+        // «Sin filtro» first, then the first of two groups, like the row of
+        // the shadows.
+        let first: Vec<Option<&str>> = std::iter::once(None)
+            .chain(FILTER_GROUPS.iter().take(2).map(|g| Some(g.filters[0])))
+            .collect();
         filter_row(ui, with, image, &first, asks);
         let link = (with.t("image.shadows"), with.t("image.see_all"));
         if heading_with(ui, theme, link, true) {
@@ -1958,15 +1962,36 @@ fn group(
     controls(ui, with, list, adjust);
 }
 
-/// A row of filters.
-fn filter_row(ui: &mut Ui, with: &With<'_>, image: &ImageNode, ids: &[&str], asks: &mut Asks) {
+/// A row of filters; «Sin filtro» is `None`, first like the «Ninguna» of
+/// the shadows (owner request).
+fn filter_row(
+    ui: &mut Ui,
+    with: &With<'_>,
+    image: &ImageNode,
+    ids: &[Option<&str>],
+    asks: &mut Asks,
+) {
     let now = image.look.as_ref().and_then(|look| look.filter.as_ref());
     let side = tile_side(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for id in ids {
+            let Some(id) = id else {
+                let response = tile(
+                    ui,
+                    with.theme,
+                    (None, false),
+                    with.t("image.filter_none"),
+                    (side, now.is_none()),
+                );
+                none_mark(ui, with.theme, &response, side);
+                if response.clicked() && now.is_some() {
+                    asks.edit(image, |look| look.filter = None);
+                }
+                continue;
+            };
             let picture = (with.looks.thumb(Set::Filters, id), true);
-            let on = now.is_some_and(|filter| filter.id == **id);
+            let on = now.is_some_and(|filter| filter.id == *id);
             let name = with.t(filter_key(id));
             if tile(ui, with.theme, picture, name, (side, on)).clicked() {
                 asks.edit(image, |look| {
@@ -1996,10 +2021,13 @@ fn filters(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks)
             });
         }
     }
+    ui.add_space(6.0);
+    filter_row(ui, with, image, &[None], asks);
     for group in &FILTER_GROUPS {
         heading(ui, theme, with.t(group_key(group.id)));
         for row in group.filters.chunks(3) {
-            filter_row(ui, with, image, row, asks);
+            let row: Vec<Option<&str>> = row.iter().copied().map(Some).collect();
+            filter_row(ui, with, image, &row, asks);
             ui.add_space(6.0);
         }
     }

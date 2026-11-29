@@ -1326,6 +1326,7 @@ mod tests {
         "image.compare_hint",
         "image.intensity",
         "image.shadow_none",
+        "image.filter_none",
         "image.shadow_glow",
         "image.shadow_drop",
         "image.shadow_outline",
