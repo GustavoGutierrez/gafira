@@ -1,6 +1,6 @@
 # 123 — Contornos: líneas y adornos que siguen la silueta
 
-> **Estado:** in-progress — 2026-11-29 — en curso en `feat/123-contornos`: spec escrita a pedido del titular; empieza por el modelo.
+> **Estado:** in-progress — 2026-11-29 — en curso en `feat/123-contornos`: modelo, geometría, render vectorial y sección «Contorno» de «Efectos» con los trece tipos hechos; falta la prueba del titular y revisar el contorno en texto e imagen recortada dentro de la app.
 > Sexta spec de la serie de efectos. Usa el panel «Efectos» de la 117 (D-133).
 
 ## Objetivo
@@ -138,3 +138,22 @@ un texto y una imagen recortada; prueba del titular.
 - **Coste**: la silueta se rasteriza una vez por elemento y versión; se
   cachea por clave de contenido.
 - **Sombra del contorno**: fuera de alcance en esta versión.
+
+## Implementación (2026-11-29)
+
+- Geometría en `gafira-raster/src/outline.rs`: rejilla, distancia con signo,
+  curvas de nivel orientadas (relleno no-cero), anillos, rayas, puntos,
+  ondas, zigzag y formas por longitud de arco. Un nivel se desplaza una
+  milésima de px para que una distancia que cae justo en él (un borde recto
+  a medio px) no deje la curva indecisa.
+- Render en `gafira-render/src/outline.rs`: la silueta sale de los pasos del
+  propio elemento (trazados, letras, alfa de la imagen) y se trabaja desde
+  un origen entero cercano, así la posición en la página no cambia ningún
+  bit; los pasos van después de la capa del elemento.
+- Paridad: Línea y Con formas coinciden al 1/255; en Ondulado la cinta se
+  cruza a sí misma en astillas en las curvas cerradas y la precisión simple
+  del rasterizador puede cambiar algún px suelto (≤ 0,1 %).
+- Tests: `s123_08` (modelo), `s123_01`, `s123_02`, `s123_03` y
+  `dots_go_round_a_rectangle` (geometría), `s123_01_an_image_is_outlined_by_its_alpha`
+  (render), `s123_05` (PDF), `s123_07` (panel), `s123_09` (paridad).
+

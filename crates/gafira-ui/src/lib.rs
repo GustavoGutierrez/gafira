@@ -61,6 +61,7 @@ mod lines;
 mod looks;
 mod magnet;
 mod model3d;
+mod outline_panel;
 mod pack_dialog;
 mod pack_panel;
 mod pack_signature;

@@ -3914,6 +3914,9 @@ impl Editor {
                 if let Some(shadow) = found.iter().find_map(|n| n.base.finish.shadow.as_ref()) {
                     self.finish_ui.shadow_group = crate::shadow_panel::Group::of(shadow.kind);
                 }
+                if let Some(outline) = found.iter().find_map(|n| n.base.finish.outline.as_ref()) {
+                    self.finish_ui.outline_group = crate::outline_panel::Group::of(outline.kind);
+                }
                 if let Some(pick) = found
                     .iter()
                     .find_map(|n| n.base.finish.texture.as_ref())
@@ -3956,6 +3959,12 @@ impl Editor {
             }
             crate::finish_panel::Ask::Shadow(shadow) => {
                 let stacks = crate::finish_panel::with_shadow(&targets, &shadow);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Outline(outline) => {
+                let stacks = crate::finish_panel::with_outline(&targets, &outline);
                 if !stacks.is_empty() {
                     asked.set_finish = Some((page, stacks));
                 }

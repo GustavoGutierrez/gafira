@@ -24,10 +24,18 @@ pub(crate) enum Section {
     Texture,
     Shadow,
     Artistic,
+    /// «Contorno» (spec 123).
+    Outline,
 }
 
 impl Section {
-    pub(crate) const ALL: [Self; 4] = [Self::Relief, Self::Texture, Self::Shadow, Self::Artistic];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Relief,
+        Self::Texture,
+        Self::Shadow,
+        Self::Artistic,
+        Self::Outline,
+    ];
 
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -35,6 +43,7 @@ impl Section {
             Self::Texture => "finish.texture",
             Self::Shadow => "finish.shadow",
             Self::Artistic => "finish.artistic",
+            Self::Outline => "finish.outline",
         }
     }
 
@@ -44,6 +53,7 @@ impl Section {
             Self::Texture => stack.texture.is_some(),
             Self::Shadow => stack.shadow.is_some(),
             Self::Artistic => stack.artistic.is_some(),
+            Self::Outline => stack.outline.is_some(),
         }
     }
 
@@ -82,6 +92,8 @@ pub(crate) struct PanelState {
     pub(crate) new_on: bool,
     /// The group of «Sombra» shown (spec 121).
     pub(crate) shadow_group: crate::shadow_panel::Group,
+    /// The group of «Contorno» shown (spec 123).
+    pub(crate) outline_group: crate::outline_panel::Group,
 }
 
 /// What a click in the panel asks for.
@@ -109,6 +121,8 @@ pub(crate) enum Ask {
     Shadow(ShadowFinish),
     /// Convert the shadows of earlier versions of the selection (spec 121).
     ConvertLegacy,
+    /// The outline of the selection (spec 123).
+    Outline(gafira_doc::OutlineFinish),
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks
@@ -152,6 +166,11 @@ pub(crate) fn edited(stack: &FinishStack, section: Section, on: bool) -> FinishS
         (Section::Texture, false) => out.texture = None,
         (Section::Shadow, false) => out.shadow = None,
         (Section::Artistic, false) => out.artistic = None,
+        (Section::Outline, true) => {
+            out.outline
+                .get_or_insert_with(gafira_doc::OutlineFinish::default);
+        }
+        (Section::Outline, false) => out.outline = None,
     }
     out
 }
@@ -193,6 +212,23 @@ pub(crate) fn with_relief(
 }
 
 /// The longest side of an image a texture takes (S119-12).
+/// `outline` for every element of `targets` that takes it, keeping its
+/// other finishes (spec 123).
+pub(crate) fn with_outline(
+    targets: &[(NodeId, &Node)],
+    outline: &gafira_doc::OutlineFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.outline = Some(outline.clone());
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
 /// `shadow` for every element of `targets` that takes it, keeping its
 /// other finishes (spec 121).
 pub(crate) fn with_shadow(
@@ -428,9 +464,10 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 4] = [
+pub(crate) const SHOWN: [Section; 5] = [
     Section::Relief,
     Section::Texture,
+    Section::Outline,
     Section::Artistic,
     Section::Shadow,
 ];
@@ -527,6 +564,16 @@ fn shown_shadow<'n>(
     Some((shadow, element))
 }
 
+/// The outline the first element with one shows.
+fn shown_outline<'n>(takers: &[&'n Node]) -> Option<&'n gafira_doc::OutlineFinish> {
+    takers.iter().find_map(|n| n.base.finish.outline.as_ref())
+}
+
+/// What a tile of the outlines asks for.
+fn outline_ask(chosen: Option<gafira_doc::OutlineFinish>) -> Ask {
+    chosen.map_or(Ask::Set(Section::Outline, false), Ask::Outline)
+}
+
 /// What a tile of the shadows asks for.
 fn shadow_ask(chosen: Option<ShadowFinish>) -> Ask {
     chosen.map_or(Ask::Set(Section::Shadow, false), Ask::Shadow)
@@ -593,6 +640,15 @@ pub(crate) fn home(
                     crate::artistic_panel::tiles(ui, (theme, texts), mediums, now, preview)
                 {
                     ask = Some(artistic_ask(chosen));
+                }
+            }
+            Section::Outline => {
+                let now = shown_outline(takers);
+                let kinds = (&crate::outline_panel::HOME[..], false);
+                if let Some(chosen) =
+                    crate::outline_panel::tiles(ui, (theme, texts), kinds, now, preview)
+                {
+                    ask = Some(outline_ask(chosen));
                 }
             }
             Section::Shadow => {
@@ -737,6 +793,21 @@ fn page(
                     crate::artistic_panel::settings(ui, (theme, texts), artistic, element)
                 {
                     ask = Some(Ask::Artistic(next));
+                }
+            }
+        }
+        Section::Outline => {
+            let now = shown_outline(takers);
+            let group = &mut panel_state.outline_group;
+            if let Some(chosen) =
+                crate::outline_panel::gallery(ui, (theme, texts), group, now, preview)
+            {
+                ask = Some(outline_ask(chosen));
+            }
+            if let Some(outline) = now {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) = crate::outline_panel::settings(ui, (theme, texts), outline) {
+                    ask = Some(Ask::Outline(next));
                 }
             }
         }
