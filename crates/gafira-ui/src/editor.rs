@@ -3733,9 +3733,13 @@ impl Editor {
                                 font_button(ui, theme, texts, inner.content.first_style(), asked);
                             }
                         }
-                        let at = [shape.node];
-                        let at = (shape.page, at.as_slice());
-                        Self::finish_button(ui, (theme, texts), document, at, asked);
+                        // A text has its relief and texture in «Efectos»
+                        // (spec 119).
+                        if shape.text.is_none() {
+                            let at = [shape.node];
+                            let at = (shape.page, at.as_slice());
+                            Self::finish_button(ui, (theme, texts), document, at, asked);
+                        }
                         ui.add_space(8.0);
                         box_fields(ui, theme, texts, shape, can, asked);
                         ui.add_space(16.0);
@@ -12635,12 +12639,15 @@ impl Editor {
             return false;
         };
         let nodes: Vec<NodeId> = self.selected.nodes().to_vec();
-        // Images show theirs inside «Editar imagen»: a selection of images
-        // alone closes this one.
+        // Images show theirs inside «Editar imagen», a text inside its
+        // «Efectos»: a selection of those alone closes this one.
         let takes = document.and_then(|d| d.page(page)).is_some_and(|on| {
             nodes.iter().filter_map(|id| on.node(*id)).any(|n| {
                 crate::finish_panel::takes_finish(&n.kind)
-                    && !matches!(n.kind, gafira_doc::NodeKind::Image(_))
+                    && !matches!(
+                        n.kind,
+                        gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Text(_)
+                    )
             })
         });
         if !takes {
@@ -12745,7 +12752,7 @@ impl Editor {
     /// The panel «Efectos» in place of the one of the rail; whether it is
     /// open (S89-04).
     fn effects_panel_of(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         (theme, texts): (&Theme, &Texts),
         document: Option<&Document>,
@@ -12758,6 +12765,32 @@ impl Editor {
         let Some(text) = document.and_then(|d| text_of(d, at.0, at.1)) else {
             return false;
         };
+        // The relief and the texture of the text, inside its panel (spec 119).
+        let node = document
+            .and_then(|d| d.page(at.0))
+            .and_then(|p| p.node(at.1));
+        let tiles = crate::finished::Tiles {
+            pages: self.finish_pages.as_ref(),
+            cache: &self.path_textures,
+        };
+        let mut state = self.finish_ui;
+        let mut notice = self.finish_notice.take();
+        let ctx_ = ctx.clone();
+        let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
+            let found: Vec<&gafira_doc::Node> = node.into_iter().collect();
+            let mut preview =
+                |finish: &gafira_doc::FinishStack, side: f32| tiles.preview(&ctx_, finish, side);
+            state.open = section;
+            crate::finish_panel::panel(
+                ui,
+                (theme, texts),
+                &mut state,
+                &mut notice,
+                &found,
+                &mut preview,
+            )
+        };
+        let mut finish_ask = None;
         egui::SidePanel::left("editor.effects")
             .default_width(px(theme.tokens.size.panel_left).max(340.0))
             .width_range(300.0..=520.0)
@@ -12768,13 +12801,27 @@ impl Editor {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
-                let asks = edit.panel(ui, theme, texts, &text);
+                let finish = node.map(|n| {
+                    (
+                        &n.base.finish,
+                        &mut part as &mut crate::image_panel::FinishPart<'_>,
+                    )
+                });
+                let asks = edit.panel(ui, (theme, texts), &text, finish);
+                finish_ask = asks.finish;
                 asked.text_effects = asks.effects.map(|effects| (at.0, at.1, effects));
                 asked.text_curve = asks.curve.or(asked.text_curve);
                 let style = asks.style;
                 asked.text_style = style.map(|(style, effects)| (at.0, at.1, style, effects));
                 asked.effects_close = asks.close;
             });
+        self.finish_ui.family = state.family;
+        self.finish_ui.advanced = state.advanced;
+        self.finish_ui.group = state.group;
+        self.finish_notice = notice;
+        if let (Some(ask), Some(node)) = (finish_ask, node) {
+            self.finish_asked(ask, at.0, &[node], asked);
+        }
         true
     }
 
@@ -13268,6 +13315,7 @@ impl Editor {
         drop(with);
         self.finish_ui.family = state.family;
         self.finish_ui.advanced = state.advanced;
+        self.finish_ui.group = state.group;
         self.finish_notice = notice;
         if let (Some(ask), Some(node)) = (finish_ask, node) {
             self.finish_asked(ask, at.0, &[node], asked);
