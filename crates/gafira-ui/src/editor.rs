@@ -7919,6 +7919,62 @@ impl Editor {
                                     grabbed = Some(Hold::Resize(handle));
                                 }
                             }
+                            // The light dial of «Relieve» around the element,
+                            // while the section is open (spec 118): drag its
+                            // point to turn the light; a double click goes
+                            // back to the upper left.
+                            if self.finish_ui.open == Some(crate::finish_panel::Section::Relief)
+                                && !cropping
+                                && let Some((at_page, at_node)) = single
+                                && at_page == page_doc.id
+                                && let Some(node) = page_doc.node(at_node)
+                                && let Some(relief) = node.base.finish.relief.as_ref()
+                            {
+                                let rect = canvas::on_screen(page, zoom, &node.base.placement);
+                                let centre = rect.center();
+                                let radius = rect.size().length() / 2.0 + 18.0;
+                                painter.circle_stroke(
+                                    centre,
+                                    radius,
+                                    Stroke::new(1.0, selection.gamma_multiply(0.6)),
+                                );
+                                let point = crate::relief_panel::dial_point(
+                                    centre,
+                                    radius,
+                                    relief.light_azimuth_deg,
+                                );
+                                let knob = ui.interact(
+                                    Rect::from_center_size(point, Vec2::splat(20.0)),
+                                    egui::Id::new(("finish.light_dial", at_node)),
+                                    egui::Sense::click_and_drag(),
+                                );
+                                let mut turned = None;
+                                if knob.double_clicked() {
+                                    turned = Some(gafira_doc::DEFAULT_LIGHT_AZIMUTH_DEG);
+                                } else if knob.dragged()
+                                    && let Some(at) = knob.interact_pointer_pos()
+                                {
+                                    turned = Some(crate::relief_panel::dial_angle(centre, at).round());
+                                }
+                                if knob.hovered() || knob.dragged() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                }
+                                painter.circle(
+                                    point,
+                                    7.0,
+                                    theme.c("surface"),
+                                    Stroke::new(2.0, selection),
+                                );
+                                if let Some(degrees) = turned
+                                    && (degrees - relief.light_azimuth_deg).abs() > f64::EPSILON
+                                {
+                                    let mut stack = node.base.finish.clone();
+                                    if let Some(r) = stack.relief.as_mut() {
+                                        r.light_azimuth_deg = degrees;
+                                    }
+                                    asked.set_finish = Some((at_page, vec![(at_node, stack)]));
+                                }
+                            }
                             // The cells, the borders and the buttons of the
                             // selected table (spec 081).
                             if let Some(shape) = chosen.iter().find(|shape| {
@@ -20954,6 +21010,113 @@ pub(crate) mod tests {
             editor.path_textures.borrow().len(),
             after,
             "once per change"
+        );
+    }
+
+    // S118-02: the light dial on the canvas: dragging its point to the right
+    // of the element turns the light to 0°; a double click brings it back to
+    // the upper left (225°).
+    #[test]
+    fn s118_02_the_canvas_dial_turns_the_light() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        editor.selected = Selection::one(page, rect);
+        editor.finish_ui.open = Some(crate::finish_panel::Section::Relief);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let b = placements(&mut engine, &[rect])[0];
+        let on = |x: f64, y: f64| area.min + Vec2::new((x as f32) * zoom, (y as f32) * zoom);
+        let centre = on(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        let radius = (Vec2::new(b.w as f32, b.h as f32) * zoom).length() / 2.0 + 18.0;
+        let knob = crate::relief_panel::dial_point(centre, radius, 225.0);
+        let right = centre + Vec2::new(radius, 0.0);
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let light = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.relief.expect("relief").light_azimuth_deg
+        };
+        let mut path = vec![egui::Event::PointerMoved(knob), button(knob, true)];
+        for k in 1..=8 {
+            let t = k as f32 / 8.0;
+            path.push(egui::Event::PointerMoved(knob + (right - knob) * t));
+        }
+        path.push(button(right, false));
+        for event in path {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        let turned = light(&mut engine);
+        assert!(turned.min(360.0 - turned) < 2.0, "to the right: {turned}");
+        assert!(
+            editor.selected.single() == Some((page, rect)),
+            "the element stays selected"
+        );
+        assert_eq!(
+            placements(&mut engine, &[rect])[0],
+            b,
+            "the element did not move"
+        );
+        let point = crate::relief_panel::dial_point(centre, radius, turned);
+        for _ in 0..45 {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        for event in [
+            egui::Event::PointerMoved(point),
+            button(point, true),
+            button(point, false),
+            button(point, true),
+            button(point, false),
+        ] {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        assert_eq!(
+            light(&mut engine),
+            225.0,
+            "a double click goes back to the upper left"
         );
     }
 
