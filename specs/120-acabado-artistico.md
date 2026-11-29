@@ -1,6 +1,6 @@
 # 120 — Acabado artístico: lápiz, tinta, acuarela y más
 
-> **Estado:** backlog — 2026-11-28 — pendiente de la orden de empezar.
+> **Estado:** in-progress — 2026-11-29 — en curso en `feat/120-acabado-artistico`: valores iniciales de los doce medios hechos; el trazo sale de la distancia al borde (D-135).
 > Cuarta spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo

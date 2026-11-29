@@ -1147,3 +1147,11 @@ Fecha: 28 de noviembre de 2026.
 - **Cómo**: el documento guarda solo el nombre (`TextureSource::Material`); al arrancar, la app pone las imágenes en el almacén de contenido y se leen como cualquier imagen. `gafira-raster` no decodifica formatos (02 §2.1) y no hay registros globales (ARQ-31).
 - **Por qué**: las texturas procedurales no alcanzan el realismo de un papel, una tela o un metal; WebP da el menor peso sin pérdida visible (AVIF no ahorra en texturas de grano fino y la app no lo decodifica).
 - **Consecuencia**: precisa la regla de la spec 119 «no se guardan píxeles» para las texturas incluidas. «Acerca de / Créditos» debe indicar que estos materiales y la imagen de bienvenida se generaron con IA (pendiente).
+
+## D-135 El trazo del «Acabado artístico» sale de la distancia al borde
+
+Fecha: 29 de noviembre de 2026.
+
+- **Decisión** (titular, spec 120): el contorno con pincel no se dibuja recorriendo el borde como una polilínea y estampando el pincel muestra a muestra (spec 120 §2, pasos 2 a 4). Se calcula de la distancia con signo al borde: una banda del grosor del trazo, con la dureza como caída y la textura del pincel, el temblor y el solape hechos con ruido sembrado en coordenadas del documento.
+- **Por qué**: el lienzo y las exportaciones dibujan por baldosas; una polilínea ordenada por vecindad cambia de una baldosa a otra y un estampado que cruza la unión se corta o sale distinto. La distancia al borde y el ruido del documento dan los mismos píxeles en cualquier baldosa y a cualquier escala.
+- **Consecuencia**: no hay golpes de pincel sueltos con dirección propia a lo largo del borde, sino una textura de trazo continua. Los criterios S120-02, S120-03 y S120-11 se comprueban sobre esta forma del trazo.

@@ -328,3 +328,54 @@ fn s119_material_is_kept_by_name() {
     let pixels: Vec<_> = stack.pixels().collect();
     assert_eq!(pixels, vec![gold.color(), gold.height().expect("a height")]);
 }
+
+// S120-05: each medium sets the initial values of its row of the table,
+// and keeps what a user can change within the model's ranges.
+#[test]
+fn s120_05_the_initial_values_of_each_medium() {
+    use gafira_doc::{ArtisticMedium as M, BuiltinPaper as P, PaperSource};
+    let table = [
+        (M::Pencil, 2.0, 0.7, 0.55, 0.15, P::Grain, 0.55, 8.0),
+        (M::Charcoal, 6.0, 0.9, 0.70, 0.10, P::Rough, 0.70, 18.0),
+        (
+            M::Watercolor,
+            2.0,
+            0.2,
+            0.60,
+            0.55,
+            P::Watercolor,
+            0.65,
+            28.0,
+        ),
+        (M::Oil, 5.0, 0.8, 0.90, 0.05, P::Canvas, 0.30, 12.0),
+        (M::Marker, 3.0, 1.0, 0.95, 0.00, P::Smooth, 0.10, 2.0),
+        (M::Crayon, 4.0, 0.6, 0.65, 0.05, P::Grain, 0.75, 16.0),
+        (M::Ink, 3.0, 1.0, 0.80, 0.00, P::Smooth, 0.05, 2.0),
+        (M::Engraving, 1.0, 1.0, 0.75, 0.00, P::Smooth, 0.05, 0.0),
+        (M::Gouache, 4.0, 0.5, 0.90, 0.10, P::Canvas, 0.25, 6.0),
+        (M::ColoredPencil, 3.0, 0.6, 0.65, 0.05, P::Grain, 0.60, 10.0),
+        (M::DryBrush, 5.0, 0.8, 0.50, 0.20, P::Rough, 0.70, 22.0),
+        (M::InkWater, 3.0, 0.8, 0.70, 0.45, P::Watercolor, 0.60, 30.0),
+    ];
+    assert_eq!(table.len(), ArtisticFinish::MEDIUMS.len());
+    for (medium, width, hardness, fill, thinning, paper, strength, wave) in table {
+        let a = ArtisticFinish::for_medium(medium);
+        assert_eq!(a.medium, medium);
+        assert_eq!(a.outline_width, width, "{medium:?}");
+        assert_eq!(a.outline_hardness, hardness, "{medium:?}");
+        assert_eq!(a.fill_intensity, fill, "{medium:?}");
+        assert_eq!(a.thinning, thinning, "{medium:?}");
+        assert_eq!(a.paper, PaperSource::Builtin(paper), "{medium:?}");
+        assert_eq!(a.paper_strength, strength, "{medium:?}");
+        assert_eq!(a.wave, wave, "{medium:?}");
+        let stack = FinishStack {
+            artistic: Some(a),
+            ..FinishStack::default()
+        };
+        assert!(document(stack).is_ok(), "{medium:?} is valid");
+    }
+    assert_eq!(
+        ArtisticFinish::for_medium(M::Pencil),
+        ArtisticFinish::default()
+    );
+}
