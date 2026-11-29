@@ -9230,7 +9230,12 @@ impl Editor {
         // An icon of the set: vector shapes, a quarter of the page (spec 103).
         if let Some(icon) = &asked.icon_insert {
             match gafira_io_vector::svg_drawing_outlined(icon.svg.as_bytes()) {
-                Ok(drawing) => {
+                Ok(mut drawing) => {
+                    // One colour: one shape, with its colour and effects in
+                    // Propiedades like any shape (owner request).
+                    if let Some(one) = gafira_io_vector::as_one_shape(&drawing) {
+                        drawing.shapes = vec![one];
+                    }
                     self.place_drawing(engine, &drawing, icon.at, Some((0.25, icon.name.clone())));
                 }
                 Err(error) => eprintln!("icon: {error}"),
@@ -11060,11 +11065,17 @@ impl Editor {
                 )
             })
             .collect();
-        let group = gafira_edit::NodeSpec::new(
-            gafira_doc::NodeKind::Group(gafira_doc::GroupNode {}),
-            gafira_doc::Placement::new(origin.0, origin.1, dw * k, dh * k),
-        )
-        .with_children(children);
+        // A drawing of one shape is that shape, not a group of one.
+        let mut children = children;
+        let group = if children.len() == 1 {
+            children.remove(0)
+        } else {
+            gafira_edit::NodeSpec::new(
+                gafira_doc::NodeKind::Group(gafira_doc::GroupNode {}),
+                gafira_doc::Placement::new(origin.0, origin.1, dw * k, dh * k),
+            )
+            .with_children(children)
+        };
         let group = match sized {
             Some((_, name)) => gafira_edit::NodeSpec {
                 name: Some(name),
@@ -21879,6 +21890,47 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // Owner request: an icon of the set comes in as one shape, so
+    // Propiedades shows its colour and «Efectos» takes it, like any shape.
+    #[test]
+    fn an_icon_is_one_shape_with_colour_and_effects() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let lib = crate::icon_library::library();
+        for (name, style) in [
+            ("home", crate::icon_library::Style::Line),
+            ("heart", crate::icon_library::Style::Fill),
+        ] {
+            let icon = lib.icons.iter().find(|i| i.name == name).expect(name);
+            let svg = icon.svg(style, "#18243B").expect("svg");
+            let insert = Asked {
+                icon_insert: Some(crate::icon_library::Picked {
+                    svg,
+                    name: name.to_owned(),
+                    at: None,
+                }),
+                ..Asked::default()
+            };
+            ask(&mut engine, &mut editor, insert);
+            let at = editor.selected.single().expect("the icon");
+            let document = engine.edit().document().expect("doc");
+            let node = document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("node");
+            let gafira_doc::NodeKind::Shape(shape) = &node.kind else {
+                panic!("{name}: a shape, not a group");
+            };
+            assert!(shape.fill.is_some(), "{name}: it has a colour");
+            assert!(
+                gafira_doc::FinishStack::supports(&node.kind),
+                "{name}: it takes effects"
+            );
+            assert_eq!(node.base.name.as_deref(), Some(name));
+        }
     }
 
     // Owner request: a line takes a colour in Propiedades, as a shape does,

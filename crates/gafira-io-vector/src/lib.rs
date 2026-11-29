@@ -314,6 +314,63 @@ fn push_shape(
     }
 }
 
+/// A drawing of one solid colour and no outlines (an icon of the set) as one
+/// shape: every piece's subpaths in one path over the box of them all, so it
+/// takes a colour and effects like any shape (owner request). `None` for a
+/// drawing of several colours, a gradient, an outline or more orders than a
+/// path holds.
+#[must_use]
+pub fn as_one_shape(drawing: &Drawing) -> Option<VectorShape> {
+    use gafira_doc::PathCommand as C;
+    let first = drawing.shapes.first()?;
+    let Some(Fill::Solid(color)) = first.fill else {
+        return None;
+    };
+    let same = drawing
+        .shapes
+        .iter()
+        .all(|s| s.stroke.is_none() && matches!(s.fill, Some(Fill::Solid(c)) if c == color));
+    if !same {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for s in &drawing.shapes {
+        let (x, y, w, h) = s.bounds;
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x + w);
+        y1 = y1.max(y + h);
+    }
+    let (w, h) = (x1 - x0, y1 - y0);
+    if !(w > 0.0 && h > 0.0) {
+        return None;
+    }
+    let mut commands = Vec::new();
+    for s in &drawing.shapes {
+        let (x, y, sw, sh) = s.bounds;
+        // From the piece's unit box to the unit box of them all.
+        let to = |[u, v]: [f64; 2]| [(x + u * sw - x0) / w, (y + v * sh - y0) / h];
+        for c in &s.path.commands {
+            commands.push(match *c {
+                C::MoveTo(p) => C::MoveTo(to(p)),
+                C::LineTo(p) => C::LineTo(to(p)),
+                C::QuadTo(a, p) => C::QuadTo(to(a), to(p)),
+                C::CubicTo(a, b, p) => C::CubicTo(to(a), to(b), to(p)),
+                C::Close => C::Close,
+            });
+        }
+    }
+    if commands.len() > ShapePath::MAX_COMMANDS {
+        return None;
+    }
+    Some(VectorShape {
+        bounds: (x0, y0, w, h),
+        path: ShapePath { commands },
+        fill: Some(Fill::Solid(color)),
+        stroke: None,
+    })
+}
+
 /// An SVG drawn so its longer side is `side` px, straight RGBA: a thumbnail
 /// (spec 072).
 ///
@@ -657,6 +714,47 @@ fn area(points: &[Point]) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    // Owner request: an icon of one colour is one shape, its pieces in one
+    // path where they were; several colours stay several shapes.
+    #[test]
+    fn a_one_colour_drawing_is_one_shape() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2h8v8H2z" fill="#112233"/><path d="M14 14h8v8h-8z" fill="#112233"/></svg>"##;
+        let drawing = svg_drawing_outlined(svg).expect("drawing");
+        assert_eq!(drawing.shapes.len(), 2);
+        let one = as_one_shape(&drawing).expect("one shape");
+        let (x, y, w, h) = one.bounds;
+        assert!(
+            (x - 2.0).abs() < 1e-6 && (y - 2.0).abs() < 1e-6,
+            "{:?}",
+            one.bounds
+        );
+        assert!((w - 20.0).abs() < 1e-6 && (h - 20.0).abs() < 1e-6);
+        let moves = one
+            .path
+            .commands
+            .iter()
+            .filter(|c| matches!(c, gafira_doc::PathCommand::MoveTo(_)))
+            .count();
+        assert_eq!(moves, 2, "both pieces");
+        // The second square starts at (14, 14): 0.6 of the box.
+        let starts: Vec<[f64; 2]> = one
+            .path
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                gafira_doc::PathCommand::MoveTo(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            starts
+                .iter()
+                .any(|p| (p[0] - 0.6).abs() < 1e-6 && (p[1] - 0.6).abs() < 1e-6)
+        );
+        let two = br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2h8v8H2z" fill="#112233"/><path d="M14 14h8v8h-8z" fill="#ff0000"/></svg>"##;
+        assert!(as_one_shape(&svg_drawing_outlined(two).expect("drawing")).is_none());
+    }
+
     use super::*;
 
     fn near(a: [f64; 2], b: [f64; 2]) -> bool {
