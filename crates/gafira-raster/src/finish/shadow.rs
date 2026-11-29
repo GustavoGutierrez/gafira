@@ -61,7 +61,6 @@ pub fn directional_length(distance: f64, elevation_deg: f64) -> f64 {
 /// document units (spec 121 §5).
 #[must_use]
 pub fn reach(shadow: &ShadowFinish, size: [f64; 2]) -> f64 {
-    let half = size[0].max(size[1]) / 2.0;
     let blur = shadow.blur;
     let spread = shadow.spread;
     let distance = shadow.distance;
@@ -71,11 +70,9 @@ pub fn reach(shadow: &ShadowFinish, size: [f64; 2]) -> f64 {
             distance + spread + blur
         }
         K::Directional => {
-            let k = 1.0 / shadow.elevation_deg.to_radians().tan().max(0.2);
-            let stretch = (k - 1.0).max(0.0) * half;
+            // The sweep, its bend and its far end blurred 1.4 times.
             let length = directional_length(distance, shadow.elevation_deg);
-            // The far end is blurred 1.4 times.
-            (distance + stretch).max(length) + spread + 1.4 * blur + shadow.curve * length * 0.5
+            length + spread + 1.4 * blur + shadow.curve * length * 0.5
         }
         K::Glow | K::Ambient => spread + blur,
         K::Outline => distance + spread + 1.0,
@@ -320,47 +317,47 @@ fn inset(
     a.iter().zip(&lit).map(|(m, l)| m * (1.0 - l)).collect()
 }
 
-/// The silhouette stretched along the light as it comes lower, bent at its
-/// far end, softer away from the element (spec 121 §2).
+/// The silhouette cast away from the light: swept along its direction as
+/// far as the light is low, keeping its width, bent at its far end, fainter
+/// and softer away from the element (spec 121 §2).
 fn directional(
     a: &[f32],
     (w, h): (usize, usize),
     shadow: &ShadowFinish,
     px: f32,
-    centre: (f32, f32),
+    _centre: (f32, f32),
 ) -> Vec<f32> {
     let (dx, dy) = direction(shadow.angle_deg);
     let (nx, ny) = (-dy, dx);
-    let tan = (shadow.elevation_deg as f32).to_radians().tan().max(0.2);
-    let k = 1.0 / tan;
-    let squash = (shadow.elevation_deg as f32)
-        .to_radians()
-        .sin()
-        .clamp(0.2, 1.0);
-    let distance = shadow.distance as f32 * px;
-    let length = directional_length(shadow.distance, shadow.elevation_deg) as f32 * px;
+    let length = (directional_length(shadow.distance, shadow.elevation_deg) as f32 * px).max(1.0);
     let curve = shadow.curve as f32;
-    let mut warped = vec![0.0f32; w * h];
+    // A copy every pixel or so along the sweep, at most 128.
+    let steps = (length.ceil() as usize).clamp(1, 128);
+    let mut cast = vec![0.0f32; w * h];
     let mut along = vec![0.0f32; w * h];
     for y in 0..h {
         for x in 0..w {
-            let (px_, py_) = (x as f32 + 0.5 - centre.0, y as f32 + 0.5 - centre.1);
-            // Along and across the light, from the centre, less the offset.
-            let mut u = px_ * dx + py_ * dy - distance;
-            let mut v = px_ * nx + py_ * ny;
-            let t = (u / length.max(1.0)).clamp(0.0, 1.0);
-            v -= curve * t * t * 0.5 * length;
-            u /= k;
-            v /= squash;
-            let (sx, sy) = (centre.0 + u * dx + v * nx, centre.1 + u * dy + v * ny);
-            warped[y * w + x] = sample(a, w, h, sx, sy);
-            along[y * w + x] = t;
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (mut best, mut at) = (0.0f32, 0.0f32);
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                let reach = t * length;
+                let bend = curve * t * t * 0.5 * length;
+                let (sx, sy) = (fx - dx * reach - nx * bend, fy - dy * reach - ny * bend);
+                let v = sample(a, w, h, sx, sy) * (1.0 - 0.6 * t);
+                if v > best {
+                    best = v;
+                    at = t;
+                }
+            }
+            cast[y * w + x] = best;
+            along[y * w + x] = at;
         }
     }
     let blur = shadow.blur as f32 * px;
-    let near = blurred(&warped, w, h, blur * 0.6);
-    let mid = blurred(&warped, w, h, blur);
-    let far = blurred(&warped, w, h, blur * 1.4);
+    let near = blurred(&cast, w, h, blur * 0.6);
+    let mid = blurred(&cast, w, h, blur);
+    let far = blurred(&cast, w, h, blur * 1.4);
     (0..w * h)
         .map(|i| {
             let t = along[i];

@@ -1363,6 +1363,7 @@ mod tests {
         "image.intensity",
         "image.shadow_none",
         "image.filter_none",
+        "image.adjust_old",
         "image.shadow_glow",
         "image.shadow_drop",
         "image.shadow_outline",

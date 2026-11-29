@@ -1149,14 +1149,23 @@ impl Editing {
             .chain(FILTER_GROUPS.iter().take(2).map(|g| Some(g.filters[0])))
             .collect();
         filter_row(ui, with, image, &first, asks);
-        let link = (with.t("image.shadows"), with.t("image.see_all"));
-        if heading_with(ui, theme, link, true) {
-            self.view = View::Shadows;
+        // One shadow: the one of «Efectos» below (spec 121). A shadow of an
+        // earlier version is still drawn; it can be converted or adjusted
+        // where it was until then.
+        if image.look.as_ref().is_some_and(|l| l.shadow.is_some()) {
+            let link = (with.t("image.shadows"), with.t("image.adjust_old"));
+            if heading_with(ui, theme, link, true) {
+                self.view = View::Shadows;
+            }
+            ui.label(
+                RichText::new(with.t("finish.sh_legacy_image"))
+                    .font(theme.font("body-sm"))
+                    .color(theme.c("text.muted")),
+            );
+            if ui.button(with.t("finish.convert")).clicked() {
+                asks.finish = Some(crate::finish_panel::Ask::ConvertLegacy);
+            }
         }
-        with.looks
-            .want_thumbs(ui.ctx(), with.store, Set::Shadows, image);
-        let row = [None, Some(ShadowKind::Glow), Some(ShadowKind::Drop)];
-        shadow_row(ui, with, image, &row, asks);
         // «Acabados»: a row of each finish, here too (spec 119).
         if let Some((_, part)) = with.finish.as_mut() {
             match part(ui, None) {

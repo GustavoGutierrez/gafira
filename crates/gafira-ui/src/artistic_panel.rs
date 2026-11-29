@@ -296,10 +296,14 @@ pub(crate) fn settings(
                   range: (f64, f64),
                   (suffix, k): (&str, f64)| {
         let mut shown = *value * k;
-        let moved = Slider::new(plain(texts, key), &mut shown, (range.0 * k, range.1 * k))
+        let mut slider = Slider::new(plain(texts, key), &mut shown, (range.0 * k, range.1 * k))
             .rest(rest * k)
-            .suffix(suffix.to_owned())
-            .show(ui, theme);
+            .suffix(suffix.to_owned());
+        // A long length from 0: its small values first (owner request).
+        if k == 1.0 && range.0 == 0.0 && range.1 >= 50.0 {
+            slider = slider.soft();
+        }
+        let moved = slider.show(ui, theme);
         if moved {
             *value = shown / k;
         }
