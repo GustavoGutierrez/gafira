@@ -30,7 +30,6 @@ fn run(relief: &ReliefFinish) -> Relieved {
         height: N,
         scale: 1.0,
         bounds: [LO as f32, LO as f32, HI as f32, HI as f32],
-        origin: (0, 0),
         seed: 3,
     };
     relieve(&layer, relief, FinishQuality::Export)
@@ -354,4 +353,57 @@ fn s118_09_width_is_clamped_for_a_small_element() {
     };
     assert_eq!(at(12.0), at(40.0));
     assert_ne!(at(6.0), at(12.0));
+}
+
+// S118-08 regression (a seam at a tile edge): the noise lies on the
+// element, not on the layer: a layer cut lower, as a tile below holds it,
+// gives the same pixels where the two overlap.
+#[test]
+fn s118_08_noise_is_the_same_in_every_tile() {
+    let (rgba, mask) = square();
+    let noisy = ReliefFinish {
+        noise: 0.35,
+        width: 6.0,
+        ..kind(ReliefKind::Noise)
+    };
+    let whole = relieve(
+        &Layer {
+            rgba: &rgba,
+            mask: &mask,
+            width: N,
+            height: N,
+            scale: 1.0,
+            bounds: [LO as f32, LO as f32, HI as f32, HI as f32],
+            seed: 3,
+        },
+        &noisy,
+        FinishQuality::Export,
+    )
+    .layer;
+    // The rows from 8 down, as their own layer at page row 8.
+    let cut = 8;
+    let rows = N - cut;
+    let lower = relieve(
+        &Layer {
+            rgba: &rgba[cut * N * 4..],
+            mask: &mask[cut * N..],
+            width: N,
+            height: rows,
+            scale: 1.0,
+            bounds: [LO as f32, (LO - cut) as f32, HI as f32, (HI - cut) as f32],
+            seed: 3,
+        },
+        &noisy,
+        FinishQuality::Export,
+    )
+    .layer;
+    for y in (LO + 8)..HI - 8 {
+        for x in LO..HI {
+            let a = px(&whole, x, y);
+            let b = px(&lower, x, y - cut);
+            for c in 0..4 {
+                assert!((a[c] - b[c]).abs() < 1e-5, "({x}, {y}) {a:?} {b:?}");
+            }
+        }
+    }
 }

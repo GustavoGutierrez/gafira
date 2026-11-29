@@ -503,6 +503,10 @@ pub(crate) struct Editor {
     finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
     /// The renders of finished elements, off the interface thread.
     finish_jobs: std::cell::RefCell<crate::finished::Jobs>,
+    /// The pixels of the photos a finish draws, made once per photo.
+    finish_pixels: std::cell::RefCell<
+        std::collections::BTreeMap<gafira_doc::ContentHash, Arc<gafira_raster::ImageBuf>>,
+    >,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -740,6 +744,7 @@ impl Default for Editor {
             finish_notice: None,
             finish_pages: None,
             finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
+            finish_pixels: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -4656,21 +4661,22 @@ impl Editor {
     /// The texture `key` names, made by `make` the first time; `None` when
     /// it cannot be made. The cache is emptied when it grows past 256, so
     /// a resize or a zoom does not keep every size it went through.
-    /// The canonical tile (a rounded square) with `relief`, `side` points
-    /// wide, drawn by the renderer of the exports and kept (spec 118).
+    /// `relief` on the tile of the previews (a rounded square of a common
+    /// size), `side` points wide, drawn by the renderer of the exports once
+    /// and kept for every element (spec 118). Its texture and its size.
     fn finish_preview(
         &self,
         ctx: &egui::Context,
         relief: &gafira_doc::ReliefFinish,
         side: f32,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<(egui::TextureId, Vec2)> {
         let pages = self.finish_pages.as_ref()?;
-        let tile = crate::finished::tile(relief);
-        let scale = side / crate::finished::TILE * ctx.pixels_per_point();
-        let (page, node) = crate::finished::TILE_NODE;
+        let tile = crate::finished::tile(relief)?;
+        let (page, node) = crate::finished::TILE_AT;
         let element = tile.page(page)?.node(node)?;
+        let scale = side * ctx.pixels_per_point() / crate::finished::TILE;
         let key = crate::finished::key(element, scale, 0);
-        self.path_texture(ctx, key, || {
+        let texture = self.path_texture(ctx, key, || {
             crate::finished::render(
                 pages.as_ref(),
                 &tile,
@@ -4679,7 +4685,38 @@ impl Editor {
                 Default::default(),
             )
             .and_then(|image| crate::finished::color_image(&image))
-        })
+        })?;
+        Some((texture, Vec2::splat(side)))
+    }
+
+    /// The pixels of the photos `node` shows, ready for the renderer, and
+    /// how many there are.
+    fn finish_images(&self, node: &gafira_doc::Node) -> (gafira_ports::export::ImagePixels, usize) {
+        let mut images = gafira_ports::export::ImagePixels::new();
+        let gafira_doc::NodeKind::Image(image) = &node.kind else {
+            return (images, 0);
+        };
+        let mut pixels = self.finish_pixels.borrow_mut();
+        for asset in image.assets() {
+            let hash = asset.as_hash();
+            if let Some(buf) = pixels.get(&hash) {
+                images.insert(asset, Arc::clone(buf));
+                continue;
+            }
+            if let Some(Some(photo)) = self.photos.get(&hash) {
+                let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+                let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
+                if let Ok(buf) =
+                    gafira_raster::ImageBuf::new(w, h, gafira_raster::PixelBuf::Rgba8(bytes))
+                {
+                    let buf = Arc::new(buf);
+                    pixels.insert(hash, Arc::clone(&buf));
+                    images.insert(asset, buf);
+                }
+            }
+        }
+        let ready = images.len();
+        (images, ready)
     }
 
     /// Draws `shape` from its finish when it has one that draws and is not
@@ -4706,14 +4743,7 @@ impl Editor {
             return false;
         }
         let scale = zoom * ctx.pixels_per_point();
-        let assets: Vec<gafira_doc::AssetRef> = match &node.kind {
-            gafira_doc::NodeKind::Image(image) => image.assets().collect(),
-            _ => Vec::new(),
-        };
-        let ready = assets
-            .iter()
-            .filter(|a| self.photos.get(&a.as_hash()).is_some_and(Option::is_some))
-            .count();
+        let (images, ready) = self.finish_images(node);
         let key = crate::finished::key(node, scale, ready);
         let cached = self
             .path_textures
@@ -4725,21 +4755,6 @@ impl Editor {
             None => {
                 // Not drawn yet at this size and look: render it on its own
                 // thread and draw the element as it is meanwhile.
-                let mut images = gafira_ports::export::ImagePixels::new();
-                for asset in &assets {
-                    if let Some(Some(photo)) = self.photos.get(&asset.as_hash()) {
-                        let bytes: Vec<u8> =
-                            photo.pixels.iter().flat_map(|c| c.to_array()).collect();
-                        let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
-                        if let Ok(buf) = gafira_raster::ImageBuf::new(
-                            w,
-                            h,
-                            gafira_raster::PixelBuf::Rgba8(bytes),
-                        ) {
-                            images.insert(*asset, Arc::new(buf));
-                        }
-                    }
-                }
                 let pages = Arc::clone(pages);
                 let document = document.clone();
                 let at = (shape.page, shape.node);

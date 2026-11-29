@@ -35,8 +35,6 @@ pub(super) struct Layer<'a> {
     pub(super) scale: f32,
     /// The box of the element in the layer's px: `[x0, y0, x1, y1]`.
     pub(super) bounds: [f32; 4],
-    /// The page position of the layer's top-left pixel, device px.
-    pub(super) origin: (i32, i32),
     pub(super) seed: u64,
 }
 
@@ -423,9 +421,11 @@ fn heights(
             if matches!(relief.kind, ReliefKind::Noise | ReliefKind::TexturedRelief)
                 && relief.noise > 0.0
             {
-                // Noise in the element's own document space.
-                let doc_x = f64::from((layer.origin.0 as f32 + x as f32 + 0.5 - bx0) / layer.scale);
-                let doc_y = f64::from((layer.origin.1 as f32 + y as f32 + 0.5 - by0) / layer.scale);
+                // Noise in the element's own document space: the bounds
+                // are already in the layer, so the place of the layer on the
+                // page (a tile) changes nothing.
+                let doc_x = f64::from((x as f32 + 0.5 - bx0) / layer.scale);
+                let doc_y = f64::from((y as f32 + 0.5 - by0) / layer.scale);
                 let n = fbm(
                     seed,
                     doc_x / f64::from(period),

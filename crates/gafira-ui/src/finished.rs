@@ -110,6 +110,37 @@ pub(crate) fn render(
     renderer.render(&request, &CancelToken::new()).ok()
 }
 
+/// The side of the tile the previews draw a variant on, in document units:
+/// a common element, so a width shows in its true proportion (owner review).
+pub(crate) const TILE: f32 = 240.0;
+/// The page and the element of the tile.
+pub(crate) const TILE_AT: (PageId, NodeId) = (PageId::new(1), NodeId::new(2));
+
+/// The tile of the previews: a rounded square of 200 units with `relief`,
+/// on a transparent page of [`TILE`] units.
+pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Option<Document> {
+    use gafira_doc::{Dpi, ElementBase, NodeKind, PageSize, Placement, ShapeGeometry, ShapeNode};
+    use gafira_geom::{Length, Unit};
+    let (page_id, node) = TILE_AT;
+    let side = f64::from(TILE);
+    let size = PageSize {
+        width: Length::new(side, Unit::Px),
+        height: Length::new(side, Unit::Px),
+    };
+    let mut page = Page::new(page_id, String::new(), size);
+    let mut base = ElementBase::new(node, Placement::new(20.0, 20.0, side - 40.0, side - 40.0));
+    base.finish.relief = Some(relief.clone());
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    shape.corner_radius = 36.0;
+    shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
+        0.36, 0.55, 0.85, 1.0,
+    )));
+    page.nodes
+        .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
+    page.roots = vec![node];
+    Document::from_parts(3, Dpi::new(96), vec![Arc::new(page)]).ok()
+}
+
 /// `image` as an egui image: 8-bit premultiplied sRGB, or linear float
 /// brought to it.
 pub(crate) fn color_image(image: &ImageBuf) -> Option<egui::ColorImage> {
@@ -122,37 +153,6 @@ pub(crate) fn color_image(image: &ImageBuf) -> Option<egui::ColorImage> {
         }
         PixelBuf::Alpha8(_) => None,
     }
-}
-
-/// The side of the canonical tile of the previews, in document units.
-pub(crate) const TILE: f32 = 96.0;
-/// The page and the element of the canonical tile.
-pub(crate) const TILE_NODE: (PageId, NodeId) = (PageId::new(1), NodeId::new(2));
-
-/// The canonical tile of the previews (spec 117): a rounded square with
-/// `relief`, on a transparent page of [`TILE`] units.
-pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Document {
-    use gafira_doc::{Dpi, ElementBase, NodeKind, PageSize, Placement, ShapeGeometry, ShapeNode};
-    use gafira_geom::{Length, Unit};
-    let (page_id, node) = TILE_NODE;
-    let side = f64::from(TILE);
-    let size = PageSize {
-        width: Length::new(side, Unit::Px),
-        height: Length::new(side, Unit::Px),
-    };
-    let mut page = Page::new(page_id, String::new(), size);
-    let mut base = ElementBase::new(node, Placement::new(16.0, 16.0, side - 32.0, side - 32.0));
-    base.finish.relief = Some(relief.clone());
-    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
-    shape.corner_radius = 14.0;
-    shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
-        0.36, 0.55, 0.85, 1.0,
-    )));
-    page.nodes
-        .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
-    page.roots = vec![node];
-    Document::from_parts(3, Dpi::new(96), vec![Arc::new(page)])
-        .unwrap_or_else(|_| Document::default())
 }
 
 /// The key of the drawn element: everything of it but where it is, and the
@@ -324,6 +324,12 @@ mod tests {
         let relief =
             render(pages.as_ref(), &doc, (page, node), 1.0, ImagePixels::new()).expect("drawn");
         assert_ne!(bytes(&plain_pixels), bytes(&relief), "the relief shows");
+        // A preview draws the variant on the tile through the same renderer.
+        let tile = tile(&ReliefFinish::for_kind(ReliefKind::InnerFrame)).expect("the tile");
+        let scale = 40.0 / TILE;
+        let card = render(pages.as_ref(), &tile, TILE_AT, scale, ImagePixels::new()).expect("card");
+        assert!(card.width() <= 41 && card.height() <= 41, "fits a card");
+        assert!(bytes(&card).iter().any(|b| *b != 0), "it draws");
         // The key changes with the scale and with the element.
         assert_ne!(key(&element, 1.0, 0), key(&element, 2.0, 0));
         assert_ne!(key(&element, 1.0, 0), key(&plain_node, 1.0, 0));

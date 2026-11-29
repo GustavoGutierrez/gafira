@@ -149,7 +149,8 @@ pub fn bleed_of(stack: &FinishStack, scale: f32) -> Bleed {
         let px = f64::from(scale);
         Bleed::even(match relief.kind {
             Trail | Zoom | Blur => relief.width * px,
-            Backlight => 2.0 * relief.width * px,
+            // The band around the edge (2 widths) and its blur (1.5).
+            Backlight => 4.0 * relief.width * px,
             Block => relief.depth * px,
             _ => 0.0,
         })
@@ -227,7 +228,6 @@ pub fn plan_finish(
             height: height as usize,
             scale: spec.scale,
             bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy],
-            origin: input.origin,
             seed: effective_seed(spec.seed, &FinishStack::default(), 0),
         };
         let done = relief::relieve(&layer, relief, quality);

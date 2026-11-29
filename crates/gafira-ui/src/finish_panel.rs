@@ -10,6 +10,7 @@ use gafira_doc::{
 };
 
 use crate::icons::Icon;
+use crate::relief_panel::Preview;
 use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets::IconButton;
@@ -255,7 +256,7 @@ pub(crate) fn panel(
     panel_state: &mut PanelState,
     notice: &mut Option<Vec<Section>>,
     nodes: &[&Node],
-    preview: &mut dyn FnMut(&ReliefFinish, f32) -> Option<egui::TextureId>,
+    preview: &mut Preview<'_>,
 ) -> Option<Ask> {
     let takers: Vec<&Node> = nodes
         .iter()

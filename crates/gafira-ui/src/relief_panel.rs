@@ -10,6 +10,10 @@ use crate::slider::Slider;
 use crate::style::Theme;
 use crate::text::Texts;
 
+/// Draws a relief on the tile of the previews `side` points wide: its
+/// texture and its size.
+pub(crate) type Preview<'a> = dyn FnMut(&ReliefFinish, f32) -> Option<(egui::TextureId, Vec2)> + 'a;
+
 /// How the kinds are grouped in the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Family {
@@ -169,14 +173,15 @@ fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 }
 
 /// The controls of `relief`; the relief they make, when they change it.
-/// `preview` draws a relief on the canonical tile at a side in points.
+/// `preview` draws a relief on the element itself, fitted in a side in
+/// points, and gives its texture and size.
 pub(crate) fn controls(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
     (family, advanced): (&mut Family, &mut bool),
     relief: &ReliefFinish,
     element: Element,
-    preview: &mut dyn FnMut(&ReliefFinish, f32) -> Option<egui::TextureId>,
+    preview: &mut Preview<'_>,
 ) -> Option<ReliefFinish> {
     let mut next = relief.clone();
     let mut changed = false;
@@ -184,8 +189,8 @@ pub(crate) fn controls(
         muted(ui, theme, &plain(texts, "finish.mixed_values"));
     }
     // The preview of the section, through the same pipeline.
-    if let Some(texture) = preview(relief, 96.0) {
-        ui.add(egui::Image::new((texture, Vec2::splat(96.0))));
+    if let Some((texture, size)) = preview(relief, 96.0) {
+        ui.add(egui::Image::new((texture, size)));
     }
     // Families, then the kinds of the open one as cards.
     ui.horizontal_wrapped(|ui| {
@@ -204,8 +209,9 @@ pub(crate) fn controls(
             let selected = relief.kind == *kind;
             let name = plain(texts, kind_key(*kind));
             let response = match preview(&card, 40.0) {
-                Some(texture) => ui.add(
-                    egui::Button::image(egui::Image::new((texture, Vec2::splat(40.0))))
+                Some((texture, size)) => ui.add(
+                    egui::Button::image(egui::Image::new((texture, size)))
+                        .min_size(Vec2::splat(44.0))
                         .selected(selected),
                 ),
                 None => ui.add(egui::Button::new(&name).selected(selected)),
