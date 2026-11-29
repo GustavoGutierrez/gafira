@@ -955,7 +955,7 @@ pub(crate) fn folded_subsection<R>(
         .body_returned
 }
 
-fn section_text(ui: &Ui, theme: &Theme, text: String) -> egui::RichText {
+pub(crate) fn section_text(ui: &Ui, theme: &Theme, text: String) -> egui::RichText {
     egui::RichText::new(text)
         .font(heading_font(ui, theme, "section"))
         .color(theme.c("text"))
@@ -979,8 +979,9 @@ fn heading_font(ui: &Ui, theme: &Theme, step: &str) -> egui::FontId {
 }
 
 /// The room and the divider above a section; the first one of a panel
-/// keeps only a little room.
-fn section_rule(ui: &mut Ui, theme: &Theme) {
+/// keeps only a little room. For a row of its own (a title with «Ver
+/// todo») call it before the row.
+pub(crate) fn section_rule(ui: &mut Ui, theme: &Theme) {
     let first = ui.min_rect().height() < 4.0;
     if first {
         ui.add_space(4.0);

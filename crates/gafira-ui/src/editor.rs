@@ -2920,11 +2920,7 @@ impl Editor {
                                 )
                                 .small()
                                 .show(ui, theme);
-                                ui.label(
-                                    RichText::new(plain(texts, section))
-                                        .font(theme.font("ui-label"))
-                                        .color(theme.c("text")),
-                                );
+                                ui.label(widgets::section_text(ui, theme, plain(texts, section)));
                                 back.clicked()
                             })
                             .inner;
@@ -3269,12 +3265,9 @@ impl Editor {
                             );
                             for (title, pieces) in canvas::PIECE_SECTIONS {
                                 let more = crate::shapes::has_more(pieces.len());
+                                widgets::section_rule(ui, theme);
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(plain(texts, title))
-                                            .font(theme.font("ui-label"))
-                                            .color(theme.c("text")),
-                                    );
+                                    ui.label(widgets::section_text(ui, theme, plain(texts, title)));
                                     if more {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
@@ -5538,11 +5531,11 @@ impl Editor {
                         if back.clicked() {
                             view.1 = None;
                         }
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                     });
                     ui.add_space(6.0);
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
@@ -5552,12 +5545,13 @@ impl Editor {
                 for (index, collection) in collections().iter().enumerate() {
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
                     let popular = collection.key == "frames.popular";
+                    widgets::section_rule(ui, theme);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                         if !popular {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -6353,11 +6347,11 @@ impl Editor {
     fn fonts_panel(&self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
         let current = self.selection_font.clone();
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(plain(texts, "fonts.title"))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(
+                ui,
+                theme,
+                plain(texts, "fonts.title"),
+            ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(plain(texts, "fonts.close")).clicked() {
                     asked.font_panel = Some(false);
@@ -11475,11 +11469,7 @@ impl Editor {
             if back.clicked() {
                 self.library_view.borrow_mut().0.info = None;
             }
-            ui.label(
-                RichText::new(name)
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(ui, theme, name.to_owned()));
         });
         ui.add_space(12.0);
         // A 3D model shows a picture of itself, drawn like its tile's (spec 100).
@@ -11530,9 +11520,7 @@ impl Editor {
                 Color32::WHITE,
             );
         }
-        ui.add_space(16.0);
-        ui.label(RichText::new(plain(texts, "library.details")).font(theme.font("ui-label")));
-        ui.add_space(8.0);
+        widgets::section_heading(ui, theme, plain(texts, "library.details"));
         let folder = file
             .parent()
             .and_then(|p| p.file_name())
@@ -16408,11 +16396,7 @@ fn crop_fields(
     asked: &mut Asked,
 ) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(plain(texts, "crop.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        ui.label(widgets::section_text(ui, theme, plain(texts, "crop.title")));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .button("×")

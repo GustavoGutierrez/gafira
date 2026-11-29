@@ -163,12 +163,7 @@ pub(crate) fn show(
 }
 
 fn title(ui: &mut egui::Ui, theme: &Theme, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(8.0);
+    crate::widgets::section_heading(ui, theme, text.to_owned());
 }
 
 fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {

@@ -280,7 +280,11 @@ impl Panel {
         };
         // The table in the document: its size, the cells and what to do.
         card(ui, theme, |ui| {
-            ui.label(RichText::new(&set.name).font(theme.font("ui-label")));
+            ui.label(crate::widgets::subsection_text(
+                ui,
+                theme,
+                set.name.as_str(),
+            ));
             ui.label(
                 RichText::new(texts.t(&gafira_doc::msg!(
                     "bulk.summary",

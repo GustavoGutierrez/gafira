@@ -359,11 +359,11 @@ impl IllustrationsPanel {
                 if back.clicked() {
                     self.open = None;
                 }
-                ui.label(
-                    egui::RichText::new(plain(texts, row.key()))
-                        .font(theme.font("ui-label"))
-                        .color(theme.c("text")),
-                );
+                ui.label(crate::widgets::section_text(
+                    ui,
+                    theme,
+                    plain(texts, row.key()),
+                ));
             });
             ui.add_space(6.0);
             self.grid(ui, &look, &List::Row(row), &mut chosen);
@@ -375,12 +375,7 @@ impl IllustrationsPanel {
             }
             // Cut-outs are in colour: hidden when black and white is asked.
             if self.photos.is_some() && self.style != IllustrationStyle::Mono {
-                ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(plain(texts, "illustrations.detailed"))
-                        .font(theme.font("ui-label"))
-                        .color(theme.c("text")),
-                );
+                crate::widgets::section_heading(ui, theme, plain(texts, "illustrations.detailed"));
                 note(ui, theme, plain(texts, "illustrations.detailed_note"));
                 ui.add_space(8.0);
                 for (key, words) in CUTOUTS {

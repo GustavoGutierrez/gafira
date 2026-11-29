@@ -801,9 +801,7 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
             );
             setting.opacity = percent / 100.0;
             ui.add_space(10.0);
-            let title = RichText::new(t(texts, "draw.style"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text"));
+            let title = crate::widgets::subsection_text(ui, theme, t(texts, "draw.style"));
             egui::CollapsingHeader::new(title)
                 .id_salt("draw.style")
                 .default_open(false)
@@ -834,12 +832,7 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
 }
 
 fn heading(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static str) {
-    ui.label(
-        RichText::new(t(texts, key))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, t(texts, key));
 }
 
 /// A label with a slider and its number, on one line.

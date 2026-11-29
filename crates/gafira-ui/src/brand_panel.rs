@@ -309,12 +309,9 @@ fn empty(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, ask: &mut Option<Panel
 /// A title with «Ver todo» on its right; `true` when that was clicked.
 fn header(ui: &mut egui::Ui, theme: &Theme, title: &str, more: Option<&str>) -> bool {
     let mut clicked = false;
+    crate::widgets::section_rule(ui, theme);
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(title)
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        ui.label(crate::widgets::section_text(ui, theme, title.to_owned()));
         if let Some(more) = more {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 clicked = ui

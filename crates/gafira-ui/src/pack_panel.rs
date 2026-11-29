@@ -139,12 +139,7 @@ pub(crate) fn show(
         return None;
     }
     let mut picked = None;
-    ui.label(
-        RichText::new(t(texts, "packs.installed_assets"))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, t(texts, "packs.installed_assets"));
     // The package filter and the search.
     let all = t(texts, "packs.all_packs");
     let current = filter

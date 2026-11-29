@@ -504,9 +504,7 @@ fn roles(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, place: &str, 
         .filter(|col| gafira_chart::column(c, *col) != Column::Empty)
         .collect();
     let wide = ui.available_width();
-    let text = RichText::new(plain(texts, "chart.setup")).font(theme.font("ui-label"));
-    ui.label(text);
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, plain(texts, "chart.setup"));
     title(ui, "chart.labels_of");
     egui::ComboBox::from_id_salt(("chart.labels", place))
         .selected_text(labels.map_or_else(|| plain(texts, "chart.no_labels"), name))
@@ -624,10 +622,7 @@ type Switch = (&'static str, bool, fn(&mut ChartNode, bool));
 fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut Asks) {
     use ChartKind as K;
     let title = |ui: &mut Ui, key| {
-        ui.add_space(12.0);
-        let text = RichText::new(plain(texts, key)).font(theme.font("ui-label"));
-        ui.label(text.color(theme.c("text")));
-        ui.add_space(4.0);
+        crate::widgets::section_heading(ui, theme, plain(texts, key));
     };
     title(ui, "chart.colors");
     for (index, (key, _)) in PALETTES.iter().enumerate() {
