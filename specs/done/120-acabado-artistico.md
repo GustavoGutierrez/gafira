@@ -1,6 +1,6 @@
 # 120 — Acabado artístico: lápiz, tinta, acuarela y más
 
-> **Estado:** in-progress — 2026-11-29 — en curso en `feat/120-acabado-artistico`: doce medios, trazo por distancia al borde (D-135), relleno, carga de color, papel, onda, texto pequeño, página «Acabado artístico» de «Efectos» y aplicación a selección, página y nuevos hechos; S120-08 espera a la sombra de la spec 121; falta la prueba del titular.
+> **Estado:** done — 2026-11-29 — aceptada por el titular en la app; tests S120-01 a 07 y 09 a 12 en verde, gates de `AGENTS.md` en verde (fmt, clippy, 308 grupos de tests). S120-08 (sombra dibujada) pasa a la spec 121, que dibuja la sombra.
 > Cuarta spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -384,6 +384,7 @@ Lo que hay y en qué se aparta del texto de arriba:
   `s120_05`, `s120_09`, `s120_10` del panel; `s120_09_global_apply_is_one_undo`
   del editor; `s120_12_canvas_and_export_match` (lienzo y exportación, 1/255,
   escalas 1 y 2).
-- Pendiente: S120-08 (spec 121), la tabla visual de los doce medios y la
-  prueba del titular.
+- El titular revisó los medios en la app y aceptó el acabado (2026-11-29).
+- S120-08 se comprueba en la spec 121: los interruptores se guardan aquí y
+  la 121 los aplica a la sombra.
 
