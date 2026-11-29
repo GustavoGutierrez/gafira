@@ -93,34 +93,6 @@ fn samples(quality: FinishQuality, preview: usize, export: usize) -> usize {
     }
 }
 
-/// The premultiplied pixel at `(x, y)` with bilinear filtering, transparent
-/// outside the layer.
-fn sample(rgba: &[f32], w: usize, h: usize, x: f32, y: f32) -> [f32; 4] {
-    let (fx, fy) = (x - 0.5, y - 0.5);
-    let (x0, y0) = (fx.floor(), fy.floor());
-    let (tx, ty) = (fx - x0, fy - y0);
-    let at = |xi: f32, yi: f32| -> [f32; 4] {
-        if xi < 0.0 || yi < 0.0 || xi >= w as f32 || yi >= h as f32 {
-            return [0.0; 4];
-        }
-        let i = (yi as usize * w + xi as usize) * 4;
-        [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
-    };
-    let (a, b, c, d) = (
-        at(x0, y0),
-        at(x0 + 1.0, y0),
-        at(x0, y0 + 1.0),
-        at(x0 + 1.0, y0 + 1.0),
-    );
-    let mut out = [0.0; 4];
-    for k in 0..4 {
-        let top = lerp(a[k], b[k], tx);
-        let bottom = lerp(c[k], d[k], tx);
-        out[k] = lerp(top, bottom, ty);
-    }
-    out
-}
-
 /// The relief of `layer`.
 pub(super) fn relieve(
     layer: &Layer<'_>,
@@ -140,7 +112,20 @@ pub(super) fn relieve(
     let intensity = relief.intensity as f32;
     let light = Light::new(relief.light_azimuth_deg, relief.light_elevation_deg);
     let (sin_t, cos_t) = (relief.light_azimuth_deg as f32).to_radians().sin_cos();
-    let d = signed_distance(layer.mask, w, h);
+    // The kinds laid over the box or the layer need no distance to the edge.
+    let measured = !matches!(
+        relief.kind,
+        ReliefKind::Trail
+            | ReliefKind::Zoom
+            | ReliefKind::Blur
+            | ReliefKind::GradientLight
+            | ReliefKind::Sphere
+    );
+    let d = if measured {
+        signed_distance(layer.mask, w, h)
+    } else {
+        Vec::new()
+    };
     let t_at = |i: usize| (d[i] / width_px).clamp(0.0, 1.0);
     let centre = ((bx0 + bx1) / 2.0, (by0 + by1) / 2.0);
     let radial = |x: usize, y: usize| {
@@ -200,7 +185,7 @@ pub(super) fn relieve(
         ReliefKind::Trail => {
             let n = samples(quality, 8, 32);
             let step = (cos_t * width_px, sin_t * width_px);
-            let trailed = smear(layer, n, |x, y, k| (x + step.0 * k, y + step.1 * k));
+            let trailed = trail(layer, n, step);
             blend_into(&mut out, &trailed, intensity);
         }
         ReliefKind::Zoom => {
@@ -210,10 +195,18 @@ pub(super) fn relieve(
                 centre.1 + sin_t * box_h / 2.0,
             );
             let strength = width_px / box_w.max(box_h);
-            let zoomed = smear(layer, n, |x, y, k| {
-                let s = 1.0 + k * strength;
-                (focus.0 + (x - focus.0) / s, focus.1 + (y - focus.1) / s)
-            });
+            // As many samples as the longest step needs, one every 1.5 px.
+            let far = [
+                (0.0, 0.0),
+                (w as f32, 0.0),
+                (0.0, h as f32),
+                (w as f32, h as f32),
+            ]
+            .iter()
+            .map(|(x, y)| (x - focus.0).hypot(y - focus.1))
+            .fold(0.0f32, f32::max);
+            let n = n.min(((far * strength) / 1.5).ceil().max(4.0) as usize);
+            let zoomed = zoom(layer, n, focus, strength);
             blend_into(&mut out, &zoomed, intensity);
         }
         ReliefKind::Backlight => {
@@ -443,35 +436,6 @@ fn heights(
     out
 }
 
-/// Averages `n` samples of the layer at `at(x, y, k)` for `k` from 0 to 1,
-/// with weights falling as `(1 − k)²`.
-fn smear(layer: &Layer<'_>, n: usize, at: impl Fn(f32, f32, f32) -> (f32, f32)) -> Vec<f32> {
-    let (w, h) = (layer.width, layer.height);
-    let mut out = vec![0.0; w * h * 4];
-    let weights: Vec<f32> = (0..n)
-        .map(|i| (1.0 - i as f32 / n as f32).powi(2))
-        .collect();
-    let total: f32 = weights.iter().sum();
-    for y in 0..h {
-        for x in 0..w {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let mut acc = [0.0f32; 4];
-            for (i, wt) in weights.iter().enumerate() {
-                let (sx, sy) = at(px, py, i as f32 / n as f32);
-                let s = sample(layer.rgba, w, h, sx, sy);
-                for c in 0..4 {
-                    acc[c] += s[c] * wt;
-                }
-            }
-            let o = (y * w + x) * 4;
-            for c in 0..4 {
-                out[o + c] = acc[c] / total;
-            }
-        }
-    }
-    out
-}
-
 /// `out` mixed towards `other` by `t`, premultiplied.
 fn blend_into(out: &mut [f32], other: &[f32], t: f32) {
     for (a, b) in out.iter_mut().zip(other) {
@@ -492,12 +456,43 @@ fn block(
     let (w, h) = (layer.width, layer.height);
     let n = samples(quality, 16, 64);
     let e = (cos_t * depth_px, sin_t * depth_px);
-    let mut out = vec![0.0; w * h * 4];
-    let at = |x: f32, y: f32| -> Option<usize> {
-        let (xi, yi) = (x.floor(), y.floor());
-        (xi >= 0.0 && yi >= 0.0 && (xi as usize) < w && (yi as usize) < h)
-            .then(|| yi as usize * w + xi as usize)
+    // The source pixel of each pixel: the top (the element moved by the
+    // whole extrusion) first, then the nearest step of the sweep. One pass
+    // over the layer per step, each a plain shifted copy.
+    const NONE: usize = usize::MAX;
+    let mut top = vec![NONE; w * h];
+    let mut side = vec![NONE; w * h];
+    let shifted = |f: f32, into: &mut Vec<usize>, only_empty: Option<&Vec<usize>>| {
+        // Pixel `p` reads `floor(p + 0.5 − e·f)`.
+        let (ox, oy) = (
+            (0.5 - e.0 * f).floor() as isize,
+            (0.5 - e.1 * f).floor() as isize,
+        );
+        for y in 0..h {
+            let sy = y as isize + oy;
+            if sy < 0 || sy >= h as isize {
+                continue;
+            }
+            for x in 0..w {
+                let sx = x as isize + ox;
+                if sx < 0 || sx >= w as isize {
+                    continue;
+                }
+                let i = y * w + x;
+                if into[i] != NONE || only_empty.is_some_and(|t| t[i] != NONE) {
+                    continue;
+                }
+                let j = sy as usize * w + sx as usize;
+                if layer.mask[j] > 0.0 {
+                    into[i] = j;
+                }
+            }
+        }
     };
+    shifted(1.0, &mut top, None);
+    for k in 0..=n {
+        shifted(k as f32 / n as f32, &mut side, Some(&top));
+    }
     let grad = |i: usize| -> (f32, f32) {
         let (x, y) = (i % w, i / w);
         let dx = d[y * w + (x + 1).min(w - 1)] - d[y * w + x.saturating_sub(1)];
@@ -505,36 +500,142 @@ fn block(
         let len = dx.hypot(dy).max(1e-6);
         (dx / len, dy / len)
     };
-    for y in 0..h {
-        for x in 0..w {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            // The top: the element moved by the whole extrusion.
-            let top = at(px - e.0, py - e.1).filter(|j| layer.mask[*j] > 0.0);
-            let o = (y * w + x) * 4;
-            if let Some(j) = top {
-                out[o..o + 4].copy_from_slice(&layer.rgba[j * 4..j * 4 + 4]);
-                continue;
+    let mut out = vec![0.0; w * h * 4];
+    for i in 0..w * h {
+        let o = i * 4;
+        if top[i] != NONE {
+            let j = top[i];
+            out[o..o + 4].copy_from_slice(&layer.rgba[j * 4..j * 4 + 4]);
+        } else if side[i] != NONE {
+            let j = side[i];
+            let (gx, gy) = grad(j);
+            // The distance grows inwards, so the outward normal is −∇d.
+            let facing = (-gx * light.dir[0] - gy * light.dir[1]).max(0.0);
+            let shade = super::lighting::AMBIENT + (1.0 - super::lighting::AMBIENT) * facing;
+            let base = straight(&layer.rgba[j * 4..j * 4 + 4]);
+            let a = layer.mask[j];
+            for c in 0..3 {
+                out[o + c] = (base[c] * shade).clamp(0.0, 1.0) * a;
             }
-            // The side: the nearest step of the sweep that covers the pixel.
-            let side = (0..=n).find_map(|k| {
-                let f = k as f32 / n as f32;
-                at(px - e.0 * f, py - e.1 * f).filter(|j| layer.mask[*j] > 0.0)
-            });
-            if let Some(j) = side {
-                let (gx, gy) = grad(j);
-                // The distance grows inwards, so the outward normal is −∇d.
-                let facing = (-gx * light.dir[0] - gy * light.dir[1]).max(0.0);
-                let shade = super::lighting::AMBIENT + (1.0 - super::lighting::AMBIENT) * facing;
-                let base = straight(&layer.rgba[j * 4..j * 4 + 4]);
-                let a = layer.mask[j];
-                for c in 0..3 {
-                    out[o + c] = (base[c] * shade).clamp(0.0, 1.0) * a;
-                }
-                out[o + 3] = a;
-            }
+            out[o + 3] = a;
         }
     }
     out
+}
+
+/// «Zoom»: the layer averaged over `n` copies scaled about `focus` by
+/// `1 / (1 + k·strength)`, each weighted `(1 − k)²`; every copy is one tight
+/// bilinear pass, row by row.
+fn zoom(layer: &Layer<'_>, n: usize, focus: (f32, f32), strength: f32) -> Vec<f32> {
+    let (w, h) = (layer.width, layer.height);
+    let mut acc = vec![0.0f32; w * h * 4];
+    let mut total = 0.0f32;
+    let texel = |x: isize, y: isize| -> Option<usize> {
+        (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h)
+            .then(|| (y as usize * w + x as usize) * 4)
+    };
+    for i in 0..n {
+        let k = i as f32 / n as f32;
+        let weight = (1.0 - k).powi(2);
+        total += weight;
+        let inv = 1.0 / (1.0 + k * strength);
+        for y in 0..h {
+            let sy = focus.1 + (y as f32 + 0.5 - focus.1) * inv - 0.5;
+            let y0 = sy.floor();
+            let ty = sy - y0;
+            let y0 = y0 as isize;
+            for x in 0..w {
+                let sx = focus.0 + (x as f32 + 0.5 - focus.0) * inv - 0.5;
+                let x0 = sx.floor();
+                let tx = sx - x0;
+                let x0 = x0 as isize;
+                let o = (y * w + x) * 4;
+                for (dx, dy, wt) in [
+                    (0, 0, (1.0 - tx) * (1.0 - ty)),
+                    (1, 0, tx * (1.0 - ty)),
+                    (0, 1, (1.0 - tx) * ty),
+                    (1, 1, tx * ty),
+                ] {
+                    if let Some(t) = texel(x0 + dx, y0 + dy) {
+                        let wt = wt * weight;
+                        for c in 0..4 {
+                            acc[o + c] += layer.rgba[t + c] * wt;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for v in &mut acc {
+        *v /= total;
+    }
+    acc
+}
+
+/// «Estela»: the layer averaged over `n` copies moved along `step`, each
+/// weighted `(1 − k)²`; every copy is one shifted, bilinear pass.
+fn trail(layer: &Layer<'_>, n: usize, step: (f32, f32)) -> Vec<f32> {
+    let (w, h) = (layer.width, layer.height);
+    let mut acc = vec![0.0f32; w * h * 4];
+    let mut total = 0.0f32;
+    for i in 0..n {
+        let k = i as f32 / n as f32;
+        let weight = (1.0 - k).powi(2);
+        total += weight;
+        add_shifted(
+            layer.rgba,
+            (w, h),
+            (step.0 * k, step.1 * k),
+            weight,
+            &mut acc,
+        );
+    }
+    for v in &mut acc {
+        *v /= total;
+    }
+    acc
+}
+
+/// Adds `weight` × the layer read at `p + (dx, dy)` (bilinear, transparent
+/// outside) to `acc`.
+fn add_shifted(
+    rgba: &[f32],
+    (w, h): (usize, usize),
+    (dx, dy): (f32, f32),
+    weight: f32,
+    acc: &mut [f32],
+) {
+    let (x0, y0) = (dx.floor(), dy.floor());
+    let (fx, fy) = (dx - x0, dy - y0);
+    let (x0, y0) = (x0 as isize, y0 as isize);
+    let taps = [
+        (0, 0, (1.0 - fx) * (1.0 - fy)),
+        (1, 0, fx * (1.0 - fy)),
+        (0, 1, (1.0 - fx) * fy),
+        (1, 1, fx * fy),
+    ];
+    for (tx, ty, tw) in taps {
+        let wt = tw * weight;
+        if wt == 0.0 {
+            continue;
+        }
+        let (ox, oy) = (x0 + tx, y0 + ty);
+        // The output rows and columns whose source is inside the layer.
+        let ys = (-oy).max(0) as usize..((h as isize - oy).min(h as isize)).max(0) as usize;
+        let xs = (-ox).max(0) as usize..((w as isize - ox).min(w as isize)).max(0) as usize;
+        if xs.is_empty() {
+            continue;
+        }
+        for y in ys {
+            let sy = (y as isize + oy) as usize;
+            let src = &rgba[(sy * w + (xs.start as isize + ox) as usize) * 4
+                ..(sy * w + (xs.end as isize + ox) as usize) * 4];
+            let dst = &mut acc[(y * w + xs.start) * 4..(y * w + xs.end) * 4];
+            for (a, s) in dst.iter_mut().zip(src) {
+                *a += s * wt;
+            }
+        }
+    }
 }
 
 /// «Contraluz»: a band around the edge, spread outwards, in the light colour

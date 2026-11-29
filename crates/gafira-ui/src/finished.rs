@@ -2,8 +2,8 @@
 //! same page renderer every export uses, the engine's, over the box of the
 //! element and its bleed, so the canvas and the export give the same pixels.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 
 use gafira_doc::contract::CancelToken;
 use gafira_doc::{Document, FinishStack, Node, NodeId, Page, PageId};
@@ -51,9 +51,10 @@ pub(crate) fn region(cover: [f64; 4], scale: f32) -> IRect {
     )
 }
 
-/// The document of `node` alone on its page: its subtree, no background,
-/// the same assets, so the renderer draws nothing else.
-fn alone(document: &Document, page: &Page, node: NodeId) -> Option<Document> {
+/// The document of `node` alone on its page: its subtree moved by
+/// `(-dx, -dy)`, no background, the same assets, so the renderer draws
+/// nothing else and where the element is does not change its pixels.
+fn alone(document: &Document, page: &Page, node: NodeId, (dx, dy): (f64, f64)) -> Option<Document> {
     let mut keep = BTreeSet::new();
     let mut stack = vec![node];
     while let Some(id) = stack.pop() {
@@ -63,6 +64,14 @@ fn alone(document: &Document, page: &Page, node: NodeId) -> Option<Document> {
     }
     let mut only = page.clone();
     only.nodes.retain(|id, _| keep.contains(id));
+    for id in &keep {
+        if let Some(n) = only.nodes.get(id) {
+            let mut moved = (**n).clone();
+            moved.base.placement.x -= dx;
+            moved.base.placement.y -= dy;
+            only.nodes.insert(*id, Arc::new(moved));
+        }
+    }
     only.roots = vec![node];
     only.background = None;
     Document::from_parts_with_assets(
@@ -76,7 +85,8 @@ fn alone(document: &Document, page: &Page, node: NodeId) -> Option<Document> {
 
 /// `node` of `page` drawn with its finish at `scale` device px per
 /// document unit, over [`cover`]: premultiplied sRGB, as an image the
-/// canvas uploads.
+/// canvas uploads. The element is drawn moved to the corner of its cover,
+/// so the pixels are the same wherever it is: moving it redraws nothing.
 pub(crate) fn render(
     pages: &dyn PageRenderers,
     document: &Document,
@@ -86,13 +96,15 @@ pub(crate) fn render(
 ) -> Option<ImageBuf> {
     let on = document.page(page)?;
     let element = on.node(node)?;
-    let only = alone(document, on, node)?;
+    let cover = cover(element, scale);
+    let only = alone(document, on, node, (cover[0], cover[1]))?;
     let renderer = pages.for_document(&only, images);
+    let moved = [0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]];
     let request = PageRenderRequest {
         page,
         time: Default::default(),
         scale,
-        region: region(cover(element, scale), scale),
+        region: region(moved, scale),
         transparent: true,
     };
     renderer.render(&request, &CancelToken::new()).ok()
@@ -143,13 +155,62 @@ pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Document {
         .unwrap_or_else(|_| Document::default())
 }
 
-/// The key of the drawn element: everything of it and the scale.
+/// The key of the drawn element: everything of it but where it is, and the
+/// scale.
 pub(crate) fn key(node: &Node, scale: f32, images: usize) -> u64 {
-    format!("{node:?} {} {images}", scale.to_bits())
+    let mut still = node.clone();
+    still.base.placement.x = 0.0;
+    still.base.placement.y = 0.0;
+    format!("{still:?} {} {images}", scale.to_bits())
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
         })
+}
+
+/// The renders of finished elements, made on threads of their own so the
+/// canvas never waits for one (spec 118): a key asked for starts its
+/// render; the canvas draws the element without its finish until it is
+/// there.
+#[derive(Default)]
+pub(crate) struct Jobs {
+    done: Arc<Mutex<BTreeMap<u64, Option<egui::ColorImage>>>>,
+    running: BTreeSet<u64>,
+}
+
+impl Jobs {
+    /// The image of `key` when its render is done; otherwise starts it
+    /// (once) with `make` and gives `None`.
+    pub(crate) fn poll(
+        &mut self,
+        ctx: &egui::Context,
+        key: u64,
+        make: impl FnOnce() -> Option<egui::ColorImage> + Send + 'static,
+    ) -> Option<egui::ColorImage> {
+        let finished = self.done.lock().ok().and_then(|mut done| done.remove(&key));
+        if let Some(image) = finished {
+            self.running.remove(&key);
+            return image;
+        }
+        if self.running.insert(key) {
+            let done = Arc::clone(&self.done);
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let image = make();
+                if let Ok(mut done) = done.lock() {
+                    done.insert(key, image);
+                }
+                ctx.request_repaint();
+            });
+        }
+        None
+    }
+
+    /// Whether a render is still running.
+    #[cfg(test)]
+    pub(crate) fn busy(&self) -> bool {
+        !self.running.is_empty()
+    }
 }
 
 #[cfg(test)]

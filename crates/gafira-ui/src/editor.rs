@@ -501,6 +501,8 @@ pub(crate) struct Editor {
     /// The page renderer of the exports, the engine's: the canvas draws an
     /// element with a finish through it (spec 118).
     finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
+    /// The renders of finished elements, off the interface thread.
+    finish_jobs: std::cell::RefCell<crate::finished::Jobs>,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -737,6 +739,7 @@ impl Default for Editor {
             finish_ui: crate::finish_panel::PanelState::default(),
             finish_notice: None,
             finish_pages: None,
+            finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -4712,44 +4715,60 @@ impl Editor {
             .filter(|a| self.photos.get(&a.as_hash()).is_some_and(Option::is_some))
             .count();
         let key = crate::finished::key(node, scale, ready);
-        let region = crate::finished::region(crate::finished::cover(node, scale), scale);
+        let cached = self
+            .path_textures
+            .borrow()
+            .get(&key)
+            .map(egui::TextureHandle::id);
+        let texture = match cached {
+            Some(texture) => texture,
+            None => {
+                // Not drawn yet at this size and look: render it on its own
+                // thread and draw the element as it is meanwhile.
+                let mut images = gafira_ports::export::ImagePixels::new();
+                for asset in &assets {
+                    if let Some(Some(photo)) = self.photos.get(&asset.as_hash()) {
+                        let bytes: Vec<u8> =
+                            photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+                        let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
+                        if let Ok(buf) = gafira_raster::ImageBuf::new(
+                            w,
+                            h,
+                            gafira_raster::PixelBuf::Rgba8(bytes),
+                        ) {
+                            images.insert(*asset, Arc::new(buf));
+                        }
+                    }
+                }
+                let pages = Arc::clone(pages);
+                let document = document.clone();
+                let at = (shape.page, shape.node);
+                let image = self.finish_jobs.borrow_mut().poll(ctx, key, move || {
+                    crate::finished::render(pages.as_ref(), &document, at, scale, images)
+                        .and_then(|image| crate::finished::color_image(&image))
+                });
+                match image.and_then(|image| self.path_texture(ctx, key, || Some(image))) {
+                    Some(texture) => texture,
+                    None => return false,
+                }
+            }
+        };
+        let cover = crate::finished::cover(node, scale);
+        let region =
+            crate::finished::region([0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]], scale);
         let s = f64::from(scale);
         let placed = Placement::new(
-            f64::from(region.x0) / s,
-            f64::from(region.y0) / s,
+            cover[0],
+            cover[1],
             f64::from(region.width()) / s,
             f64::from(region.height()) / s,
         );
-        let texture = self.path_texture(ctx, key, || {
-            let mut images = gafira_ports::export::ImagePixels::new();
-            for asset in &assets {
-                if let Some(Some(photo)) = self.photos.get(&asset.as_hash()) {
-                    let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
-                    let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
-                    if let Ok(buf) =
-                        gafira_raster::ImageBuf::new(w, h, gafira_raster::PixelBuf::Rgba8(bytes))
-                    {
-                        images.insert(*asset, Arc::new(buf));
-                    }
-                }
-            }
-            crate::finished::render(
-                pages.as_ref(),
-                document,
-                (shape.page, shape.node),
-                scale,
-                images,
-            )
-            .and_then(|image| crate::finished::color_image(&image))
-        });
-        if let Some(texture) = texture {
-            clip.add(canvas::image_mesh(
-                texture,
-                rotation::to_screen(page, zoom, &placed),
-                &placed,
-                Color32::WHITE,
-            ));
-        }
+        clip.add(canvas::image_mesh(
+            texture,
+            rotation::to_screen(page, zoom, &placed),
+            &placed,
+            Color32::WHITE,
+        ));
         true
     }
 
@@ -20979,7 +20998,8 @@ pub(crate) mod tests {
     }
 
     // S118-11: an element with a relief is drawn on the canvas from the
-    // renderer of the exports, once per change; without it, as before.
+    // renderer of the exports, on a thread of its own; once drawn it is kept,
+    // and moving it draws nothing again (owner report: moving froze).
     #[test]
     fn s118_11_the_canvas_draws_a_relief_through_the_export_renderer() {
         let mut engine = engine();
@@ -21001,15 +21021,48 @@ pub(crate) mod tests {
                 ..Asked::default()
             },
         );
-        frame(&ctx, &mut editor, &mut engine, None);
+        // The render runs off the interface thread: frames go on meanwhile.
+        let settle = |engine: &mut Gafira, editor: &mut Editor| {
+            for _ in 0..400 {
+                frame(&ctx, editor, engine, None);
+                if !editor.finish_jobs.borrow().busy() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            frame(&ctx, editor, engine, None);
+        };
+        settle(&mut engine, &mut editor);
         let after = editor.path_textures.borrow().len();
         assert_eq!(after, before + 1, "one texture for the relieved element");
-        // The next frame draws it from the cache: no new texture.
         frame(&ctx, &mut editor, &mut engine, None);
         assert_eq!(
             editor.path_textures.borrow().len(),
             after,
             "once per change"
+        );
+        // Moving it reuses the same texture: no render, no new texture.
+        let mut moved = placements(&mut engine, &[rect])[0];
+        moved.x += 37.0;
+        moved.y -= 12.5;
+        editor.selected = Selection::one(page, rect);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                place: Some(moved),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(
+            !editor.finish_jobs.borrow().busy(),
+            "moving renders nothing"
+        );
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "the same texture"
         );
     }
 
