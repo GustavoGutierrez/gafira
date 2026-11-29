@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+Effects for every element: relief, texture, an artistic look, sixteen kinds of shadow and thirteen kinds of outline, in one «Efectos» panel; clearer side panels and new drawing tools.
+
+### Added
+
+- «Efectos» (specs 117 and 119): one panel at the left for shapes, texts, images and lines, opened from Propiedades or from the bar over the selection; a home with a row of each effect and «Ver todo», and «Copiar estilo» carries the effects.
+- Relief (spec 118): twenty kinds in four families (edges, 3D, motion, light) with depth, width, softness and a light you turn from a dial around the element on the canvas.
+- Texture (spec 119): twelve textures and eleven bundled materials (watercolour paper, linen, oak, concrete, aluminium, gold, silver, bronze, copper, brass, steel) with their relief heights, or an image of your own; eight modes from colour to transparency, and a four-corner perspective set by hand on the canvas.
+- Artistic effect (spec 120): an element drawn by hand in twelve mediums (pencil, charcoal, watercolour, oil, marker, crayon, ink, engraving, gouache, coloured pencil, dry brush, ink and water), with stroke, fill, paint, paper and wave; for the selection, the whole page or the elements you make next.
+- Shadows (spec 121): sixteen kinds in four groups (soft, directional, glow, outline, echo, gradient, contact, sunken, halo, cut, shadow only, perspective, ambient, layered, split) and nine named styles; the shadows of images and the letter shadow of texts from earlier versions convert to them; a text with a shadow keeps its text in PDF.
+- Outlines (spec 123): thirteen kinds (line, double, inner, offset, dashed, dotted, stitched, wavy, zigzag, shapes, sticker, bands, neon) with colour or gradient, width, position and distance; they follow the real silhouette, also of a photo with its background removed, and stay vectors in PDF and SVG.
+- Drawing: Shift draws a straight line across or down; the tools have new icons.
+- Lines take their colour in Propiedades.
+
+### Changed
+
+- Side panels: section titles in bold over room to breathe, without divider lines, the same in every panel; sliders follow the hand from where they are, Shift for fine steps and the arrow keys when focused, and long lengths have their small values first.
+- «Editar imagen»: one shadow, the one of «Efectos»; «Sin filtro» comes first among the filters.
+
+### Fixed
+
+- An image with filters or a shadow no longer disappears on the canvas when it also has a relief, a texture or an artistic effect.
+
 ## [0.7.0] - 2026-11-28
 
 Spell checking while you write, resizing several elements at once, dropping a copy with a right click, easier text editing and signed packages.

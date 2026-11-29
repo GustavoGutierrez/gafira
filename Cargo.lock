@@ -1254,9 +1254,9 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -1977,7 +1977,7 @@ checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
 
 [[package]]
 name = "gafira"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ed25519-dalek",
  "eframe",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-anim"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-geom",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-assets"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "gafira-doc",
@@ -2031,7 +2031,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-audio"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "assert_no_alloc",
  "criterion",
@@ -2045,7 +2045,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-bulk"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2055,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-chart"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2066,11 +2066,11 @@ dependencies = [
 
 [[package]]
 name = "gafira-cli"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "gafira-color"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2079,7 +2079,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-doc"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-geom",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-edit"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-engine"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "crossbeam-channel",
  "gafira-doc",
@@ -2118,7 +2118,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-format"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -2133,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-geom"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "kurbo 0.13.1",
  "proptest",
@@ -2143,7 +2143,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-i18n"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-doc",
  "gafira-ports",
@@ -2155,7 +2155,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-image"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-model3d"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-doc",
  "gafira-model3d",
@@ -2192,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-pdf"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2214,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-pptx"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "flate2",
  "gafira-chart",
@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-svg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2254,7 +2254,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-vector"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2265,7 +2265,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-xlsx"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "flate2",
  "gafira-color",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-layout"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gafira-doc",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-media"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2302,14 +2302,14 @@ dependencies = [
 
 [[package]]
 name = "gafira-model3d"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "gafira-pathops"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-doc",
  "gafira-geom",
@@ -2320,7 +2320,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-photos"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-ports",
  "serde",
@@ -2330,7 +2330,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-platform"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-doc",
  "gafira-ports",
@@ -2343,7 +2343,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-ports"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2358,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-qr"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-raster"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-render"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "gafira-anim",
@@ -2406,7 +2406,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-render-cpu"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-segment"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-spell"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "foldhash 0.2.0",
  "spellbook",
@@ -2446,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-table"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2456,7 +2456,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-testkit"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "assert_no_alloc",
  "gafira-color",
@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-text"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2489,7 +2489,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-theme"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gafira-doc",
  "serde_json",
@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-time"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2507,7 +2507,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-ui"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arboard",
  "blake3",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-vision"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -7026,7 +7026,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "resvg",
 ]
