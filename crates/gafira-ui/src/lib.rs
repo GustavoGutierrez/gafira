@@ -67,6 +67,7 @@ mod packs;
 mod page_grid;
 mod paint;
 mod pairings;
+mod perspective;
 mod photos;
 mod present;
 mod presets;

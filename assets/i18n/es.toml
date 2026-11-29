@@ -2484,6 +2484,11 @@ hide_details = "Ocultar detalles"
 
 
 [finish]
+perspective = "Perspectiva"
+perspective_done = "Listo"
+perspective_reset = "Restablecer"
+perspective_hint = "Arrastra las esquinas sobre el elemento; dentro mueves la textura, la rueda cambia la escala y Mayús + rueda la gira. Enter confirma, Esc cancela."
+perspective_one = "La perspectiva se ajusta en un elemento a la vez."
 group_paper = "Papel"
 group_fabric = "Tela"
 group_stone = "Piedra"

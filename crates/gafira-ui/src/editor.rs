@@ -456,6 +456,10 @@ pub(crate) struct Editor {
     chart_panel: std::cell::RefCell<crate::chart_templates::Panel>,
     chart_edit: Option<charts::Editing>,
     chart_gesture: Option<(NodeId, u64, GestureId)>,
+    /// The hands of «Perspectiva» on the texture of an element, and the
+    /// gesture that makes the whole mode one undo step (spec 119).
+    perspective: Option<crate::perspective::Editing>,
+    perspective_gesture: Option<GestureId>,
     /// The panel «Editar imagen», its undo step, and the images with a look
     /// as they are shown (spec 085).
     image_edit: Option<crate::image_panel::Editing>,
@@ -760,6 +764,8 @@ impl Default for Editor {
             chart_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
+            perspective: None,
+            perspective_gesture: None,
             image_edit: None,
             image_gesture: None,
             text_edit: None,
@@ -988,6 +994,11 @@ struct Asked {
     finish_close: bool,
     /// «Importar imagen» as the texture of these elements (spec 119).
     texture_import: Option<(PageId, Vec<NodeId>)>,
+    /// «Perspectiva» begins on this element; a texture its hands changed;
+    /// the mode ends, confirmed (`true`, Enter) or taken back (`false`, Esc).
+    perspective_start: Option<(PageId, NodeId)>,
+    texture_edit: Option<(PageId, NodeId, gafira_doc::TextureFinish)>,
+    perspective_end: Option<bool>,
     text_effects: Option<(PageId, NodeId, Vec<gafira_doc::TextEffect>)>,
     text_style: Option<(
         PageId,
@@ -1871,6 +1882,10 @@ impl Editor {
                 if i.key_pressed(egui::Key::Enter) && self.model3d_session.is_some() {
                     asked.model3d_apply = true;
                 }
+                // Enter confirms «Perspectiva» (spec 119).
+                if i.key_pressed(egui::Key::Enter) && self.perspective.is_some() {
+                    asked.perspective_end = Some(true);
+                }
                 // Enter applies what is cropped (spec 088).
                 if i.key_pressed(egui::Key::Enter)
                     && let Some(edit) = &mut self.image_edit
@@ -1880,8 +1895,11 @@ impl Editor {
                 // Esc leaves the group entered, selecting it; outside one it
                 // empties the selection (03 §9.1, spec 043).
                 if i.key_pressed(egui::Key::Escape) {
-                    // Esc leaves the 3D editor without its changes (spec 100 §3.5).
-                    if self.model3d_session.is_some() {
+                    // Esc takes «Perspectiva» back (spec 119).
+                    if self.perspective.is_some() {
+                        asked.perspective_end = Some(false);
+                    } else if self.model3d_session.is_some() {
+                        // Esc leaves the 3D editor without its changes (spec 100 §3.5).
                         asked.model3d_cancel = true;
                     } else if self.image_edit.as_mut().is_some_and(|edit| edit.leave()) {
                         // The zone is left, the image stays chosen.
@@ -3845,6 +3863,14 @@ impl Editor {
             crate::finish_panel::Ask::ImportTexture => {
                 let ids = found.iter().map(|n| n.base.id).collect();
                 asked.texture_import = Some((page, ids));
+            }
+            crate::finish_panel::Ask::Perspective(true) => {
+                if let [node] = found {
+                    asked.perspective_start = Some((page, node.base.id));
+                }
+            }
+            crate::finish_panel::Ask::Perspective(false) => {
+                asked.perspective_end = Some(true);
             }
             crate::finish_panel::Ask::OpenLetters => {
                 if let [node] = found {
@@ -8025,6 +8051,105 @@ impl Editor {
                                     asked.set_finish = Some((at_page, vec![(at_node, stack)]));
                                 }
                             }
+                            // «Perspectiva» of a texture (spec 119): the grid
+                            // of reference and four hands on the element;
+                            // inside, a drag moves the texture, the wheel
+                            // scales it and Shift + wheel turns it 15°.
+                            if let Some(edit) = self.perspective
+                                && !cropping
+                                && let Some((at_page, at_node)) = single
+                                && (at_page, at_node) == (edit.page, edit.node)
+                                && at_page == page_doc.id
+                                && let Some(node) = page_doc.node(at_node)
+                                && let Some(texture) = node.base.finish.texture.as_ref()
+                            {
+                                use crate::perspective::{corners, grid_point, moved, with_corners};
+                                let placement = node.base.placement;
+                                let turn = rotation::to_screen(page, zoom, &placement);
+                                let (w, h) = (placement.w, placement.h);
+                                let now = corners(texture);
+                                let on_screen =
+                                    |(x, y): (f64, f64)| rotation::screen(turn, x * w, y * h);
+                                let line = Stroke::new(1.0, selection.gamma_multiply(0.7));
+                                for k in 0..=4 {
+                                    let t = f64::from(k) / 4.0;
+                                    let across = [grid_point(&now, t, 0.0), grid_point(&now, t, 1.0)];
+                                    let down = [grid_point(&now, 0.0, t), grid_point(&now, 1.0, t)];
+                                    painter.line_segment(across.map(on_screen), line);
+                                    painter.line_segment(down.map(on_screen), line);
+                                }
+                                let mut next: Option<gafira_doc::TextureFinish> = None;
+                                let body = ui.interact(
+                                    canvas::on_screen(page, zoom, &placement),
+                                    egui::Id::new(("texture.body", at_node)),
+                                    egui::Sense::drag(),
+                                );
+                                if body.dragged()
+                                    && let Some(to) = body.interact_pointer_pos()
+                                    && let (Some(a), Some(b)) = (
+                                        rotation::local(turn, to - body.drag_delta()),
+                                        rotation::local(turn, to),
+                                    )
+                                {
+                                    let mut t = texture.clone();
+                                    t.offset_x = (t.offset_x + b.x - a.x).clamp(-1000.0, 1000.0);
+                                    t.offset_y = (t.offset_y + b.y - a.y).clamp(-1000.0, 1000.0);
+                                    next = Some(t);
+                                }
+                                if body.hovered() || body.dragged() {
+                                    let (wheel, shift) = ui.input(|i| {
+                                        (i.raw_scroll_delta.y, i.modifiers.shift)
+                                    });
+                                    if wheel != 0.0 {
+                                        let mut t = next.clone().unwrap_or_else(|| texture.clone());
+                                        let step = f64::from(wheel.signum());
+                                        if shift {
+                                            t.rotation_deg =
+                                                (t.rotation_deg + 15.0 * step).rem_euclid(360.0);
+                                        } else {
+                                            t.scale = (t.scale * 1.1_f64.powf(step)).clamp(0.05, 20.0);
+                                        }
+                                        next = Some(t);
+                                    }
+                                    // The wheel is the texture's, not the canvas's.
+                                    ui.input_mut(|i| {
+                                        i.raw_scroll_delta = Vec2::ZERO;
+                                        i.smooth_scroll_delta = Vec2::ZERO;
+                                    });
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                                }
+                                for (i, corner) in now.iter().enumerate() {
+                                    let at = on_screen((corner.x, corner.y));
+                                    let hand = ui.interact(
+                                        Rect::from_center_size(at, Vec2::splat(18.0)),
+                                        egui::Id::new(("texture.corner", at_node, i)),
+                                        egui::Sense::drag(),
+                                    );
+                                    if hand.dragged()
+                                        && let Some(to) = hand.interact_pointer_pos()
+                                        && let Some(local) = rotation::local(turn, to)
+                                        && w > 0.0
+                                        && h > 0.0
+                                        && let Some(c) = moved(now, i, (local.x / w, local.y / h))
+                                    {
+                                        next = Some(with_corners(texture, c));
+                                    }
+                                    if hand.hovered() || hand.dragged() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                    }
+                                    painter.circle(
+                                        at,
+                                        6.0,
+                                        theme.c("surface"),
+                                        Stroke::new(2.0, selection),
+                                    );
+                                }
+                                if let Some(t) = next
+                                    && t != *texture
+                                {
+                                    asked.texture_edit = Some((at_page, at_node, t));
+                                }
+                            }
                             // The cells, the borders and the buttons of the
                             // selected table (spec 081).
                             if let Some(shape) = chosen.iter().find(|shape| {
@@ -9946,6 +10071,7 @@ impl Editor {
         if let Some(page) = self.selected.page() {
             self.arrange(engine, page, asked);
         }
+        self.perspective_asks(engine, asked);
         // «Acabados»: each element its own stack, one undo step (spec 117).
         if let Some((page, stacks)) = &asked.set_finish {
             let commands: Vec<Box<dyn Command>> = stacks
@@ -13618,6 +13744,66 @@ impl Editor {
         if let Err(error) = engine.edit().execute(Box::new(command)) {
             eprintln!("QR code: {error}");
         }
+    }
+
+    /// «Perspectiva» (spec 119): begins on an element, takes what its hands
+    /// change into one gesture, and ends confirmed or taken back; it ends
+    /// confirmed when the element is no longer the one selected.
+    fn perspective_asks(&mut self, engine: &mut Gafira, asked: &Asked) {
+        if let Some((page, node)) = asked.perspective_start {
+            self.end_perspective(engine, true);
+            self.perspective = Some(crate::perspective::Editing {
+                page,
+                node,
+                changed: false,
+            });
+            self.perspective_gesture = engine.edit().begin_gesture().ok();
+        }
+        if let Some((page, node, texture)) = &asked.texture_edit
+            && let Some(edit) = self.perspective.as_mut()
+            && (edit.page, edit.node) == (*page, *node)
+            && let Some(document) = engine.edit().document()
+            && let Some(found) = document.page(*page).and_then(|p| p.node(*node))
+        {
+            let mut stack = found.base.finish.clone();
+            stack.texture = Some(texture.clone());
+            if stack != found.base.finish {
+                let value = Property::Finish(Box::new(stack));
+                let command = SetProperty::new(*page, vec![*node], value, self.perspective_gesture);
+                match engine.edit().execute(Box::new(command)) {
+                    Ok(_) => edit.changed = true,
+                    Err(error) => eprintln!("perspective: {error}"),
+                }
+            }
+        }
+        if let Some(confirm) = asked.perspective_end {
+            self.end_perspective(engine, confirm);
+        }
+        if let Some(edit) = self.perspective
+            && self.selected.single() != Some((edit.page, edit.node))
+        {
+            self.end_perspective(engine, true);
+        }
+        self.finish_ui.perspective = self.perspective.is_some();
+    }
+
+    /// Ends «Perspectiva»: its gesture is closed and, taken back, undone.
+    fn end_perspective(&mut self, engine: &mut Gafira, confirm: bool) {
+        let Some(edit) = self.perspective.take() else {
+            return;
+        };
+        if self.perspective_gesture.take().is_some()
+            && let Err(error) = engine.edit().end_gesture()
+        {
+            eprintln!("perspective: {error}");
+        }
+        if !confirm
+            && edit.changed
+            && let Err(error) = engine.edit().undo()
+        {
+            eprintln!("perspective: {error}");
+        }
+        self.finish_ui.perspective = false;
     }
 
     /// «Importar imagen» of «Textura» (spec 119): asks for an image, brings
@@ -21508,6 +21694,121 @@ pub(crate) mod tests {
             225.0,
             "a double click goes back to the upper left"
         );
+    }
+
+    // S119-09: «Perspectiva» on the canvas: dragging the lower right hand
+    // moves that corner only; Esc takes the whole mode back with nothing
+    // left to undo; Enter keeps it as one undo step, however many frames the
+    // drag took.
+    #[test]
+    fn s119_09_escape_cancels_the_perspective_gesture() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let textured = gafira_doc::FinishStack {
+            texture: Some(gafira_doc::TextureFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, textured)])),
+                ..Asked::default()
+            },
+        );
+        editor.selected = Selection::one(page, rect);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        let corners = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.texture.expect("texture").perspective
+        };
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut drag = |engine: &mut Gafira, editor: &mut Editor| {
+            frame(&ctx, editor, engine, None);
+            frame(&ctx, editor, engine, None);
+            let (_, area) = editor.page_rects[0];
+            let zoom = editor.zoom;
+            let b = placements(engine, &[rect])[0];
+            let on = |x: f64, y: f64| area.min + Vec2::new((x as f32) * zoom, (y as f32) * zoom);
+            let from = on(b.x + b.w, b.y + b.h);
+            let to = on(b.x + b.w * 0.8, b.y + b.h * 0.7);
+            let mut path = vec![egui::Event::PointerMoved(from), button(from, true)];
+            for k in 1..=6 {
+                let t = k as f32 / 6.0;
+                path.push(egui::Event::PointerMoved(from + (to - from) * t));
+            }
+            path.push(button(to, false));
+            for event in path {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+        };
+        // Esc: as it was, and nothing to undo of the mode.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        drag(&mut engine, &mut editor);
+        let dragged = corners(&mut engine).expect("a perspective while dragging");
+        assert!((dragged[2].x - 0.8).abs() < 0.02 && (dragged[2].y - 0.7).abs() < 0.02);
+        assert_eq!((dragged[0].x, dragged[0].y), (0.0, 0.0), "the others stay");
+        assert_eq!((dragged[1].x, dragged[3].y), (1.0, 1.0));
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Escape),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.perspective.is_none(), "the mode is over");
+        assert_eq!(corners(&mut engine), None, "Esc takes it back");
+        assert_eq!(
+            editor.selected.single(),
+            Some((page, rect)),
+            "still selected"
+        );
+        // Enter: kept, and one undo takes all of it back.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        drag(&mut engine, &mut editor);
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Enter),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.perspective.is_none());
+        assert!(corners(&mut engine).is_some(), "Enter keeps it");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(corners(&mut engine), None, "one step");
     }
 
     // S113-03: a handle of the box of several selected elements scales the

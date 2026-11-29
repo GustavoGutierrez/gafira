@@ -2484,6 +2484,11 @@ hide_details = "Hide details"
 
 
 [finish]
+perspective = "Perspective"
+perspective_done = "Done"
+perspective_reset = "Reset"
+perspective_hint = "Drag the corners on the element; inside, you move the texture, the wheel changes its scale and Shift + wheel turns it. Enter confirms, Esc cancels."
+perspective_one = "Perspective is set on one element at a time."
 group_paper = "Paper"
 group_fabric = "Fabric"
 group_stone = "Stone"

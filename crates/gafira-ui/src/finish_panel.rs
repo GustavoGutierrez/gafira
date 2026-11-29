@@ -72,6 +72,8 @@ pub(crate) struct PanelState {
     pub(crate) group: crate::texture_panel::Group,
     /// What the last «Importar imagen» could not do (S119-12).
     pub(crate) note: Option<&'static str>,
+    /// Whether the hands of «Perspectiva» are on the canvas (spec 119).
+    pub(crate) perspective: bool,
 }
 
 /// What a click in the panel asks for.
@@ -87,6 +89,8 @@ pub(crate) enum Ask {
     Texture(TextureFinish),
     /// «Importar imagen» as the texture of the selection (spec 119).
     ImportTexture,
+    /// The hands of «Perspectiva» on the canvas, or confirmed (spec 119).
+    Perspective(bool),
     /// Open the panel of the letter effects of a text (spec 089).
     OpenLetters,
 }
@@ -543,6 +547,40 @@ fn page(
                     crate::texture_panel::settings(ui, (theme, texts), texture, element)
                 {
                     ask = Some(Ask::Texture(next));
+                }
+                // «Perspectiva»: the hands on the canvas, for one element.
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.perspective"));
+                let one = takers.len() == 1;
+                ui.horizontal(|ui| {
+                    let on = panel_state.perspective;
+                    let label = plain(
+                        texts,
+                        if on {
+                            "finish.perspective_done"
+                        } else {
+                            "finish.perspective"
+                        },
+                    );
+                    if ui
+                        .add_enabled(one, egui::Button::new(label).selected(on))
+                        .clicked()
+                    {
+                        ask = Some(Ask::Perspective(!on));
+                    }
+                    if texture.perspective.is_some()
+                        && ui
+                            .button(plain(texts, "finish.perspective_reset"))
+                            .clicked()
+                    {
+                        let flat =
+                            crate::perspective::with_corners(texture, crate::perspective::IDENTITY);
+                        ask = Some(Ask::Texture(flat));
+                    }
+                });
+                if panel_state.perspective {
+                    muted(ui, theme, &plain(texts, "finish.perspective_hint"));
+                } else if !one {
+                    muted(ui, theme, &plain(texts, "finish.perspective_one"));
                 }
             }
         }
