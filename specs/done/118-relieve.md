@@ -1,6 +1,6 @@
 # 118 — Relieve: altura, luz y borde para cualquier elemento
 
-> **Estado:** in-progress — 2026-11-28 — en curso en `feat/118-relieve`; núcleo del relieve en `gafira-raster` primero.
+> **Estado:** done — 2026-11-28 — veinte variantes, panel con familias, tarjetas y dial, dial en el lienzo, lienzo por el renderizador de las exportaciones en segundo plano, con pruebas (`git grep s118_`); aceptada por el titular en la app.
 > Segunda spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -379,6 +379,45 @@ Casos que deben fallar primero:
   texto «Aa», revisada visualmente.
 - Prueba del titular con un botón, un título y una foto.
 
+## Decisiones de implementación
+
+- **Luz relativa:** el sombreado se divide por el de una superficie plana bajo la misma luz (y el especular se resta el plano), así que `depth = 0` deja el color base intacto (S118-01) y un centro plano conserva el color del relleno.
+- **Estela y Zoom:** la fórmula escrita muestreaba con el signo contrario al texto («la estela queda detrás», «los bordes se abren»); manda el texto. La Estela mueve copias por píxeles enteros y funde las que caen en el mismo; el Zoom se construye por duplicación (cada pasada mezcla la capa con una copia escalada el doble que la anterior: `2^n` muestras con pesos que caen geométricamente, la última al 1 %).
+- **Borde sin color de luz:** la banda usa el color del elemento a medio camino hacia el blanco; con el color base sin más no se veía.
+- **Alcance:** `reach_of` añade al `bleed` el grosor que mide el borde dentro de la caja, para que cada tesela vea las mismas distancias; el Contraluz pide 4 veces el grosor (la banda y su desenfoque).
+- **Exterior de la capa:** la distancia con signo trata como fondo lo que queda fuera de la capa (regresión: un elemento que llegaba al borde de su capa perdía dos lados).
+- **Ruido:** en el espacio del propio elemento, no de la capa (regresión: costura entre teselas).
+- **Lienzo:** un elemento con acabado se dibuja con el renderizador de las exportaciones del motor, solo, sobre su caja y su `bleed`, en un hilo aparte; mientras tanto se ve sin acabado. La textura no depende de la posición, así que mover el elemento no vuelve a calcular nada.
+- **Backend CPU:** el paso de acabado solo trabaja donde el elemento llega (su caja y su alcance) y sobre lo que dibuja; las teselas lejanas no crecen.
+- **Vistas previas:** las tarjetas y la vista de la sección usan un cuadrado redondeado de 200 unidades en una baldosa de 240 (titular: no hace falta el elemento real), dibujado por el mismo renderizador y guardado una vez para todos.
+
+## Evidencia
+
+| Requisito | Prueba | Estado |
+| --- | --- | --- |
+| S118-01 | `s118_01_a_flat_depth_keeps_the_base`; `gafira-doc` `s118_01_each_relief_kind_has_its_initial_values` | hecho |
+| S118-02 | `s118_02_top_left_light_brightens_the_top_left` (signo de la normal), `s117_02_the_light_comes_from_the_upper_left`, `s118_02_the_dial_reads_and_draws_the_same_angle`, `s118_02_the_canvas_dial_turns_the_light` (ratón) | hecho |
+| S118-03 | `s118_03_the_profiles_are_monotonic`, `s118_03_v_profile_has_a_ridge` | hecho |
+| S118-04 | `s118_04_edge_draws_a_band_inside_the_mask`, `s118_04_an_element_touching_the_layer_edges_has_its_edge_there` | hecho |
+| S118-05 | `s118_05_sphere_keeps_the_silhouette`, `s118_05_block_extends_along_the_light` | hecho |
+| S118-06 | `s118_06_trail_goes_opposite_the_angle`, `s118_06_zoom_focus_is_on_the_edge` | hecho |
+| S118-07 | `s118_07_gradient_light_has_a_light_and_a_dark_side` | hecho |
+| S118-08 | `s118_08_noise_is_deterministic`, `s118_08_noise_is_the_same_in_every_tile` | hecho |
+| S118-09 | `s118_09_width_is_clamped_for_a_small_element`, notas del panel en `s118_10_families_options_and_notes` | hecho |
+| S118-10 | `s118_10_one_relief_for_the_whole_selection`, `s118_10_families_options_and_notes` | hecho |
+| S118-11 | `finished::tests::s118_11_canvas_and_export_match` (escala 1 y 2, ≤ 1/255), `editor::tests::s118_11_the_canvas_draws_a_relief_through_the_export_renderer` (una vez por cambio; mover no vuelve a dibujar), `render-cpu` `s118_the_finish_runs_over_what_is_drawn_only` | hecho |
+| S118-12 | validación de la 117 (`s117_09_invalid_finish_is_rejected`) | hecho |
+
+TDD: las pruebas del núcleo (`relief_tests.rs`, S118-01..09) y de los valores iniciales se escribieron antes que el código y fallaron por la razón esperada; las de la interfaz (dial, panel, lienzo) se escribieron junto con el código. Las regresiones (bordes de la capa, costura del ruido, recorte del Contraluz) fallaron primero.
+
+Tabla de las veinte variantes: dibujada con el renderizador de las exportaciones sobre un cuadrado redondeado de 200 × 140 y un «Aa», revisada por el titular.
+
+Rendimiento (1024 × 1024 px, release): Estela 778 → 19 ms, Zoom 889 → 48 ms, Bloque 286 → 103 ms, Esfera 30 → 10 ms; una página de 40 elementos con relieve, 92 → 6,8 s. El objetivo orientativo de 16 ms no se cumple en las variantes con distancia (Redondeado ≈ 48 ms): el lienzo ya no espera (hilo aparte) y la exportación no baja su calidad.
+
+Comandos de cierre (2026-11-28): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast`, pasos `policy` de `ci.yml` y `python3 tools/sync_agents.py --check`, sin fallos.
+
+Prueba del titular: botón, título y foto, familias, dial, mover y exportar; aceptada.
+
 ## Riesgos y decisiones abiertas
 
 - **Coste del Bloque y del Cristal**: la extrusión por muestreo es la parte más
@@ -390,3 +429,5 @@ Casos que deben fallar primero:
   refracción real necesita el fondo renderizado y otro contrato de capas.
 - **Nombres**: «Relieve», «Grosor», «Altura» y «Brillo» son la propuesta; el
   titular puede cambiarlos antes de implementar.
+- **Elemento cortado por la página:** al exportar, el corte de la página se ve como un borde del relieve; en el lienzo, que dibuja el elemento entero, no.
+- **Rendimiento:** las variantes que miden el borde rondan 50 ms en 1024 px; una calidad de vista previa propia del lienzo lo bajaría (hoy usa la de exportación).
