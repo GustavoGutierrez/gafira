@@ -1613,6 +1613,7 @@ align_page = "Align to page"
 delete_key = "Delete"
 
 [inspector]
+line_color = "Line color"
 looks = "Appearance"
 bold = "Bold"
 italic = "Italic"

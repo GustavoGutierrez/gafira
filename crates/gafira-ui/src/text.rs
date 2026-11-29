@@ -1663,6 +1663,7 @@ mod tests {
         "inspector.gradient_diagonal_up",
         "inspector.gradient_radial",
         "inspector.outline",
+        "inspector.line_color",
         "inspector.no_outline",
         "inspector.outline_width",
         "inspector.corner_radius",

@@ -928,6 +928,8 @@ struct Asked {
     /// The finishes «Acabados» sets, each element its own stack, one undo
     /// step (spec 117).
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
+    /// The colour of the lines of the selection (owner request).
+    line_color: Option<gafira_color::Color>,
     /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
     artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
     /// «Convertir»: the shadows of earlier versions of these elements
@@ -3742,6 +3744,19 @@ impl Editor {
                             if plain_shape {
                                 ui.add_space(8.0);
                                 light_kind_row(ui, (theme, texts), None, asked);
+                            }
+                        } else if let Some((line, _)) = &shape.line {
+                            // The colour of a line, as the fill of a shape
+                            // (owner request).
+                            let design = design_fills(document, shape.page);
+                            let target = crate::presets::Target::Line(shape.page, shape.node);
+                            let now = Some(TextFill::Solid(line.color));
+                            let field =
+                                ColorField::new(plain(texts, "inspector.line_color"), target, now)
+                                    .solid_only()
+                                    .design(&design);
+                            if let Some(Picked::Fill(fill)) = field.show(ui, theme, texts) {
+                                apply_preset(target, fill, std::slice::from_ref(shape), asked);
                             }
                         }
                         if shape.effect.is_none()
@@ -10190,6 +10205,40 @@ impl Editor {
         if let Some((page, stacks)) = &asked.set_finish {
             set_finishes(engine, *page, stacks.clone());
         }
+        // The colour of the selected lines, one undo step (owner request).
+        if let Some(color) = asked.line_color
+            && let Some(page) = self.selected.page()
+            && let Some(on) = engine
+                .edit()
+                .document()
+                .as_deref()
+                .and_then(|d| d.page(page))
+        {
+            let commands: Vec<Box<dyn Command>> = self
+                .selected
+                .nodes()
+                .iter()
+                .filter_map(|id| match on.node(*id).map(|n| &n.kind) {
+                    Some(gafira_doc::NodeKind::Line(line)) => {
+                        let mut next = line.clone();
+                        next.color = color;
+                        Some(Box::new(SetProperty::new(
+                            page,
+                            vec![*id],
+                            Property::Line(next),
+                            None,
+                        )) as Box<dyn Command>)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !commands.is_empty() {
+                let command = Transaction::new(MessageKey("edit.line"), commands);
+                if let Err(error) = engine.edit().execute(Box::new(command)) {
+                    eprintln!("line colour: {error}");
+                }
+            }
+        }
         // The shadows of earlier versions converted, one undo step (spec 121).
         if let Some((page, ids)) = &asked.convert_shadows {
             convert_shadows(engine, *page, ids);
@@ -15775,6 +15824,8 @@ fn apply_preset(
         }
         // An outline takes no gradient: its full view shows none.
         (Target::Outline(..), TextFill::Gradient(_)) => {}
+        (Target::Line(..), TextFill::Solid(color)) => asked.line_color = Some(color),
+        (Target::Line(..), TextFill::Gradient(_)) => {}
     }
 }
 
@@ -21810,6 +21861,38 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // Owner request: a line takes a colour in Propiedades, as a shape does,
+    // in one undo step.
+    #[test]
+    fn a_line_takes_a_colour() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert: Some(canvas::Piece::LineArrow),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the line");
+        let red = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0));
+        let depth = undo_depth(&mut engine);
+        let paint = Asked {
+            line_color: Some(red),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, paint);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let Some(gafira_doc::NodeKind::Line(line)) = document
+            .page(at.0)
+            .and_then(|p| p.node(at.1))
+            .map(|n| &n.kind)
+        else {
+            panic!("a line");
+        };
+        assert_eq!(line.color, red);
     }
 
     // S121-06: «Convertir sombra de letras» gives the text its shadow and

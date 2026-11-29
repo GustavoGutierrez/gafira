@@ -35,6 +35,8 @@ pub(crate) enum Target {
     Page(PageId),
     /// The outline of a shape: solid colours only.
     Outline(PageId, NodeId),
+    /// The colour of a line: solid colours only (owner request).
+    Line(PageId, NodeId),
 }
 
 /// What the preset sections of a field offer.

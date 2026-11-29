@@ -1613,6 +1613,7 @@ align_page = "Alinear a la página"
 delete_key = "Supr"
 
 [inspector]
+line_color = "Color de la línea"
 looks = "Aspecto"
 bold = "Negrita"
 italic = "Cursiva"
