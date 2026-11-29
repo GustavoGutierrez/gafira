@@ -5243,6 +5243,15 @@ impl Editor {
                                 }
                                 bar_separator(ui, theme);
                             }
+                            // «Efectos» of shapes, lines and the rest that
+                            // take finishes, as a text has its own (owner
+                            // request, spec 119).
+                            if opens_finish_panel(page, self.selected.nodes()) {
+                                if ui.button(plain(texts, "finish.title")).clicked() {
+                                    asked.finish_open = true;
+                                }
+                                bar_separator(ui, theme);
+                            }
                             // «Editar 3D» on a 3D model (spec 100 §3.2).
                             if let Some(at) = self.selected.single()
                                 && matches!(
@@ -12814,15 +12823,9 @@ impl Editor {
         let nodes: Vec<NodeId> = self.selected.nodes().to_vec();
         // Images show theirs inside «Editar imagen», a text inside its
         // «Efectos»: a selection of those alone closes this one.
-        let takes = document.and_then(|d| d.page(page)).is_some_and(|on| {
-            nodes.iter().filter_map(|id| on.node(*id)).any(|n| {
-                crate::finish_panel::takes_finish(&n.kind)
-                    && !matches!(
-                        n.kind,
-                        gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Text(_)
-                    )
-            })
-        });
+        let takes = document
+            .and_then(|d| d.page(page))
+            .is_some_and(|on| opens_finish_panel(on, &nodes));
         if !takes {
             self.finish_open = false;
             return false;
@@ -18503,6 +18506,20 @@ fn field_offer(
         });
 }
 
+/// Whether the panel «Efectos» at the left has something to show for
+/// `nodes`: an element that takes finishes other than an image, which shows
+/// them in «Editar imagen», or a text, which shows them in its own «Efectos»
+/// (spec 119).
+fn opens_finish_panel(page: &Page, nodes: &[NodeId]) -> bool {
+    nodes.iter().filter_map(|id| page.node(*id)).any(|n| {
+        crate::finish_panel::takes_finish(&n.kind)
+            && !matches!(
+                n.kind,
+                gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Text(_)
+            )
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::io;
@@ -21635,6 +21652,26 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // Owner request (spec 119): the bar over a shape offers «Efectos»; a
+    // text keeps its own button there, and does not get this one.
+    #[test]
+    fn s119_the_bar_of_a_shape_opens_its_effects() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, text) = editor.selected.single().expect("the text");
+        let document = engine.edit().document().expect("doc");
+        let on = document.page(page).expect("the page");
+        assert!(opens_finish_panel(on, &[rect]));
+        assert!(!opens_finish_panel(on, &[text]));
+        assert!(opens_finish_panel(on, &[text, rect]));
     }
 
     // S118-02: the light dial on the canvas: dragging its point to the right
