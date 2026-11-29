@@ -13,6 +13,7 @@
 
 mod app_icon;
 mod arrange;
+mod artistic_panel;
 mod brand;
 mod brand_panel;
 mod brand_screen;

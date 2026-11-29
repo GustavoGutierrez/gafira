@@ -50,7 +50,7 @@ impl Section {
     /// Relief and texture change the fill, which a light replaces (spec
     /// 065): they do not apply to a shape with a light.
     fn blocked_by_light(self) -> bool {
-        matches!(self, Self::Relief | Self::Texture)
+        matches!(self, Self::Relief | Self::Texture | Self::Artistic)
     }
 }
 
@@ -74,6 +74,12 @@ pub(crate) struct PanelState {
     pub(crate) note: Option<&'static str>,
     /// Whether the hands of «Perspectiva» are on the canvas (spec 119).
     pub(crate) perspective: bool,
+    /// «Aplicar a toda la página» waits for its confirmation (spec 120).
+    pub(crate) confirm_page: bool,
+    /// The elements of the page the artistic finish can go to, and whether
+    /// the new elements take it; the editor fills them in.
+    pub(crate) page_count: usize,
+    pub(crate) new_on: bool,
 }
 
 /// What a click in the panel asks for.
@@ -93,6 +99,10 @@ pub(crate) enum Ask {
     Perspective(bool),
     /// Open the panel of the letter effects of a text (spec 089).
     OpenLetters,
+    /// The artistic finish of the selection (spec 120).
+    Artistic(ArtisticFinish),
+    /// The artistic finish for the page or the new elements (spec 120).
+    ArtisticReach(crate::artistic_panel::Reach, ArtisticFinish),
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks
@@ -177,6 +187,23 @@ pub(crate) fn with_relief(
 }
 
 /// The longest side of an image a texture takes (S119-12).
+/// `artistic` for every element of `targets` that takes it, keeping its
+/// other finishes; not on a shape with a light (spec 120).
+pub(crate) fn with_artistic(
+    targets: &[(NodeId, &Node)],
+    artistic: &ArtisticFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind) && !has_light(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.artistic = Some(artistic.clone());
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
 pub(crate) const TEXTURE_MOST: u32 = 8192;
 
 /// Whether an image of `size` px may be a texture (S119-12).
@@ -380,7 +407,7 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 2] = [Section::Relief, Section::Texture];
+pub(crate) const SHOWN: [Section; 3] = [Section::Relief, Section::Texture, Section::Artistic];
 
 /// The title of the panel on `open`: «Acabados» or the finish.
 pub(crate) fn title_key(open: Option<Section>) -> &'static str {
@@ -427,6 +454,38 @@ fn shown_texture<'n>(
         mixed: textures.iter().any(|t| *t != texture),
     };
     Some((texture, element))
+}
+
+/// The artistic finish the first element with one shows, and what the
+/// panel knows of that element.
+fn shown_artistic<'n>(
+    takers: &[&'n Node],
+) -> Option<(&'n ArtisticFinish, crate::artistic_panel::Element)> {
+    let all: Vec<&ArtisticFinish> = takers
+        .iter()
+        .filter_map(|n| n.base.finish.artistic.as_ref())
+        .collect();
+    let artistic = *all.first()?;
+    let primary = takers.iter().find(|n| n.base.finish.artistic.is_some())?;
+    let small_text = match &primary.kind {
+        NodeKind::Text(text) => text
+            .content
+            .spans()
+            .filter(|s| !s.text.trim().is_empty())
+            .any(|s| (s.style.size * 0.7) < f64::from(gafira_raster::finish::SMALL_GLYPH_PX)),
+        _ => false,
+    };
+    let element = crate::artistic_panel::Element {
+        image: matches!(primary.kind, NodeKind::Image(_)),
+        small_text,
+        mixed: all.iter().any(|a| *a != artistic),
+    };
+    Some((artistic, element))
+}
+
+/// What a tile of the mediums asks for.
+fn artistic_ask(chosen: Option<ArtisticFinish>) -> Ask {
+    chosen.map_or(Ask::Set(Section::Artistic, false), Ask::Artistic)
 }
 
 /// What a tile of the textures asks for.
@@ -478,7 +537,16 @@ pub(crate) fn home(
                     ask = Some(texture_ask(chosen, now));
                 }
             }
-            Section::Shadow | Section::Artistic => {}
+            Section::Artistic => {
+                let now = shown_artistic(takers).map(|(a, _)| a);
+                let mediums = (&crate::artistic_panel::HOME[..], false);
+                if let Some(chosen) =
+                    crate::artistic_panel::tiles(ui, (theme, texts), mediums, now, preview)
+                {
+                    ask = Some(artistic_ask(chosen));
+                }
+            }
+            Section::Shadow => {}
         }
     }
     ask
@@ -585,7 +653,38 @@ fn page(
                 });
             }
         }
-        Section::Shadow | Section::Artistic => {
+        Section::Artistic => {
+            let shown = shown_artistic(takers);
+            let now = shown.map(|(a, _)| a);
+            // Where it goes: the page, after its confirmation, or the new
+            // elements; the selection takes every change.
+            let current = now.cloned().unwrap_or_default();
+            let counts = (panel_state.page_count, panel_state.new_on);
+            let confirm = &mut panel_state.confirm_page;
+            if let Some(reach) = crate::artistic_panel::header(ui, (theme, texts), confirm, counts)
+            {
+                ask = Some(Ask::ArtisticReach(reach, current));
+            }
+            if shown.is_some_and(|(_, e)| e.mixed) {
+                muted(ui, theme, &plain(texts, "finish.mixed_values"));
+            }
+            let all = (&gafira_doc::ArtisticFinish::MEDIUMS[..], true);
+            if let Some(chosen) =
+                crate::artistic_panel::tiles(ui, (theme, texts), all, now, preview)
+            {
+                ask = Some(artistic_ask(chosen));
+            }
+            if let Some((artistic, element)) = shown {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                let advanced = &mut panel_state.advanced;
+                if let Some(next) =
+                    crate::artistic_panel::settings(ui, (theme, texts), advanced, artistic, element)
+                {
+                    ask = Some(Ask::Artistic(next));
+                }
+            }
+        }
+        Section::Shadow => {
             muted(ui, theme, &plain(texts, "finish.pending"));
         }
     }
