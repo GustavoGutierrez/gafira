@@ -1157,6 +1157,23 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
         Ok(sub)
     }
 
+    /// The pixels of the user's image a texture shows (spec 119), from the
+    /// decoded images of the render.
+    fn texture_pixels(
+        &self,
+        finish: &gafira_doc::FinishStack,
+    ) -> Option<Arc<gafira_raster::finish::TexturePixels>> {
+        let gafira_doc::TextureSource::Asset(asset) = finish.texture.as_ref()?.source else {
+            return None;
+        };
+        let image = self.images.get(&asset)?;
+        let gafira_raster::PixelBuf::Rgba8(bytes) = image.data() else {
+            return None;
+        };
+        let (w, h) = (image.width() as usize, image.height() as usize);
+        gafira_raster::finish::TexturePixels::from_premultiplied_srgb8(w, h, bytes).map(Arc::new)
+    }
+
     /// The box of `base` on the page, in device px (spec 118).
     fn finish_bounds(&self, base: &ElementBase) -> [f32; 4] {
         let transform = self.transform_of(&base.placement);
@@ -1185,6 +1202,9 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 scale: self.scale as f32,
                 seed: id.get(),
                 bounds: self.finish_bounds(base),
+                to_local: self.transform_of(&base.placement).inverse().as_coeffs(),
+                size: [base.placement.w, base.placement.h],
+                texture: self.texture_pixels(&base.finish),
             }),
         })
     }
