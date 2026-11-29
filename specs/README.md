@@ -16,7 +16,7 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 
 | Doc | Contenido | Estado |
 | --- | --- | --- |
-| [00](00-decisiones.md) | Decisiones del titular (`D-nn`); prevalecen sobre 01-07 y no se reabren sin el titular | Vigente (D-01 a D-128) |
+| [00](00-decisiones.md) | Decisiones del titular (`D-nn`); prevalecen sobre 01-07 y no se reabren sin el titular | Vigente (D-01 a D-133) |
 | [01](01-producto-y-calidad.md) | Producto, calidad y criterios de aceptación (`RF-`, `RNF-`, `CAL-`) | Aprobado (D-83, 2026-11-16) |
 | [02](02-arquitectura-software.md) | Arquitectura de software por capas y crates (`ARQ-`) | Aprobado (D-83, 2026-11-16) |
 | [03](backlog/03-diseno-visual-e-interaccion.md) | Diseño visual e interacción (`DIS-`); en `backlog/` | Borrador para revisión |
@@ -76,7 +76,7 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 097 | [Paquetes de recursos (.gafpack)](097-GAFPACK.md) | in-progress: fases 1 y 2 — validar e instalar `.gafpack` desde Inicio o con doble clic, ventana con miniatura y metadatos, recursos en Ilustraciones, Iconos, Formas, Marcos (con PowerClips), Foto collage y Plantillas, filtrables por paquete, Ajustes → Paquetes, tipo de archivo e icono (D-128); pendiente fase 3 |
 | 112 | [Firma de paquetes `.gafpack`](112-firma-de-paquetes.md) | in-progress: firma Ed25519 en `META-INF/signature.json`, autor verificado en la ventana del paquete y en Ajustes → Paquetes, `gafpack.py keygen/sign` |
 | 114 | [Duplicar con clic derecho mientras se arrastra](114-duplicar-con-clic-derecho-al-arrastrar.md) | in-progress: clic derecho durante un arrastre suelta una copia en el destino y deja el original; un paso de deshacer; sin menú contextual |
-| 119 | [Textura: imagen, color y relieve en la superficie](119-textura.md) | in-progress: doce texturas procedurales, imágenes por hash, homografía, muestreo, ocho modos y perspectiva de cuatro esquinas en el lienzo |
+| 119 | [Textura: imagen, color y relieve en la superficie](119-textura.md) | in-progress: núcleo y página Textura del panel «Efectos» a la izquierda (D-133) hechos; falta la perspectiva en el lienzo |
 | 098 | [Gotero, deslizadores del editor y panel Capas](098-gotero-deslizadores-y-capas.md) | in-progress: gotero con lupa junto a cada selector de color, selector propio con hex, deslizador único en todo el editor, Propiedades con desplazamiento; Capas en tarjetas con asa, línea de inserción, ojo/candado y menú «⋮»; menús como listas, símbolos sin glifo cambiados por iconos (test de glifos); colores predeterminados en círculos con «Ver todo» dentro de un campo de color único; sección Comillas (30 formas) usada por las plantillas de frases; paquetes plegables y desinstalables desde su panel; Tamaño y Notas ocultos; pendiente del titular |
 | 099 | [Sitio web de Gafira (landing)](099-sitio-web-gafira.md) | in-progress: landing en Astro en `website/`, ES y EN, modo claro y oscuro, descargas de la última versión de GitHub, movimiento con reduced motion; SEO y HTML semántico; publicado en gafira.com (Cloudflare Workers) con `www` → apex y https; pendiente la revisión del titular |
 | 100 | [Objetos 3D: importación y edición básica](100-objetos-3D.md) | in-progress: importar `.glb` y `.obj` como elemento del lienzo, editor 3D en el propio lienzo (girar, mover, escalar, cámara, vistas rápidas, iluminación), guardado dentro del `.gaf` y exportación; render 3D por CPU (D-130) |

@@ -1130,3 +1130,11 @@ Fecha: 28 de noviembre de 2026.
 
 - **Decisión** (titular, specs 117–122): la interfaz usa «Acabados», «Relieve», «Textura», «Acabado artístico», «Sombra», «Mis estilos» y «Favoritos» (en inglés, «Finishes», «Relief», «Texture», «Artistic finish», «Shadow», «My styles», «Favorites»). No se usa jerga técnica de efectos en la interfaz; los identificadores de código van en inglés.
 - **Consecuencia**: cierra la decisión abierta D-132 de la spec 117.
+
+## D-133 «Efectos»: un solo panel a la izquierda
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, spec 119): el panel que D-132 llamaba «Acabados» se llama «Efectos» («Effects»), el nombre que reconoce una persona sin formación en diseño. Sale de Propiedades y se abre a la izquierda, como «Editar imagen», con una portada con una fila por efecto y «Ver todo», y una página por efecto con sus baldosas, «Ninguno» primero, sus ajustes y «Quitar» al pie. En un texto, Relieve y Textura entran en su panel «Efectos» de la spec 089; en una imagen, en «Editar imagen»; formas, líneas y selecciones usan el botón «Efectos» de Propiedades.
+- **Por qué**: «Acabados» no dice qué hay dentro; dos paneles llamados «Efectos» confundirían, así que se unifican. La izquierda da más espacio y repite la forma de «Editar imagen».
+- **Consecuencia**: sustituye el nombre «Acabados» de D-132; los demás nombres de D-132 siguen. Las specs 120 a 122 añaden sus páginas a este panel.

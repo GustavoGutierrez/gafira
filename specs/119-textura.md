@@ -1,6 +1,6 @@
 # 119 — Textura: imagen, color y relieve en la superficie
 
-> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`; núcleo de la textura en `gafira-raster` primero.
+> **Estado:** in-progress — 2026-11-28 — en curso en `feat/119-textura`: núcleo, panel «Efectos» a la izquierda (D-133) y página Textura hechos; faltan la perspectiva en el lienzo y la prueba del titular.
 > Tercera spec de la serie. Usa el modelo y el panel de la 117.
 
 ## Objetivo
@@ -269,7 +269,14 @@ relieve, uno pequeño lo aplana. La luz por defecto es 225° y 45°.
 
 ## Panel e interacción
 
-- Sección **Textura** del panel de la 117, con interruptor y «Quitar».
+El panel se llama «Efectos» y está a la izquierda (D-133): un texto lo
+abre desde su botón «Efectos», una imagen desde «Editar imagen» y una forma,
+una línea o una selección desde el botón «Efectos» de Propiedades. La
+portada muestra una fila de Relieve y otra de Textura con «Ver todo»; cada
+página tiene sus baldosas, «Ninguno» o «Ninguna» primero, sus ajustes y
+«Quitar» al pie, como Filtros y Sombras de «Editar imagen».
+
+- Página **Textura** del panel «Efectos», con «Ninguna» y «Quitar».
 - Origen: una cuadrícula de texturas por grupos y un botón **Importar
   imagen**. Cada baldosa muestra la textura; la seleccionada se marca.
 - Modo: lista desplegable con los ocho nombres llanos y una línea de ayuda.
