@@ -14385,6 +14385,15 @@ impl Editor {
                 {
                     live.points.push(point);
                 }
+                // Shift: a straight stroke, across or down (owner request).
+                let straight = ui.input(|i| i.modifiers.shift);
+                let shown = |points: &[draw::Point]| {
+                    if straight {
+                        draw::straightened(points)
+                    } else {
+                        points.to_vec()
+                    }
+                };
                 if let Some(live) = &state.live
                     && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == live.page)
                 {
@@ -14392,7 +14401,7 @@ impl Editor {
                         |p: draw::Point| rect.min + Vec2::new(p[0] as f32, p[1] as f32) * zoom;
                     let colour = setting.colour.gamma_multiply(setting.opacity);
                     let mesh = draw::mesh(
-                        &live.points,
+                        &shown(&live.points),
                         (f64::from(setting.size), brush.cap, &setting.style),
                         screen,
                         colour,
@@ -14402,7 +14411,7 @@ impl Editor {
                 let done = response.drag_stopped() || response.clicked();
                 if done && let Some(live) = state.live.take() {
                     let outline = draw::outline(
-                        &live.points,
+                        &shown(&live.points),
                         f64::from(setting.size),
                         brush.cap,
                         &setting.style,

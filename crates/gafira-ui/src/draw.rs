@@ -656,6 +656,37 @@ fn t(texts: &Texts, key: &'static str) -> String {
     })
 }
 
+/// The hand's `points` as a straight stroke from the first one, across or
+/// down, whichever way the hand went further (owner request: Shift draws a
+/// straight line). A point every 4 page px, so a brush of changing width
+/// still has its points.
+#[must_use]
+pub(crate) fn straightened(points: &[Point]) -> Vec<Point> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return Vec::new();
+    };
+    if points.len() < 2 {
+        return points.to_vec();
+    }
+    let (dx, dy) = (last[0] - first[0], last[1] - first[1]);
+    let end = if dx.abs() >= dy.abs() {
+        [last[0], first[1]]
+    } else {
+        [first[0], last[1]]
+    };
+    let length = (end[0] - first[0]).abs() + (end[1] - first[1]).abs();
+    let steps = ((length / 4.0).ceil() as usize).max(1);
+    (0..=steps)
+        .map(|k| {
+            let t = k as f64 / steps as f64;
+            [
+                first[0] + (end[0] - first[0]) * t,
+                first[1] + (end[1] - first[1]) * t,
+            ]
+        })
+        .collect()
+}
+
 /// The mesh of a stroke through `points` (page px) mapped to the screen by
 /// `screen`: its edges as a strip and its round ends as fans, for the
 /// stroke being drawn and the brushes' cards.
@@ -1098,6 +1129,23 @@ pub(crate) fn paint_cursor(ctx: &egui::Context, at: Pos2, tool: Tool, state: &Dr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Owner request: with Shift the stroke is straight from where it began,
+    // across when the hand went more across, down when it went more down;
+    // the hand's points stay, so letting go of Shift draws by hand again.
+    #[test]
+    fn shift_straightens_the_stroke() {
+        let hand = [[10.0, 10.0], [30.0, 14.0], [60.0, 8.0], [90.0, 16.0]];
+        let across = straightened(&hand);
+        assert_eq!(across.first(), Some(&[10.0, 10.0]));
+        assert_eq!(across.last(), Some(&[90.0, 10.0]));
+        assert!(across.iter().all(|p| p[1] == 10.0));
+        assert!(across.len() > 4, "points along it for the brush");
+        let down = straightened(&[[10.0, 10.0], [14.0, 50.0], [8.0, 90.0]]);
+        assert_eq!(down.last(), Some(&[10.0, 90.0]));
+        assert!(down.iter().all(|p| p[0] == 10.0));
+        assert_eq!(straightened(&[[5.0, 5.0]]), vec![[5.0, 5.0]]);
+    }
 
     fn wave() -> Vec<Point> {
         (0..200)
