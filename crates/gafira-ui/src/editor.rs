@@ -930,6 +930,9 @@ struct Asked {
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
     /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
     artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
+    /// «Convertir»: the shadows of earlier versions of these elements
+    /// become their shadow (spec 121 §6).
+    convert_shadows: Option<(PageId, Vec<NodeId>)>,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -3905,6 +3908,9 @@ impl Editor {
                 if let Some(relief) = found.iter().find_map(|n| n.base.finish.relief.as_ref()) {
                     self.finish_ui.family = crate::relief_panel::Family::of(relief.kind);
                 }
+                if let Some(shadow) = found.iter().find_map(|n| n.base.finish.shadow.as_ref()) {
+                    self.finish_ui.shadow_group = crate::shadow_panel::Group::of(shadow.kind);
+                }
                 if let Some(pick) = found
                     .iter()
                     .find_map(|n| n.base.finish.texture.as_ref())
@@ -3944,6 +3950,16 @@ impl Editor {
                 if self.artistic_new.is_some() {
                     self.artistic_new = Some(artistic);
                 }
+            }
+            crate::finish_panel::Ask::Shadow(shadow) => {
+                let stacks = crate::finish_panel::with_shadow(&targets, &shadow);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::ConvertLegacy => {
+                let ids = found.iter().map(|n| n.base.id).collect();
+                asked.convert_shadows = Some((page, ids));
             }
             crate::finish_panel::Ask::ArtisticReach(reach, artistic) => match reach {
                 crate::artistic_panel::Reach::Page => {
@@ -10195,6 +10211,10 @@ impl Editor {
         // «Acabados»: each element its own stack, one undo step (spec 117).
         if let Some((page, stacks)) = &asked.set_finish {
             set_finishes(engine, *page, stacks.clone());
+        }
+        // The shadows of earlier versions converted, one undo step (spec 121).
+        if let Some((page, ids)) = &asked.convert_shadows {
+            convert_shadows(engine, *page, ids);
         }
         // The artistic finish on the whole page, one undo step (spec 120).
         if let Some((page, artistic)) = &asked.artistic_page
@@ -18605,6 +18625,40 @@ fn opens_finish_panel(page: &Page, nodes: &[NodeId]) -> bool {
     })
 }
 
+/// The shadows of earlier versions of `ids` as their shadow, the old ones
+/// taken off, in one undo step (spec 121 §6).
+fn convert_shadows(engine: &mut Gafira, page: PageId, ids: &[NodeId]) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(on) = document.page(page) else {
+        return;
+    };
+    let mut commands: Vec<Box<dyn Command>> = Vec::new();
+    for id in ids {
+        let Some(node) = on.node(*id) else {
+            continue;
+        };
+        let Some((stack, kind)) = crate::shadow_panel::converted(node) else {
+            continue;
+        };
+        let old = match kind {
+            gafira_doc::NodeKind::Image(image) => Property::Image(image),
+            gafira_doc::NodeKind::Text(text) => Property::TextEffects(text.effects),
+            _ => continue,
+        };
+        commands.push(Box::new(SetProperty::new(page, vec![*id], old, None)));
+        let value = Property::Finish(Box::new(stack));
+        commands.push(Box::new(SetProperty::new(page, vec![*id], value, None)));
+    }
+    if !commands.is_empty() {
+        let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("convert shadows: {error}");
+        }
+    }
+}
+
 /// Each element of `stacks` its own finish, in one undo step (spec 117).
 fn set_finishes(engine: &mut Gafira, page: PageId, stacks: Vec<(NodeId, gafira_doc::FinishStack)>) {
     let commands: Vec<Box<dyn Command>> = stacks
@@ -21773,6 +21827,62 @@ pub(crate) mod tests {
             after,
             "the same texture"
         );
+    }
+
+    // S121-06: «Convertir sombra de letras» gives the text its shadow and
+    // takes the letter shadow off, so it is not drawn twice, in one undo.
+    #[test]
+    fn s121_06_converting_a_text_drop_removes_the_text_effect() {
+        use gafira_doc::{TextEffect, TextEffectKind};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the text");
+        let effects = vec![
+            TextEffect::new(TextEffectKind::Drop),
+            TextEffect::new(TextEffectKind::Outline),
+        ];
+        let set = Asked {
+            text_effects: Some((at.0, at.1, effects)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, set);
+        let node = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("the text")
+                .clone()
+        };
+        let depth = undo_depth(&mut engine);
+        let convert = Asked {
+            convert_shadows: Some((at.0, vec![at.1])),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, convert);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        let now = node(&mut engine);
+        assert_eq!(
+            now.base.finish.shadow.as_ref().map(|s| s.kind),
+            Some(gafira_doc::FinishShadowKind::Soft)
+        );
+        let gafira_doc::NodeKind::Text(text) = &now.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 1, "the outline stays");
+        engine.edit().undo().expect("undo");
+        let back = node(&mut engine);
+        assert!(back.base.finish.shadow.is_none());
+        let gafira_doc::NodeKind::Text(text) = &back.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 2);
     }
 
     // S120-09: «Aplicar a toda la página» gives the artistic finish to the

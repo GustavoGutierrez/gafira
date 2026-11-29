@@ -82,6 +82,7 @@ mod ruler;
 mod saving;
 mod selection;
 mod settings;
+mod shadow_panel;
 mod shapes;
 mod sheets;
 mod shell;

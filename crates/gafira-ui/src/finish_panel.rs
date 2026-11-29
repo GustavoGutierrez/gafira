@@ -80,6 +80,8 @@ pub(crate) struct PanelState {
     /// the new elements take it; the editor fills them in.
     pub(crate) page_count: usize,
     pub(crate) new_on: bool,
+    /// The group of «Sombra» shown (spec 121).
+    pub(crate) shadow_group: crate::shadow_panel::Group,
 }
 
 /// What a click in the panel asks for.
@@ -103,6 +105,10 @@ pub(crate) enum Ask {
     Artistic(ArtisticFinish),
     /// The artistic finish for the page or the new elements (spec 120).
     ArtisticReach(crate::artistic_panel::Reach, ArtisticFinish),
+    /// The shadow of the selection (spec 121).
+    Shadow(ShadowFinish),
+    /// Convert the shadows of earlier versions of the selection (spec 121).
+    ConvertLegacy,
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks
@@ -187,6 +193,23 @@ pub(crate) fn with_relief(
 }
 
 /// The longest side of an image a texture takes (S119-12).
+/// `shadow` for every element of `targets` that takes it, keeping its
+/// other finishes (spec 121).
+pub(crate) fn with_shadow(
+    targets: &[(NodeId, &Node)],
+    shadow: &ShadowFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.shadow = Some(shadow.clone());
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
 /// `artistic` for every element of `targets` that takes it, keeping its
 /// other finishes; not on a shape with a light (spec 120).
 pub(crate) fn with_artistic(
@@ -394,11 +417,9 @@ pub(crate) fn panel(
                     theme,
                     &format!("· {}", plain(texts, "finish.legacy_image_shadow")),
                 );
-                ui.add_enabled(
-                    false,
-                    egui::Button::new(plain(texts, "finish.convert")).small(),
-                )
-                .on_disabled_hover_text(plain(texts, "finish.convert_later"));
+                if ui.small_button(plain(texts, "finish.convert")).clicked() {
+                    ask = Some(Ask::ConvertLegacy);
+                }
             });
         }
     }
@@ -407,7 +428,12 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 3] = [Section::Relief, Section::Texture, Section::Artistic];
+pub(crate) const SHOWN: [Section; 4] = [
+    Section::Relief,
+    Section::Texture,
+    Section::Artistic,
+    Section::Shadow,
+];
 
 /// The title of the panel on `open`: «Acabados» or the finish.
 pub(crate) fn title_key(open: Option<Section>) -> &'static str {
@@ -483,6 +509,29 @@ fn shown_artistic<'n>(
     Some((artistic, element))
 }
 
+/// The shadow the first element with one shows, and what the panel knows
+/// of that element.
+fn shown_shadow<'n>(
+    takers: &[&'n Node],
+) -> Option<(&'n ShadowFinish, crate::shadow_panel::Element)> {
+    let all: Vec<&ShadowFinish> = takers
+        .iter()
+        .filter_map(|n| n.base.finish.shadow.as_ref())
+        .collect();
+    let shadow = *all.first()?;
+    let primary = takers.iter().find(|n| n.base.finish.shadow.is_some())?;
+    let element = crate::shadow_panel::Element {
+        drawn: primary.base.finish.artistic.is_some(),
+        mixed: all.iter().any(|s| *s != shadow),
+    };
+    Some((shadow, element))
+}
+
+/// What a tile of the shadows asks for.
+fn shadow_ask(chosen: Option<ShadowFinish>) -> Ask {
+    chosen.map_or(Ask::Set(Section::Shadow, false), Ask::Shadow)
+}
+
 /// What a tile of the mediums asks for.
 fn artistic_ask(chosen: Option<ArtisticFinish>) -> Ask {
     chosen.map_or(Ask::Set(Section::Artistic, false), Ask::Artistic)
@@ -546,7 +595,15 @@ pub(crate) fn home(
                     ask = Some(artistic_ask(chosen));
                 }
             }
-            Section::Shadow => {}
+            Section::Shadow => {
+                let now = shown_shadow(takers).map(|(s, _)| s);
+                let kinds = (&crate::shadow_panel::HOME[..], false);
+                if let Some(chosen) =
+                    crate::shadow_panel::tiles(ui, (theme, texts), kinds, now, preview)
+                {
+                    ask = Some(shadow_ask(chosen));
+                }
+            }
         }
     }
     ask
@@ -685,7 +742,30 @@ fn page(
             }
         }
         Section::Shadow => {
-            muted(ui, theme, &plain(texts, "finish.pending"));
+            // The shadows of earlier versions first, with «Convertir».
+            let old = crate::shadow_panel::Legacy::of(takers);
+            if crate::shadow_panel::legacy(ui, (theme, texts), old) {
+                ask = Some(Ask::ConvertLegacy);
+            }
+            let shown = shown_shadow(takers);
+            if shown.is_some_and(|(_, e)| e.mixed) {
+                muted(ui, theme, &plain(texts, "finish.mixed_values"));
+            }
+            let now = shown.map(|(s, _)| s);
+            let group = &mut panel_state.shadow_group;
+            if let Some(chosen) =
+                crate::shadow_panel::gallery(ui, (theme, texts), group, now, preview)
+            {
+                ask = Some(shadow_ask(chosen));
+            }
+            if let Some((shadow, element)) = shown {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) =
+                    crate::shadow_panel::settings(ui, (theme, texts), shadow, element)
+                {
+                    ask = Some(Ask::Shadow(next));
+                }
+            }
         }
     }
     ask
