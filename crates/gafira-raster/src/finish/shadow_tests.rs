@@ -21,7 +21,12 @@ fn mask() -> Vec<f32> {
 
 fn cast_of(shadow: &ShadowFinish, artistic: Option<&ArtisticFinish>) -> Cast {
     let m = mask();
+    let rgba: Vec<f32> = m
+        .iter()
+        .flat_map(|a| [0.2 * a, 0.4 * a, 0.8 * a, *a])
+        .collect();
     let silhouette = Silhouette {
+        rgba: &rgba,
         mask: &m,
         width: N,
         height: N,
@@ -258,4 +263,33 @@ fn s120_08_clamped_shadow_is_harder() {
     // Without its switches, an artistic finish leaves the shadow alone.
     let none = ArtisticFinish::default();
     assert_eq!(cast_of(&s, Some(&none)).behind.expect("behind"), plain);
+}
+
+// Owner request: «Eco» draws three copies along the light, fainter away;
+// «Distorsión» two copies of two colours on opposite sides.
+#[test]
+fn s121_echo_and_split_draw_their_copies() {
+    let echo = ShadowFinish {
+        angle_deg: 0.0,
+        distance: 30.0,
+        ..kind(K::Echo)
+    };
+    let b = cast_of(&echo, None).behind.expect("behind");
+    // Past the element on the right: the copies reach 30 px, fainter.
+    let (near, far) = (alpha(&b, HI + 5, C), alpha(&b, HI + 25, C));
+    assert!(near > far && far > 0.05, "near {near} far {far}");
+    let split = ShadowFinish {
+        angle_deg: 0.0,
+        distance: 10.0,
+        ..kind(K::Split)
+    };
+    let s = cast_of(&split, None).behind.expect("behind");
+    let px = |x: usize| {
+        let i = (C * N + x) * 4;
+        [s[i], s[i + 1], s[i + 2], s[i + 3]]
+    };
+    let (right, left) = (px(HI + 5), px(LO - 5));
+    assert!(right[3] > 0.5 && left[3] > 0.5, "both sides");
+    // Magenta on the right (more red than green), cyan on the left.
+    assert!(right[0] > right[1] && left[1] > left[0]);
 }

@@ -391,7 +391,7 @@ fn s121_the_initial_values_of_each_kind() {
         (K::Glow, 0.0, 24.0, 8.0, 0.55, 0.0, 45.0, 0.0),
         (K::Outline, 6.0, 0.0, 2.0, 0.65, 45.0, 45.0, 0.0),
         (K::Gradient, 30.0, 10.0, 0.0, 0.55, 45.0, 45.0, 0.0),
-        (K::Contact, 4.0, 8.0, 0.0, 0.45, 90.0, 45.0, 0.0),
+        (K::Contact, 8.0, 12.0, 0.0, 0.6, 90.0, 45.0, 0.0),
         (K::Inset, 6.0, 10.0, 0.0, 0.55, 225.0, 45.0, 0.0),
         (K::InsetAndOuter, 10.0, 14.0, 0.0, 0.55, 45.0, 45.0, 0.0),
         (K::Halo, 0.0, 6.0, 12.0, 0.60, 0.0, 45.0, 0.0),
@@ -400,7 +400,8 @@ fn s121_the_initial_values_of_each_kind() {
         (K::Perspective, 60.0, 18.0, 0.6, 0.50, 90.0, 30.0, 0.0),
         (K::Ambient, 0.0, 60.0, 20.0, 0.35, 0.0, 45.0, 0.0),
     ];
-    assert_eq!(table.len() + 1, ShadowFinish::KINDS.len());
+    // The layered one, «Eco» and «Distorsión» are checked apart.
+    assert_eq!(table.len() + 3, ShadowFinish::KINDS.len());
     for (kind, distance, blur, spread, opacity, angle, elevation, curve) in table {
         let s = ShadowFinish::for_kind(kind);
         assert_eq!(s.kind, kind);
@@ -492,5 +493,38 @@ fn s121_06_legacy_shadows_convert_to_one_shadow() {
     assert_eq!(t.angle_deg, 45.0);
     let glow = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Glow), 50.0);
     assert_eq!(glow.map(|g| g.kind), Some(FinishShadowKind::Glow));
-    assert!(ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Echo), 50.0).is_none());
+    assert!(ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Outline), 50.0).is_none());
+}
+
+// Owner request (spec 121): «Eco» and «Distorsión» are kinds of their own,
+// the second with a second colour; the letter echo and glitch convert to
+// them; the named styles are valid shadows.
+#[test]
+fn s121_echo_and_split_kinds() {
+    use gafira_doc::{TextEffect, TextEffectKind};
+    assert_eq!(ShadowFinish::KINDS.len(), 16);
+    let echo = ShadowFinish::for_kind(FinishShadowKind::Echo);
+    assert!(echo.distance > 0.0 && echo.second.is_none());
+    let split = ShadowFinish::for_kind(FinishShadowKind::Split);
+    assert!(split.second.is_some() && split.second != Some(split.color));
+    let bad = FinishStack {
+        shadow: Some(ShadowFinish {
+            second: Some(Color::Srgb(Rgba::new(f32::NAN, 0.0, 0.0, 1.0))),
+            ..split.clone()
+        }),
+        ..FinishStack::default()
+    };
+    assert!(document(bad).is_err(), "the second colour is checked");
+    let from_echo = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Echo), 50.0);
+    assert_eq!(from_echo.map(|s| s.kind), Some(FinishShadowKind::Echo));
+    let from_glitch = ShadowFinish::from_letters(&TextEffect::new(TextEffectKind::Glitch), 50.0);
+    assert_eq!(from_glitch.map(|s| s.kind), Some(FinishShadowKind::Split));
+    assert_eq!(ShadowFinish::STYLES.len(), 9);
+    for (name, style) in ShadowFinish::STYLES {
+        let stack = FinishStack {
+            shadow: Some(style()),
+            ..FinishStack::default()
+        };
+        assert!(document(stack).is_ok(), "{name} is valid");
+    }
 }

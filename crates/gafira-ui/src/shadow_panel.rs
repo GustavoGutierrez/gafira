@@ -3,7 +3,7 @@
 //! of earlier versions.
 
 use egui::{RichText, Vec2};
-use gafira_doc::{FinishShadowKind as K, NodeKind, ShadowFinish, ShadowLayer, TextEffectKind};
+use gafira_doc::{FinishShadowKind as K, NodeKind, ShadowFinish, ShadowLayer};
 
 use crate::relief_panel::Preview;
 use crate::slider::Slider;
@@ -32,16 +32,19 @@ pub(crate) enum Group {
     Basic,
     Inner,
     Special,
+    /// The named styles (owner request).
+    Styles,
 }
 
 impl Group {
-    pub(crate) const ALL: [Self; 3] = [Self::Basic, Self::Inner, Self::Special];
+    pub(crate) const ALL: [Self; 4] = [Self::Basic, Self::Inner, Self::Special, Self::Styles];
 
     fn key(self) -> &'static str {
         match self {
             Self::Basic => "finish.sh_group_basic",
             Self::Inner => "finish.sh_group_inner",
             Self::Special => "finish.sh_group_special",
+            Self::Styles => "finish.sh_group_styles",
         }
     }
 
@@ -52,6 +55,7 @@ impl Group {
                 K::Directional,
                 K::Glow,
                 K::Outline,
+                K::Echo,
                 K::Gradient,
                 K::Contact,
             ],
@@ -63,7 +67,9 @@ impl Group {
                 K::Perspective,
                 K::Ambient,
                 K::Layered,
+                K::Split,
             ],
+            Self::Styles => &[],
         }
     }
 
@@ -96,6 +102,8 @@ pub(crate) fn kind_key(kind: K) -> &'static str {
         K::Perspective => "finish.sh_perspective",
         K::Ambient => "finish.sh_ambient",
         K::Layered => "finish.sh_layered",
+        K::Echo => "finish.sh_echo",
+        K::Split => "finish.sh_split",
     }
 }
 
@@ -203,7 +211,42 @@ pub(crate) fn gallery(
         }
     });
     ui.add_space(10.0);
+    if *group == Group::Styles {
+        return styles(ui, (theme, texts), now, preview).map(Some);
+    }
     tiles(ui, (theme, texts), (group.kinds(), true), now, preview)
+}
+
+/// The tiles of the named styles; the style a click chose.
+fn styles(
+    ui: &mut egui::Ui,
+    (theme, texts): (&Theme, &Texts),
+    now: Option<&ShadowFinish>,
+    preview: &mut Preview<'_>,
+) -> Option<ShadowFinish> {
+    use crate::image_panel::{GAP, picture_tile, tile_side};
+    let side = tile_side(ui);
+    let mut chosen = None;
+    for row in ShadowFinish::STYLES.chunks(3) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            for (key, style) in row {
+                let card = style();
+                let on = now == Some(&card);
+                let stack = gafira_doc::FinishStack {
+                    shadow: Some(card.clone()),
+                    ..gafira_doc::FinishStack::default()
+                };
+                let picture = preview(&stack, side);
+                let response = picture_tile(ui, theme, picture, plain(texts, key), (side, on));
+                if response.clicked() && !on {
+                    chosen = Some(card);
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
+    chosen
 }
 
 /// What the element the panel shows is, for its settings.
@@ -264,6 +307,16 @@ pub(crate) fn settings(
             changed = true;
         }
     });
+    if let Some(second) = next.second {
+        ui.horizontal(|ui| {
+            ui.label(plain(texts, "finish.sh_second"));
+            let mut rgba = crate::canvas::picker_rgba(Some(second));
+            if crate::eyedropper::color_edit(ui, &mut rgba).changed() {
+                next.second = Some(crate::canvas::picked_color(Some(second), rgba));
+                changed = true;
+            }
+        });
+    }
     changed |= slider(
         ui,
         "finish.sh_opacity",
@@ -413,7 +466,7 @@ impl Legacy {
                     out.letters |= text
                         .effects
                         .iter()
-                        .any(|e| matches!(e.kind, TextEffectKind::Drop | TextEffectKind::Glow));
+                        .any(|e| ShadowFinish::from_letters(e, 1.0).is_some());
                 }
                 _ => {}
             }
@@ -469,8 +522,14 @@ pub(crate) fn converted(node: &gafira_doc::Node) -> Option<(gafira_doc::FinishSt
                 .find_map(|e| ShadowFinish::from_letters(e, size))?;
             stack.shadow = Some(shadow);
             let mut text = text.clone();
-            text.effects
-                .retain(|e| !matches!(e.kind, TextEffectKind::Drop | TextEffectKind::Glow));
+            // The letter effects that became the shadow: the first one.
+            if let Some(at) = text
+                .effects
+                .iter()
+                .position(|e| ShadowFinish::from_letters(e, size).is_some())
+            {
+                text.effects.remove(at);
+            }
             Some((stack, NodeKind::Text(text)))
         }
         _ => None,
@@ -483,7 +542,7 @@ mod tests {
 
     use gafira_doc::{
         ElementBase, ImageLook, ImageNode, ImageShadow, Node, NodeId, Placement, ShadowKind,
-        TextEffect,
+        TextEffect, TextEffectKind,
     };
 
     use super::*;

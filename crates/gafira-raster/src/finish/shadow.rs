@@ -24,6 +24,8 @@ pub(super) struct Cast {
 
 /// The silhouette to cast and where it sits.
 pub(super) struct Silhouette<'a> {
+    /// The element as drawn, premultiplied linear RGBA: «Eco» copies it.
+    pub(super) rgba: &'a [f32],
     /// The coverage, 0 to 1.
     pub(super) mask: &'a [f32],
     pub(super) width: usize,
@@ -76,6 +78,7 @@ pub fn reach(shadow: &ShadowFinish, size: [f64; 2]) -> f64 {
         }
         K::Glow | K::Ambient => spread + blur,
         K::Outline => distance + spread + 1.0,
+        K::Echo | K::Split => distance + spread + blur,
         K::Contact => distance + blur,
         K::Inset => 0.0,
         K::Halo => spread + 2.0 * blur,
@@ -191,6 +194,8 @@ pub(super) fn cast(
     let mut behind: Option<Vec<f32>> = None;
     let mut overlay: Option<Vec<f32>> = None;
     let mut instead: Option<Vec<f32>> = None;
+    // A shadow of two colours, already in colour (`Split`).
+    let mut coloured: Option<Vec<f32>> = None;
     match shadow.kind {
         K::Soft => behind = Some(soft(&grown, w, h, offset, blur)),
         K::Glow => behind = Some(blurred(&grown, w, h, blur)),
@@ -256,6 +261,54 @@ pub(super) fn cast(
             behind = Some(s);
         }
         K::Layered => behind = Some(layered(&d_cast, (w, h), &shadow.layers, px)),
+        K::Echo => {
+            // Three copies of the element itself along the light, the far
+            // one faintest, each over the ones behind it (owner reference).
+            let mut out = vec![0.0f32; w * h * 4];
+            for (k, seen) in [(3.0f32, 0.3f32), (2.0, 0.55), (1.0, 0.8)] {
+                let step = (offset.0 * k / 3.0, offset.1 * k / 3.0);
+                let fade = seen * opacity;
+                for c in 0..4 {
+                    let plane: Vec<f32> = silhouette.rgba.chunks_exact(4).map(|p| p[c]).collect();
+                    let moved = blurred(&shifted(&plane, w, h, step), w, h, blur);
+                    if c == 3 {
+                        // The alpha last: the colours went over with it.
+                        for (i, v) in moved.into_iter().enumerate() {
+                            let a = (v * fade).clamp(0.0, 1.0);
+                            out[i * 4 + 3] = a + out[i * 4 + 3] * (1.0 - a);
+                        }
+                    } else {
+                        let alpha: Vec<f32> =
+                            silhouette.rgba.chunks_exact(4).map(|p| p[3]).collect();
+                        let under = blurred(&shifted(&alpha, w, h, step), w, h, blur);
+                        for (i, v) in moved.into_iter().enumerate() {
+                            let a = (under[i] * fade).clamp(0.0, 1.0);
+                            out[i * 4 + c] = v * fade + out[i * 4 + c] * (1.0 - a);
+                        }
+                    }
+                }
+            }
+            coloured = Some(out);
+        }
+        K::Split => {
+            let first = soft(&grown, w, h, offset, blur);
+            let second = soft(&grown, w, h, (-offset.0, -offset.1), blur);
+            let (c1, c2) = (
+                linear(shadow.color),
+                linear(shadow.second.unwrap_or(shadow.color)),
+            );
+            let mut out = vec![0.0f32; w * h * 4];
+            for i in 0..w * h {
+                // The second under the first.
+                let a2 = (second[i] * opacity).clamp(0.0, 1.0);
+                let a1 = (first[i] * opacity).clamp(0.0, 1.0);
+                for c in 0..3 {
+                    out[i * 4 + c] = c1[c] * a1 + c2[c] * a2 * (1.0 - a1);
+                }
+                out[i * 4 + 3] = a1 + a2 * (1.0 - a1);
+            }
+            coloured = Some(out);
+        }
     }
     let color = linear(shadow.color);
     let finish = |plane: Vec<f32>, opacity: f32| -> Vec<f32> {
@@ -293,7 +346,7 @@ pub(super) fn cast(
         opacity
     };
     Cast {
-        behind: behind.map(|p| finish(p, layer_opacity)),
+        behind: coloured.or_else(|| behind.map(|p| finish(p, layer_opacity))),
         overlay: overlay.map(|p| finish(p, opacity)),
         instead: instead.map(|p| finish(p, opacity)),
     }

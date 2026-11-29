@@ -195,7 +195,15 @@ pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let inside = stack.relief.as_ref().map_or(0.0, |relief| {
         (relief.width * (1.0 + relief.softness) + 2.0) * f64::from(scale)
     });
-    bleed_of(stack, scale, size).max(Bleed::even(inside))
+    // A shadow reads the silhouette as far as it moves and blurs it, inside
+    // the box too: a hollow near the edge of a tile must see the element
+    // beyond it (owner report: a seam in «Hundido»).
+    let read = stack.shadow.as_ref().map_or(0.0, |s| {
+        (s.distance + s.spread + s.blur + 2.0) * f64::from(scale)
+    });
+    bleed_of(stack, scale, size)
+        .max(Bleed::even(inside))
+        .max(Bleed::even(read))
 }
 
 /// A linear premultiplied image of `width` × `height` from `px`.
@@ -331,6 +339,7 @@ pub fn plan_finish(
             .filter(|_| shadow.follows_artistic && spec.stack.artistic.is_some())
             .map(|px| px.chunks_exact(4).map(|p| p[3].clamp(0.0, 1.0)).collect());
         let silhouette = shadow::Silhouette {
+            rgba: surface.as_deref().unwrap_or(source),
             mask: drawn.as_deref().unwrap_or(input.mask),
             width: width as usize,
             height: height as usize,
