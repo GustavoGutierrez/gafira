@@ -468,6 +468,8 @@ fn decode_images_until(
                     NodeKind::Qr(qr) => qr.logo.map(|logo| logo.asset),
                     _ => None,
                 }))
+                // The image of a texture and of a material (spec 119).
+                .chain(page.nodes.values().flat_map(|node| node.base.finish.pixels()))
         })
         .collect();
     let mut decoded = ImagePixels::new();
@@ -1130,6 +1132,43 @@ mod tests {
         assert_eq!(sizes, expected);
         assert_eq!(*decoder.calls.lock().unwrap(), 2, "once per asset");
         assert!(setup.fs.file("/out/poster.fake").is_some());
+    }
+
+    // S119-10: the image of a texture goes to the renderer decoded, like
+    // the photos of the scope.
+    #[test]
+    fn s119_10_the_export_decodes_the_image_of_a_texture() {
+        let store = Arc::new(MemoryStore::default());
+        let paper = stored(&store, b"wxyz");
+        let photo = stored(&store, b"ab");
+        let (mut setup, _, page) = image_setup(&store, &[photo]);
+        let _ = setup.engine.edit().execute(Box::new(InsertAsset::new(
+            paper,
+            AssetEntry {
+                name: "paper.png".to_owned(),
+                storage: AssetStorage::Embedded,
+            },
+        )));
+        let mut spec = NodeSpec::new(
+            NodeKind::Shape(gafira_doc::ShapeNode::new(gafira_doc::ShapeGeometry::Rect)),
+            Placement::new(0.0, 0.0, 4.0, 4.0),
+        );
+        spec.finish.texture = Some(gafira_doc::TextureFinish {
+            source: gafira_doc::TextureSource::Asset(paper),
+            ..gafira_doc::TextureFinish::default()
+        });
+        setup
+            .engine
+            .edit()
+            .execute(Box::new(InsertNodes::new(page, None, 0, vec![spec])))
+            .expect("the shape goes in");
+        export(&setup, &request("fake", page)).expect("the export runs");
+        let given = setup.pages.images.lock().unwrap();
+        let [images] = &given[..] else {
+            panic!("one snapshot");
+        };
+        assert_eq!(images.get(&paper).map(|i| i.width()), Some(4));
+        assert_eq!(images.get(&photo).map(|i| i.width()), Some(2));
     }
 
     // S85-02, S85-08: an image with a look goes with its look, its shadow

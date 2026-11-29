@@ -6,7 +6,7 @@
 
 Aplicación objetivo: Gafira de escritorio, con arquitectura y procesamiento nativos en Rust. Público: personas habituadas a un editor 2D, sin conocimientos de programación ni de combinación de correspondencia.
 
-Las secciones de investigación describen documentación pública consultada; las demás establecen decisiones propuestas para Gafira. No constituyen una auditoría práctica de cuentas de pago ni mediciones de rendimiento de los productos comparados. Las metas de velocidad deberán validarse con el motor real de Gafira.
+Las secciones de investigación describen documentación pública consultada; las demás establecen decisiones propuestas para Gafira. No constituyen una auditoría práctica de cuentas de pago ni mediciones de rendimiento de las herramientas observadas. Las metas de velocidad deberán validarse con el motor real de Gafira.
 
 ## 1. Objetivo y modelo de uso
 
@@ -25,54 +25,49 @@ Principios obligatorios:
 - Mantener la interfaz disponible mientras se importa, valida o genera.
 - No imponer por diseño topes comerciales de 99 o 300 registros; establecer límites técnicos medidos y transparentes.
 
-## 2. Investigación: cómo lo resuelven otras aplicaciones
+## 2. Investigación: prácticas observadas en el mercado
 
-### 2.1 Canva: creación en lote
+### 2.1 Herramientas en línea: conexión visual de datos
 
-Canva vincula columnas con elementos de una plantilla y genera una versión por fila. Admite tabla manual, CSV, XLSX, Canva Sheets y aplicaciones conectadas. Para Excel con varias hojas permite seleccionar hoja y rango. Documenta conexión visual mediante arrastre y emparejamiento automático, además de selección de campo desde la herramienta de conexión. Permite vista previa y páginas o diseños individuales. [C1]
+Las herramientas en línea de creación en lote vinculan columnas con elementos de una plantilla y generan una versión por fila. Admiten tabla manual, CSV, XLSX, hojas de cálculo propias y aplicaciones conectadas. Para Excel con varias hojas permiten seleccionar hoja y rango. Documentan conexión visual mediante arrastre y emparejamiento automático, además de selección de campo desde la herramienta de conexión. Permiten vista previa y páginas o diseños individuales.
 
-No exige escribir `{nombre}` ni `{{nombre}}`: la conexión es una propiedad del elemento. La ayuda vigente habla de «Match data» y «Connect data»; no establece una sintaxis textual pública obligatoria. Por tanto, Gafira puede adoptar la interacción visual sin declarar compatibilidad de sintaxis con Canva. Gafira añadirá «Conectar datos» al menú contextual, sin presuponer idéntico acceso en todas las versiones de Canva. [C1]
+No exigen escribir `{nombre}` ni `{{nombre}}`: la conexión es una propiedad del elemento, sin una sintaxis textual pública obligatoria. Por tanto, Gafira puede adoptar la interacción visual sin declarar compatibilidad de sintaxis con ninguna de ellas. Gafira añadirá «Conectar datos» al menú contextual.
 
-La página general declara hasta 150 campos conectados y una selección de Canva Sheets de hasta 300 filas y 150 columnas. [C1]
+Los límites publicados varían según la ruta: se declaran topes del orden de 150 campos conectados y de 300 filas, y la documentación de una misma herramienta puede dar cifras distintas para rutas distintas o advertir que los diseños complejos pueden dividirse en varios archivos. No existe un único límite universal verificable.
 
-**Discrepancia oficial:** otra página de Canva Sheets menciona 300 filas y 60 columnas para la aplicación Bulk Create, pero indica que Canva Sheets no tiene un límite específico de filas o columnas. También advierte que diseños complejos pueden dividirse en varios archivos. No existe, con estas fuentes, un único límite universal verificable para todas las rutas de Canva. [C2]
+Algunas rutas no admiten enlaces directos de imágenes y utilizan solo medios cargados, tomando el primer medio de cada celda. Las previsualizaciones pueden mostrar videos como fotogramas y fallar con algunos elementos 3D, y la sustitución de medios en la vista previa tiene restricciones según la fuente.
 
-Canva Sheets no admite enlaces directos de imágenes en este flujo; utiliza medios cargados y solo el primer medio de cada celda. Su previsualización muestra videos como fotogramas y algunos elementos 3D pueden fallar. La sustitución de medios en la vista previa tiene restricciones según la fuente. [C2]
+**Observación de uso aportada por el usuario:** en el flujo en línea que ha utilizado, al generar se abre un diseño nuevo que contiene todas las páginas ya rellenadas. Esta observación concreta complementa las opciones documentadas: el resultado también puede ser un documento editable dentro del editor, no solamente archivos exportados.
 
-**Observación de uso aportada por el usuario:** en el flujo de Canva que ha utilizado, al generar se abre una nueva pestaña del navegador con otro diseño de Canva que contiene todas las páginas ya rellenadas. Esta observación concreta complementa las opciones documentadas: el resultado también puede ser un documento editable dentro del editor, no solamente archivos exportados. No se generaliza la apertura de pestaña a todas las rutas o versiones.
+### 2.2 Editores de imagen por capas: variables y conjuntos de datos
 
-### 2.2 Photoshop: variables por capa y conjuntos de datos
+En los editores de imagen por capas, el usuario define variables desde un diálogo y las asigna a capas. Hay sustitución de texto, sustitución de píxeles y visibilidad. Las imágenes permiten ajuste y alineación. Después se crean o importan conjuntos de datos y se revisan las variaciones; la exportación genera un archivo separado por conjunto. El flujo está organizado por capas y diálogos, más técnico que un panel guiado.
 
-El usuario define variables desde `Imagen > Variables > Definir`, asignándolas a capas. Hay sustitución de texto, sustitución de píxeles y visibilidad. Las imágenes permiten ajuste y alineación. Después se crean o importan conjuntos de datos y se revisan las variaciones. La exportación documentada genera un PSD separado por conjunto. El flujo está organizado por capas y diálogos, más técnico que un panel guiado. [P1]
+La importación usa CSV o texto tabulado: primera fila con nombres de variables y siguientes filas con los valores. Para imágenes admite rutas; para visibilidad usa valores booleanos. No utiliza llaves escritas dentro del lienzo como mecanismo principal ni ofrece selección directa de una hoja XLSX.
 
-La importación usa CSV o texto tabulado: primera fila con nombres de variables y siguientes filas con los valores. Para imágenes admite rutas; para visibilidad usa valores booleanos. No utiliza llaves escritas dentro del lienzo como mecanismo principal. La documentación consultada no ofrece selección directa de una hoja XLSX en este flujo. [P2]
+### 2.3 Complementos de creación en lote
 
-### 2.3 Adobe Express: distinguir dos funciones
+Hay funciones nativas que permiten cargar CSV, seleccionar elementos, conectarlos con columnas y crear hasta unos pocos cientos de variaciones, y complementos distintos que limitan a 99 variaciones, generan su propia plantilla CSV y representan las etiquetas de texto como `{Text string}`. El límite de un complemento no debe atribuirse a la función nativa.
 
-La función nativa «Bulk create» permite cargar CSV, seleccionar elementos, conectarlos con columnas y crear hasta **249 variaciones**. [E1]
+### 2.4 Maquetación editorial: campos dentro de texto
 
-El complemento distinto «Bulk Create and Generate» documenta hasta **99 variaciones**, una plantilla CSV generada desde el propio complemento, etiquetas de texto representadas como `{Text string}` e imágenes JPEG/PNG. No se debe atribuir su límite de 99 a toda la creación en lote de Express. [E2]
+Las herramientas de maquetación editorial insertan campos desde un panel de combinación de datos y los muestran como `<<nombre>>`. **Escribir manualmente esos caracteres no crea un campo válido.** El campo puede recibir formato de caracteres; las imágenes se conectan a marcos y sus columnas se identifican con `@` en el origen.
 
-### 2.4 InDesign: campos dentro de texto y combinación editorial
+Permiten selección de registros, varias fichas por página, avisos de imágenes faltantes y texto desbordado. La combinación directa a PDF reutiliza contenido estático con XObjects. La colocación de varios registros por página tiene restricciones en documentos de varias páginas y páginas padre.
 
-InDesign inserta campos desde el panel Data Merge y los muestra como `<<nombre>>`. **Escribir manualmente esos caracteres no crea un campo válido.** El campo puede recibir formato de caracteres; las imágenes se conectan a marcos y sus columnas se identifican con `@` en el origen. [I1]
-
-Permite selección de registros, varias fichas por página, avisos de imágenes faltantes y texto desbordado. La combinación directa a PDF reutiliza contenido estático con XObjects. La colocación de varios registros por página tiene restricciones en documentos de varias páginas y páginas padre. [I2]
-
-La API avanzada de InDesign también documenta reglas y reducción de tamaño de texto dentro de límites configurados. Por tanto, el ajuste automático no debe presentarse como una innovación exclusiva de Gafira ni como una ausencia universal de los competidores. [I3]
+Algunas interfaces programáticas de combinación también documentan reglas y reducción de tamaño de texto dentro de límites configurados. Por tanto, el ajuste automático no debe presentarse como una innovación exclusiva de Gafira ni como una ausencia universal en el mercado.
 
 ### 2.5 Comparación de conexiones e identificadores
 
-| Aplicación | Forma principal de vincular | Representación / identificador | Lección para Gafira |
+| Tipo de herramienta | Forma principal de vincular | Representación / identificador | Lección para Gafira |
 | --- | --- | --- | --- |
-| Canva | Conectar elemento con columna; arrastre y emparejamiento | Campo conectado, sin sintaxis de llaves exigida por la ayuda consultada | Priorizar conexiones visuales |
-| Photoshop | Variable asignada a una capa | Nombre de variable en diálogos y cabecera CSV | Separar nombre visible e identidad interna |
-| Express nativo | Conectar elemento y elegir columna | Vínculo visual | Reducir pasos repetitivos |
-| Express complemento | Etiqueta vinculada y CSV generado | `{Text string}` documentado en ese complemento | Llaves simples son una convención particular |
-| InDesign | Insertar desde panel Data Merge | `<<nombre>>`, con objeto de campo real | Guardar campos estructurados y conservar estilos |
+| Herramientas en línea | Conectar elemento con columna; arrastre y emparejamiento | Campo conectado, sin sintaxis de llaves exigida | Priorizar conexiones visuales |
+| Editores de imagen por capas | Variable asignada a una capa | Nombre de variable en diálogos y cabecera CSV | Separar nombre visible e identidad interna |
+| Complementos de creación en lote | Etiqueta vinculada y CSV generado | `{Text string}` | Llaves simples son una convención particular |
+| Maquetación editorial | Insertar desde un panel de combinación | `<<nombre>>`, con objeto de campo real | Guardar campos estructurados y conservar estilos |
 | **Gafira propuesto** | Arrastre, menú contextual, botón o escritura | `{{nombre}}`, convertido en campo estructurado | Unificar facilidad visual y rapidez de teclado |
 
-No se afirma que `{{nombre}}` sea el estándar de Canva: es la sintaxis elegida para Gafira por su visibilidad y menor colisión con texto corriente.
+No se afirma que `{{nombre}}` sea un estándar del mercado: es la sintaxis elegida para Gafira por su visibilidad y menor colisión con texto corriente.
 
 ## 3. Alcance y entregas
 
@@ -271,7 +266,7 @@ No confundir esta modalidad con colocar varios registros en una página. Esa amp
 
 ### Resultado editable y presentación por definir
 
-El resultado funcional esperado es disponer de páginas con los datos ya reemplazados, conservando textos e imágenes editables. **Gafira actualmente no dispone de pestañas ni abre múltiples diseños simultáneamente. Esta función no debe exigir incorporar esas capacidades.** La referencia de Canva ilustra el resultado generado, no la estructura de navegación que deba copiar Gafira.
+El resultado funcional esperado es disponer de páginas con los datos ya reemplazados, conservando textos e imágenes editables. **Gafira actualmente no dispone de pestañas ni abre múltiples diseños simultáneamente. Esta función no debe exigir incorporar esas capacidades.** La observación de §2.1 ilustra el resultado generado, no la estructura de navegación que deba copiar Gafira.
 
 Durante el desarrollo se inspeccionará el modelo de documentos, páginas, navegación y guardado existente para decidir cómo presentar y acceder al resultado. No se fija aquí apertura automática, documento adicional abierto, cambio de documento, generación visible en segundo plano ni nuevas ventanas. La decisión debe documentarse antes de implementar el flujo y reutilizar las capacidades reales del editor.
 
@@ -458,15 +453,15 @@ La paralelización no altera nombres ni orden. Equivalencia de imagen se valida 
 
 | Limitación o fricción documentada | Respuesta propuesta | Condición de validación |
 | --- | --- | --- |
-| Topes de las rutas de Canva y Express [C1, C2, E1, E2] | Procesamiento por bloques sin esos topes comerciales | Publicar tamaños probados por hardware y complejidad |
-| Restricción de enlaces de imagen de Canva Sheets [C2] | Archivos locales y, después, HTTPS descargado y embebido | Validación de recursos y reapertura sin red |
-| Variables por diálogos y capas en Photoshop [P1] | Panel continuo, arrastre y menú contextual | Pruebas de uso con personas de editores 2D |
-| Campos de InDesign que no se crean al teclear [I1] | Convertir sintaxis/autocompletado a nodos reales | Igual comportamiento por cualquiera de las entradas |
-| Incidencias de texto e imágenes en combinación [I2] | Corrección contextual y política explícita de ajuste | Ningún fallo u omisión silenciosos |
-| Restricciones de varios registros por página [I2] | Módulo de imposición separado de la plantilla multipágina | Casos de anverso/reverso y última hoja parcial |
-| Restricciones de vista previa de medios/3D de Canva [C2] | Un mismo resolvedor para vista previa y exportación estática | Comparación visual; video fuera del alcance inicial |
+| Topes de las herramientas en línea y los complementos | Procesamiento por bloques sin esos topes comerciales | Publicar tamaños probados por hardware y complejidad |
+| Restricción de enlaces de imagen en las herramientas en línea | Archivos locales y, después, HTTPS descargado y embebido | Validación de recursos y reapertura sin red |
+| Variables por diálogos y capas en los editores de imagen | Panel continuo, arrastre y menú contextual | Pruebas de uso con personas de editores 2D |
+| Campos de maquetación editorial que no se crean al teclear | Convertir sintaxis/autocompletado a nodos reales | Igual comportamiento por cualquiera de las entradas |
+| Incidencias de texto e imágenes en combinación | Corrección contextual y política explícita de ajuste | Ningún fallo u omisión silenciosos |
+| Restricciones de varios registros por página | Módulo de imposición separado de la plantilla multipágina | Casos de anverso/reverso y última hoja parcial |
+| Restricciones de vista previa de medios/3D en las herramientas en línea | Un mismo resolvedor para vista previa y exportación estática | Comparación visual; video fuera del alcance inicial |
 
-Estas son oportunidades de producto, no afirmaciones de que todos los competidores carezcan de cachés, paralelismo o persistencia. Su arquitectura interna no se deduce de sus límites públicos.
+Estas son oportunidades de producto, no afirmaciones de que todas las herramientas existentes carezcan de cachés, paralelismo o persistencia. Su arquitectura interna no se deduce de sus límites públicos.
 
 ## 14. Rendimiento: objetivos y medición
 
@@ -532,17 +527,8 @@ Quedan por cerrar con el código real: compatibilidad exacta de fuentes/efectos,
 
 ## 18. Fuentes primarias consultadas
 
-Consulta: **26 de noviembre de 2026**. Se enlazan documentos públicos; sus interfaces y límites pueden cambiar. Las discrepancias se han señalado en lugar de elegir una cifra arbitraria.
+Consulta: **26 de noviembre de 2026**. Se enlazan documentos públicos; sus interfaces y límites pueden cambiar.
 
-- **[C1] Canva — Create designs in bulk.** [Consultar fuente](https://www.canva.com/help/bulk-create/)
-- **[C2] Canva — Create designs in bulk with Canva Sheets.** [Consultar fuente](https://www.canva.com/en_au/help/bulk-create-from-sheets/)
-- **[P1] Adobe Photoshop — Create data-driven graphics.** [Consultar fuente](https://helpx.adobe.com/photoshop/desktop/automate-tasks/data-driven-graphics/create-data-driven-graphics.html)
-- **[P2] Adobe Photoshop — Import variable data sets from external files.** [Consultar fuente](https://helpx.adobe.com/photoshop/desktop/automate-tasks/data-driven-graphics/import-variable-data-sets-from-external-files.html)
-- **[E1] Adobe Express — Bulk create.** [Consultar fuente](https://helpx.adobe.com/express/web/bulk-create-and-automate/bulk-create.html)
-- **[E2] Adobe Express — Bulk Create and Generate add-on.** [Consultar fuente](https://helpx.adobe.com/es/express/web/bulk-create-and-automate/bulk-create-generate.html)
-- **[I1] Adobe InDesign — Add and edit data fields.** [Consultar fuente](https://helpx.adobe.com/indesign/desktop/automation-and-scripting/merge-data/add-and-edit-data-fields.html)
-- **[I2] Adobe InDesign — Merge records.** [Consultar fuente](https://helpx.adobe.com/indesign/desktop/automation-and-scripting/merge-data/merge-records.html)
-- **[I3] Adobe Developer — Advanced Data Merge API.** [Consultar fuente](https://developer.adobe.com/firefly-services/docs/indesign-apis/guides/working-with-advanced-data-merge-api/)
 - **[R1] Rust csv — Documentación de la biblioteca.** [Consultar fuente](https://docs.rs/csv/latest/csv/)
 - **[R2] Rust calamine — Documentación de la biblioteca.** [Consultar fuente](https://docs.rs/calamine/latest/calamine/)
 - **[R3] Rust Rayon — Documentación de la biblioteca.** [Consultar fuente](https://docs.rs/rayon/latest/rayon/)

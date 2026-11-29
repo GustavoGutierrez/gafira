@@ -402,6 +402,9 @@ pub(crate) fn copy_op(op: &RenderOp) -> RenderOp {
         RenderOp::ApplyMask { mask } => RenderOp::ApplyMask {
             mask: Arc::clone(mask),
         },
+        RenderOp::ApplyFinish { spec } => RenderOp::ApplyFinish {
+            spec: Arc::clone(spec),
+        },
         RenderOp::ApplyEffect {
             effect,
             params,
@@ -613,6 +616,7 @@ mod tests {
             RenderOp::ClipPath { .. } => "clip",
             RenderOp::ApplyMask { .. } => "mask",
             RenderOp::ApplyEffect { .. } => "effect",
+            RenderOp::ApplyFinish { .. } => "finish",
             RenderOp::ApplyTransition { .. } => "transition",
         }
     }

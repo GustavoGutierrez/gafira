@@ -455,6 +455,9 @@ fn render_tile(
                     cancel,
                 )?;
             }
+            RenderOp::ApplyFinish { spec } => {
+                crate::finish::run(spec, layers.target(&mut pixels), size, drawn)?;
+            }
             RenderOp::ApplyTransition {
                 transition,
                 params,

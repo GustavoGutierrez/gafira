@@ -375,11 +375,11 @@ pub(crate) fn header(ui: &mut Ui, theme: &Theme, texts: &Texts, category: Catego
             let back = crate::widgets::IconButton::new(Icon::Back, plain(texts, "elements.back"))
                 .small()
                 .show(ui, theme);
-            ui.label(
-                egui::RichText::new(plain(texts, category.key()))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(crate::widgets::section_text(
+                ui,
+                theme,
+                plain(texts, category.key()),
+            ));
             back.clicked()
         })
         .inner;

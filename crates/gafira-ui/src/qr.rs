@@ -1404,14 +1404,10 @@ pub(crate) fn fields(
 ) -> Outcome {
     let mut out = Outcome::default();
     let section = |ui: &mut Ui, key: &'static str, open: bool, add: &mut dyn FnMut(&mut Ui)| {
-        egui::CollapsingHeader::new(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        )
-        .id_salt(key)
-        .default_open(open)
-        .show_unindented(ui, |ui| add(ui));
+        egui::CollapsingHeader::new(crate::widgets::section_text(ui, theme, plain(texts, key)))
+            .id_salt(key)
+            .default_open(open)
+            .show_unindented(ui, |ui| add(ui));
         ui.add_space(4.0);
     };
     section(ui, "qr.content", true, &mut |ui| {

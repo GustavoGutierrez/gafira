@@ -906,7 +906,6 @@ Fecha: 21 de noviembre de 2026.
 Fecha: 21 de noviembre de 2026.
 
 - **Decisión** (titular, con una imagen de referencia): Elementos gana la categoría «Luces y efectos» («Lights & effects») con dos elementos personalizables: «Brillo» («Sparkle»), una estrella de luz con halo interior blanco, rayos (número, grosor, intensidad y ángulo) y halo exterior de color opcional; y «Destello de lente» («Lens flare»), el mismo brillo más el reflejo de una cámara que cruza la página desde la luz y se recalcula al moverla. Los nombres buscan que los entienda quien no es diseñador. Se descartó «Pasar por detrás» (reordenar objetos dentro de una forma): la categoría es solo de luces.
-- **Origen**: el comportamiento se tomó del manual público de un programa existente; su licencia prohíbe la ingeniería inversa, así que no se analizó su binario y la implementación es propia, con técnicas gráficas estándar.
 - **Consecuencia**: cambio aditivo del esquema 1 (`ShapeNode.effect`; una forma sin efecto conserva sus bytes; una versión anterior no abre un archivo que lo use). La luz se dibuja como imagen, así que el contrato del render no cambia. Se aplica en la spec 065.
 - Precisa D-102 y 03 §2.3.
 
@@ -1124,3 +1123,43 @@ Fecha: 28 de noviembre de 2026.
 - **Decisión** (titular, spec 116): las cajas de texto tienen corrector ortográfico mientras se escribe, en español o en inglés según el idioma activo de la interfaz. El motor es `spellbook` (Rust puro, compatible con Hunspell, MPL-2.0), con una excepción por crate en `deny.toml`; los diccionarios van dentro del binario: español `es_ES` 2.8 de LibreOffice (RLA-ES), elegido bajo GPL-3.0-or-later de su triple licencia, e inglés `en_US` de SCOWL (MIT y BSD), ambos desde `wooorm/dictionaries`.
 - **Por qué**: no hay un lector de Hunspell en Rust puro con licencia permisiva; MPL-2.0 es copyleft débil por archivo, compatible con la GPL del producto (D-129), y no exige binarios externos ni red (local-first). Los dos diccionarios suman unos 1,4 MB.
 - **Consecuencia**: precisa la regla «solo licencias permisivas» (ARQ-70..79) con esta excepción. El idioma por texto y el diccionario personal quedan para otra spec.
+
+## D-132 Nombres de los acabados
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, specs 117–122): la interfaz usa «Acabados», «Relieve», «Textura», «Acabado artístico», «Sombra», «Mis estilos» y «Favoritos» (en inglés, «Finishes», «Relief», «Texture», «Artistic finish», «Shadow», «My styles», «Favorites»). No se usa jerga técnica de efectos en la interfaz; los identificadores de código van en inglés.
+- **Consecuencia**: cierra la decisión abierta D-132 de la spec 117.
+
+## D-133 «Efectos»: un solo panel a la izquierda
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, spec 119): el panel que D-132 llamaba «Acabados» se llama «Efectos» («Effects»), el nombre que reconoce una persona sin formación en diseño. Sale de Propiedades y se abre a la izquierda, como «Editar imagen», con una portada con una fila por efecto y «Ver todo», y una página por efecto con sus baldosas, «Ninguno» primero, sus ajustes y «Quitar» al pie. En un texto, Relieve y Textura entran en su panel «Efectos» de la spec 089; en una imagen, en «Editar imagen»; formas, líneas y selecciones usan el botón «Efectos» de Propiedades.
+- **Por qué**: «Acabados» no dice qué hay dentro; dos paneles llamados «Efectos» confundirían, así que se unifican. La izquierda da más espacio y repite la forma de «Editar imagen».
+- **Consecuencia**: sustituye el nombre «Acabados» de D-132; los demás nombres de D-132 siguen. Las specs 120 a 122 añaden sus páginas a este panel.
+
+## D-134 Materiales de «Textura» incluidos como imagen
+
+Fecha: 28 de noviembre de 2026.
+
+- **Decisión** (titular, spec 119): además de las doce texturas procedurales, «Textura» ofrece once materiales en imagen que vienen con la app: papel acuarela, lino rústico, roble envejecido, concreto agrietado, aluminio cepillado, oro, plata, bronce, cobre, latón y acero inoxidable. Son imágenes sin costura del titular (licencia propia, generadas con IA; registro en `assets/LICENSES.toml`), reducidas a 1024 px y guardadas en WebP en `assets/textures/` (unos 5,6 MB en total); diez traen su mapa de altura, que los modos de relieve iluminan en lugar del brillo del color. Los mapas normales no se incluyen: el relieve se calcula de la altura.
+- **Cómo**: el documento guarda solo el nombre (`TextureSource::Material`); al arrancar, la app pone las imágenes en el almacén de contenido y se leen como cualquier imagen. `gafira-raster` no decodifica formatos (02 §2.1) y no hay registros globales (ARQ-31).
+- **Por qué**: las texturas procedurales no alcanzan el realismo de un papel, una tela o un metal; WebP da el menor peso sin pérdida visible (AVIF no ahorra en texturas de grano fino y la app no lo decodifica).
+- **Consecuencia**: precisa la regla de la spec 119 «no se guardan píxeles» para las texturas incluidas. «Acerca de / Créditos» debe indicar que estos materiales y la imagen de bienvenida se generaron con IA (pendiente).
+
+## D-135 El trazo del «Acabado artístico» sale de la distancia al borde
+
+Fecha: 29 de noviembre de 2026.
+
+- **Decisión** (titular, spec 120): el contorno con pincel no se dibuja recorriendo el borde como una polilínea y estampando el pincel muestra a muestra (spec 120 §2, pasos 2 a 4). Se calcula de la distancia con signo al borde: una banda del grosor del trazo, con la dureza como caída y la textura del pincel, el temblor y el solape hechos con ruido sembrado en coordenadas del documento.
+- **Por qué**: el lienzo y las exportaciones dibujan por baldosas; una polilínea ordenada por vecindad cambia de una baldosa a otra y un estampado que cruza la unión se corta o sale distinto. La distancia al borde y el ruido del documento dan los mismos píxeles en cualquier baldosa y a cualquier escala.
+- **Consecuencia**: no hay golpes de pincel sueltos con dirección propia a lo largo del borde, sino una textura de trazo continua. Los criterios S120-02, S120-03 y S120-11 se comprueban sobre esta forma del trazo.
+
+## D-136 El contorno es un trazado de la silueta, calculado una vez por elemento
+
+Fecha: 29 de noviembre de 2026.
+
+- **Decisión** (titular, spec 123): «Contorno» es una sección de «Efectos» para formas, textos e imágenes. Sigue la silueta real, también la de una imagen recortada con fondo transparente. Se calcula una vez por elemento al construir el render: la silueta (trazados o alfa de la imagen) se rasteriza a una rejilla, se mide su distancia con signo y se sacan curvas de nivel a la distancia pedida; los adornos (rayas, ondas, zigzag, formas) se ponen sobre esas curvas por longitud de arco. El resultado son trazados vectoriales que se dibujan después del elemento.
+- **Por qué**: vectorial en PDF y SVG, igual en el lienzo y en la exportación, sin costuras entre baldosas (D-135) y sin interrumpir los demás efectos, que siguen en la capa del elemento.
+- **Consecuencia**: la sombra no incluye el contorno en esta versión.

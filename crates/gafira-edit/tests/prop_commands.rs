@@ -5,8 +5,9 @@ use std::sync::Arc;
 use gafira_color::{Color, Rgba};
 use gafira_doc::msg::{CommandLabel, MessageKey};
 use gafira_doc::{
-    AssetEntry, AssetRef, AssetStorage, BlendMode, ContentHash, DocMut, Document, Dpi, GroupNode,
-    NodeId, NodeKind, Page, PageId, PageSize, Placement, ShapeGeometry, ShapeNode,
+    AssetEntry, AssetRef, AssetStorage, BlendMode, ContentHash, DocMut, Document, Dpi, FinishStack,
+    GroupNode, NodeId, NodeKind, Page, PageId, PageSize, Placement, ReliefFinish, ShadowFinish,
+    ShapeGeometry, ShapeNode,
 };
 use gafira_edit::{
     Applied, ApplyTemplate, Command, CommandError, DirtySet, DuplicatePage, GestureId, InsertAsset,
@@ -54,6 +55,36 @@ fn property() -> impl Strategy<Value = Property> {
         fill().prop_map(Property::Fill),
         prop_oneof![Just(ShapeGeometry::Rect), Just(ShapeGeometry::Ellipse)]
             .prop_map(Property::Geometry),
+        finish().prop_map(|stack| Property::Finish(Box::new(stack))),
+    ]
+}
+
+/// No finish, a relief or a shadow, and one the command must refuse
+/// (spec 117).
+fn finish() -> impl Strategy<Value = FinishStack> {
+    prop_oneof![
+        Just(FinishStack::default()),
+        (0.0..=200.0_f64).prop_map(|width| FinishStack {
+            relief: Some(ReliefFinish {
+                width,
+                ..ReliefFinish::default()
+            }),
+            ..FinishStack::default()
+        }),
+        (0.0..=1.0_f64).prop_map(|opacity| FinishStack {
+            shadow: Some(ShadowFinish {
+                opacity,
+                ..ShadowFinish::default()
+            }),
+            ..FinishStack::default()
+        }),
+        Just(FinishStack {
+            relief: Some(ReliefFinish {
+                width: f64::NAN,
+                ..ReliefFinish::default()
+            }),
+            ..FinishStack::default()
+        }),
     ]
 }
 

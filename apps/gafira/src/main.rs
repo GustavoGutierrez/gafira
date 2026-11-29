@@ -310,6 +310,11 @@ fn main() -> eframe::Result {
             // Spec 026: imported and opened assets live in the content store,
             // and the repository reads and writes their bytes through it.
             let store: Arc<dyn ContentStore> = Arc::new(FsStore::new(store_dir(&data_dir)));
+            // The materials of «Textura» come with the app and are read from
+            // the store like any image (spec 119, D-134).
+            if let Err(error) = gafira_assets::seed_materials(store.as_ref()) {
+                eprintln!("materials: {error}");
+            }
             let ports = Ports::new(
                 Arc::new(GafRepository::new(Limits::default(), Arc::clone(&store))),
                 store,

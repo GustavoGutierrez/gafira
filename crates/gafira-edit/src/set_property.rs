@@ -5,9 +5,9 @@ use std::any::Any;
 use gafira_color::Color;
 use gafira_doc::msg::{CommandLabel, MessageKey};
 use gafira_doc::{
-    BlendMode, DocMut, Document, Dpi, GridSettings, GuideSet, Margins, Node, NodeId, NodeKind,
-    Page, PageId, PageSize, Placement, RichText, ShapeGeometry, ShapeStroke, ShapeText, TextNode,
-    ValidationError, check_bleed,
+    BlendMode, DocMut, Document, Dpi, FinishStack, GridSettings, GuideSet, Margins, Node, NodeId,
+    NodeKind, Page, PageId, PageSize, Placement, RichText, ShapeGeometry, ShapeStroke, ShapeText,
+    TextNode, ValidationError, check_bleed,
 };
 use gafira_geom::Length;
 
@@ -28,6 +28,8 @@ pub enum Property {
     Blend(BlendMode),
     Visible(bool),
     Locked(bool),
+    /// The finishes of a shape, text, image or line (spec 117).
+    Finish(Box<FinishStack>),
     Fill(Option<Color>),
     Geometry(ShapeGeometry),
     /// The outline of a shape; `None` removes it (spec 038).
@@ -106,6 +108,7 @@ impl Property {
             Self::Blend(_) => "set_property.blend",
             Self::Visible(_) => "set_property.visible",
             Self::Locked(_) => "set_property.locked",
+            Self::Finish(_) => "set_property.finish",
             Self::Fill(_) => "set_property.fill",
             Self::Geometry(_) => "set_property.geometry",
             Self::Stroke(_) => "set_property.stroke",
@@ -157,6 +160,7 @@ impl Property {
                     && p.skew < 90.0,
             ),
             Self::Opacity(o) => ("opacity", unit(f64::from(*o))),
+            Self::Finish(stack) => ("finish", stack.value_problem().is_none()),
             Self::Fill(Some(c)) => ("fill", c.is_finite() && unit(f64::from(c.alpha()))),
             Self::Stroke(Some(stroke)) => (
                 "stroke",
@@ -262,6 +266,9 @@ impl Property {
             (Self::Qr(_), NodeKind::Qr(q)) => Self::Qr(q.clone()),
             (Self::Stroke(_), NodeKind::Frame(f)) => Self::Stroke(f.stroke),
             (Self::CornerRadius(_), NodeKind::Frame(f)) => Self::CornerRadius(f.corner_radius),
+            (Self::Finish(_), kind) if FinishStack::supports(kind) => {
+                Self::Finish(Box::new(base.finish.clone()))
+            }
             _ => return None,
         })
     }
@@ -308,6 +315,7 @@ impl Property {
             (Self::Qr(v), NodeKind::Qr(q)) => q.clone_from(v),
             (Self::Stroke(v), NodeKind::Frame(f)) => f.stroke = *v,
             (Self::CornerRadius(v), NodeKind::Frame(f)) => f.corner_radius = *v,
+            (Self::Finish(v), kind) if FinishStack::supports(kind) => base.finish.clone_from(&**v),
             _ => {}
         }
     }

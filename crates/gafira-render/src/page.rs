@@ -171,7 +171,7 @@ impl GraphPageRenderer {
         &self,
         page: &Page,
         params: GraphParams,
-        scale: f64,
+        (scale, shadow_only): (f64, bool),
         cancel: &CancelToken,
     ) -> Result<RenderGraph, RenderError> {
         let view = PageView::new(page);
@@ -179,6 +179,9 @@ impl GraphPageRenderer {
             .scaled(scale)
             .with_fonts(Arc::clone(&self.fonts))
             .with_images(Arc::clone(&self.images));
+        if shadow_only {
+            builder = builder.shadow_only();
+        }
         // «Destello de lente» spreads over the page (spec 065).
         if let Ok(px) = page.size.to_px(self.document.dpi()) {
             builder = builder.with_page_px(px.width(), px.height());
@@ -220,7 +223,7 @@ impl PageRenderer for GraphPageRenderer {
                 lod: level,
                 t: gafira_time::Flicks::default(),
             },
-            1.0,
+            (1.0, false),
             cancel,
         )?;
         let ground = Rect::new(0.0, 0.0, f64::from(extent.width), f64::from(extent.height))
@@ -231,7 +234,8 @@ impl PageRenderer for GraphPageRenderer {
             color: PAGE_BACKGROUND,
             transform: Affine::IDENTITY,
         }];
-        ops.extend(graph.ops().iter().map(crate::planner::copy_op));
+        let drawn: Vec<RenderOp> = graph.ops().iter().map(crate::planner::copy_op).collect();
+        ops.extend(self.shadows_under(page, drawn, cancel)?);
         Ok(Some(ops))
     }
 
@@ -240,18 +244,123 @@ impl PageRenderer for GraphPageRenderer {
         request: &PageRenderRequest,
         cancel: &CancelToken,
     ) -> Result<ImageBuf, RenderError> {
+        let Some(page) = self.document.page(request.page) else {
+            return blank(request.region, self.format());
+        };
+        self.render_page(page, request, false, cancel)
+    }
+}
+
+/// How many device px per page px the image of a shadow under vectors
+/// takes: a shadow is soft, twice is enough for any print (spec 121 §7).
+const SHADOW_IMAGE_SCALE: f32 = 2.0;
+
+impl GraphPageRenderer {
+    /// `ops` with each element that has a shadow alone kept as vectors and
+    /// its shadow laid under it as an image, instead of its finish step,
+    /// which has no vector form (spec 121 §7).
+    fn shadows_under(
+        &self,
+        page: &Page,
+        ops: Vec<RenderOp>,
+        cancel: &CancelToken,
+    ) -> Result<Vec<RenderOp>, RenderError> {
+        let mut out: Vec<RenderOp> = Vec::with_capacity(ops.len());
+        // Where each open layer started in `out`.
+        let mut opened: Vec<usize> = Vec::new();
+        for op in ops {
+            match &op {
+                RenderOp::PushLayer => opened.push(out.len()),
+                RenderOp::PopLayer { .. } => {
+                    opened.pop();
+                }
+                RenderOp::ApplyFinish { spec }
+                    if gafira_raster::finish::shadow_alone(&spec.stack) =>
+                {
+                    let node = gafira_doc::NodeId::new(spec.seed);
+                    let at = opened.last().copied();
+                    if let (Some(at), Some(image)) =
+                        (at, self.shadow_image(page, node, spec, cancel)?)
+                    {
+                        out.insert(at, image);
+                        // The layer moved one place on.
+                        if let Some(last) = opened.last_mut() {
+                            *last += 1;
+                        }
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            out.push(op);
+        }
+        Ok(out)
+    }
+
+    /// The shadow of `node` alone, as an image laid on the page.
+    fn shadow_image(
+        &self,
+        page: &Page,
+        node: gafira_doc::NodeId,
+        spec: &gafira_raster::finish::FinishSpec,
+        cancel: &CancelToken,
+    ) -> Result<Option<RenderOp>, RenderError> {
+        if page.node(node).is_none() {
+            return Ok(None);
+        }
+        // The element alone on its page, its subtree with it.
+        let mut keep = std::collections::BTreeSet::new();
+        let mut stack = vec![node];
+        while let Some(id) = stack.pop() {
+            if keep.insert(id)
+                && let Some(n) = page.node(id)
+            {
+                stack.extend(n.children.iter().copied());
+            }
+        }
+        let mut only = page.clone();
+        only.nodes.retain(|id, _| keep.contains(id));
+        only.roots = vec![node];
+        only.background = None;
+        let reach = gafira_raster::finish::bleed_of(&spec.stack, 1.0, spec.size);
+        let [x0, y0, x1, y1] = spec.bounds;
+        let k = SHADOW_IMAGE_SCALE;
+        let region = IRect::new(
+            ((x0 - reach.left as f32) * k).floor() as i32,
+            ((y0 - reach.top as f32) * k).floor() as i32,
+            ((x1 + reach.right as f32) * k).ceil() as i32,
+            ((y1 + reach.bottom as f32) * k).ceil() as i32,
+        );
+        let request = PageRenderRequest {
+            page: page.id,
+            time: gafira_time::Flicks::default(),
+            scale: k,
+            region,
+            transparent: true,
+        };
+        let image = self.render_page(&only, &request, true, cancel)?;
+        let transform = Affine::translate((
+            f64::from(region.x0) / f64::from(k),
+            f64::from(region.y0) / f64::from(k),
+        )) * Affine::scale(1.0 / f64::from(k));
+        Ok(Some(RenderOp::DrawImage {
+            image: Arc::new(image),
+            transform,
+        }))
+    }
+
+    fn render_page(
+        &self,
+        page: &Page,
+        request: &PageRenderRequest,
+        shadow_only: bool,
+        cancel: &CancelToken,
+    ) -> Result<ImageBuf, RenderError> {
         let format = self.format();
         // O13: the region of the request is page space, the space of the tasks
         // and of the surface's origin, so `read_back` answers the window the
         // request named.
         let region = request.region;
-        // AC4: the port gives no variant for a page the document does not
-        // hold. The scope mapping is what rejects it (FD-58), so `render` stays
-        // total over `PageId` and answers the empty region instead of failing
-        // the device or telling the user they cancelled.
-        let Some(page) = self.document.page(request.page) else {
-            return blank(request.region, format);
-        };
 
         // S30-02: an export at `scale` reads the page `scale` times its size;
         // the region of the request is in those pixels.
@@ -268,7 +377,7 @@ impl PageRenderer for GraphPageRenderer {
                 lod: level,
                 t: request.time,
             },
-            scale,
+            (scale, shadow_only),
             cancel,
         )?;
         let viewport = Viewport {
@@ -557,6 +666,7 @@ mod tests {
         ClipPath,
         ApplyMask,
         ApplyEffect,
+        ApplyFinish,
         ApplyTransition,
     }
 
@@ -585,6 +695,7 @@ mod tests {
             RenderOp::FillGradient { .. } => OpShape::FillGradient,
             RenderOp::ApplyMask { .. } => OpShape::ApplyMask,
             RenderOp::ApplyEffect { .. } => OpShape::ApplyEffect,
+            RenderOp::ApplyFinish { .. } => OpShape::ApplyFinish,
             RenderOp::ApplyTransition { .. } => OpShape::ApplyTransition,
         }
     }

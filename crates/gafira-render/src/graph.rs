@@ -301,7 +301,12 @@ pub struct RenderGraphBuilder<'a, P: WorkerPool> {
     /// The size of the page in px, which «Destello de lente» spreads over
     /// (spec 065); without it the flare draws its star alone.
     page_px: Option<(f64, f64)>,
+    /// Draw only the shadows of the finishes (spec 121 §7).
+    shadow_only: bool,
 }
+
+/// The pixels of a texture, when there are.
+type Texture = Option<Arc<gafira_raster::finish::TexturePixels>>;
 
 impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
     /// A builder over the page of the view.
@@ -315,7 +320,16 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             fonts: Arc::new(FontBook::new()),
             images: Arc::new(ImagePixels::new()),
             page_px: None,
+            shadow_only: false,
         }
+    }
+
+    /// The builder that draws only the shadow of each finish, the element
+    /// left out: the image a vector export lays under its vectors (spec 121).
+    #[must_use]
+    pub fn shadow_only(mut self) -> Self {
+        self.shadow_only = true;
+        self
     }
 
     /// The builder that knows the size of the page in px (spec 065).
@@ -1101,6 +1115,26 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         });
                     }
                 }
+                // The finishes of an element apply to its layer before it
+                // closes (spec 117).
+                if !matches!(record.kind, RecordKind::Group)
+                    && sub.ops.len() > mark + 1
+                    && matches!(sub.ops.last(), Some(RenderOp::PopLayer { .. }))
+                    && let Some(op) = self.finish_op(id, &record.base, &record.kind)
+                {
+                    let at = sub.ops.len() - 1;
+                    sub.ops.insert(at, op);
+                }
+                // The outline after the element, as paths (spec 123, D-136):
+                // outside the layer, so the finishes and filters inside it
+                // go on as they are.
+                if !matches!(record.kind, RecordKind::Group)
+                    && sub.ops.len() > mark + 1
+                    && let Some(outline) = record.base.finish.outline.as_ref()
+                {
+                    let ops = crate::outline::outline_ops(&sub.ops[mark..], outline, self.scale);
+                    sub.ops.extend(ops);
+                }
             }
 
             // Leave the open nodes whose children are done, from the top.
@@ -1145,6 +1179,82 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             });
         }
         Ok(sub)
+    }
+
+    /// The pixels of `asset` from the decoded images of the render, as a
+    /// texture (spec 119).
+    fn texture_of(
+        &self,
+        asset: gafira_doc::AssetRef,
+    ) -> Option<Arc<gafira_raster::finish::TexturePixels>> {
+        let image = self.images.get(&asset)?;
+        let gafira_raster::PixelBuf::Rgba8(bytes) = image.data() else {
+            return None;
+        };
+        let (w, h) = (image.width() as usize, image.height() as usize);
+        gafira_raster::finish::TexturePixels::from_premultiplied_srgb8(w, h, bytes).map(Arc::new)
+    }
+
+    /// The image a texture shows and the height of a material (spec 119,
+    /// D-134), from the decoded images of the render: the user's image, or
+    /// a material's, which come with the app.
+    fn texture_pixels(&self, finish: &gafira_doc::FinishStack) -> (Texture, Texture) {
+        match finish.texture.as_ref().map(|t| t.source) {
+            Some(gafira_doc::TextureSource::Asset(asset)) => (self.texture_of(asset), None),
+            Some(gafira_doc::TextureSource::Material(material)) => (
+                self.texture_of(material.color()),
+                material.height().and_then(|h| self.texture_of(h)),
+            ),
+            Some(gafira_doc::TextureSource::Builtin(_)) | None => (None, None),
+        }
+    }
+
+    /// The box of `base` on the page, in device px (spec 118).
+    fn finish_bounds(&self, base: &ElementBase) -> [f32; 4] {
+        let transform = self.transform_of(&base.placement);
+        let p = &base.placement;
+        let corners = [(0.0, 0.0), (p.w, 0.0), (p.w, p.h), (0.0, p.h)]
+            .map(|(x, y)| transform * kurbo::Point::new(x, y));
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for c in corners {
+            x0 = x0.min(c.x);
+            y0 = y0.min(c.y);
+            x1 = x1.max(c.x);
+            y1 = y1.max(c.y);
+        }
+        [x0 as f32, y0 as f32, x1 as f32, y1 as f32]
+    }
+
+    /// The finish step of an element, when its finishes draw anything
+    /// (spec 117).
+    fn finish_op(&self, id: NodeId, base: &ElementBase, kind: &RecordKind) -> Option<RenderOp> {
+        if !gafira_raster::finish::is_drawn(&base.finish) {
+            return None;
+        }
+        // What the artistic finish draws on (spec 120): a text measures the
+        // height of its smallest letters, about seven tenths of their size.
+        let target = match kind {
+            RecordKind::Text(text) => gafira_raster::finish::FinishTarget::Text {
+                glyph_px: (smallest_size(text) * 0.7 * self.scale) as f32,
+            },
+            RecordKind::Image(..) => gafira_raster::finish::FinishTarget::Image,
+            _ => gafira_raster::finish::FinishTarget::Shape,
+        };
+        let (texture, texture_height) = self.texture_pixels(&base.finish);
+        Some(RenderOp::ApplyFinish {
+            spec: Arc::new(gafira_raster::finish::FinishSpec {
+                stack: base.finish.clone(),
+                scale: self.scale as f32,
+                seed: id.get(),
+                bounds: self.finish_bounds(base),
+                to_local: self.transform_of(&base.placement).inverse().as_coeffs(),
+                size: [base.placement.w, base.placement.h],
+                texture,
+                texture_height,
+                target,
+                shadow_only: self.shadow_only,
+            }),
+        })
     }
 
     /// The content key of a node (02 §6.1).
@@ -1216,6 +1326,14 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
             KeyParam::Opacity(base.opacity),
             KeyParam::Blend(base.blend),
         ]);
+        // The finishes change the pixels (spec 117).
+        if !base.finish.is_empty() {
+            params.push(KeyParam::Text(format!(
+                "finish {:016x}{}",
+                gafira_raster::finish::stack_hash(&base.finish),
+                if self.shadow_only { " shadow" } else { "" }
+            )));
+        }
         content_key(node_type, self.params.lod, inputs, &params)
     }
 }
@@ -2443,6 +2561,17 @@ fn check_color(color: &Color, field: &'static str) -> Result<(), GraphError> {
     }
 }
 
+/// The size of the smallest written letters of `text`, document units
+/// (spec 120, small texts).
+fn smallest_size(text: &TextNode) -> f64 {
+    text.content
+        .spans()
+        .filter(|span| !span.text.trim().is_empty())
+        .map(|span| span.style.size)
+        .fold(f64::INFINITY, f64::min)
+        .min(1.0e6)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -2576,6 +2705,7 @@ mod tests {
             RenderOp::ClipPath { .. } => "clip",
             RenderOp::ApplyMask { .. } => "mask",
             RenderOp::ApplyEffect { .. } => "effect",
+            RenderOp::ApplyFinish { .. } => "finish",
             RenderOp::ApplyTransition { .. } => "transition",
         }
     }

@@ -73,7 +73,8 @@ enum Message {
         node: NodeId,
         key: AssetRef,
         whole: bool,
-        image: Option<ColorImage>,
+        /// The picture for the screen and its pixels for the renderer.
+        image: Option<(ColorImage, Arc<ImageBuf>)>,
     },
     Facts(AssetRef, Option<Arc<Facts>>),
     Thumbs(Set, AssetRef, Vec<(String, ColorImage)>),
@@ -96,6 +97,9 @@ struct Thumbs {
 struct Shown {
     texture: TextureHandle,
     whole: bool,
+    /// Its pixels, premultiplied sRGB, for an image with a finish: the
+    /// canvas draws it with the renderer of the exports (spec 118).
+    pixels: Arc<ImageBuf>,
 }
 
 /// What is drawn for an image.
@@ -309,10 +313,15 @@ impl Looks {
                 } => {
                     self.busy.remove(&node);
                     match image {
-                        Some(image) => {
+                        Some((image, pixels)) => {
                             let name = format!("look-{}", key.hex());
                             let texture = ctx.load_texture(name, image, options);
-                            self.shown.insert(key, Shown { texture, whole });
+                            let shown = Shown {
+                                texture,
+                                whole,
+                                pixels,
+                            };
+                            self.shown.insert(key, shown);
                         }
                         None => {
                             self.failed.insert(key);
@@ -388,7 +397,7 @@ impl Looks {
                 };
                 let mask = |asset| Some(cropped_mask(&mask(&cache, &*store, asset)?, &part));
                 let made = apply_look(&look, &pixels, &mask, scale).ok()?;
-                color_image(&made)
+                Some((color_image(&made)?, Arc::new(made)))
             });
             Message::Drawn {
                 node,
@@ -447,6 +456,14 @@ impl Looks {
             });
         }
         self.facts.get(&asset).cloned().flatten()
+    }
+
+    /// The pixels of `image` with its look, as they are now, and whether
+    /// they are the whole ones: what the renderer of a finished image draws
+    /// (specs 085, 118). None while they are worked out.
+    pub fn pixels(&self, image: &ImageNode) -> Option<(Arc<ImageBuf>, bool)> {
+        let shown = self.shown.get(&image.shown())?;
+        Some((Arc::clone(&shown.pixels), shown.whole))
     }
 
     /// The picture of `image` as it is now and no other; it is drawn when it

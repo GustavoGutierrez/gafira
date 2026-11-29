@@ -564,6 +564,7 @@ pub(crate) fn spec_of(page: &Page, id: NodeId) -> Option<NodeSpec> {
             return None;
         }
         Some(NodeSpec {
+            finish: node.base.finish.clone(),
             name: node.base.name.clone(),
             placement: node.base.placement,
             opacity: node.base.opacity,

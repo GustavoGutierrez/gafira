@@ -35,6 +35,8 @@ pub(crate) enum Target {
     Page(PageId),
     /// The outline of a shape: solid colours only.
     Outline(PageId, NodeId),
+    /// The colour of a line: solid colours only (owner request).
+    Line(PageId, NodeId),
 }
 
 /// What the preset sections of a field offer.
@@ -361,11 +363,12 @@ fn header(
                     }
                     Full::Gradients => gradient_icon(ui, theme),
                 }
+                // A palette inside a colour group: a label, below it.
                 ui.add(
                     egui::Label::new(
                         RichText::new(plain(texts, title))
                             .font(theme.font("ui-label"))
-                            .color(theme.c("text")),
+                            .color(theme.c("text.secondary")),
                     )
                     .truncate(),
                 );
@@ -432,12 +435,8 @@ pub(crate) fn full_view(
             .on_hover_text(plain(texts, "presets.back"))
             .clicked();
         ui.add(
-            egui::Label::new(
-                RichText::new(plain(texts, title))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            )
-            .truncate(),
+            egui::Label::new(crate::widgets::section_text(ui, theme, plain(texts, title)))
+                .truncate(),
         );
     });
     ui.add_space(8.0);

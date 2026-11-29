@@ -3,6 +3,8 @@
 
 #![forbid(unsafe_code)]
 
+mod materials;
 mod store;
 
+pub use materials::{MATERIALS, seed_materials};
 pub use store::FsStore;

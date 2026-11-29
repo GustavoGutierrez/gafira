@@ -353,12 +353,9 @@ impl IconPanel {
                         continue;
                     }
                     let mut see_all = false;
+                    crate::widgets::section_rule(ui, theme);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(name)
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(crate::widgets::section_text(ui, theme, name.clone()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if items.len() > PREVIEW {
                                 let link = RichText::new(plain(texts, "icons.see_all"))

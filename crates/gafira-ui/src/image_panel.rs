@@ -39,6 +39,24 @@ enum View {
     Magic,
     /// «Recortar» (spec 088).
     Crop,
+    /// A finish of «Acabados», here so all of an image is in one panel
+    /// (spec 119).
+    Finish(crate::finish_panel::Section),
+}
+
+impl View {
+    /// A number of its own, for the scroll of each page.
+    fn number(self) -> u8 {
+        match self {
+            Self::Home => 0,
+            Self::Adjust => 1,
+            Self::Filters => 2,
+            Self::Shadows => 3,
+            Self::Magic => 4,
+            Self::Crop => 5,
+            Self::Finish(section) => 6 + section as u8,
+        }
+    }
 }
 
 /// The sizes of the brush, in px of the screen.
@@ -116,6 +134,8 @@ pub(crate) struct Asks {
     pub image: Option<ImageNode>,
     pub vision: Option<Ask>,
     pub close: bool,
+    /// What «Acabados» asked for the image (spec 119).
+    pub finish: Option<crate::finish_panel::Ask>,
 }
 
 impl Asks {
@@ -140,7 +160,15 @@ pub(crate) struct With<'a> {
     pub store: &'a Arc<dyn ContentStore>,
     /// The texture of all of the image, as it was brought in.
     pub plain: Option<egui::TextureId>,
+    /// «Acabados» of the image (spec 119): its stack, and what draws its
+    /// home (`None`) or the page of a finish; none where it is not shown.
+    pub finish: Option<(&'a gafira_doc::FinishStack, &'a mut FinishPart<'a>)>,
 }
+
+/// Draws the home of «Acabados» (`None`) or the page of a finish; what it
+/// asked for.
+pub(crate) type FinishPart<'a> = dyn FnMut(&mut Ui, Option<crate::finish_panel::Section>) -> Option<crate::finish_panel::Ask>
+    + 'a;
 
 impl With<'_> {
     fn t(&self, key: &'static str) -> String {
@@ -317,7 +345,7 @@ pub(crate) fn slider(
 }
 
 /// A choice in a row of them.
-fn chip(ui: &mut Ui, theme: &Theme, text: String, on: bool) -> Response {
+pub(crate) fn chip(ui: &mut Ui, theme: &Theme, text: String, on: bool) -> Response {
     chip_if(ui, theme, text, (on, true))
 }
 
@@ -348,29 +376,17 @@ fn chip_if(ui: &mut Ui, theme: &Theme, text: String, (on, enabled): (bool, bool)
 
 /// The name of a part of the panel.
 pub(crate) fn heading(ui: &mut Ui, theme: &Theme, text: String) {
-    ui.add_space(12.0);
-    ui.label(RichText::new(text).font(theme.font("ui-label")));
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, text);
 }
 
 /// [`heading`] with a link at its right; whether it was pressed.
-fn heading_with(ui: &mut Ui, theme: &Theme, (text, link): (String, String), on: bool) -> bool {
-    ui.add_space(12.0);
-    let pressed = ui
-        .horizontal(|ui| {
-            ui.label(RichText::new(text).font(theme.font("ui-label")));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let link = RichText::new(link).font(theme.font("body-sm"));
-                on && ui
-                    .add(egui::Button::new(link).frame(false))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-            })
-            .inner
-        })
-        .inner;
-    ui.add_space(6.0);
-    pressed
+pub(crate) fn heading_with(
+    ui: &mut Ui,
+    theme: &Theme,
+    (text, link): (String, String),
+    on: bool,
+) -> bool {
+    crate::widgets::section_heading_with(ui, theme, (text, link), on)
 }
 
 /// A square with a shape to cut to, and its name under it.
@@ -404,9 +420,9 @@ fn shape_tile(
 }
 
 /// The room between two tiles of a row of three, and the side of each.
-const GAP: f32 = 8.0;
+pub(crate) const GAP: f32 = 8.0;
 
-fn tile_side(ui: &Ui) -> f32 {
+pub(crate) fn tile_side(ui: &Ui) -> f32 {
     ((ui.available_width() - 2.0 * GAP) / 3.0).floor().max(40.0)
 }
 
@@ -462,6 +478,66 @@ fn tile(
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, name.clone())
     });
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A square picture already drawn at its size, `picture`, with its name
+/// under it (spec 119: the finishes, drawn like the filters and shadows).
+pub(crate) fn picture_tile(
+    ui: &mut Ui,
+    theme: &Theme,
+    picture: Option<(egui::TextureId, Vec2)>,
+    name: String,
+    (side, on): (f32, bool),
+) -> Response {
+    // The name whole, in two rows at most, under the picture.
+    let mut job =
+        egui::text::LayoutJob::simple(name.clone(), theme.font("caption"), theme.c("text"), side);
+    job.wrap.max_rows = 2;
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let room = galley.size().y.max(14.0) + 6.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(side, side + room), Sense::click());
+    let square = Rect::from_min_size(rect.min, Vec2::splat(side));
+    let painter = ui.painter();
+    painter.rect_filled(square, theme.radius_md(), theme.c("surface.sunken"));
+    if let Some((texture, _)) = picture {
+        let inner = square.shrink(2.0);
+        egui::Image::new((texture, inner.size()))
+            .corner_radius(theme.radius_md())
+            .paint_at(ui, inner);
+    }
+    let painter = ui.painter();
+    if on || response.hovered() {
+        let color = if on {
+            theme.c("accent")
+        } else {
+            theme.c("border")
+        };
+        let stroke = Stroke::new(if on { 2.5 } else { 1.5 }, color);
+        painter.rect_stroke(square, theme.radius_md(), stroke, StrokeKind::Inside);
+    }
+    painter
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(
+            Pos2::new(square.center().x, square.bottom() + 3.0),
+            galley,
+            theme.c("text"),
+        );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, name.clone())
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The mark of the tile of «Ninguno»: a circle with a line across.
+pub(crate) fn none_mark(ui: &Ui, theme: &Theme, tile: &Response, side: f32) {
+    let square = Rect::from_min_size(tile.rect.min, Vec2::splat(side));
+    let c = square.center();
+    let r = side * 0.18;
+    let stroke = Stroke::new(2.0, theme.c("text.secondary"));
+    ui.painter().circle_stroke(c, r, stroke);
+    let d = Vec2::new(r, r) * std::f32::consts::FRAC_1_SQRT_2;
+    ui.painter().line_segment([c - d, c + d], stroke);
 }
 
 /// A tool: its icon over its name.
@@ -679,7 +755,7 @@ impl Editing {
             }))
             .show_inside(ui, |ui| self.footer(ui, with, image, &mut asks));
         egui::ScrollArea::vertical()
-            .id_salt(("image.panel", self.view as u8))
+            .id_salt(("image.panel", self.view.number()))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 // Room for the scroll bar, beside the controls.
@@ -691,6 +767,11 @@ impl Editing {
                     View::Shadows => shadows(ui, with, image, &mut asks),
                     View::Magic => self.magic(ui, with, image, &mut asks),
                     View::Crop => self.crop_page(ui, with, facts.as_deref()),
+                    View::Finish(section) => {
+                        if let Some((_, part)) = with.finish.as_mut() {
+                            asks.finish = part(ui, Some(section));
+                        }
+                    }
                 }
                 ui.add_space(16.0);
             });
@@ -707,6 +788,7 @@ impl Editing {
             View::Magic if self.magic.as_ref().is_some_and(|m| m.stamp) => "image.stamp",
             View::Magic => "image.magic",
             View::Crop => "image.crop",
+            View::Finish(section) => section.key(),
         };
         ui.horizontal(|ui| {
             if self.view != View::Home {
@@ -744,6 +826,12 @@ impl Editing {
                 "image.crop_whole",
                 self.crop.as_ref().is_some_and(|c| !c.crop.is_whole()),
             ),
+            View::Finish(section) => (
+                "image.remove",
+                with.finish
+                    .as_ref()
+                    .is_some_and(|(stack, _)| section.is_on(stack)),
+            ),
         };
         // What «Comparar» shows: the image without its look, or as it was
         // when it began to be erased.
@@ -772,6 +860,9 @@ impl Editing {
                     }),
                     View::Filters => asks.edit(image, |l| l.filter = None),
                     View::Shadows => asks.edit(image, |l| l.shadow = None),
+                    View::Finish(section) => {
+                        asks.finish = Some(crate::finish_panel::Ask::Set(section, false));
+                    }
                     View::Crop => {
                         if let Some(cropper) = &mut self.crop {
                             cropper.whole();
@@ -1052,16 +1143,38 @@ impl Editing {
         }
         with.looks
             .want_thumbs(ui.ctx(), with.store, Set::Filters, image);
-        let first: Vec<&str> = FILTER_GROUPS.iter().take(3).map(|g| g.filters[0]).collect();
+        // «Sin filtro» first, then the first of two groups, like the row of
+        // the shadows.
+        let first: Vec<Option<&str>> = std::iter::once(None)
+            .chain(FILTER_GROUPS.iter().take(2).map(|g| Some(g.filters[0])))
+            .collect();
         filter_row(ui, with, image, &first, asks);
-        let link = (with.t("image.shadows"), with.t("image.see_all"));
-        if heading_with(ui, theme, link, true) {
-            self.view = View::Shadows;
+        // One shadow: the one of «Efectos» below (spec 121). A shadow of an
+        // earlier version is still drawn; it can be converted or adjusted
+        // where it was until then.
+        if image.look.as_ref().is_some_and(|l| l.shadow.is_some()) {
+            let link = (with.t("image.shadows"), with.t("image.adjust_old"));
+            if heading_with(ui, theme, link, true) {
+                self.view = View::Shadows;
+            }
+            ui.label(
+                RichText::new(with.t("finish.sh_legacy_image"))
+                    .font(theme.font("body-sm"))
+                    .color(theme.c("text.muted")),
+            );
+            if ui.button(with.t("finish.convert")).clicked() {
+                asks.finish = Some(crate::finish_panel::Ask::ConvertLegacy);
+            }
         }
-        with.looks
-            .want_thumbs(ui.ctx(), with.store, Set::Shadows, image);
-        let row = [None, Some(ShadowKind::Glow), Some(ShadowKind::Drop)];
-        shadow_row(ui, with, image, &row, asks);
+        // «Acabados»: a row of each finish, here too (spec 119).
+        if let Some((_, part)) = with.finish.as_mut() {
+            match part(ui, None) {
+                Some(crate::finish_panel::Ask::Open(section)) => {
+                    self.view = View::Finish(section);
+                }
+                other => asks.finish = other.or(asks.finish.take()),
+            }
+        }
     }
 
     fn adjust(
@@ -1841,15 +1954,36 @@ fn group(
     controls(ui, with, list, adjust);
 }
 
-/// A row of filters.
-fn filter_row(ui: &mut Ui, with: &With<'_>, image: &ImageNode, ids: &[&str], asks: &mut Asks) {
+/// A row of filters; «Sin filtro» is `None`, first like the «Ninguna» of
+/// the shadows (owner request).
+fn filter_row(
+    ui: &mut Ui,
+    with: &With<'_>,
+    image: &ImageNode,
+    ids: &[Option<&str>],
+    asks: &mut Asks,
+) {
     let now = image.look.as_ref().and_then(|look| look.filter.as_ref());
     let side = tile_side(ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for id in ids {
+            let Some(id) = id else {
+                let response = tile(
+                    ui,
+                    with.theme,
+                    (None, false),
+                    with.t("image.filter_none"),
+                    (side, now.is_none()),
+                );
+                none_mark(ui, with.theme, &response, side);
+                if response.clicked() && now.is_some() {
+                    asks.edit(image, |look| look.filter = None);
+                }
+                continue;
+            };
             let picture = (with.looks.thumb(Set::Filters, id), true);
-            let on = now.is_some_and(|filter| filter.id == **id);
+            let on = now.is_some_and(|filter| filter.id == *id);
             let name = with.t(filter_key(id));
             if tile(ui, with.theme, picture, name, (side, on)).clicked() {
                 asks.edit(image, |look| {
@@ -1879,10 +2013,13 @@ fn filters(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks)
             });
         }
     }
+    ui.add_space(6.0);
+    filter_row(ui, with, image, &[None], asks);
     for group in &FILTER_GROUPS {
         heading(ui, theme, with.t(group_key(group.id)));
         for row in group.filters.chunks(3) {
-            filter_row(ui, with, image, row, asks);
+            let row: Vec<Option<&str>> = row.iter().copied().map(Some).collect();
+            filter_row(ui, with, image, &row, asks);
             ui.add_space(6.0);
         }
     }
@@ -1907,14 +2044,7 @@ fn shadow_row(
             let picture = id.and_then(|id| with.looks.thumb(Set::Shadows, &id));
             let response = tile(ui, with.theme, (picture, false), name, (side, on));
             if kind.is_none() {
-                // A line across: none.
-                let square = Rect::from_min_size(response.rect.min, Vec2::splat(side));
-                let c = square.center();
-                let r = side * 0.18;
-                let stroke = Stroke::new(2.0, with.theme.c("text.secondary"));
-                ui.painter().circle_stroke(c, r, stroke);
-                let d = Vec2::new(r, r) * std::f32::consts::FRAC_1_SQRT_2;
-                ui.painter().line_segment([c - d, c + d], stroke);
+                none_mark(ui, with.theme, &response, side);
             }
             if response.clicked() {
                 // Its colour stays.

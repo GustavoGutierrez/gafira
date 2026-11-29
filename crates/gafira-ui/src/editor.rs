@@ -408,7 +408,7 @@ pub(crate) struct Editor {
     page_rects: Vec<(PageId, Rect)>,
     /// The textures path shapes are drawn from, on the canvas and in the
     /// Formas panel, by what they show (spec 054).
-    path_textures: std::cell::RefCell<std::collections::BTreeMap<u64, egui::TextureHandle>>,
+    path_textures: crate::finished::Textures,
     /// Elementos → Iconos (spec 103).
     icon_panel: std::cell::RefCell<crate::icon_library::IconPanel>,
     /// The grid of pages, while it is open (spec 102).
@@ -456,6 +456,10 @@ pub(crate) struct Editor {
     chart_panel: std::cell::RefCell<crate::chart_templates::Panel>,
     chart_edit: Option<charts::Editing>,
     chart_gesture: Option<(NodeId, u64, GestureId)>,
+    /// The hands of «Perspectiva» on the texture of an element, and the
+    /// gesture that makes the whole mode one undo step (spec 119).
+    perspective: Option<crate::perspective::Editing>,
+    perspective_gesture: Option<GestureId>,
     /// The panel «Editar imagen», its undo step, and the images with a look
     /// as they are shown (spec 085).
     image_edit: Option<crate::image_panel::Editing>,
@@ -493,6 +497,26 @@ pub(crate) struct Editor {
     spell_menu: Option<crate::spell::Menu>,
     /// Words «Ignorar» took out until Gafira closes.
     spell_ignored: std::collections::BTreeSet<String>,
+    /// The section of «Acabados» unfolded, one at a time, and its family
+    /// and «Avanzado» (specs 117, 118).
+    finish_ui: crate::finish_panel::PanelState,
+    /// Whether the panel «Acabados» is open at the left, for the selection
+    /// (spec 119: out of Propiedades, like «Editar imagen»).
+    finish_open: bool,
+    /// What the last paste of style left out of the finishes.
+    finish_notice: Option<Vec<crate::finish_panel::Section>>,
+    /// «Aplicar a los nuevos»: the artistic finish the elements made from
+    /// now on take (spec 120 §9).
+    artistic_new: Option<gafira_doc::ArtisticFinish>,
+    /// The page renderer of the exports, the engine's: the canvas draws an
+    /// element with a finish through it (spec 118).
+    finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
+    /// The renders of finished elements, off the interface thread.
+    finish_jobs: std::cell::RefCell<crate::finished::Jobs>,
+    /// The pixels of the photos a finish draws, made once per photo.
+    finish_pixels: std::cell::RefCell<
+        std::collections::BTreeMap<gafira_doc::ContentHash, Arc<gafira_raster::ImageBuf>>,
+    >,
     /// The letters chosen last in the text being written (spec 106): the
     /// usual controls act on them, and the writing comes back with them.
     last_range: Option<(PageId, NodeId, std::ops::Range<usize>)>,
@@ -726,6 +750,13 @@ impl Default for Editor {
             spell: None,
             spell_menu: None,
             spell_ignored: std::collections::BTreeSet::new(),
+            finish_ui: crate::finish_panel::PanelState::default(),
+            finish_open: false,
+            finish_notice: None,
+            artistic_new: None,
+            finish_pages: None,
+            finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
+            finish_pixels: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             last_range: None,
             range_life: 0,
             painter: None,
@@ -737,6 +768,8 @@ impl Default for Editor {
             chart_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
+            perspective: None,
+            perspective_gesture: None,
             image_edit: None,
             image_gesture: None,
             text_edit: None,
@@ -892,6 +925,16 @@ struct Asked {
     /// A right press during a move: dropping leaves a copy there and the
     /// original where it was; a second one takes it back (spec 114).
     drag_copy: bool,
+    /// The finishes «Acabados» sets, each element its own stack, one undo
+    /// step (spec 117).
+    set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
+    /// The colour of the lines of the selection (owner request).
+    line_color: Option<gafira_color::Color>,
+    /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
+    artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
+    /// «Convertir»: the shadows of earlier versions of these elements
+    /// become their shadow (spec 121 §6).
+    convert_shadows: Option<(PageId, Vec<NodeId>)>,
     delete: bool,
     /// A placement typed in the Inspector for the selected element.
     place: Option<Placement>,
@@ -957,6 +1000,16 @@ struct Asked {
     /// moves one, and a style, which is a step (spec 089).
     effects_open: Option<(PageId, NodeId)>,
     effects_close: bool,
+    /// «Acabados» opens at the left for the selection, or closes (spec 119).
+    finish_open: bool,
+    finish_close: bool,
+    /// «Importar imagen» as the texture of these elements (spec 119).
+    texture_import: Option<(PageId, Vec<NodeId>)>,
+    /// «Perspectiva» begins on this element; a texture its hands changed;
+    /// the mode ends, confirmed (`true`, Enter) or taken back (`false`, Esc).
+    perspective_start: Option<(PageId, NodeId)>,
+    texture_edit: Option<(PageId, NodeId, gafira_doc::TextureFinish)>,
+    perspective_end: Option<bool>,
     text_effects: Option<(PageId, NodeId, Vec<gafira_doc::TextEffect>)>,
     text_style: Option<(
         PageId,
@@ -1695,6 +1748,10 @@ impl Editor {
         if clipboard.is_some() {
             self.clip.clone_from(clipboard);
         }
+        // The renderer of the exports, for the finishes (spec 118).
+        if self.finish_pages.is_none() {
+            self.finish_pages = Some(Arc::clone(&engine.ports().pages));
+        }
         let go = self.frame(ctx, engine, theme, texts, notice, window);
         if std::mem::take(&mut self.copied)
             && let Some(clip) = self.clip.as_mut()
@@ -1820,6 +1877,23 @@ impl Editor {
                 .collect();
             asked.drop_at = i.pointer.latest_pos();
         });
+        // «Perspectiva» takes Enter (keep) and Esc (take back) even when a
+        // control of its panel has the focus, but not while a text is
+        // written (spec 119).
+        if self.perspective.is_some() {
+            let writing = ctx
+                .memory(|m| m.focused())
+                .is_some_and(|id| egui::text_edit::TextEditState::load(ctx, id).is_some());
+            if !writing {
+                ctx.input_mut(|i| {
+                    if i.consume_key(Modifiers::NONE, Key::Escape) {
+                        asked.perspective_end = Some(false);
+                    } else if i.consume_key(Modifiers::NONE, Key::Enter) {
+                        asked.perspective_end = Some(true);
+                    }
+                });
+            }
+        }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
         let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom;
@@ -2082,6 +2156,9 @@ impl Editor {
         let editing = editing
             || (!self.font_panel
                 && self.effects_panel_of(ctx, (theme, texts), document.as_deref(), &mut asked));
+        let editing = editing
+            || (!self.font_panel
+                && self.finish_panel_of(ctx, (theme, texts), document.as_deref(), &mut asked));
         // Spec 093: «Guardar como plantilla de marca» and its notice.
         self.brand_clock = ctx.input(|i| i.time);
         self.brand_template_dialog(ctx, theme, texts, &mut asked);
@@ -2845,11 +2922,7 @@ impl Editor {
                                 )
                                 .small()
                                 .show(ui, theme);
-                                ui.label(
-                                    RichText::new(plain(texts, section))
-                                        .font(theme.font("ui-label"))
-                                        .color(theme.c("text")),
-                                );
+                                ui.label(widgets::section_text(ui, theme, plain(texts, section)));
                                 back.clicked()
                             })
                             .inner;
@@ -3194,12 +3267,9 @@ impl Editor {
                             );
                             for (title, pieces) in canvas::PIECE_SECTIONS {
                                 let more = crate::shapes::has_more(pieces.len());
+                                widgets::section_rule(ui, theme);
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(plain(texts, title))
-                                            .font(theme.font("ui-label"))
-                                            .color(theme.c("text")),
-                                    );
+                                    ui.label(widgets::section_text(ui, theme, plain(texts, title)));
                                     if more {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
@@ -3467,16 +3537,17 @@ impl Editor {
                     [shape] => shape,
                     many => {
                         many_fields(ui, theme, texts, many, can, asked);
+                        // «Acabados» for all of them (spec 117).
+                        let nodes: Vec<NodeId> = many.iter().map(|s| s.node).collect();
+                        if let Some(page) = many.first().map(|s| s.page) {
+                            let at = (page, nodes.as_slice());
+                            Self::finish_button(ui, (theme, texts), document, at, asked);
+                        }
                         return;
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                ui.label(
-                    RichText::new(plain(texts, kind_title(shape)))
-                        .font(theme.font("ui-label"))
-                        .color(theme.c("text")),
-                );
-                ui.add_space(8.0);
+                widgets::section_heading_top(ui, theme, plain(texts, kind_title(shape)));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -3497,6 +3568,8 @@ impl Editor {
                                 asked.table_act = Some(act);
                             }
                             self.table_pen.set(pen);
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3548,6 +3621,8 @@ impl Editor {
                                 }
                                 None => {}
                             }
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3567,6 +3642,8 @@ impl Editor {
                                 asked.chart_open = Some(at);
                             }
                             take_chart(asked, at, asks);
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3588,6 +3665,8 @@ impl Editor {
                             if ui.button(plain(texts, "qr.to_shapes")).clicked() {
                                 asked.qr_to_shapes = true;
                             }
+                            // Not one of the elements that take finishes (spec 117).
+                            crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
                             box_fields(ui, theme, texts, shape, can, asked);
                         });
@@ -3609,6 +3688,8 @@ impl Editor {
                             // Room for the scroll bar, beside the fields.
                             ui.set_max_width(ui.available_width() - 14.0);
                             let what = (shape, asset, name, image);
+                            // «Acabados» of an image is inside «Editar
+                            // imagen» (spec 119).
                             self.image_fields(ui, (theme, texts), what, can, asked);
                             ui.add_space(16.0);
                         });
@@ -3662,7 +3743,20 @@ impl Editor {
                             // Any shape can become a light (spec 065, S65-06).
                             if plain_shape {
                                 ui.add_space(8.0);
-                                light_kind_row(ui, texts, None, asked);
+                                light_kind_row(ui, (theme, texts), None, asked);
+                            }
+                        } else if let Some((line, _)) = &shape.line {
+                            // The colour of a line, as the fill of a shape
+                            // (owner request).
+                            let design = design_fills(document, shape.page);
+                            let target = crate::presets::Target::Line(shape.page, shape.node);
+                            let now = Some(TextFill::Solid(line.color));
+                            let field =
+                                ColorField::new(plain(texts, "inspector.line_color"), target, now)
+                                    .solid_only()
+                                    .design(&design);
+                            if let Some(Picked::Fill(fill)) = field.show(ui, theme, texts) {
+                                apply_preset(target, fill, std::slice::from_ref(shape), asked);
                             }
                         }
                         if shape.effect.is_none()
@@ -3678,6 +3772,13 @@ impl Editor {
                             if let Some(inner) = &shape.inner {
                                 font_button(ui, theme, texts, inner.content.first_style(), asked);
                             }
+                        }
+                        // A text has its relief and texture in «Efectos»
+                        // (spec 119).
+                        if shape.text.is_none() {
+                            let at = [shape.node];
+                            let at = (shape.page, at.as_slice());
+                            Self::finish_button(ui, (theme, texts), document, at, asked);
                         }
                         ui.add_space(8.0);
                         box_fields(ui, theme, texts, shape, can, asked);
@@ -3699,6 +3800,190 @@ impl Editor {
     }
 
     /// Propiedades of an image (S88-05).
+    /// «Acabados» for `nodes` of `page` (spec 117): one panel for every kind
+    /// of element.
+    fn finish_fields(
+        &mut self,
+        ui: &mut egui::Ui,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        page: PageId,
+        nodes: &[NodeId],
+        asked: &mut Asked,
+    ) {
+        let Some(on) = document.and_then(|d| d.page(page)) else {
+            return;
+        };
+        let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change (spec 120).
+        let shown = found
+            .iter()
+            .find_map(|n| n.base.finish.artistic.clone())
+            .unwrap_or_default();
+        state.page_count = artistic_page(on, &shown).len();
+        state.new_on = self.artistic_new.is_some();
+        let mut notice = self.finish_notice.take();
+        let ctx = ui.ctx().clone();
+        let tiles = self.finish_tiles();
+        let mut preview =
+            |finish: &gafira_doc::FinishStack, side: f32| tiles.preview(&ctx, finish, side);
+        let ask = crate::finish_panel::panel(
+            ui,
+            (theme, texts),
+            &mut state,
+            &mut notice,
+            &found,
+            &mut preview,
+        );
+        self.finish_ui = state;
+        self.finish_notice = notice;
+        if let Some(ask) = ask {
+            self.finish_asked(ask, page, &found, asked);
+        }
+    }
+
+    /// The artistic finish of «Aplicar a los nuevos» on the elements that
+    /// are on the pages now and were not in `before` (spec 120 §9). It is a
+    /// step of its own after the one that made them.
+    fn artistic_to_new(&self, engine: &mut Gafira, before: Option<&Document>) {
+        let Some(artistic) = &self.artistic_new else {
+            return;
+        };
+        let Some(before) = before else {
+            return;
+        };
+        let Some(now) = engine.edit().document() else {
+            return;
+        };
+        // Another document opened is not made of new elements; within one,
+        // a new element has an id it did not hand out before.
+        if now.project_id() != before.project_id() || now.next_id() <= before.next_id() {
+            return;
+        }
+        for page in now.pages() {
+            let old = before.page(page.id);
+            let targets: Vec<(NodeId, &gafira_doc::Node)> = page
+                .nodes
+                .iter()
+                .filter(|(id, _)| id.get() >= before.next_id())
+                .filter(|(id, _)| old.is_none_or(|o| o.node(**id).is_none()))
+                .filter(|(_, n)| crate::artistic_panel::reaches(artistic, &n.kind))
+                .filter(|(_, n)| n.base.finish.artistic.is_none())
+                .map(|(id, n)| (*id, n.as_ref()))
+                .collect();
+            let stacks = crate::finish_panel::with_artistic(&targets, artistic);
+            if !stacks.is_empty() {
+                set_finishes(engine, page.id, stacks);
+            }
+        }
+    }
+
+    /// What a click of «Acabados» asked for `found` of `page` (specs 117 to
+    /// 119), from its panel or from «Editar imagen».
+    fn finish_asked(
+        &mut self,
+        ask: crate::finish_panel::Ask,
+        page: PageId,
+        found: &[&gafira_doc::Node],
+        asked: &mut Asked,
+    ) {
+        let targets: Vec<(NodeId, &gafira_doc::Node)> =
+            found.iter().map(|n| (n.base.id, *n)).collect();
+        match ask {
+            crate::finish_panel::Ask::Set(section, value) => {
+                let stacks = crate::finish_panel::changes(&targets, section, value);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Relief(relief) => {
+                let stacks = crate::finish_panel::with_relief(&targets, &relief);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Open(section) => {
+                self.finish_ui.open = Some(section);
+                self.finish_ui.note = None;
+                // The page of «Relieve» opens on the family of its relief,
+                // the one of «Textura» on the group of its texture.
+                if let Some(relief) = found.iter().find_map(|n| n.base.finish.relief.as_ref()) {
+                    self.finish_ui.family = crate::relief_panel::Family::of(relief.kind);
+                }
+                if let Some(shadow) = found.iter().find_map(|n| n.base.finish.shadow.as_ref()) {
+                    self.finish_ui.shadow_group = crate::shadow_panel::Group::of(shadow.kind);
+                }
+                if let Some(outline) = found.iter().find_map(|n| n.base.finish.outline.as_ref()) {
+                    self.finish_ui.outline_group = crate::outline_panel::Group::of(outline.kind);
+                }
+                if let Some(pick) = found
+                    .iter()
+                    .find_map(|n| n.base.finish.texture.as_ref())
+                    .and_then(|t| crate::texture_panel::Pick::of(t.source))
+                {
+                    self.finish_ui.group = crate::texture_panel::Group::of(pick);
+                }
+            }
+            crate::finish_panel::Ask::Texture(texture) => {
+                let stacks = crate::finish_panel::with_texture(&targets, &texture);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::ImportTexture => {
+                let ids = found.iter().map(|n| n.base.id).collect();
+                asked.texture_import = Some((page, ids));
+            }
+            crate::finish_panel::Ask::Perspective(true) => {
+                if let [node] = found {
+                    asked.perspective_start = Some((page, node.base.id));
+                }
+            }
+            crate::finish_panel::Ask::Perspective(false) => {
+                asked.perspective_end = Some(true);
+            }
+            crate::finish_panel::Ask::OpenLetters => {
+                if let [node] = found {
+                    asked.effects_open = Some((page, node.base.id));
+                }
+            }
+            crate::finish_panel::Ask::Artistic(artistic) => {
+                let stacks = crate::finish_panel::with_artistic(&targets, &artistic);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+                if self.artistic_new.is_some() {
+                    self.artistic_new = Some(artistic);
+                }
+            }
+            crate::finish_panel::Ask::Shadow(shadow) => {
+                let stacks = crate::finish_panel::with_shadow(&targets, &shadow);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Outline(outline) => {
+                let stacks = crate::finish_panel::with_outline(&targets, &outline);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::ConvertLegacy => {
+                let ids = found.iter().map(|n| n.base.id).collect();
+                asked.convert_shadows = Some((page, ids));
+            }
+            crate::finish_panel::Ask::ArtisticReach(reach, artistic) => match reach {
+                crate::artistic_panel::Reach::Page => {
+                    asked.artistic_page = Some((page, artistic));
+                }
+                crate::artistic_panel::Reach::New(on) => {
+                    self.artistic_new = on.then_some(artistic);
+                }
+            },
+        }
+    }
+
     fn image_fields(
         &self,
         ui: &mut egui::Ui,
@@ -4552,30 +4837,152 @@ impl Editor {
         }
     }
 
-    /// The texture `key` names, made by `make` the first time; `None` when
-    /// it cannot be made. The cache is emptied when it grows past 256, so
-    /// a resize or a zoom does not keep every size it went through.
+    /// What draws the previews of the finishes (spec 119).
+    fn finish_tiles(&self) -> crate::finished::Tiles<'_> {
+        crate::finished::Tiles {
+            pages: self.finish_pages.as_ref(),
+            cache: &self.path_textures,
+            images: self.material_pixels(),
+        }
+    }
+
+    /// The pixels of the photos `node` shows, ready for the renderer, and
+    /// how many there are.
+    fn finish_images(&self, node: &gafira_doc::Node) -> (gafira_ports::export::ImagePixels, usize) {
+        // The photos of an image, and the images of its texture (spec 119).
+        let shown: Vec<gafira_doc::AssetRef> = match &node.kind {
+            gafira_doc::NodeKind::Image(image) => image.assets().collect(),
+            _ => Vec::new(),
+        };
+        let mut images = self.pixels_of(shown.into_iter().chain(node.base.finish.pixels()));
+        let mut ready = images.len() * 2;
+        // An image with filters, a crop or a shadow is drawn from its pixels
+        // with that look, kept under their own key; the whole ones count
+        // apart from the small ones so the picture is redrawn when they come.
+        if let gafira_doc::NodeKind::Image(image) = &node.kind
+            && !image.is_plain()
+            && let Some((pixels, whole)) = self.looks.pixels(image)
+        {
+            images.insert(image.shown(), pixels);
+            ready += 2 + usize::from(whole);
+        }
+        (images, ready)
+    }
+
+    /// The images of the materials already decoded, for the previews of
+    /// «Textura» (D-134).
+    fn material_pixels(&self) -> gafira_ports::export::ImagePixels {
+        self.pixels_of(
+            gafira_doc::MaterialTexture::ALL
+                .into_iter()
+                .flat_map(|m| std::iter::once(m.color()).chain(m.height())),
+        )
+    }
+
+    /// The decoded pixels of `assets` that are ready, for the renderer.
+    fn pixels_of(
+        &self,
+        assets: impl Iterator<Item = gafira_doc::AssetRef>,
+    ) -> gafira_ports::export::ImagePixels {
+        let mut images = gafira_ports::export::ImagePixels::new();
+        let mut pixels = self.finish_pixels.borrow_mut();
+        for asset in assets {
+            let hash = asset.as_hash();
+            if let Some(buf) = pixels.get(&hash) {
+                images.insert(asset, Arc::clone(buf));
+                continue;
+            }
+            if let Some(Some(photo)) = self.photos.get(&hash) {
+                let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+                let (w, h) = (photo.size[0] as u32, photo.size[1] as u32);
+                if let Ok(buf) =
+                    gafira_raster::ImageBuf::new(w, h, gafira_raster::PixelBuf::Rgba8(bytes))
+                {
+                    let buf = Arc::new(buf);
+                    pixels.insert(hash, Arc::clone(&buf));
+                    images.insert(asset, buf);
+                }
+            }
+        }
+        images
+    }
+
+    /// Draws `shape` from its finish when it has one that draws and is not
+    /// being written in (spec 118); whether it did.
+    fn paint_finished(
+        &self,
+        ctx: &egui::Context,
+        clip: &egui::Painter,
+        document: Option<&Document>,
+        (page, zoom): (Rect, f32),
+        shape: &Shape,
+    ) -> bool {
+        let Some(document) = document else {
+            return false;
+        };
+        let Some(node) = document.page(shape.page).and_then(|p| p.node(shape.node)) else {
+            return false;
+        };
+        let writing = self.editing.as_ref().is_some_and(|e| e.node == shape.node);
+        let Some(pages) = self.finish_pages.as_ref() else {
+            return false;
+        };
+        if writing || !crate::finished::drawn(node) {
+            return false;
+        }
+        let scale = zoom * ctx.pixels_per_point();
+        let (images, ready) = self.finish_images(node);
+        let key = crate::finished::key(node, scale, ready);
+        let cached = self
+            .path_textures
+            .borrow()
+            .get(&key)
+            .map(egui::TextureHandle::id);
+        let texture = match cached {
+            Some(texture) => texture,
+            None => {
+                // Not drawn yet at this size and look: render it on its own
+                // thread and draw the element as it is meanwhile.
+                let pages = Arc::clone(pages);
+                let document = document.clone();
+                let at = (shape.page, shape.node);
+                let image = self.finish_jobs.borrow_mut().poll(ctx, key, move || {
+                    crate::finished::render(pages.as_ref(), &document, at, scale, images)
+                        .and_then(|image| crate::finished::color_image(&image))
+                });
+                match image.and_then(|image| self.path_texture(ctx, key, || Some(image))) {
+                    Some(texture) => texture,
+                    None => return false,
+                }
+            }
+        };
+        let cover = crate::finished::cover(node, scale);
+        let region =
+            crate::finished::region([0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]], scale);
+        let s = f64::from(scale);
+        let placed = Placement::new(
+            cover[0],
+            cover[1],
+            f64::from(region.width()) / s,
+            f64::from(region.height()) / s,
+        );
+        clip.add(canvas::image_mesh(
+            texture,
+            rotation::to_screen(page, zoom, &placed),
+            &placed,
+            Color32::WHITE,
+        ));
+        true
+    }
+
+    /// The texture `key` names, made by `make` the first time.
     fn path_texture(
         &self,
         ctx: &egui::Context,
         key: u64,
         make: impl FnOnce() -> Option<egui::ColorImage>,
     ) -> Option<egui::TextureId> {
-        let mut cache = self.path_textures.borrow_mut();
-        if let Some(texture) = cache.get(&key) {
-            return Some(texture.id());
-        }
-        if cache.len() > 256 {
-            cache.clear();
-        }
-        let texture = ctx.load_texture(
-            format!("path-{key:x}"),
-            make()?,
-            egui::TextureOptions::LINEAR,
-        );
-        let id = texture.id();
-        cache.insert(key, texture);
-        Some(id)
+        crate::finished::cached(&self.path_textures, ctx, key, make)
     }
 
     /// `piece` filling `rect` in `color`, at its own proportions (specs 053
@@ -4692,20 +5099,9 @@ impl Editor {
         use gafira_doc::{BackgroundFit, PageBackground, PatternKind};
         let current = page.background.clone();
         let heading = |ui: &mut egui::Ui, key: &'static str| {
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new(plain(texts, key))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
-            ui.add_space(6.0);
+            widgets::section_heading(ui, theme, plain(texts, key));
         };
-        ui.label(
-            RichText::new(plain(texts, "background.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
-        ui.add_space(8.0);
+        heading(ui, "background.title");
         // The search: «azul», «blue» or «#00c4cc».
         let found = {
             let mut query = self.background_query.borrow_mut();
@@ -4940,6 +5336,15 @@ impl Editor {
                                 }
                                 bar_separator(ui, theme);
                             }
+                            // «Efectos» of shapes, lines and the rest that
+                            // take finishes, as a text has its own (owner
+                            // request, spec 119).
+                            if opens_finish_panel(page, self.selected.nodes()) {
+                                if ui.button(plain(texts, "finish.title")).clicked() {
+                                    asked.finish_open = true;
+                                }
+                                bar_separator(ui, theme);
+                            }
                             // «Editar 3D» on a 3D model (spec 100 §3.2).
                             if let Some(at) = self.selected.single()
                                 && matches!(
@@ -5150,11 +5555,11 @@ impl Editor {
                         if back.clicked() {
                             view.1 = None;
                         }
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                     });
                     ui.add_space(6.0);
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
@@ -5164,12 +5569,13 @@ impl Editor {
                 for (index, collection) in collections().iter().enumerate() {
                     let kinds: Vec<_> = collection.items.iter().map(|i| i.kind).collect();
                     let popular = collection.key == "frames.popular";
+                    widgets::section_rule(ui, theme);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(plain(texts, collection.key))
-                                .font(theme.font("ui-label"))
-                                .color(theme.c("text")),
-                        );
+                        ui.label(widgets::section_text(
+                            ui,
+                            theme,
+                            plain(texts, collection.key),
+                        ));
                         if !popular {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -5965,11 +6371,11 @@ impl Editor {
     fn fonts_panel(&self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
         let current = self.selection_font.clone();
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(plain(texts, "fonts.title"))
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(
+                ui,
+                theme,
+                plain(texts, "fonts.title"),
+            ));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(plain(texts, "fonts.close")).clicked() {
                     asked.font_panel = Some(false);
@@ -6925,6 +7331,11 @@ impl Editor {
                                     let turn = rotation::to_screen(page, zoom, &shape.placement);
                                     let upright = rotation::upright(&shape.placement);
                                     let outline = rotation::corners(turn, &shape.placement);
+                                    // An element with a finish that draws: the
+                                    // pixels of the exports (spec 118).
+                                    if self.paint_finished(ctx, &clip, document, (page, zoom), shape) {
+                                        continue;
+                                    }
                                     if let Some(asset) = shape.image {
                                         let asset = match self.looks.compare {
                                             Some((node, other)) if node == shape.node => other,
@@ -7716,6 +8127,167 @@ impl Editor {
                                     grabbed = Some(Hold::Resize(handle));
                                 }
                             }
+                            // The light dial of «Relieve» around the element,
+                            // while the section is open (spec 118): drag its
+                            // point to turn the light; a double click goes
+                            // back to the upper left.
+                            if self.finish_open
+                                && self.finish_ui.open == Some(crate::finish_panel::Section::Relief)
+                                && !cropping
+                                && let Some((at_page, at_node)) = single
+                                && at_page == page_doc.id
+                                && let Some(node) = page_doc.node(at_node)
+                                && let Some(relief) = node.base.finish.relief.as_ref()
+                            {
+                                let rect = canvas::on_screen(page, zoom, &node.base.placement);
+                                let centre = rect.center();
+                                let radius = rect.size().length() / 2.0 + 18.0;
+                                painter.circle_stroke(
+                                    centre,
+                                    radius,
+                                    Stroke::new(1.0, selection.gamma_multiply(0.6)),
+                                );
+                                let point = crate::relief_panel::dial_point(
+                                    centre,
+                                    radius,
+                                    relief.light_azimuth_deg,
+                                );
+                                let knob = ui.interact(
+                                    Rect::from_center_size(point, Vec2::splat(20.0)),
+                                    egui::Id::new(("finish.light_dial", at_node)),
+                                    egui::Sense::click_and_drag(),
+                                );
+                                let mut turned = None;
+                                if knob.double_clicked() {
+                                    turned = Some(gafira_doc::DEFAULT_LIGHT_AZIMUTH_DEG);
+                                } else if knob.dragged()
+                                    && let Some(at) = knob.interact_pointer_pos()
+                                {
+                                    turned = Some(crate::relief_panel::dial_angle(centre, at).round());
+                                }
+                                if knob.hovered() || knob.dragged() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                }
+                                painter.circle(
+                                    point,
+                                    7.0,
+                                    theme.c("surface"),
+                                    Stroke::new(2.0, selection),
+                                );
+                                if let Some(degrees) = turned
+                                    && (degrees - relief.light_azimuth_deg).abs() > f64::EPSILON
+                                {
+                                    let mut stack = node.base.finish.clone();
+                                    if let Some(r) = stack.relief.as_mut() {
+                                        r.light_azimuth_deg = degrees;
+                                    }
+                                    asked.set_finish = Some((at_page, vec![(at_node, stack)]));
+                                }
+                            }
+                            // «Perspectiva» of a texture (spec 119): the grid
+                            // of reference and four hands on the element;
+                            // inside, a drag moves the texture, the wheel
+                            // scales it and Shift + wheel turns it 15°.
+                            if let Some(edit) = self.perspective
+                                && !cropping
+                                && let Some((at_page, at_node)) = single
+                                && (at_page, at_node) == (edit.page, edit.node)
+                                && at_page == page_doc.id
+                                && let Some(node) = page_doc.node(at_node)
+                                && let Some(texture) = node.base.finish.texture.as_ref()
+                            {
+                                use crate::perspective::{corners, grid_point, moved, with_corners};
+                                let placement = node.base.placement;
+                                let turn = rotation::to_screen(page, zoom, &placement);
+                                let (w, h) = (placement.w, placement.h);
+                                let now = corners(texture);
+                                let on_screen =
+                                    |(x, y): (f64, f64)| rotation::screen(turn, x * w, y * h);
+                                let line = Stroke::new(1.0, selection.gamma_multiply(0.7));
+                                for k in 0..=4 {
+                                    let t = f64::from(k) / 4.0;
+                                    let across = [grid_point(&now, t, 0.0), grid_point(&now, t, 1.0)];
+                                    let down = [grid_point(&now, 0.0, t), grid_point(&now, 1.0, t)];
+                                    painter.line_segment(across.map(on_screen), line);
+                                    painter.line_segment(down.map(on_screen), line);
+                                }
+                                let mut next: Option<gafira_doc::TextureFinish> = None;
+                                let body = ui.interact(
+                                    canvas::on_screen(page, zoom, &placement),
+                                    egui::Id::new(("texture.body", at_node)),
+                                    egui::Sense::drag(),
+                                );
+                                if body.dragged()
+                                    && let Some(to) = body.interact_pointer_pos()
+                                    && let (Some(a), Some(b)) = (
+                                        rotation::local(turn, to - body.drag_delta()),
+                                        rotation::local(turn, to),
+                                    )
+                                {
+                                    let mut t = texture.clone();
+                                    t.offset_x = (t.offset_x + b.x - a.x).clamp(-1000.0, 1000.0);
+                                    t.offset_y = (t.offset_y + b.y - a.y).clamp(-1000.0, 1000.0);
+                                    next = Some(t);
+                                }
+                                let over = ui
+                                    .input(|i| i.pointer.hover_pos())
+                                    .is_some_and(|at| body.rect.contains(at));
+                                if over || body.dragged() {
+                                    let (wheel, shift) = ui.input(|i| {
+                                        let d = i.raw_scroll_delta;
+                                        // Shift turns a wheel sideways on some systems.
+                                        (if d.y != 0.0 { d.y } else { d.x }, i.modifiers.shift)
+                                    });
+                                    if wheel != 0.0 {
+                                        let mut t = next.clone().unwrap_or_else(|| texture.clone());
+                                        let step = f64::from(wheel.signum());
+                                        if shift {
+                                            t.rotation_deg =
+                                                (t.rotation_deg + 15.0 * step).rem_euclid(360.0);
+                                        } else {
+                                            t.scale = (t.scale * 1.1_f64.powf(step)).clamp(0.05, 20.0);
+                                        }
+                                        next = Some(t);
+                                    }
+                                    // The wheel is the texture's, not the canvas's.
+                                    ui.input_mut(|i| {
+                                        i.raw_scroll_delta = Vec2::ZERO;
+                                        i.smooth_scroll_delta = Vec2::ZERO;
+                                    });
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+                                }
+                                for (i, corner) in now.iter().enumerate() {
+                                    let at = on_screen((corner.x, corner.y));
+                                    let hand = ui.interact(
+                                        Rect::from_center_size(at, Vec2::splat(18.0)),
+                                        egui::Id::new(("texture.corner", at_node, i)),
+                                        egui::Sense::drag(),
+                                    );
+                                    if hand.dragged()
+                                        && let Some(to) = hand.interact_pointer_pos()
+                                        && let Some(local) = rotation::local(turn, to)
+                                        && w > 0.0
+                                        && h > 0.0
+                                        && let Some(c) = moved(now, i, (local.x / w, local.y / h))
+                                    {
+                                        next = Some(with_corners(texture, c));
+                                    }
+                                    if hand.hovered() || hand.dragged() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                                    }
+                                    painter.circle(
+                                        at,
+                                        6.0,
+                                        theme.c("surface"),
+                                        Stroke::new(2.0, selection),
+                                    );
+                                }
+                                if let Some(t) = next
+                                    && t != *texture
+                                {
+                                    asked.texture_edit = Some((at_page, at_node, t));
+                                }
+                            }
                             // The cells, the borders and the buttons of the
                             // selected table (spec 081).
                             if let Some(shape) = chosen.iter().find(|shape| {
@@ -7759,6 +8331,7 @@ impl Editor {
                                         .get(&image.asset.as_hash())
                                         .and_then(Option::as_ref)
                                         .map(egui::TextureHandle::id),
+                                    finish: None,
                                 };
                                 let what = (&response, turn, &shape.placement);
                                 let took = edit.overlay(ui, &clip, &mut with, what, &image);
@@ -8645,6 +9218,9 @@ impl Editor {
         self.qr_codes(engine, asked, window);
         self.tables(engine, asked, window);
         self.charts(engine, asked, window);
+        if let Some((page, nodes)) = &asked.texture_import {
+            self.import_texture(engine, (*page, nodes), window);
+        }
         self.images(engine, asked);
         self.image_looks(engine, asked);
         self.model3d_asks(engine, asked);
@@ -9633,6 +10209,65 @@ impl Editor {
         if let Some(page) = self.selected.page() {
             self.arrange(engine, page, asked);
         }
+        self.perspective_asks(engine, asked);
+        // «Acabados»: each element its own stack, one undo step (spec 117).
+        if let Some((page, stacks)) = &asked.set_finish {
+            set_finishes(engine, *page, stacks.clone());
+        }
+        // The colour of the selected lines, one undo step (owner request).
+        if let Some(color) = asked.line_color
+            && let Some(page) = self.selected.page()
+            && let Some(on) = engine
+                .edit()
+                .document()
+                .as_deref()
+                .and_then(|d| d.page(page))
+        {
+            let commands: Vec<Box<dyn Command>> = self
+                .selected
+                .nodes()
+                .iter()
+                .filter_map(|id| match on.node(*id).map(|n| &n.kind) {
+                    Some(gafira_doc::NodeKind::Line(line)) => {
+                        let mut next = line.clone();
+                        next.color = color;
+                        Some(Box::new(SetProperty::new(
+                            page,
+                            vec![*id],
+                            Property::Line(next),
+                            None,
+                        )) as Box<dyn Command>)
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !commands.is_empty() {
+                let command = Transaction::new(MessageKey("edit.line"), commands);
+                if let Err(error) = engine.edit().execute(Box::new(command)) {
+                    eprintln!("line colour: {error}");
+                }
+            }
+        }
+        // The shadows of earlier versions converted, one undo step (spec 121).
+        if let Some((page, ids)) = &asked.convert_shadows {
+            convert_shadows(engine, *page, ids);
+        }
+        // The artistic finish on the whole page, one undo step (spec 120).
+        if let Some((page, artistic)) = &asked.artistic_page
+            && let Some(on) = engine
+                .edit()
+                .document()
+                .as_deref()
+                .and_then(|d| d.page(*page))
+        {
+            let ids = artistic_page(on, artistic);
+            let targets: Vec<(NodeId, &gafira_doc::Node)> = ids
+                .iter()
+                .filter_map(|id| on.node(*id).map(|n| (*id, n)))
+                .collect();
+            let stacks = crate::finish_panel::with_artistic(&targets, artistic);
+            set_finishes(engine, *page, stacks);
+        }
         if let (Some(placement), Some((page, node))) = (asked.place, self.selected.single()) {
             let now = engine.edit().document();
             match now
@@ -9748,6 +10383,11 @@ impl Editor {
             if let Some(command) = command {
                 log("delete", engine.edit().execute(command).map(drop));
             }
+        }
+        // «Aplicar a los nuevos»: what this action made takes the artistic
+        // finish (spec 120 §9).
+        if !(undo || redo) {
+            self.artistic_to_new(engine, document.as_deref());
         }
         if let Some((path, resize)) = self.resized_copy.take() {
             Go::CopyResized(path, resize)
@@ -9972,6 +10612,18 @@ impl Editor {
     /// scaled down to 2048 px for the canvas.
     fn load_textures(&mut self, ctx: &egui::Context, engine: &Gafira, document: Option<&Document>) {
         let Some(document) = document else { return };
+        // The materials of «Textura», for its previews, while a panel that
+        // shows them is open (D-134).
+        if self.finish_open || self.text_edit.is_some() || self.image_edit.is_some() {
+            for material in gafira_doc::MaterialTexture::ALL {
+                for asset in std::iter::once(material.color()).chain(material.height()) {
+                    let hash = asset.as_hash();
+                    self.photos
+                        .entry(hash)
+                        .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
+            }
+        }
         for page in document.pages() {
             // The image of a page background, decoded once (spec 069).
             if let Some(asset) = page
@@ -10000,8 +10652,23 @@ impl Editor {
                         .entry(hash)
                         .or_insert_with(|| decode(engine, hash).map(Arc::new));
                 }
+                // The images of a texture are decoded once (spec 119).
+                if let Some(node) = page.node(shape.node) {
+                    for asset in node.base.finish.pixels() {
+                        let hash = asset.as_hash();
+                        self.photos
+                            .entry(hash)
+                            .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                    }
+                }
                 let Some(asset) = shape.image else { continue };
                 let hash = asset.as_hash();
+                // An image with a finish is drawn from its pixels (spec 118).
+                if page.node(shape.node).is_some_and(crate::finished::drawn) {
+                    self.photos
+                        .entry(hash)
+                        .or_insert_with(|| decode(engine, hash).map(Arc::new));
+                }
                 // While an image is dragged its pixels are kept too, for the
                 // preview in a frame (spec 066).
                 if self.drag.is_some()
@@ -10860,11 +11527,7 @@ impl Editor {
             if back.clicked() {
                 self.library_view.borrow_mut().0.info = None;
             }
-            ui.label(
-                RichText::new(name)
-                    .font(theme.font("ui-label"))
-                    .color(theme.c("text")),
-            );
+            ui.label(widgets::section_text(ui, theme, name.to_owned()));
         });
         ui.add_space(12.0);
         // A 3D model shows a picture of itself, drawn like its tile's (spec 100).
@@ -10915,9 +11578,7 @@ impl Editor {
                 Color32::WHITE,
             );
         }
-        ui.add_space(16.0);
-        ui.label(RichText::new(plain(texts, "library.details")).font(theme.font("ui-label")));
-        ui.add_space(8.0);
+        widgets::section_heading(ui, theme, plain(texts, "library.details"));
         let folder = file
             .parent()
             .and_then(|p| p.file_name())
@@ -12257,17 +12918,152 @@ impl Editor {
         }
         if let Some((page, node)) = asked.effects_open {
             self.font_panel = false;
+            self.finish_open = false;
             self.text_edit = Some(crate::text_effects::Editing::new(page, node));
         }
         if asked.effects_close {
             self.text_edit = None;
+        }
+        // «Acabados» takes the place of the other panels at the left, and
+        // they take its place (spec 119).
+        if asked.finish_open {
+            self.font_panel = false;
+            self.text_edit = None;
+            self.image_edit = None;
+            self.chart_edit = None;
+            self.finish_open = true;
+        }
+        if asked.finish_close {
+            self.finish_open = false;
+        }
+    }
+
+    /// The panel «Acabados» in place of the one of the rail, for the
+    /// elements of the selection that take finishes; whether it is open
+    /// (spec 119). It closes when nothing selected takes one.
+    fn finish_panel_of(
+        &mut self,
+        ctx: &egui::Context,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        asked: &mut Asked,
+    ) -> bool {
+        if !self.finish_open {
+            return false;
+        }
+        let Some(page) = self.selected.page() else {
+            self.finish_open = false;
+            return false;
+        };
+        let nodes: Vec<NodeId> = self.selected.nodes().to_vec();
+        // Images show theirs inside «Editar imagen», a text inside its
+        // «Efectos»: a selection of those alone closes this one.
+        let takes = document
+            .and_then(|d| d.page(page))
+            .is_some_and(|on| opens_finish_panel(on, &nodes));
+        if !takes {
+            self.finish_open = false;
+            return false;
+        }
+        egui::SidePanel::left("editor.finish")
+            .default_width(px(theme.tokens.size.panel_left).max(340.0))
+            .width_range(300.0..=520.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme.c("bg"))
+                    .stroke(Stroke::new(1.0, theme.c("border")))
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                let open = self.finish_ui.open;
+                ui.horizontal(|ui| {
+                    if open.is_some() {
+                        let back = IconButton::new(Icon::Back, plain(texts, "image.back"));
+                        if back.small().show(ui, theme).clicked() {
+                            self.finish_ui.open = None;
+                        }
+                    }
+                    let title = crate::finish_panel::title_key(open);
+                    ui.label(RichText::new(plain(texts, title)).font(theme.font("h3")));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let close = ui
+                            .add(egui::Button::new(RichText::new("×").size(22.0)).frame(false))
+                            .on_hover_text(plain(texts, "finish.close"));
+                        asked.finish_close = close.clicked();
+                    });
+                });
+                ui.add_space(8.0);
+                // «Quitar» of the finish open, at the foot, like «Editar
+                // imagen».
+                if let Some(section) = self.finish_ui.open {
+                    let found: Vec<&gafira_doc::Node> = document
+                        .and_then(|d| d.page(page))
+                        .map(|on| nodes.iter().filter_map(|id| on.node(*id)).collect())
+                        .unwrap_or_default();
+                    let on = crate::finish_panel::removable(&found, section);
+                    let mut remove = false;
+                    egui::TopBottomPanel::bottom("finish.actions")
+                        .show_separator_line(false)
+                        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                            top: 12,
+                            bottom: 8,
+                            ..egui::Margin::ZERO
+                        }))
+                        .show_inside(ui, |ui| {
+                            let pressed = ui.add_enabled_ui(on, |ui| {
+                                widgets::secondary(ui, theme, plain(texts, "finish.remove"))
+                                    .clicked()
+                            });
+                            remove = pressed.inner;
+                        });
+                    if remove {
+                        let ask = crate::finish_panel::Ask::Set(section, false);
+                        self.finish_asked(ask, page, &found, asked);
+                    }
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt((
+                        "finish.panel",
+                        self.finish_ui.open.map(crate::finish_panel::Section::key),
+                    ))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_max_width(ui.available_width() - 14.0);
+                        self.finish_fields(ui, (theme, texts), document, page, &nodes, asked);
+                        ui.add_space(16.0);
+                    });
+            });
+        true
+    }
+
+    /// The button «Acabados» of Propiedades, which opens its panel at the
+    /// left (spec 119), when an element of `nodes` takes finishes.
+    fn finish_button(
+        ui: &mut egui::Ui,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        (page, nodes): (PageId, &[NodeId]),
+        asked: &mut Asked,
+    ) {
+        let takes = document.and_then(|d| d.page(page)).is_some_and(|on| {
+            nodes
+                .iter()
+                .filter_map(|id| on.node(*id))
+                .any(|n| crate::finish_panel::takes_finish(&n.kind))
+        });
+        if takes {
+            ui.add_space(12.0);
+            let text = plain(texts, "finish.title");
+            if crate::image_panel::main_button(ui, theme, text, true) {
+                asked.finish_open = true;
+            }
         }
     }
 
     /// The panel «Efectos» in place of the one of the rail; whether it is
     /// open (S89-04).
     fn effects_panel_of(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         (theme, texts): (&Theme, &Texts),
         document: Option<&Document>,
@@ -12280,6 +13076,39 @@ impl Editor {
         let Some(text) = document.and_then(|d| text_of(d, at.0, at.1)) else {
             return false;
         };
+        // The relief and the texture of the text, inside its panel (spec 119).
+        let node = document
+            .and_then(|d| d.page(at.0))
+            .and_then(|p| p.node(at.1));
+        let tiles = crate::finished::Tiles {
+            images: self.material_pixels(),
+            pages: self.finish_pages.as_ref(),
+            cache: &self.path_textures,
+        };
+        let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
+        let mut notice = self.finish_notice.take();
+        let ctx_ = ctx.clone();
+        let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
+            let found: Vec<&gafira_doc::Node> = node.into_iter().collect();
+            let mut preview =
+                |finish: &gafira_doc::FinishStack, side: f32| tiles.preview(&ctx_, finish, side);
+            state.open = section;
+            crate::finish_panel::panel(
+                ui,
+                (theme, texts),
+                &mut state,
+                &mut notice,
+                &found,
+                &mut preview,
+            )
+        };
+        let mut finish_ask = None;
         egui::SidePanel::left("editor.effects")
             .default_width(px(theme.tokens.size.panel_left).max(340.0))
             .width_range(300.0..=520.0)
@@ -12290,13 +13119,30 @@ impl Editor {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
-                let asks = edit.panel(ui, theme, texts, &text);
+                let finish = node.map(|n| {
+                    (
+                        &n.base.finish,
+                        &mut part as &mut crate::image_panel::FinishPart<'_>,
+                    )
+                });
+                let asks = edit.panel(ui, (theme, texts), &text, finish);
+                finish_ask = asks.finish;
                 asked.text_effects = asks.effects.map(|effects| (at.0, at.1, effects));
                 asked.text_curve = asks.curve.or(asked.text_curve);
                 let style = asks.style;
                 asked.text_style = style.map(|(style, effects)| (at.0, at.1, style, effects));
                 asked.effects_close = asks.close;
             });
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
+        self.finish_notice = notice;
+        if let (Some(ask), Some(node)) = (finish_ask, node) {
+            self.finish_asked(ask, at.0, &[node], asked);
+        }
         true
     }
 
@@ -12701,10 +13547,12 @@ impl Editor {
         }
         if let Some((page, node)) = asked.crop_open {
             self.font_panel = false;
+            self.finish_open = false;
             self.image_edit = Some(crate::image_panel::Editing::cropping(page, node));
         }
         if let Some((page, node)) = asked.image_open {
             self.font_panel = false;
+            self.finish_open = false;
             self.image_edit = Some(crate::image_panel::Editing::new(page, node));
         }
         if asked.image_close {
@@ -12723,6 +13571,7 @@ impl Editor {
         asked: &mut Asked,
     ) -> bool {
         self.looks.compare = None;
+        let materials = self.material_pixels();
         let Some(edit) = self.image_edit.as_mut() else {
             return false;
         };
@@ -12732,6 +13581,39 @@ impl Editor {
         };
         let store = &engine.ports().store;
         edit.arrived(&**store, &image);
+        // «Acabados» of the image, inside its panel (spec 119).
+        let node = document
+            .and_then(|d| d.page(at.0))
+            .and_then(|p| p.node(at.1));
+        let tiles = crate::finished::Tiles {
+            images: materials,
+            pages: self.finish_pages.as_ref(),
+            cache: &self.path_textures,
+        };
+        let mut state = self.finish_ui;
+        // What «Aplicar a toda la página» would change, and the new ones.
+        if let (Some(on), Some(found)) = (document.and_then(|d| d.page(at.0)), node) {
+            let shown = found.base.finish.artistic.clone().unwrap_or_default();
+            state.page_count = artistic_page(on, &shown).len();
+        }
+        state.new_on = self.artistic_new.is_some();
+        let mut notice = self.finish_notice.take();
+        let ctx_ = ctx.clone();
+        let mut part = |ui: &mut egui::Ui, section: Option<crate::finish_panel::Section>| {
+            let found: Vec<&gafira_doc::Node> = node.into_iter().collect();
+            let mut preview =
+                |finish: &gafira_doc::FinishStack, side: f32| tiles.preview(&ctx_, finish, side);
+            state.open = section;
+            crate::finish_panel::panel(
+                ui,
+                (theme, texts),
+                &mut state,
+                &mut notice,
+                &found,
+                &mut preview,
+            )
+        };
+        let finish = node.map(|n| &n.base.finish);
         let mut with = crate::image_panel::With {
             theme,
             texts,
@@ -12739,7 +13621,10 @@ impl Editor {
             studio: &self.studio,
             store,
             plain: None,
+            finish: finish
+                .map(|stack| (stack, &mut part as &mut crate::image_panel::FinishPart<'_>)),
         };
+        let mut finish_ask = None;
         egui::SidePanel::left("editor.image")
             .default_width(px(theme.tokens.size.panel_left).max(340.0))
             .width_range(300.0..=520.0)
@@ -12754,7 +13639,18 @@ impl Editor {
                 asked.image = asks.image.map(|image| (at.0, at.1, image));
                 asked.vision = asks.vision;
                 asked.image_close = asks.close;
+                finish_ask = asks.finish;
             });
+        // All of what the panel keeps (the groups, the confirmation of the
+        // page), not only some of it: the page open is the panel's own
+        // (owner report: «Interiores» and «Especiales» did nothing here).
+        let open = self.finish_ui.open;
+        self.finish_ui = state;
+        self.finish_ui.open = open;
+        self.finish_notice = notice;
+        if let (Some(ask), Some(node)) = (finish_ask, node) {
+            self.finish_asked(ask, at.0, &[node], asked);
+        }
         true
     }
 
@@ -12825,6 +13721,7 @@ impl Editor {
             self.open_sheet(engine, &path, purpose, None);
         }
         if let Some((page, node)) = asked.chart_open {
+            self.finish_open = false;
             self.chart_edit = Some(charts::Editing::new(page, node));
         }
         if asked.chart_close {
@@ -13051,6 +13948,136 @@ impl Editor {
         let command = SetProperty::new(page, vec![node], Property::Qr(Box::new(code)), gesture);
         if let Err(error) = engine.edit().execute(Box::new(command)) {
             eprintln!("QR code: {error}");
+        }
+    }
+
+    /// «Perspectiva» (spec 119): begins on an element, takes what its hands
+    /// change into one gesture, and ends confirmed or taken back; it ends
+    /// confirmed when the element is no longer the one selected.
+    fn perspective_asks(&mut self, engine: &mut Gafira, asked: &Asked) {
+        if let Some((page, node)) = asked.perspective_start {
+            self.end_perspective(engine, true);
+            self.perspective = Some(crate::perspective::Editing {
+                page,
+                node,
+                changed: false,
+            });
+            self.perspective_gesture = engine.edit().begin_gesture().ok();
+        }
+        if let Some((page, node, texture)) = &asked.texture_edit
+            && let Some(edit) = self.perspective.as_mut()
+            && (edit.page, edit.node) == (*page, *node)
+            && let Some(document) = engine.edit().document()
+            && let Some(found) = document.page(*page).and_then(|p| p.node(*node))
+        {
+            let mut stack = found.base.finish.clone();
+            stack.texture = Some(texture.clone());
+            if stack != found.base.finish {
+                let value = Property::Finish(Box::new(stack));
+                let command = SetProperty::new(*page, vec![*node], value, self.perspective_gesture);
+                match engine.edit().execute(Box::new(command)) {
+                    Ok(_) => edit.changed = true,
+                    Err(error) => eprintln!("perspective: {error}"),
+                }
+            }
+        }
+        if let Some(confirm) = asked.perspective_end {
+            self.end_perspective(engine, confirm);
+        }
+        if let Some(edit) = self.perspective
+            && self.selected.single() != Some((edit.page, edit.node))
+        {
+            self.end_perspective(engine, true);
+        }
+        self.finish_ui.perspective = self.perspective.is_some();
+    }
+
+    /// Ends «Perspectiva»: its gesture is closed and, taken back, undone.
+    fn end_perspective(&mut self, engine: &mut Gafira, confirm: bool) {
+        let Some(edit) = self.perspective.take() else {
+            return;
+        };
+        if self.perspective_gesture.take().is_some()
+            && let Err(error) = engine.edit().end_gesture()
+        {
+            eprintln!("perspective: {error}");
+        }
+        if !confirm
+            && edit.changed
+            && let Err(error) = engine.edit().undo()
+        {
+            eprintln!("perspective: {error}");
+        }
+        self.finish_ui.perspective = false;
+    }
+
+    /// «Importar imagen» of «Textura» (spec 119): asks for an image, brings
+    /// it into the document and makes it the texture of `nodes`, keeping
+    /// their settings; one undo step. An image of more than 8192 px a side
+    /// is refused with a note (S119-12).
+    fn import_texture(
+        &mut self,
+        engine: &mut Gafira,
+        (page, nodes): (PageId, &[NodeId]),
+        window: Option<&eframe::Frame>,
+    ) {
+        let Some(path) = crate::files::picker(window)
+            .add_filter("Imagen", &crate::files::IMAGES)
+            .pick_file()
+        else {
+            return;
+        };
+        self.finish_ui.note = None;
+        match crate::files::dimensions(&path) {
+            None => {
+                self.finish_ui.note = Some("finish.texture_unreadable");
+                return;
+            }
+            Some(size) if !crate::finish_panel::texture_fits(size) => {
+                self.finish_ui.note = Some("finish.texture_too_big");
+                return;
+            }
+            Some(_) => {}
+        }
+        let asset = match engine.assets().import(&path) {
+            Ok(asset) => asset,
+            Err(error) => {
+                eprintln!("texture: {error}");
+                self.finish_ui.note = Some("finish.texture_unreadable");
+                return;
+            }
+        };
+        let hash = asset.as_hash();
+        self.photos
+            .entry(hash)
+            .or_insert_with(|| decode(engine, hash).map(Arc::new));
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let targets: Vec<(NodeId, &gafira_doc::Node)> =
+            found.iter().map(|n| (n.base.id, *n)).collect();
+        let mut texture = found
+            .iter()
+            .find_map(|n| n.base.finish.texture.clone())
+            .unwrap_or_default();
+        texture.source = gafira_doc::TextureSource::Asset(asset);
+        let stacks = crate::finish_panel::with_texture(&targets, &texture);
+        let commands: Vec<Box<dyn Command>> = stacks
+            .into_iter()
+            .map(|(node, stack)| {
+                let value = Property::Finish(Box::new(stack));
+                Box::new(SetProperty::new(page, vec![node], value, None)) as Box<dyn Command>
+            })
+            .collect();
+        if !commands.is_empty() {
+            let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("texture: {error}");
+            }
         }
     }
 
@@ -13367,6 +14394,15 @@ impl Editor {
                 {
                     live.points.push(point);
                 }
+                // Shift: a straight stroke, across or down (owner request).
+                let straight = ui.input(|i| i.modifiers.shift);
+                let shown = |points: &[draw::Point]| {
+                    if straight {
+                        draw::straightened(points)
+                    } else {
+                        points.to_vec()
+                    }
+                };
                 if let Some(live) = &state.live
                     && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == live.page)
                 {
@@ -13374,7 +14410,7 @@ impl Editor {
                         |p: draw::Point| rect.min + Vec2::new(p[0] as f32, p[1] as f32) * zoom;
                     let colour = setting.colour.gamma_multiply(setting.opacity);
                     let mesh = draw::mesh(
-                        &live.points,
+                        &shown(&live.points),
                         (f64::from(setting.size), brush.cap, &setting.style),
                         screen,
                         colour,
@@ -13384,7 +14420,7 @@ impl Editor {
                 let done = response.drag_stopped() || response.clicked();
                 if done && let Some(live) = state.live.take() {
                     let outline = draw::outline(
-                        &live.points,
+                        &shown(&live.points),
                         f64::from(setting.size),
                         brush.cap,
                         &setting.style,
@@ -14806,6 +15842,8 @@ fn apply_preset(
         }
         // An outline takes no gradient: its full view shows none.
         (Target::Outline(..), TextFill::Gradient(_)) => {}
+        (Target::Line(..), TextFill::Solid(color)) => asked.line_color = Some(color),
+        (Target::Line(..), TextFill::Gradient(_)) => {}
     }
 }
 
@@ -15129,11 +16167,7 @@ fn arrange_buttons(
     asked: &mut Asked,
 ) {
     let heading = |ui: &mut egui::Ui, key| {
-        ui.label(
-            RichText::new(plain(texts, key))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        widgets::section_heading(ui, theme, plain(texts, key));
     };
     heading(ui, "arrange.align");
     ui.horizontal_wrapped(|ui| {
@@ -15449,11 +16483,7 @@ fn crop_fields(
     asked: &mut Asked,
 ) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(plain(texts, "crop.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
-        );
+        ui.label(widgets::section_text(ui, theme, plain(texts, "crop.title")));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .button("×")
@@ -15551,12 +16581,7 @@ const CURVE_PRESET: f64 = 45.0;
 
 /// The title of a section of a side panel.
 fn section_title(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static str) {
-    ui.label(
-        RichText::new(plain(texts, key))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(8.0);
+    widgets::section_heading(ui, theme, plain(texts, key));
 }
 
 /// The rounded card of a side panel at `rect`, lighter under the pointer.
@@ -15901,7 +16926,7 @@ fn frame_fields(
 /// settings of the light, and «Ninguna» takes it off.
 fn light_kind_row(
     ui: &mut egui::Ui,
-    texts: &Texts,
+    (theme, texts): (&Theme, &Texts),
     effect: Option<&gafira_doc::ShapeEffect>,
     asked: &mut Asked,
 ) {
@@ -15911,7 +16936,13 @@ fn light_kind_row(
         Some(kind) => plain(texts, kind.key()),
         None => plain(texts, "effect.none"),
     };
-    ui.label(plain(texts, "effect.light"));
+    // «Luz»: a group of Propiedades, as «Relleno» and «Contorno».
+    ui.add_space(6.0);
+    ui.label(widgets::subsection_text(
+        ui,
+        theme,
+        plain(texts, "effect.light"),
+    ));
     let mut chosen = current;
     egui::ComboBox::from_id_salt("inspector.light")
         .width(ui.available_width())
@@ -15941,7 +16972,7 @@ fn effect_fields(
     asked: &mut Asked,
 ) {
     use gafira_doc::{Light, ShapeEffect};
-    light_kind_row(ui, texts, Some(effect), asked);
+    light_kind_row(ui, (theme, texts), Some(effect), asked);
     ui.add_space(12.0);
     use crate::slider::Slider;
     let setting =
@@ -17318,6 +18349,16 @@ impl Editor {
             for property in crate::paint::pasted(copied, to) {
                 commands.push(Box::new(SetProperty::new(page, vec![node], property, None)));
             }
+            // What of the finishes the target does not take (spec 117).
+            if copied.part != crate::paint::Part::Style {
+                let (_, left) = crate::finish_panel::pasted(&copied.from.base.finish, &to.kind);
+                for section in left {
+                    let notice = self.finish_notice.get_or_insert_with(Vec::new);
+                    if !notice.contains(&section) {
+                        notice.push(section);
+                    }
+                }
+            }
         }
         if commands.is_empty() {
             return;
@@ -17620,6 +18661,90 @@ fn field_offer(
                 );
             });
         });
+}
+
+/// Whether the panel «Efectos» at the left has something to show for
+/// `nodes`: an element that takes finishes other than an image, which shows
+/// them in «Editar imagen», or a text, which shows them in its own «Efectos»
+/// (spec 119).
+fn opens_finish_panel(page: &Page, nodes: &[NodeId]) -> bool {
+    nodes.iter().filter_map(|id| page.node(*id)).any(|n| {
+        crate::finish_panel::takes_finish(&n.kind)
+            && !matches!(
+                n.kind,
+                gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Text(_)
+            )
+    })
+}
+
+/// The shadows of earlier versions of `ids` as their shadow, the old ones
+/// taken off, in one undo step (spec 121 §6).
+fn convert_shadows(engine: &mut Gafira, page: PageId, ids: &[NodeId]) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(on) = document.page(page) else {
+        return;
+    };
+    let mut commands: Vec<Box<dyn Command>> = Vec::new();
+    for id in ids {
+        let Some(node) = on.node(*id) else {
+            continue;
+        };
+        let Some((stack, kind)) = crate::shadow_panel::converted(node) else {
+            continue;
+        };
+        let old = match kind {
+            gafira_doc::NodeKind::Image(image) => Property::Image(image),
+            gafira_doc::NodeKind::Text(text) => Property::TextEffects(text.effects),
+            _ => continue,
+        };
+        commands.push(Box::new(SetProperty::new(page, vec![*id], old, None)));
+        let value = Property::Finish(Box::new(stack));
+        commands.push(Box::new(SetProperty::new(page, vec![*id], value, None)));
+    }
+    if !commands.is_empty() {
+        let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("convert shadows: {error}");
+        }
+    }
+}
+
+/// Each element of `stacks` its own finish, in one undo step (spec 117).
+fn set_finishes(engine: &mut Gafira, page: PageId, stacks: Vec<(NodeId, gafira_doc::FinishStack)>) {
+    let commands: Vec<Box<dyn Command>> = stacks
+        .into_iter()
+        .map(|(node, stack)| {
+            let value = Property::Finish(Box::new(stack));
+            Box::new(SetProperty::new(page, vec![node], value, None)) as Box<dyn Command>
+        })
+        .collect();
+    if !commands.is_empty() {
+        let command = Transaction::new(MessageKey("edit.set_finish"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("finish: {error}");
+        }
+    }
+}
+
+/// The elements of `page` «Aplicar a toda la página» gives `artistic`:
+/// the ones that take it, texts and images by their switches, not a shape
+/// with a light, and not the ones that have it already (spec 120 §9).
+fn artistic_page(page: &Page, artistic: &gafira_doc::ArtisticFinish) -> Vec<NodeId> {
+    let mut out: Vec<NodeId> = page
+        .nodes
+        .iter()
+        .filter(|(_, n)| {
+            crate::finish_panel::takes_finish(&n.kind)
+                && crate::artistic_panel::reaches(artistic, &n.kind)
+                && !matches!(&n.kind, gafira_doc::NodeKind::Shape(s) if s.effect.is_some())
+                && n.base.finish.artistic.as_ref() != Some(artistic)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    out.sort_unstable();
+    out
 }
 
 #[cfg(test)]
@@ -20629,6 +21754,605 @@ pub(crate) mod tests {
 
     fn xywh(p: Placement) -> (f64, f64, f64, f64) {
         (p.x, p.y, p.w, p.h)
+    }
+
+    // S117-05: «Acabados» on two elements is one undo step; undo gives the
+    // stacks back. S117-04: the Inspector draws the panel for one element
+    // and for several.
+    #[test]
+    fn s117_05_the_panel_sets_several_elements_in_one_step() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, ellipse) = two_pieces(&mut engine, &mut editor);
+        let finish_of = |engine: &mut Gafira, node: NodeId| {
+            let document = engine.edit().document().expect("doc");
+            document.pages()[0]
+                .node(node)
+                .expect("node")
+                .base
+                .finish
+                .clone()
+        };
+        let shadow = gafira_doc::FinishStack {
+            shadow: Some(gafira_doc::ShadowFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((
+                    page,
+                    vec![(rect, shadow.clone()), (ellipse, shadow.clone())],
+                )),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(finish_of(&mut engine, rect), shadow);
+        assert_eq!(finish_of(&mut engine, ellipse), shadow);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        engine.edit().undo().expect("an undo");
+        assert!(finish_of(&mut engine, rect).is_empty());
+        engine.edit().redo().expect("a redo");
+        // The Inspector shows the panel for one and for both, with no panic.
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        for selection in [
+            Selection::one(page, rect),
+            Selection::of(page, [rect, ellipse]),
+        ] {
+            editor.selected = selection;
+            frame(&ctx, &mut editor, &mut engine, None);
+        }
+        assert_eq!(
+            finish_of(&mut engine, ellipse),
+            shadow,
+            "drawing changes nothing"
+        );
+    }
+
+    // S118-11: an element with a relief is drawn on the canvas from the
+    // renderer of the exports, on a thread of its own; once drawn it is kept,
+    // and moving it draws nothing again (owner report: moving froze).
+    #[test]
+    fn s118_11_the_canvas_draws_a_relief_through_the_export_renderer() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let before = editor.path_textures.borrow().len();
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        // The render runs off the interface thread: frames go on meanwhile.
+        let settle = |engine: &mut Gafira, editor: &mut Editor| {
+            for _ in 0..400 {
+                frame(&ctx, editor, engine, None);
+                if !editor.finish_jobs.borrow().busy() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            frame(&ctx, editor, engine, None);
+        };
+        settle(&mut engine, &mut editor);
+        let after = editor.path_textures.borrow().len();
+        assert_eq!(after, before + 1, "one texture for the relieved element");
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "once per change"
+        );
+        // Moving it reuses the same texture: no render, no new texture.
+        let mut moved = placements(&mut engine, &[rect])[0];
+        moved.x += 37.0;
+        moved.y -= 12.5;
+        editor.selected = Selection::one(page, rect);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                place: Some(moved),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(
+            !editor.finish_jobs.borrow().busy(),
+            "moving renders nothing"
+        );
+        assert_eq!(
+            editor.path_textures.borrow().len(),
+            after,
+            "the same texture"
+        );
+    }
+
+    // Owner request: a line takes a colour in Propiedades, as a shape does,
+    // in one undo step.
+    #[test]
+    fn a_line_takes_a_colour() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert: Some(canvas::Piece::LineArrow),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the line");
+        let red = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0));
+        let depth = undo_depth(&mut engine);
+        let paint = Asked {
+            line_color: Some(red),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, paint);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let Some(gafira_doc::NodeKind::Line(line)) = document
+            .page(at.0)
+            .and_then(|p| p.node(at.1))
+            .map(|n| &n.kind)
+        else {
+            panic!("a line");
+        };
+        assert_eq!(line.color, red);
+    }
+
+    // S121-06: «Convertir sombra de letras» gives the text its shadow and
+    // takes the letter shadow off, so it is not drawn twice, in one undo.
+    #[test]
+    fn s121_06_converting_a_text_drop_removes_the_text_effect() {
+        use gafira_doc::{TextEffect, TextEffectKind};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the text");
+        let effects = vec![
+            TextEffect::new(TextEffectKind::Drop),
+            TextEffect::new(TextEffectKind::Outline),
+        ];
+        let set = Asked {
+            text_effects: Some((at.0, at.1, effects)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, set);
+        let node = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("the text")
+                .clone()
+        };
+        let depth = undo_depth(&mut engine);
+        let convert = Asked {
+            convert_shadows: Some((at.0, vec![at.1])),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, convert);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        let now = node(&mut engine);
+        assert_eq!(
+            now.base.finish.shadow.as_ref().map(|s| s.kind),
+            Some(gafira_doc::FinishShadowKind::Soft)
+        );
+        let gafira_doc::NodeKind::Text(text) = &now.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 1, "the outline stays");
+        engine.edit().undo().expect("undo");
+        let back = node(&mut engine);
+        assert!(back.base.finish.shadow.is_none());
+        let gafira_doc::NodeKind::Text(text) = &back.kind else {
+            panic!("a text");
+        };
+        assert_eq!(text.effects.len(), 2);
+    }
+
+    // S120-09: «Aplicar a toda la página» gives the artistic finish to the
+    // shapes and leaves the text out (its switch is on by default, here
+    // off), in one undo step; «Aplicar a los nuevos» gives it to what is
+    // made next.
+    #[test]
+    fn s120_09_global_apply_is_one_undo() {
+        use gafira_doc::{ArtisticFinish, ArtisticMedium};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, circle) = two_pieces(&mut engine, &mut editor);
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, text) = editor.selected.single().expect("the text");
+        let ink = ArtisticFinish {
+            apply_to_text: false,
+            ..ArtisticFinish::for_medium(ArtisticMedium::Ink)
+        };
+        let artistic_of = |engine: &mut Gafira, node: NodeId| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(page)
+                .and_then(|p| p.node(node))
+                .and_then(|n| n.base.finish.artistic.clone())
+        };
+        let depth = undo_depth(&mut engine);
+        let mut asked = Asked::default();
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(
+                crate::artistic_panel::Reach::Page,
+                ink.clone(),
+            ),
+            page,
+            &[],
+            &mut asked,
+        );
+        ask(&mut engine, &mut editor, asked);
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        assert_eq!(artistic_of(&mut engine, rect), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, circle), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, text), None, "texts stay out");
+        engine.edit().undo().expect("undo");
+        assert_eq!(artistic_of(&mut engine, rect), None);
+        // The new ones.
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(
+                crate::artistic_panel::Reach::New(true),
+                ink.clone(),
+            ),
+            page,
+            &[],
+            &mut Asked::default(),
+        );
+        let insert = Asked {
+            insert: Some(canvas::Piece::Square),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, made) = editor.selected.single().expect("the new square");
+        assert_eq!(artistic_of(&mut engine, made), Some(ink.clone()));
+        assert_eq!(artistic_of(&mut engine, rect), None, "the old ones stay");
+        editor.finish_asked(
+            crate::finish_panel::Ask::ArtisticReach(crate::artistic_panel::Reach::New(false), ink),
+            page,
+            &[],
+            &mut Asked::default(),
+        );
+        assert!(editor.artistic_new.is_none());
+    }
+
+    // Owner request (spec 119): the bar over a shape offers «Efectos»; a
+    // text keeps its own button there, and does not get this one.
+    #[test]
+    fn s119_the_bar_of_a_shape_opens_its_effects() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Title, "Hola".to_owned())),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let (_, text) = editor.selected.single().expect("the text");
+        let document = engine.edit().document().expect("doc");
+        let on = document.page(page).expect("the page");
+        assert!(opens_finish_panel(on, &[rect]));
+        assert!(!opens_finish_panel(on, &[text]));
+        assert!(opens_finish_panel(on, &[text, rect]));
+    }
+
+    // S118-02: the light dial on the canvas: dragging its point to the right
+    // of the element turns the light to 0°; a double click brings it back to
+    // the upper left (225°).
+    #[test]
+    fn s118_02_the_canvas_dial_turns_the_light() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let relief = gafira_doc::FinishStack {
+            relief: Some(gafira_doc::ReliefFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, relief)])),
+                ..Asked::default()
+            },
+        );
+        editor.selected = Selection::one(page, rect);
+        editor.finish_ui.open = Some(crate::finish_panel::Section::Relief);
+        editor.finish_open = true;
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (_, area) = editor.page_rects[0];
+        let zoom = editor.zoom;
+        let b = placements(&mut engine, &[rect])[0];
+        let on = |x: f64, y: f64| area.min + Vec2::new((x as f32) * zoom, (y as f32) * zoom);
+        let centre = on(b.x + b.w / 2.0, b.y + b.h / 2.0);
+        let radius = (Vec2::new(b.w as f32, b.h as f32) * zoom).length() / 2.0 + 18.0;
+        let knob = crate::relief_panel::dial_point(centre, radius, 225.0);
+        let right = centre + Vec2::new(radius, 0.0);
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let light = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.relief.expect("relief").light_azimuth_deg
+        };
+        let mut path = vec![egui::Event::PointerMoved(knob), button(knob, true)];
+        for k in 1..=8 {
+            let t = k as f32 / 8.0;
+            path.push(egui::Event::PointerMoved(knob + (right - knob) * t));
+        }
+        path.push(button(right, false));
+        for event in path {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        let turned = light(&mut engine);
+        assert!(turned.min(360.0 - turned) < 2.0, "to the right: {turned}");
+        assert!(
+            editor.selected.single() == Some((page, rect)),
+            "the element stays selected"
+        );
+        assert_eq!(
+            placements(&mut engine, &[rect])[0],
+            b,
+            "the element did not move"
+        );
+        let point = crate::relief_panel::dial_point(centre, radius, turned);
+        for _ in 0..45 {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        for event in [
+            egui::Event::PointerMoved(point),
+            button(point, true),
+            button(point, false),
+            button(point, true),
+            button(point, false),
+        ] {
+            frame_events(
+                &ctx,
+                &mut editor,
+                &mut engine,
+                vec![event],
+                Modifiers::NONE,
+                &mut clip,
+            );
+        }
+        assert_eq!(
+            light(&mut engine),
+            225.0,
+            "a double click goes back to the upper left"
+        );
+    }
+
+    // S119-09: «Perspectiva» on the canvas: dragging the lower right hand
+    // moves that corner only; Esc takes the whole mode back with nothing
+    // left to undo; Enter keeps it as one undo step, however many frames the
+    // drag took.
+    #[test]
+    fn s119_09_escape_cancels_the_perspective_gesture() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, rect, _) = two_pieces(&mut engine, &mut editor);
+        let textured = gafira_doc::FinishStack {
+            texture: Some(gafira_doc::TextureFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                set_finish: Some((page, vec![(rect, textured)])),
+                ..Asked::default()
+            },
+        );
+        editor.selected = Selection::one(page, rect);
+        let ctx = egui::Context::default();
+        theme().apply(&ctx);
+        let mut clip = None;
+        let corners = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.texture.expect("texture").perspective
+        };
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let mut drag = |engine: &mut Gafira, editor: &mut Editor| {
+            frame(&ctx, editor, engine, None);
+            frame(&ctx, editor, engine, None);
+            let (_, area) = editor.page_rects[0];
+            let zoom = editor.zoom;
+            let b = placements(engine, &[rect])[0];
+            let on = |x: f64, y: f64| area.min + Vec2::new((x as f32) * zoom, (y as f32) * zoom);
+            let from = on(b.x + b.w, b.y + b.h);
+            let to = on(b.x + b.w * 0.8, b.y + b.h * 0.7);
+            let mut path = vec![egui::Event::PointerMoved(from), button(from, true)];
+            for k in 1..=6 {
+                let t = k as f32 / 6.0;
+                path.push(egui::Event::PointerMoved(from + (to - from) * t));
+            }
+            path.push(button(to, false));
+            for event in path {
+                frame_events(
+                    &ctx,
+                    editor,
+                    engine,
+                    vec![event],
+                    Modifiers::NONE,
+                    &mut clip,
+                );
+            }
+        };
+        let mut spare = None;
+        // The wheel over the element scales the texture, Shift + wheel
+        // turns it 15°; Esc still takes all of it back.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        let b = placements(&mut engine, &[rect])[0];
+        let (_, area) = editor.page_rects[0];
+        let middle = area.min
+            + Vec2::new(
+                ((b.x + b.w / 2.0) as f32) * editor.zoom,
+                ((b.y + b.h / 2.0) as f32) * editor.zoom,
+            );
+        let wheel = |modifiers| egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: Vec2::new(0.0, 1.0),
+            modifiers,
+        };
+        let texture = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let node = document.pages()[0].node(rect).expect("node").clone();
+            node.base.finish.texture.expect("texture")
+        };
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![egui::Event::PointerMoved(middle)],
+            Modifiers::NONE,
+            &mut spare,
+        );
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![wheel(Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut spare,
+        );
+        assert!(
+            (texture(&mut engine).scale - 1.1).abs() < 1e-9,
+            "the wheel scales"
+        );
+        frame_events(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            vec![wheel(Modifiers::SHIFT)],
+            Modifiers::SHIFT,
+            &mut spare,
+        );
+        assert_eq!(
+            texture(&mut engine).rotation_deg,
+            15.0,
+            "Shift + wheel turns"
+        );
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Escape),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert_eq!(texture(&mut engine), gafira_doc::TextureFinish::default());
+        // Esc: as it was, and nothing to undo of the mode.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        drag(&mut engine, &mut editor);
+        let dragged = corners(&mut engine).expect("a perspective while dragging");
+        assert!((dragged[2].x - 0.8).abs() < 0.02 && (dragged[2].y - 0.7).abs() < 0.02);
+        assert_eq!((dragged[0].x, dragged[0].y), (0.0, 0.0), "the others stay");
+        assert_eq!((dragged[1].x, dragged[3].y), (1.0, 1.0));
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Escape),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.perspective.is_none(), "the mode is over");
+        assert_eq!(corners(&mut engine), None, "Esc takes it back");
+        assert_eq!(
+            editor.selected.single(),
+            Some((page, rect)),
+            "still selected"
+        );
+        // Enter: kept, and one undo takes all of it back.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                perspective_start: Some((page, rect)),
+                ..Asked::default()
+            },
+        );
+        drag(&mut engine, &mut editor);
+        frame_with(
+            &ctx,
+            &mut editor,
+            &mut engine,
+            Some(Key::Enter),
+            Modifiers::NONE,
+        );
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.perspective.is_none());
+        assert!(corners(&mut engine).is_some(), "Enter keeps it");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(corners(&mut engine), None, "one step");
     }
 
     // S113-03: a handle of the box of several selected elements scales the

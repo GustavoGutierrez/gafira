@@ -87,6 +87,7 @@ const DOMAIN_SOURCES: &[(&str, &str)] = domain_sources![
     "edit.rs",
     "element.rs",
     "error.rs",
+    "finish.rs",
     "ids.rs",
     "image.rs",
     "image_look.rs",

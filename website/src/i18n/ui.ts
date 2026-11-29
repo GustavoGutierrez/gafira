@@ -232,6 +232,16 @@ const es: Copy = {
         text: 'Catorce luces personalizables: destellos, bokeh, luz de luna, foco, aurora boreal, estela de cometa, fuga de luz y anillo luminoso.',
       },
       {
+        icon: 'text-t',
+        title: 'Corrector ortográfico',
+        text: 'Al escribir, las palabras mal escritas se subrayan en rojo; un clic derecho te ofrece la forma correcta. En español o inglés, según el idioma de Gafira.',
+      },
+      {
+        icon: 'bounding-box',
+        title: 'Varios elementos a la vez',
+        text: 'Selecciona varios y agranda o encoge el conjunto desde sus esquinas sin agrupar. Al arrastrar, un clic derecho deja una copia donde sueltas.',
+      },
+      {
         icon: 'text-b',
         title: 'Estilo en parte del texto',
         text: 'Elige unas palabras y cámbiales el color, el degradado, la fuente, el tamaño, la negrita o la cursiva sin tocar el resto de la caja.',
@@ -715,6 +725,16 @@ const en: Copy = {
         icon: 'sparkle',
         title: 'Light effects',
         text: 'Fourteen customisable lights: flares, bokeh, moonlight, spotlight, northern lights, comet trail, light leak and a ring of light.',
+      },
+      {
+        icon: 'text-t',
+        title: 'Spell checking',
+        text: 'As you write, misspelled words get a red underline; a right click offers the right spelling. In Spanish or English, after the language of Gafira.',
+      },
+      {
+        icon: 'bounding-box',
+        title: 'Several elements at once',
+        text: 'Select several and grow or shrink the whole set from its corners without grouping. While dragging, a right click drops a copy where you release.',
       },
       {
         icon: 'text-b',

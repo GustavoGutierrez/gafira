@@ -119,8 +119,6 @@ pub(crate) enum Icon {
     /// Bold and italic of a text style (spec 093).
     Bold,
     Italic,
-    /// «Seleccionar» in Dibujo: Gafira's own cursor (`assets/icons/gafira`).
-    Cursor,
     /// The pointer while an element is moved on the canvas (spec 095).
     Move,
     /// «Instalar paquete» (spec 097): Gafira's own box.
@@ -157,7 +155,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 99] = [
+    pub(crate) const ALL: [Self; 98] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -232,7 +230,6 @@ impl Icon {
         Self::System,
         Self::Bold,
         Self::Italic,
-        Self::Cursor,
         Self::Move,
         Self::Package,
         Self::Eyedropper,
@@ -336,7 +333,6 @@ impl Icon {
             Self::System => "monitor",
             Self::Bold => "text-b",
             Self::Italic => "text-italic",
-            Self::Cursor => "cursor",
             Self::Move => "move",
             Self::Package => "package",
             Self::Eyedropper => "eyedropper",
@@ -388,7 +384,7 @@ impl Icon {
     /// Whether the icon is one of Gafira's own (`assets/icons/gafira`),
     /// drawn in a single weight.
     fn is_own(self) -> bool {
-        matches!(self, Self::Cursor | Self::Move | Self::Package)
+        matches!(self, Self::Move | Self::Package)
     }
 
     /// The table key of the icon in `weight`.

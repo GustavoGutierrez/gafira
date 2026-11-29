@@ -12,7 +12,6 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use gafira_doc::msg::{Message, MessageKey};
 use gafira_doc::{BlendMode, NodeId, PageId, PathCommand, ShapePath};
 
-use crate::icons::{self, Icon, Weight};
 use crate::style::Theme;
 use crate::text::Texts;
 
@@ -571,20 +570,6 @@ pub(crate) fn flatten(path: &ShapePath, at: impl Fn([f64; 2]) -> Point) -> Vec<P
     out
 }
 
-/// A sample stroke for a brush's card in the panel: a wave across the box
-/// `(w, h)`, in its own px.
-pub(crate) fn sample(w: f64, h: f64) -> Vec<Point> {
-    (0..=40)
-        .map(|k| {
-            let t = f64::from(k) / 40.0;
-            [
-                w * (0.1 + 0.8 * t),
-                h * (0.5 - 0.28 * (t * std::f64::consts::TAU * 0.9).sin()),
-            ]
-        })
-        .collect()
-}
-
 /// What the drawing tool does with the pointer (spec 079).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tool {
@@ -654,6 +639,37 @@ fn t(texts: &Texts, key: &'static str) -> String {
         key: MessageKey(key),
         args: Vec::new(),
     })
+}
+
+/// The hand's `points` as a straight stroke from the first one, across or
+/// down, whichever way the hand went further (owner request: Shift draws a
+/// straight line). A point every 4 page px, so a brush of changing width
+/// still has its points.
+#[must_use]
+pub(crate) fn straightened(points: &[Point]) -> Vec<Point> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return Vec::new();
+    };
+    if points.len() < 2 {
+        return points.to_vec();
+    }
+    let (dx, dy) = (last[0] - first[0], last[1] - first[1]);
+    let end = if dx.abs() >= dy.abs() {
+        [last[0], first[1]]
+    } else {
+        [first[0], last[1]]
+    };
+    let length = (end[0] - first[0]).abs() + (end[1] - first[1]).abs();
+    let steps = ((length / 4.0).ceil() as usize).max(1);
+    (0..=steps)
+        .map(|k| {
+            let t = k as f64 / steps as f64;
+            [
+                first[0] + (end[0] - first[0]) * t,
+                first[1] + (end[1] - first[1]) * t,
+            ]
+        })
+        .collect()
 }
 
 /// The mesh of a stroke through `points` (page px) mapped to the screen by
@@ -801,9 +817,7 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
             );
             setting.opacity = percent / 100.0;
             ui.add_space(10.0);
-            let title = RichText::new(t(texts, "draw.style"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text"));
+            let title = crate::widgets::subsection_text(ui, theme, t(texts, "draw.style"));
             egui::CollapsingHeader::new(title)
                 .id_salt("draw.style")
                 .default_open(false)
@@ -834,12 +848,7 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
 }
 
 fn heading(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static str) {
-    ui.label(
-        RichText::new(t(texts, key))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    ui.add_space(6.0);
+    crate::widgets::section_heading(ui, theme, t(texts, key));
 }
 
 /// A label with a slider and its number, on one line.
@@ -899,43 +908,24 @@ fn brush_card(
         Tool::Brush(index) => {
             let brush = BRUSHES[index];
             let setting = state.settings[index];
-            let size = f64::from(setting.size).clamp(2.0, f64::from(art.height()) * 0.45);
-            let points = sample(f64::from(art.width()), f64::from(art.height()));
-            let colour = setting.colour.gamma_multiply(setting.opacity.max(0.35));
-            let mesh = mesh(
-                &points,
-                (size, brush.cap, &setting.style),
-                |p| art.min + Vec2::new(p[0] as f32, p[1] as f32),
-                colour,
+            // The owner's icon of the brush, and a dot of the colour it
+            // draws in now.
+            paint_icon(ui, art, brush.id);
+            let dot = Pos2::new(rect.right() - 12.0, rect.top() + 12.0);
+            ui.painter().circle(
+                dot,
+                5.0,
+                setting.colour.gamma_multiply(setting.opacity.max(0.35)),
+                Stroke::new(1.0, theme.c("border")),
             );
-            ui.painter().add(mesh);
             t(texts, brush.key)
         }
         Tool::Select => {
-            // Gafira's cursor, the pointer of «Seleccionar».
-            let icon = Rect::from_center_size(art.center(), Vec2::splat(34.0));
-            icons::paint(
-                ui.painter(),
-                icon,
-                Icon::Cursor,
-                Weight::Regular,
-                theme.c("text"),
-            );
+            paint_icon(ui, art, "select");
             t(texts, "draw.select")
         }
         Tool::Eraser => {
-            // A rubber on a slant over the trail it leaves.
-            let c = art.center();
-            let trail = Stroke::new(1.5, theme.c("text.muted"));
-            ui.painter().line_segment(
-                [c + Vec2::new(-22.0, 16.0), c + Vec2::new(-4.0, 16.0)],
-                trail,
-            );
-            ui.painter().line_segment(
-                [c + Vec2::new(-16.0, 20.0), c + Vec2::new(-8.0, 20.0)],
-                trail,
-            );
-            paint_eraser(ui.painter(), c + Vec2::new(4.0, -2.0), 1.0);
+            paint_icon(ui, art, "eraser");
             t(texts, "draw.eraser")
         }
     };
@@ -964,6 +954,75 @@ fn brush_card(
     response
         .on_hover_text(format!("{name}\n{}", t(texts, hint)))
         .clicked()
+}
+
+/// The icon of a tool of «Dibujo» drawn by the owner (SVG), by its id.
+fn icon_bytes(id: &str) -> Option<&'static [u8]> {
+    macro_rules! icon {
+        ($name:literal) => {
+            include_bytes!(concat!("../../../assets/icons/brushes/", $name, ".svg")).as_slice()
+        };
+    }
+    Some(match id {
+        "pen" => icon!("pen"),
+        "marker" => icon!("marker"),
+        "highlighter" => icon!("highlighter"),
+        "fineliner" => icon!("fineliner"),
+        "pencil" => icon!("pencil"),
+        "brush" => icon!("brush"),
+        "calligraphy" => icon!("calligraphy"),
+        "crayon" => icon!("crayon"),
+        "neon" => icon!("neon"),
+        "fountain" => icon!("fountain"),
+        "brush_pen" => icon!("brush_pen"),
+        "ink" => icon!("ink"),
+        "watercolor" => icon!("watercolor"),
+        "chalk" => icon!("chalk"),
+        "charcoal" => icon!("charcoal"),
+        "dry_brush" => icon!("dry_brush"),
+        "select" => icon!("select"),
+        "eraser" => icon!("eraser"),
+        _ => return None,
+    })
+}
+
+/// The width over the height of an SVG, from its `viewBox`; 1 when it
+/// has none.
+fn aspect(svg: &[u8]) -> f32 {
+    let text = std::str::from_utf8(svg).unwrap_or_default();
+    let Some(at) = text.find("viewBox=\"") else {
+        return 1.0;
+    };
+    let rest = &text[at + 9..];
+    let numbers: Vec<f32> = rest
+        .split('"')
+        .next()
+        .unwrap_or_default()
+        .split([' ', ','])
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    match numbers.as_slice() {
+        [_, _, w, h] if *w > 0.0 && *h > 0.0 => w / h,
+        _ => 1.0,
+    }
+}
+
+/// The icon `id` as large as it fits in `art`, centred, in its own
+/// proportions (owner report: «Seleccionar» and «Borrador» were stretched).
+fn paint_icon(ui: &egui::Ui, art: Rect, id: &str) {
+    let Some(bytes) = icon_bytes(id) else {
+        return;
+    };
+    let ratio = aspect(bytes);
+    let (w, h) = if art.width() / art.height() > ratio {
+        (art.height() * ratio, art.height())
+    } else {
+        (art.width(), art.width() / ratio)
+    };
+    let at = Rect::from_center_size(art.center(), Vec2::new(w, h));
+    egui::Image::from_bytes(format!("bytes://draw/{id}.svg"), bytes)
+        .fit_to_exact_size(Vec2::new(w, h))
+        .paint_at(ui, at);
 }
 
 /// An eraser centred on `centre`, on a slant, `scale` times its 36 × 16
@@ -1105,6 +1164,37 @@ pub(crate) fn paint_cursor(ctx: &egui::Context, at: Pos2, tool: Tool, state: &Dr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Owner request: every tool of «Dibujo» has the owner's icon.
+    #[test]
+    fn every_tool_has_its_icon() {
+        for brush in BRUSHES {
+            let bytes = icon_bytes(brush.id).expect(brush.id);
+            assert!(std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg")));
+        }
+        assert!(icon_bytes("select").is_some() && icon_bytes("eraser").is_some());
+        // Owner report: drawn in their own proportions, read from the SVG.
+        let select = aspect(icon_bytes("select").expect("select"));
+        assert!((select - 102.0 / 153.0).abs() < 1e-3, "{select}");
+        assert_eq!(aspect(b"<svg width=\"4\">"), 1.0);
+    }
+
+    // Owner request: with Shift the stroke is straight from where it began,
+    // across when the hand went more across, down when it went more down;
+    // the hand's points stay, so letting go of Shift draws by hand again.
+    #[test]
+    fn shift_straightens_the_stroke() {
+        let hand = [[10.0, 10.0], [30.0, 14.0], [60.0, 8.0], [90.0, 16.0]];
+        let across = straightened(&hand);
+        assert_eq!(across.first(), Some(&[10.0, 10.0]));
+        assert_eq!(across.last(), Some(&[90.0, 10.0]));
+        assert!(across.iter().all(|p| p[1] == 10.0));
+        assert!(across.len() > 4, "points along it for the brush");
+        let down = straightened(&[[10.0, 10.0], [14.0, 50.0], [8.0, 90.0]]);
+        assert_eq!(down.last(), Some(&[10.0, 90.0]));
+        assert!(down.iter().all(|p| p[0] == 10.0));
+        assert_eq!(straightened(&[[5.0, 5.0]]), vec![[5.0, 5.0]]);
+    }
 
     fn wave() -> Vec<Point> {
         (0..200)

@@ -57,6 +57,9 @@ pub(crate) fn grown_rect(task: &TileTask, surface: IRect, page: (u32, u32)) -> I
             // is asking it over the buffer the effect will read.
             let input = effect.roi(&cx(*scale, grown, page), params, grown);
             grown = union(grown, input.intersect(surface));
+        } else if let RenderOp::ApplyFinish { spec } = op {
+            // A finish reads its element within its bleed (spec 117).
+            grown = union(grown, crate::finish::grow(spec, grown).intersect(surface));
         }
     }
     grown

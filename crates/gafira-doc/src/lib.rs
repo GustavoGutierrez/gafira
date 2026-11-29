@@ -20,6 +20,7 @@ mod edit;
 mod effect;
 mod element;
 mod error;
+mod finish;
 mod frame;
 mod gradient;
 mod ids;
@@ -54,6 +55,14 @@ pub use edit::{DocMut, EditToken};
 pub use effect::{EffectProblem, Light, ShapeEffect};
 pub use element::ElementBase;
 pub use error::{NodeField, PathProblem, ValidationError};
+pub use finish::{
+    ArtisticFinish, ArtisticMedium, BrushSource, BuiltinBrush, BuiltinPaper, BuiltinTexture,
+    DEFAULT_LIGHT_AZIMUTH_DEG, DEFAULT_LIGHT_ELEVATION_DEG, FinishProblem, FinishShadowKind,
+    FinishStack, MaterialTexture, OutlineColor, OutlineFinish, OutlineKind, OutlinePosition,
+    OutlineShape, PaintKind, PaperSource, ReliefFinish, ReliefKind, ReliefProfile, ShadowFinish,
+    ShadowLayer, ShadowStyle, TextureCorner, TextureFinish, TextureMode, TextureSource,
+    TextureWrap,
+};
 pub use frame::{Fit, FrameContent, FrameNode};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
 pub use ids::{ClipId, IdSpaceExhausted, MarkerId, NodeId, PageId, SequenceId, TrackId};
