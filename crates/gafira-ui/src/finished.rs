@@ -112,6 +112,37 @@ pub(crate) fn color_image(image: &ImageBuf) -> Option<egui::ColorImage> {
     }
 }
 
+/// The side of the canonical tile of the previews, in document units.
+pub(crate) const TILE: f32 = 96.0;
+/// The page and the element of the canonical tile.
+pub(crate) const TILE_NODE: (PageId, NodeId) = (PageId::new(1), NodeId::new(2));
+
+/// The canonical tile of the previews (spec 117): a rounded square with
+/// `relief`, on a transparent page of [`TILE`] units.
+pub(crate) fn tile(relief: &gafira_doc::ReliefFinish) -> Document {
+    use gafira_doc::{Dpi, ElementBase, NodeKind, PageSize, Placement, ShapeGeometry, ShapeNode};
+    use gafira_geom::{Length, Unit};
+    let (page_id, node) = TILE_NODE;
+    let side = f64::from(TILE);
+    let size = PageSize {
+        width: Length::new(side, Unit::Px),
+        height: Length::new(side, Unit::Px),
+    };
+    let mut page = Page::new(page_id, String::new(), size);
+    let mut base = ElementBase::new(node, Placement::new(16.0, 16.0, side - 32.0, side - 32.0));
+    base.finish.relief = Some(relief.clone());
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    shape.corner_radius = 14.0;
+    shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
+        0.36, 0.55, 0.85, 1.0,
+    )));
+    page.nodes
+        .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
+    page.roots = vec![node];
+    Document::from_parts(3, Dpi::new(96), vec![Arc::new(page)])
+        .unwrap_or_else(|_| Document::default())
+}
+
 /// The key of the drawn element: everything of it and the scale.
 pub(crate) fn key(node: &Node, scale: f32, images: usize) -> u64 {
     format!("{node:?} {} {images}", scale.to_bits())

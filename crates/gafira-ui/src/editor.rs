@@ -493,8 +493,9 @@ pub(crate) struct Editor {
     spell_menu: Option<crate::spell::Menu>,
     /// Words «Ignorar» took out until Gafira closes.
     spell_ignored: std::collections::BTreeSet<String>,
-    /// The section of «Acabados» unfolded, one at a time (spec 117).
-    finish_open: Option<crate::finish_panel::Section>,
+    /// The section of «Acabados» unfolded, one at a time, and its family
+    /// and «Avanzado» (specs 117, 118).
+    finish_ui: crate::finish_panel::PanelState,
     /// What the last paste of style left out of the finishes.
     finish_notice: Option<Vec<crate::finish_panel::Section>>,
     /// The page renderer of the exports, the engine's: the canvas draws an
@@ -733,7 +734,7 @@ impl Default for Editor {
             spell: None,
             spell_menu: None,
             spell_ignored: std::collections::BTreeSet::new(),
-            finish_open: None,
+            finish_ui: crate::finish_panel::PanelState::default(),
             finish_notice: None,
             finish_pages: None,
             last_range: None,
@@ -3755,18 +3756,34 @@ impl Editor {
             return;
         };
         let found: Vec<&gafira_doc::Node> = nodes.iter().filter_map(|id| on.node(*id)).collect();
+        let mut state = self.finish_ui;
+        let mut notice = self.finish_notice.take();
+        let ctx = ui.ctx().clone();
+        let mut preview =
+            |relief: &gafira_doc::ReliefFinish, side: f32| self.finish_preview(&ctx, relief, side);
         let ask = crate::finish_panel::panel(
             ui,
             (theme, texts),
-            &mut self.finish_open,
-            &mut self.finish_notice,
+            &mut state,
+            &mut notice,
             &found,
+            &mut preview,
         );
+        self.finish_ui = state;
+        self.finish_notice = notice;
         match ask {
             Some(crate::finish_panel::Ask::Set(section, value)) => {
                 let targets: Vec<(NodeId, &gafira_doc::Node)> =
                     found.iter().map(|n| (n.base.id, *n)).collect();
                 let stacks = crate::finish_panel::changes(&targets, section, value);
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            Some(crate::finish_panel::Ask::Relief(relief)) => {
+                let targets: Vec<(NodeId, &gafira_doc::Node)> =
+                    found.iter().map(|n| (n.base.id, *n)).collect();
+                let stacks = crate::finish_panel::with_relief(&targets, &relief);
                 if !stacks.is_empty() {
                     asked.set_finish = Some((page, stacks));
                 }
@@ -4636,6 +4653,32 @@ impl Editor {
     /// The texture `key` names, made by `make` the first time; `None` when
     /// it cannot be made. The cache is emptied when it grows past 256, so
     /// a resize or a zoom does not keep every size it went through.
+    /// The canonical tile (a rounded square) with `relief`, `side` points
+    /// wide, drawn by the renderer of the exports and kept (spec 118).
+    fn finish_preview(
+        &self,
+        ctx: &egui::Context,
+        relief: &gafira_doc::ReliefFinish,
+        side: f32,
+    ) -> Option<egui::TextureId> {
+        let pages = self.finish_pages.as_ref()?;
+        let tile = crate::finished::tile(relief);
+        let scale = side / crate::finished::TILE * ctx.pixels_per_point();
+        let (page, node) = crate::finished::TILE_NODE;
+        let element = tile.page(page)?.node(node)?;
+        let key = crate::finished::key(element, scale, 0);
+        self.path_texture(ctx, key, || {
+            crate::finished::render(
+                pages.as_ref(),
+                &tile,
+                (page, node),
+                scale,
+                Default::default(),
+            )
+            .and_then(|image| crate::finished::color_image(&image))
+        })
+    }
+
     /// Draws `shape` from its finish when it has one that draws and is not
     /// being written in (spec 118); whether it did.
     fn paint_finished(

@@ -73,6 +73,7 @@ mod presets;
 mod qr;
 mod recent;
 mod recolor;
+mod relief_panel;
 mod resize;
 mod rotation;
 mod ruler;

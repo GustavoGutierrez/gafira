@@ -59,11 +59,21 @@ pub(crate) enum State {
     Mixed,
 }
 
+/// The open section, the open family of reliefs and «Avanzado».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PanelState {
+    pub(crate) open: Option<Section>,
+    pub(crate) family: crate::relief_panel::Family,
+    pub(crate) advanced: bool,
+}
+
 /// What a click in the panel asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Ask {
     /// Turn a section on (with its initial values) or off («Quitar»).
     Set(Section, bool),
+    /// The relief of every element of the selection (spec 118).
+    Relief(ReliefFinish),
     /// Open the panel of the letter effects of a text (spec 089).
     OpenLetters,
 }
@@ -127,6 +137,23 @@ pub(crate) fn changes(
         .filter(|(_, node)| !(on && section.blocked_by_light() && has_light(&node.kind)))
         .filter_map(|(id, node)| {
             let next = edited(&node.base.finish, section, on);
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
+}
+
+/// The stack each of `targets` gets with `relief`: the elements that take
+/// it, not a shape with a light.
+pub(crate) fn with_relief(
+    targets: &[(NodeId, &Node)],
+    relief: &ReliefFinish,
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind) && !has_light(&node.kind))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            next.relief = Some(relief.clone());
             (next != node.base.finish).then_some((*id, next))
         })
         .collect()
@@ -225,9 +252,10 @@ fn muted(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 pub(crate) fn panel(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
-    open: &mut Option<Section>,
+    panel_state: &mut PanelState,
     notice: &mut Option<Vec<Section>>,
     nodes: &[&Node],
+    preview: &mut dyn FnMut(&ReliefFinish, f32) -> Option<egui::TextureId>,
 ) -> Option<Ask> {
     let takers: Vec<&Node> = nodes
         .iter()
@@ -259,7 +287,7 @@ pub(crate) fn panel(
     for section in Section::ALL {
         let blocked = light && section.blocked_by_light();
         let state = state(&stacks, section);
-        let is_open = *open == Some(section);
+        let is_open = panel_state.open == Some(section);
         ui.horizontal(|ui| {
             // The name folds the section; it is lit while open.
             let label = plain(texts, section.key());
@@ -267,7 +295,14 @@ pub(crate) fn panel(
                 .add_enabled(!blocked, egui::Button::selectable(is_open, label))
                 .clicked()
             {
-                *open = if is_open { None } else { Some(section) };
+                panel_state.open = if is_open { None } else { Some(section) };
+                // Opening «Relieve» shows the family of the relief it has.
+                if !is_open
+                    && section == Section::Relief
+                    && let Some(relief) = stacks.iter().find_map(|s| s.relief.as_ref())
+                {
+                    panel_state.family = crate::relief_panel::Family::of(relief.kind);
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if state != State::Off && ui.small_button(plain(texts, "finish.remove")).clicked() {
@@ -290,6 +325,34 @@ pub(crate) fn panel(
         });
         if blocked {
             muted(ui, theme, &plain(texts, "finish.light_blocks"));
+        } else if is_open && section == Section::Relief {
+            // The first element with a relief shows its values (spec 118).
+            let reliefs: Vec<&ReliefFinish> = takers
+                .iter()
+                .filter_map(|n| n.base.finish.relief.as_ref())
+                .collect();
+            if let Some(relief) = reliefs.first() {
+                let primary = takers.iter().find(|n| n.base.finish.relief.is_some());
+                let element = crate::relief_panel::Element {
+                    shorter_side: primary
+                        .map_or(f64::MAX, |n| n.base.placement.w.min(n.base.placement.h)),
+                    textured: primary.is_some_and(|n| n.base.finish.texture.is_some()),
+                    mixed: reliefs.iter().any(|r| r != relief),
+                };
+                let relief = (*relief).clone();
+                ui.indent(section.key(), |ui| {
+                    if let Some(next) = crate::relief_panel::controls(
+                        ui,
+                        (theme, texts),
+                        (&mut panel_state.family, &mut panel_state.advanced),
+                        &relief,
+                        element,
+                        preview,
+                    ) {
+                        ask = Some(Ask::Relief(next));
+                    }
+                });
+            }
         } else if is_open {
             ui.indent(section.key(), |ui| {
                 muted(ui, theme, &plain(texts, "finish.pending"));
@@ -434,6 +497,26 @@ mod tests {
         assert_eq!(changes(&targets, Section::Shadow, true).len(), 1);
         let legacy = Legacy::of(&[&lit]);
         assert!(legacy.light && !legacy.letters && !legacy.image_shadow);
+    }
+
+    // S118-10: a change of the relief goes to every element of the
+    // selection that takes it, keeping their other finishes; not to a shape
+    // with a light nor to a group.
+    #[test]
+    fn s118_10_one_relief_for_the_whole_selection() {
+        let a = with(shape(1), shadow());
+        let lit = light(2);
+        let group = node(3, NodeKind::Group(GroupNode {}));
+        let targets = [
+            (NodeId::new(1), &a),
+            (NodeId::new(2), &lit),
+            (NodeId::new(3), &group),
+        ];
+        let relief = ReliefFinish::for_kind(gafira_doc::ReliefKind::Sphere);
+        let out = with_relief(&targets, &relief);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].1.relief.as_ref(), Some(&relief));
+        assert!(out[0].1.shadow.is_some(), "the shadow stays");
     }
 
     // S117-07: pasting finishes keeps what the target takes and names the
