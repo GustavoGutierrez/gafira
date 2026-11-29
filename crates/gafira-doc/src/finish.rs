@@ -24,6 +24,218 @@ pub struct FinishStack {
     pub artistic: Option<ArtisticFinish>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ShadowFinish>,
+    /// «Contorno» (spec 123).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<OutlineFinish>,
+}
+
+/// «Contorno»: a line, or its ornaments, along the silhouette of the
+/// element (spec 123, D-136).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutlineFinish {
+    pub kind: OutlineKind,
+    pub color: Color,
+    /// The second colour of a gradient; none for a solid colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<Color>,
+    /// The direction of the gradient. −360–360.
+    pub gradient_angle_deg: f64,
+    /// The second colour of «Pegatina» and «Bandas».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second: Option<Color>,
+    /// The width of the line, document units. 0.5–100.
+    pub width: f64,
+    pub position: OutlinePosition,
+    /// From the edge, outwards (+) or inwards (−). −200–200.
+    pub distance: f64,
+    /// Between the lines of «Doble» and «Bandas». 0–100.
+    pub gap: f64,
+    /// The lines of «Bandas». 2–6.
+    pub count: u32,
+    /// The length of a dash, or the step of dots and shapes. 1–200.
+    pub dash: f64,
+    /// The height of a wave or a tooth. 0–100.
+    pub amplitude: f64,
+    /// The length of a wave or a tooth. 2–400.
+    pub wavelength: f64,
+    pub shape: OutlineShape,
+    /// The size of the shapes. 1–200.
+    pub size: f64,
+    /// 0–1.
+    pub opacity: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineKind {
+    #[default]
+    Solid,
+    Double,
+    Inner,
+    Offset,
+    Dashed,
+    Dotted,
+    Stitched,
+    Wavy,
+    Zigzag,
+    Shapes,
+    Sticker,
+    Bands,
+    Neon,
+}
+
+/// Where the line sits on the edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlinePosition {
+    #[default]
+    Outside,
+    Center,
+    Inside,
+}
+
+/// The shapes of «Con formas».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutlineShape {
+    #[default]
+    Star,
+    Square,
+    Triangle,
+    Circle,
+    Heart,
+}
+
+impl Default for OutlineFinish {
+    /// «Línea»: 4 units of ink outside the edge.
+    fn default() -> Self {
+        Self {
+            kind: OutlineKind::Solid,
+            color: Color::Srgb(Rgba::new(0.094, 0.141, 0.231, 1.0)),
+            gradient: None,
+            gradient_angle_deg: 0.0,
+            second: None,
+            width: 4.0,
+            position: OutlinePosition::Outside,
+            distance: 0.0,
+            gap: 4.0,
+            count: 3,
+            dash: 12.0,
+            amplitude: 4.0,
+            wavelength: 24.0,
+            shape: OutlineShape::Star,
+            size: 10.0,
+            opacity: 1.0,
+        }
+    }
+}
+
+impl OutlineFinish {
+    /// The kinds, in the order of the panel (spec 123).
+    pub const KINDS: [OutlineKind; 13] = [
+        OutlineKind::Solid,
+        OutlineKind::Double,
+        OutlineKind::Inner,
+        OutlineKind::Offset,
+        OutlineKind::Dashed,
+        OutlineKind::Dotted,
+        OutlineKind::Stitched,
+        OutlineKind::Wavy,
+        OutlineKind::Zigzag,
+        OutlineKind::Shapes,
+        OutlineKind::Sticker,
+        OutlineKind::Bands,
+        OutlineKind::Neon,
+    ];
+
+    /// The initial values of `kind` (spec 123).
+    #[must_use]
+    pub fn for_kind(kind: OutlineKind) -> Self {
+        use OutlineKind as K;
+        let base = Self {
+            kind,
+            ..Self::default()
+        };
+        let white = Color::Srgb(Rgba::new(1.0, 1.0, 1.0, 1.0));
+        match kind {
+            K::Solid | K::Dashed | K::Wavy | K::Zigzag => base,
+            K::Double => Self {
+                width: 3.0,
+                gap: 4.0,
+                ..base
+            },
+            K::Inner => Self {
+                position: OutlinePosition::Inside,
+                distance: -8.0,
+                width: 3.0,
+                ..base
+            },
+            K::Offset => Self {
+                distance: 10.0,
+                width: 3.0,
+                ..base
+            },
+            K::Dotted => Self {
+                width: 5.0,
+                dash: 12.0,
+                ..base
+            },
+            K::Stitched => Self {
+                position: OutlinePosition::Inside,
+                distance: -6.0,
+                width: 2.0,
+                dash: 8.0,
+                ..base
+            },
+            K::Shapes => Self {
+                distance: 10.0,
+                dash: 24.0,
+                size: 12.0,
+                ..base
+            },
+            K::Sticker => Self {
+                color: white,
+                second: Some(Color::Srgb(Rgba::new(0.094, 0.141, 0.231, 1.0))),
+                width: 16.0,
+                ..base
+            },
+            K::Bands => Self {
+                width: 4.0,
+                gap: 0.0,
+                count: 3,
+                second: Some(white),
+                ..base
+            },
+            K::Neon => Self {
+                color: Color::Srgb(Rgba::new(0.25, 1.0, 0.85, 1.0)),
+                width: 3.0,
+                distance: 4.0,
+                ..base
+            },
+        }
+    }
+
+    fn problem(&self) -> Option<FinishProblem> {
+        let own = checked(
+            &[
+                (self.width, (0.5, 100.0)),
+                (self.distance, (-200.0, 200.0)),
+                (self.gap, (0.0, 100.0)),
+                (self.dash, (1.0, 200.0)),
+                (self.amplitude, (0.0, 100.0)),
+                (self.wavelength, (2.0, 400.0)),
+                (self.size, (1.0, 200.0)),
+                (self.opacity, UNIT),
+                (self.gradient_angle_deg, SIGNED_TURN),
+            ],
+            &[Some(self.color), self.gradient, self.second],
+        );
+        if own.is_some() {
+            return own;
+        }
+        (!(2..=6).contains(&self.count)).then_some(FinishProblem::OutOfRange)
+    }
 }
 
 /// What is wrong with a finish (spec 117).
@@ -1080,6 +1292,7 @@ impl FinishStack {
             && self.texture.is_none()
             && self.artistic.is_none()
             && self.shadow.is_none()
+            && self.outline.is_none()
     }
 
     /// Whether a finish changes the surface (relief, texture or artistic):
@@ -1156,6 +1369,7 @@ impl FinishStack {
             self.texture.as_ref().and_then(TextureFinish::problem),
             self.artistic.as_ref().and_then(ArtisticFinish::problem),
             self.shadow.as_ref().and_then(ShadowFinish::problem),
+            self.outline.as_ref().and_then(OutlineFinish::problem),
         ];
         problems.into_iter().flatten().next()
     }

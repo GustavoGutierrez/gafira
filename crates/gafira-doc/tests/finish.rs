@@ -81,6 +81,10 @@ fn full() -> FinishStack {
         texture: Some(texture),
         artistic: Some(artistic),
         shadow: Some(shadow),
+        outline: Some(gafira_doc::OutlineFinish {
+            gradient: Some(Color::Srgb(Rgba::new(0.9, 0.2, 0.1, 1.0))),
+            ..gafira_doc::OutlineFinish::for_kind(gafira_doc::OutlineKind::Shapes)
+        }),
     }
 }
 
@@ -527,4 +531,43 @@ fn s121_echo_and_split_kinds() {
         };
         assert!(document(stack).is_ok(), "{name} is valid");
     }
+}
+
+// S123-08: an outline keeps its values in range; each kind starts valid;
+// an outline alone is a finish of its own.
+#[test]
+fn s123_08_outline_values_are_checked() {
+    use FinishProblem::{NotFinite, OutOfRange};
+    use gafira_doc::{OutlineFinish, OutlineKind};
+    assert_eq!(OutlineFinish::KINDS.len(), 13);
+    for kind in OutlineFinish::KINDS {
+        let o = OutlineFinish::for_kind(kind);
+        assert_eq!(o.kind, kind);
+        let stack = FinishStack {
+            outline: Some(o),
+            ..FinishStack::default()
+        };
+        assert!(!stack.is_empty());
+        assert!(document(stack).is_ok(), "{kind:?} is valid");
+    }
+    let with = |edit: fn(&mut OutlineFinish)| {
+        let mut o = OutlineFinish::default();
+        edit(&mut o);
+        FinishStack {
+            outline: Some(o),
+            ..FinishStack::default()
+        }
+    };
+    assert_eq!(refused(with(|o| o.width = 0.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.width = 500.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.distance = -500.0)), OutOfRange);
+    assert_eq!(refused(with(|o| o.count = 9)), OutOfRange);
+    assert_eq!(refused(with(|o| o.amplitude = f64::NAN)), NotFinite);
+    assert_eq!(
+        refused(with(
+            |o| o.gradient = Some(Color::Srgb(Rgba::new(f32::NAN, 0.0, 0.0, 1.0)))
+        )),
+        NotFinite
+    );
+    assert_eq!(OutlineFinish::default().kind, OutlineKind::Solid);
 }
