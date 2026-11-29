@@ -14330,13 +14330,6 @@ fn guide_cursor(axis: GuideAxis) -> egui::CursorIcon {
     }
 }
 
-/// A line of the canvas state, in `color` over a halo of the canvas
-/// background so it shows on any content (DIS-12).
-fn halo_line(painter: &egui::Painter, theme: &Theme, points: [Pos2; 2], color: Color32) {
-    painter.line_segment(points, Stroke::new(3.0, theme.c("canvas.selection.halo")));
-    painter.line_segment(points, Stroke::new(1.0, color));
-}
-
 /// The pages, their boxes on screen and the zoom, as the canvas drew them.
 type CanvasView<'a> = (&'a [Arc<Page>], &'a [(PageId, Rect)], f32);
 
@@ -14634,18 +14627,13 @@ fn draw_guides(
             // A locked guide is a fold or a fixed line (spec 076): dashed.
             painter.add(egui::Shape::dashed_line(
                 &points,
-                Stroke::new(3.0, theme.c("canvas.selection.halo")),
-                6.0,
-                4.0,
-            ));
-            painter.add(egui::Shape::dashed_line(
-                &points,
                 Stroke::new(1.0, color),
                 6.0,
                 4.0,
             ));
         } else {
-            halo_line(painter, theme, points, color);
+            // Only the line: no light band beside it over the elements.
+            painter.line_segment(points, Stroke::new(1.0, color));
         }
     }
 }
@@ -14654,7 +14642,6 @@ fn draw_guides(
 /// where each axis snapped.
 fn draw_snap(painter: &egui::Painter, theme: &Theme, snap: &Snap, page: Rect, zoom: f32) {
     let stroke = Stroke::new(1.0, theme.c("canvas.guide"));
-    let halo = Stroke::new(3.0, theme.c("canvas.selection.halo"));
     let mut lines = Vec::new();
     if let Some(x) = snap.x {
         let x = page.min.x + x as f32 * zoom;
@@ -14665,7 +14652,6 @@ fn draw_snap(painter: &egui::Painter, theme: &Theme, snap: &Snap, page: Rect, zo
         lines.push([Pos2::new(page.min.x, y), Pos2::new(page.max.x, y)]);
     }
     for line in lines {
-        painter.line_segment(line, halo);
         painter.extend(egui::Shape::dashed_line(&line, stroke, 4.0, 3.0));
     }
 }
