@@ -16055,14 +16055,14 @@ pub(crate) fn zoom_controls(
         ),
     ] {
         if step == ZoomAsk::Out {
-            // 5 to 3200 %, logarithmic, so each doubling is as long.
+            // 10 to 500 % (D-137), logarithmic, so each doubling is as long.
             let mut value = f64::from(scale_now);
             let range = (f64::from(zoom::MIN), f64::from(zoom::MAX));
             let changed = crate::slider::Slider::new(name.clone(), &mut value, range)
                 .rest(1.0)
                 .step(0.0, 2)
                 .logarithmic()
-                .width(120.0)
+                .width(132.0)
                 .compact()
                 .show(ui, theme);
             if changed {

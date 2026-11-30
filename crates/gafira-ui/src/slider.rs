@@ -258,10 +258,19 @@ impl<'a> Slider<'a> {
                 });
             });
         }
-        let (height, knob_r) = if compact { (18.0, 6.0) } else { (22.0, 8.0) };
+        let (height, knob_r) = (22.0, 8.0);
         let wide = width.unwrap_or_else(|| ui.available_width()).max(40.0);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(wide, height), Sense::click_and_drag());
+        // The compact one (the zoom of the bottom bar) shows a hand that
+        // grabs it, and holds it while it is dragged (owner request).
+        if compact {
+            if response.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            } else if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
+        }
         // The knob stays whole inside.
         let room = rect.shrink2(Vec2::new(knob_r + 1.0, 0.0));
         // Where the knob is during a drag, unrounded, so small moves add up.
@@ -310,7 +319,7 @@ impl<'a> Slider<'a> {
             }
         }
         let x_of = |v: f64| room.left() + room.width() * place(v) as f32;
-        let thick = if compact { 4.0 } else { 5.0 };
+        let thick = if compact { 6.0 } else { 5.0 };
         let line = Rect::from_center_size(rect.center(), Vec2::new(room.width(), thick));
         let painter = ui.painter();
         let colors = track.colors();
