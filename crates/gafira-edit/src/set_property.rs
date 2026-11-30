@@ -266,7 +266,7 @@ impl Property {
             (Self::Qr(_), NodeKind::Qr(q)) => Self::Qr(q.clone()),
             (Self::Stroke(_), NodeKind::Frame(f)) => Self::Stroke(f.stroke),
             (Self::CornerRadius(_), NodeKind::Frame(f)) => Self::CornerRadius(f.corner_radius),
-            (Self::Finish(_), kind) if FinishStack::supports(kind) => {
+            (Self::Finish(stack), kind) if stack.fits(kind) => {
                 Self::Finish(Box::new(base.finish.clone()))
             }
             _ => return None,
@@ -315,7 +315,7 @@ impl Property {
             (Self::Qr(v), NodeKind::Qr(q)) => q.clone_from(v),
             (Self::Stroke(v), NodeKind::Frame(f)) => f.stroke = *v,
             (Self::CornerRadius(v), NodeKind::Frame(f)) => f.corner_radius = *v,
-            (Self::Finish(v), kind) if FinishStack::supports(kind) => base.finish.clone_from(&**v),
+            (Self::Finish(v), kind) if v.fits(kind) => base.finish.clone_from(&**v),
             _ => {}
         }
     }

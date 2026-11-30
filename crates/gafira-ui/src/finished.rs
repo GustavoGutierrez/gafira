@@ -16,7 +16,9 @@ pub(crate) fn drawn(node: &Node) -> bool {
     // The outline is drawn by the renderer too (spec 123).
     FinishStack::supports(&node.kind)
         && (gafira_raster::finish::is_drawn(&node.base.finish)
-            || node.base.finish.outline.is_some())
+            || node.base.finish.outline.is_some()
+            // And the people of a photo (spec 125).
+            || node.base.finish.people.is_some())
 }
 
 /// The box `node` and its finish cover on the page, in document units:

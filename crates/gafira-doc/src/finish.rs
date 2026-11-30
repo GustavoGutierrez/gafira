@@ -1316,6 +1316,13 @@ impl FinishStack {
         )
     }
 
+    /// Whether this stack can be on an element of `kind`: a kind that takes
+    /// finishes, and a photo for «Contorno de personas» (spec 125).
+    #[must_use]
+    pub fn fits(&self, kind: &NodeKind) -> bool {
+        Self::supports(kind) && (self.people.is_none() || matches!(kind, NodeKind::Image(_)))
+    }
+
     /// The assets the stack names: a texture image, brushes and paper.
     pub fn assets(&self) -> impl Iterator<Item = AssetRef> + '_ {
         let texture = self.texture.as_ref().and_then(|t| match t.source {
@@ -1364,11 +1371,7 @@ impl FinishStack {
         if self.is_empty() {
             return None;
         }
-        if !Self::supports(kind) {
-            return Some(FinishProblem::UnsupportedNode);
-        }
-        // Spec 125: people are found in photos.
-        if self.people.is_some() && !matches!(kind, NodeKind::Image(_)) {
+        if !self.fits(kind) {
             return Some(FinishProblem::UnsupportedNode);
         }
         self.value_problem()
