@@ -6157,126 +6157,129 @@ impl Editor {
         (page, index, count): (&Page, usize, usize),
         asked: &mut Asked,
     ) {
+        // The buttons take the right first; the number and the title get
+        // what is left, the title cut short with «…» (spec 056).
         let mut row = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect)
-                .layout(Layout::left_to_right(Align::Center)),
+                .layout(Layout::right_to_left(Align::Center)),
         );
         let ui = &mut row;
-        let font = theme.font("ui-label");
-        let number = if page.hidden {
-            plain(texts, "editor.page_hidden")
-        } else {
-            texts.t(&gafira_doc::msg!(
-                "editor.page",
-                number = Count(index as u64 + 1)
-            ))
+        let button = |ui: &mut egui::Ui, icon, key: &'static str, enabled: bool| {
+            ui.add_enabled_ui(enabled, |ui| {
+                IconButton::new(icon, plain(texts, key))
+                    .small()
+                    .show(ui, theme)
+            })
+            .inner
+            .clicked()
         };
-        ui.label(
-            RichText::new(number)
-                .font(font.clone())
-                .color(theme.c("text")),
-        );
-        ui.label(
-            RichText::new(" - ")
-                .font(font.clone())
-                .color(theme.c("text.secondary")),
-        );
-        let renaming = self
-            .renaming_page
-            .as_mut()
-            .filter(|(id, _, _)| *id == page.id);
-        if let Some((_, words, focused)) = renaming {
-            let field = ui.add(
-                egui::TextEdit::singleline(words)
-                    .font(font.clone())
-                    .desired_width(220.0)
-                    .hint_text(plain(texts, "editor.page_title_hint")),
-            );
-            if !*focused {
-                field.request_focus();
-                *focused = true;
-            } else if field.lost_focus() {
-                // Enter or a click elsewhere keeps it; Esc does not.
-                if !ui.input(|i| i.key_pressed(Key::Escape)) && words.trim() != page.name {
-                    asked.page_action = Some(PageAction::Rename(page.id, words.clone()));
-                }
-                self.renaming_page = None;
-            }
-        } else {
-            let empty = page.name.is_empty();
-            let (words, color) = if empty {
-                (
-                    plain(texts, "editor.page_title_hint"),
-                    theme.c("text.secondary"),
-                )
-            } else {
-                (page.name.clone(), theme.c("text"))
-            };
-            let title = ui
-                .add(
-                    egui::Label::new(RichText::new(words).font(font).color(color))
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_cursor(egui::CursorIcon::Text);
-            if empty {
-                // A dotted line under the hint, like a field to fill.
-                let y = title.rect.bottom() + 1.0;
-                ui.painter().extend(egui::Shape::dashed_line(
-                    &[
-                        Pos2::new(title.rect.left(), y),
-                        Pos2::new(title.rect.right(), y),
-                    ],
-                    Stroke::new(1.0, theme.c("text.secondary")),
-                    3.0,
-                    2.0,
-                ));
-            }
-            if title.clicked() {
-                self.renaming_page = Some((page.id, page.name.clone(), false));
-            }
+        let id = page.id;
+        if button(ui, Icon::PageAdd, "page.add", true) {
+            asked.page_action = Some(PageAction::AddAfter(id));
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let button = |ui: &mut egui::Ui, icon, key: &'static str, enabled: bool| {
-                ui.add_enabled_ui(enabled, |ui| {
-                    IconButton::new(icon, plain(texts, key))
-                        .small()
-                        .show(ui, theme)
-                })
-                .inner
-                .clicked()
-            };
-            let id = page.id;
-            if button(ui, Icon::PageAdd, "page.add", true) {
-                asked.page_action = Some(PageAction::AddAfter(id));
-            }
-            if button(ui, Icon::Delete, "page.delete", count > 1) {
-                asked.page_action = Some(PageAction::Delete(id));
-            }
-            if button(ui, Icon::PageCopy, "page.duplicate", true) {
-                asked.page_action = Some(PageAction::Duplicate(id));
-            }
-            let (icon, key) = if page.locked {
-                (Icon::Locked, "page.unlock")
+        if button(ui, Icon::Delete, "page.delete", count > 1) {
+            asked.page_action = Some(PageAction::Delete(id));
+        }
+        if button(ui, Icon::PageCopy, "page.duplicate", true) {
+            asked.page_action = Some(PageAction::Duplicate(id));
+        }
+        let (icon, key) = if page.locked {
+            (Icon::Locked, "page.unlock")
+        } else {
+            (Icon::Unlocked, "page.lock")
+        };
+        if button(ui, icon, key, true) {
+            asked.page_action = Some(PageAction::Lock(id, !page.locked));
+        }
+        let (icon, key) = if page.hidden {
+            (Icon::Hidden, "page.show")
+        } else {
+            (Icon::Visible, "page.hide")
+        };
+        if button(ui, icon, key, true) {
+            asked.page_action = Some(PageAction::Hide(id, !page.hidden));
+        }
+        if button(ui, Icon::Expand, "page.down", index + 1 < count) {
+            asked.page_action = Some(PageAction::Move(id, 1));
+        }
+        if button(ui, Icon::PageUp, "page.up", index > 0) {
+            asked.page_action = Some(PageAction::Move(id, -1));
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let font = theme.font("ui-label");
+            let number = if page.hidden {
+                plain(texts, "editor.page_hidden")
             } else {
-                (Icon::Unlocked, "page.lock")
+                texts.t(&gafira_doc::msg!(
+                    "editor.page",
+                    number = Count(index as u64 + 1)
+                ))
             };
-            if button(ui, icon, key, true) {
-                asked.page_action = Some(PageAction::Lock(id, !page.locked));
-            }
-            let (icon, key) = if page.hidden {
-                (Icon::Hidden, "page.show")
+            ui.label(
+                RichText::new(number)
+                    .font(font.clone())
+                    .color(theme.c("text")),
+            );
+            ui.label(
+                RichText::new(" - ")
+                    .font(font.clone())
+                    .color(theme.c("text.secondary")),
+            );
+            let renaming = self
+                .renaming_page
+                .as_mut()
+                .filter(|(id, _, _)| *id == page.id);
+            if let Some((_, words, focused)) = renaming {
+                let field = ui.add(
+                    egui::TextEdit::singleline(words)
+                        .font(font.clone())
+                        .desired_width(ui.available_width().clamp(40.0, 220.0))
+                        .hint_text(plain(texts, "editor.page_title_hint")),
+                );
+                if !*focused {
+                    field.request_focus();
+                    *focused = true;
+                } else if field.lost_focus() {
+                    // Enter or a click elsewhere keeps it; Esc does not.
+                    if !ui.input(|i| i.key_pressed(Key::Escape)) && words.trim() != page.name {
+                        asked.page_action = Some(PageAction::Rename(page.id, words.clone()));
+                    }
+                    self.renaming_page = None;
+                }
             } else {
-                (Icon::Visible, "page.hide")
-            };
-            if button(ui, icon, key, true) {
-                asked.page_action = Some(PageAction::Hide(id, !page.hidden));
-            }
-            if button(ui, Icon::Expand, "page.down", index + 1 < count) {
-                asked.page_action = Some(PageAction::Move(id, 1));
-            }
-            if button(ui, Icon::PageUp, "page.up", index > 0) {
-                asked.page_action = Some(PageAction::Move(id, -1));
+                let empty = page.name.is_empty();
+                let (words, color) = if empty {
+                    (
+                        plain(texts, "editor.page_title_hint"),
+                        theme.c("text.secondary"),
+                    )
+                } else {
+                    (page.name.clone(), theme.c("text"))
+                };
+                let title = ui
+                    .add(
+                        egui::Label::new(RichText::new(words).font(font).color(color))
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Text);
+                if empty {
+                    // A dotted line under the hint, like a field to fill.
+                    let y = title.rect.bottom() + 1.0;
+                    ui.painter().extend(egui::Shape::dashed_line(
+                        &[
+                            Pos2::new(title.rect.left(), y),
+                            Pos2::new(title.rect.right(), y),
+                        ],
+                        Stroke::new(1.0, theme.c("text.secondary")),
+                        3.0,
+                        2.0,
+                    ));
+                }
+                if title.clicked() {
+                    self.renaming_page = Some((page.id, page.name.clone(), false));
+                }
             }
         });
     }
@@ -7363,9 +7366,14 @@ impl Editor {
                             }
                             // The header over the page (spec 056).
                             if let Some(page_doc) = pages.get(index) {
+                                // Never narrower than its number, a bit of
+                                // title and its buttons, centred over a
+                                // small page, so nothing overlaps when
+                                // zoomed far out.
+                                let wide = page.width().max(PAGE_HEADER_MIN_W);
                                 let header = Rect::from_min_max(
-                                    Pos2::new(page.min.x, page.min.y - 36.0),
-                                    Pos2::new(page.max.x, page.min.y - 4.0),
+                                    Pos2::new(page.center().x - wide / 2.0, page.min.y - 36.0),
+                                    Pos2::new(page.center().x + wide / 2.0, page.min.y - 4.0),
                                 );
                                 self.page_header(
                                     ui,
@@ -7377,9 +7385,10 @@ impl Editor {
                                 );
                                 // «Añadir página» under the last page.
                                 if index + 1 == pages.len() {
+                                    let wide = page.width().max(220.0);
                                     let bar = Rect::from_min_size(
-                                        Pos2::new(page.min.x, page.max.y + 16.0),
-                                        Vec2::new(page.width().max(220.0), 40.0),
+                                        Pos2::new(page.center().x - wide / 2.0, page.max.y + 16.0),
+                                        Vec2::new(wide, 40.0),
                                     );
                                     add_page_bar(ui, theme, texts, bar, page_doc.id, asked);
                                 }
@@ -15690,6 +15699,10 @@ fn current_page_id(
 /// The preview of a file of Biblioteca and its size in px; `None` when it
 /// could not be read (spec 068).
 type Preview = Option<(egui::TextureHandle, (f64, f64))>;
+
+/// The least width of a page header (spec 056): «Página N - », a little of
+/// the title and its seven buttons, whatever the zoom.
+const PAGE_HEADER_MIN_W: f32 = 340.0;
 
 /// The picture of a page of a PDF of Biblioteca (S126-12).
 type PagePicture = Option<egui::TextureHandle>;

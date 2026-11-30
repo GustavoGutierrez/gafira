@@ -26,6 +26,7 @@ No alcance: reemplazar el contenido de una imagen en una página bloqueada (no e
 | S56-01 | `ReorderPage`. | Mueve la página al índice pedido; un índice fuera de rango o una página que no existe es error; deshacer la devuelve. |
 | S56-02 | `DuplicatePage`. | La copia queda justo después, con id de página e ids de nodo nuevos y sin colisiones (ARQ-13), mismo contenido, árbol y guías; el documento valida; deshacer la quita y devuelve el contador de ids. |
 | S56-03 | Cabecera. | Título editable en el sitio; Subir y Bajar deshabilitados en los extremos; Eliminar deshabilitado con una página; cada acción es un paso de deshacer. |
+| S56-07 | Cabecera con zoom lejano (titular, 2026-11-30, D-137). | La cabecera mide al menos 340 px y se centra sobre la página; los botones ocupan la derecha y el número y el título el resto, con el título recortado con «…»; nunca se montan. «Añadir página» también se centra bajo la página. |
 | S56-04 | Oculta. | Se titula «Página oculta» y se excluye de «Todas» y de un rango al exportar. |
 | S56-05 | Bloqueada. | Sus elementos no se eligen con clic, marco ni Ctrl+A, ni se mueven. |
 
