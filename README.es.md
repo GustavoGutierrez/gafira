@@ -23,7 +23,7 @@
 
 Gafira es un programa de diseño gráfico local para todas las personas y creadores de contenido, escrito en Rust (egui). Elige una plantilla, personalízala y compártela. Funciona en Windows, macOS y Linux, en español e inglés. Es software libre y de código abierto bajo la GPL, versión 3 o posterior.
 
-Versión actual: `0.9.0` (ver `CHANGELOG.md`).
+Versión actual: `1.0.0` (ver `CHANGELOG.md`).
 
 Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su código está en `website/`.
 
@@ -36,10 +36,10 @@ Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su c
 ## Qué hace
 
 - **Empezar:** Inicio con búsqueda, diseños recientes y 75 plantillas por idioma (redes sociales, presentaciones, impresos, invitaciones, documentos, web y correo), o un diseño con tu propio tamaño.
-- **Diseñar:** 265 formas en 20 secciones (líneas, polígonos, estrellas, flechas, diagramas, bocadillos, nubes, comillas, pinceladas grunge, salpicaduras y rasgaduras), líneas que se conectan a las formas, texto con 56 familias tipográficas incluidas (también de firma y góticas) y 43 combinaciones de fuentes artísticas, estilos en palabras elegidas (negrita, cursiva, tamaño, color y degradado), texto curvo, texto dentro de formas y efectos de texto, corrector ortográfico en español e inglés al escribir, dibujo a mano alzada con 16 pinceles, marcos y collage de fotos, tablas (importación de Excel y CSV), gráficos y códigos QR.
+- **Diseñar:** 265 formas en 20 secciones (líneas, polígonos, estrellas, flechas, diagramas, bocadillos, nubes, comillas, pinceladas grunge, salpicaduras y rasgaduras), líneas que se conectan a las formas, texto con 56 familias tipográficas incluidas (también de firma y góticas) y 43 combinaciones de fuentes artísticas, estilos en palabras elegidas (negrita, cursiva, tamaño, color y degradado), texto curvo, texto dentro de formas y efectos de texto, corrector ortográfico en español e inglés al escribir, dibujo a mano alzada con 16 pinceles, marcos (entre ellos de papel rasgado y páginas y cámaras vintage kawaii) y collage de fotos, tablas (importación de Excel y CSV), gráficos y códigos QR.
 - **Color:** un mismo campo de color en todas partes, con cuentagotas y lupa, colores sólidos y degradados, colores del diseño y paletas predefinidas; fondos de página con color, degradado, patrón o imagen.
 - **Iconos:** unos 5.100 iconos Tabler (línea y relleno) por categoría, con búsqueda, que se añaden como formas vectoriales.
-- **Imágenes:** ajustes no destructivos, filtros, sombras y recortes con formas; quitar el fondo, aumentar la resolución y el borrador mágico con modelos locales (CPU o GPU); fotos e ilustraciones libres desde el panel Elementos.
+- **Imágenes:** ajustes no destructivos, filtros, sombras y recortes con formas; quitar el fondo, aumentar la resolución, el borrador mágico y contornos decorados alrededor de las personas de una foto (tiza, crayón, lana, papel rasgado, hilo…) con modelos locales (CPU o GPU); fotos e ilustraciones libres desde el panel Elementos.
 - **Objetos 3D:** importa modelos `.glb` y `.obj` y colócalos como cualquier elemento; con doble clic los giras, mueves, escalas y rodeas con controles sobre el lienzo, vistas rápidas e iluminación, y aplicas. Se dibujan por CPU, se guardan dentro del `.gaf` y se exportan tal como los ve su cámara.
 - **Trabajar:** varios proyectos abiertos a la vez en pestañas (reordenar, clic derecho, Ctrl+Tab); redimensionar a la vez varios elementos seleccionados desde la caja que los une y soltar una copia con clic derecho al arrastrar; redimensionar todo el diseño a un tamaño del catálogo o a medida con su contenido encajado, en el mismo diseño o en una copia; paneles laterales plegables y Ctrl+. para ver solo el lienzo; «Ayuda» con todos los atajos.
 - **Efectos:** un mismo panel «Efectos» para formas, textos, imágenes y líneas: veinte relieves con una luz que se gira en el lienzo, texturas y once materiales incluidos con una perspectiva que se ajusta a mano, un efecto artístico con doce medios (lápiz, acuarela, tinta, grabado…), dieciséis tipos de sombra y nueve estilos con nombre, y trece tipos de contorno (doble, discontinuo, ondulado, zigzag, formas, pegatina, neón…) que siguen la silueta real, también la de una foto recortada, y quedan como vectores en PDF y SVG.
