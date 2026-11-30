@@ -397,9 +397,9 @@ mod tests {
 
     #[test]
     fn s98_06_a_logarithmic_track_gives_each_doubling_the_same_length() {
-        // The zoom, 5 % to 3200 %.
-        let range = (0.05, 32.0);
-        let a = share_of(0.1, range, true) - share_of(0.05, range, true);
+        // The zoom, 10 % to 3200 % (D-137).
+        let range = (0.1, 32.0);
+        let a = share_of(0.2, range, true) - share_of(0.1, range, true);
         let b = share_of(16.0, range, true) - share_of(8.0, range, true);
         assert!((a - b).abs() < 1e-9);
         assert!((value_at(share_of(1.0, range, true), range, true, 0.0) - 1.0).abs() < 1e-9);

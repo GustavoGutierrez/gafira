@@ -1163,3 +1163,11 @@ Fecha: 29 de noviembre de 2026.
 - **Decisión** (titular, spec 123): «Contorno» es una sección de «Efectos» para formas, textos e imágenes. Sigue la silueta real, también la de una imagen recortada con fondo transparente. Se calcula una vez por elemento al construir el render: la silueta (trazados o alfa de la imagen) se rasteriza a una rejilla, se mide su distancia con signo y se sacan curvas de nivel a la distancia pedida; los adornos (rayas, ondas, zigzag, formas) se ponen sobre esas curvas por longitud de arco. El resultado son trazados vectoriales que se dibujan después del elemento.
 - **Por qué**: vectorial en PDF y SVG, igual en el lienzo y en la exportación, sin costuras entre baldosas (D-135) y sin interrumpir los demás efectos, que siguen en la capa del elemento.
 - **Consecuencia**: la sombra no incluye el contorno en esta versión.
+
+## D-137 El zoom del lienzo no baja de 10 %
+
+Fecha: 30 de noviembre de 2026.
+
+- **Decisión** (titular): el zoom del lienzo va de 10 % a 3200 %; «Alejar», la rueda, el deslizador y «Ajustar» no bajan de 10 %. Sustituye el 5 % de 03 §7.3.
+- **Por qué**: más lejos las páginas son demasiado pequeñas para usarse y las cabeceras de página no caben.
+- **Consecuencia**: la cabecera de cada página tiene un ancho mínimo y se centra sobre la página (spec 056); el título se recorta con «…».
