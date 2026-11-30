@@ -52,6 +52,8 @@ pub(crate) struct PeopleUi {
     pub stroke: usize,
     /// A person clicked on the photo, to take in or out.
     pub toggle: Option<u8>,
+    /// The style chosen before the model was downloaded, for after it.
+    pub style: Option<PeopleStyle>,
     shown: Option<Shown>,
 }
 
@@ -138,8 +140,9 @@ impl PeopleUi {
                 .iter()
                 .map(|&l| match l {
                     0 => Color32::TRANSPARENT,
-                    l if people.chosen.contains(&l) => mark(l).gamma_multiply(0.45),
-                    _ => Color32::from_gray(40).gamma_multiply(0.45),
+                    // Light: the outline shows through.
+                    l if people.chosen.contains(&l) => mark(l).gamma_multiply(0.28),
+                    _ => Color32::from_gray(40).gamma_multiply(0.35),
                 })
                 .collect();
             let image = egui::ColorImage {
@@ -164,6 +167,7 @@ impl PeopleUi {
         self.shown = None;
         self.confirm = false;
         self.toggle = None;
+        self.style = None;
     }
 
     /// The people over the photo, and a click on one: `share` gives where a
@@ -324,10 +328,12 @@ fn status(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, asked: &mut Asked)
                 let download = format!("{} ({size})", page.t("vision.download"));
                 if crate::widgets::primary(ui, theme, download).clicked() {
                     state.confirm = false;
-                    asked.vision = Some(Ask::Detect(page.target.clone(), None));
+                    let style = state.style.take();
+                    asked.vision = Some(Ask::Detect(page.target.clone(), style));
                 }
                 if crate::widgets::secondary(ui, theme, page.t("vision.cancel")).clicked() {
                     state.confirm = false;
+                    state.style = None;
                 }
             });
         });
@@ -493,10 +499,12 @@ fn style_tile(
     let square = Rect::from_min_size(rect.min, Vec2::splat(side));
     let painter = ui.painter_at(rect);
     // A photo: a green ground and a person.
-    painter.rect_filled(square, theme.radius_md(), Color32::from_rgb(58, 84, 66));
-    figure(&painter, square);
+    // The photo stays in its square: its name is below it.
+    let photo = painter.with_clip_rect(square);
+    photo.rect_filled(square, theme.radius_md(), Color32::from_rgb(58, 84, 66));
+    figure(&photo, square);
     for stroke in style.strokes() {
-        stroke_preview(&painter, square, &stroke);
+        stroke_preview(&photo, square, &stroke);
     }
     let edge = if on {
         Stroke::new(2.0, theme.c("accent"))
@@ -711,7 +719,7 @@ fn strokes(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, next: &mut People
     if stroke.material.is_some() {
         slider(ui, "people.grain", &mut stroke.grain, (8.0, 800.0), 120.0);
     }
-    let mut opacity = stroke.line.opacity;
+    let mut opacity = stroke.line.opacity * 100.0;
     let moved = Slider::new(page.t("people.opacity"), &mut opacity, (0.0, 100.0))
         .rest(100.0)
         .suffix(percent)

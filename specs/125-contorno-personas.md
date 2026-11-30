@@ -147,6 +147,7 @@ Decisiones tomadas durante el desarrollo (§8), con la evidencia que las respald
 - Render: `cargo test -p gafira-render people` (S125-07 a S125-11) y `cargo test -p gafira-render-cpu --test people` (recorte al marco por toda la ruta de exportación).
 - Detección: `cargo test -p gafira-vision people` (S125-12) y, con el modelo real, `GAFIRA_PEOPLE_MODEL=… GAFIRA_PEOPLE_PHOTOS=… cargo test -p gafira-vision --release --test people_model` (S125-13): 1, 1 y 10 personas en las tres fotos de prueba.
 - Interfaz: `cargo test -p gafira-ui s125` (S125-14 a S125-17).
+- Prueba manual en la app (build release, Linux, entorno aislado): «Tiza» desde «Editar imagen» pidió confirmación con el tamaño real, descargó con barra y porcentaje, detectó y dibujó el contorno; «Doble» detectó y aplicó directamente; un clic sobre la persona en la foto la quitó. Los gates completos pasan: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast` (4039 tests) y los pasos de política de `ci.yml`.
 
 ### Pendiente
 

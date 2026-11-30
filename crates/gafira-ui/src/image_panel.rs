@@ -1216,6 +1216,7 @@ impl Editing {
                     }
                     None if with.studio.people_model().is_some_and(|m| !m.installed) => {
                         self.people.confirm = true;
+                        self.people.style = Some(style);
                     }
                     None if free => asks.vision = Some(Ask::Detect(target, Some(style))),
                     None => {}
