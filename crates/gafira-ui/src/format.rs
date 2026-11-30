@@ -41,7 +41,7 @@ impl StartFormat {
 
 /// The zoom that fits a page of `page` px inside `area` px leaving `margin`
 /// px around it, capped at 100 % (a small page is not blown up) and never
-/// under 10 % (D-137, zoom 10-3200 %).
+/// under 10 % (D-137, zoom 10-500 %).
 pub(crate) fn fit_zoom(page: (f32, f32), area: (f32, f32), margin: f32) -> f32 {
     let room_w = (area.0 - 2.0 * margin).max(1.0);
     let room_h = (area.1 - 2.0 * margin).max(1.0);

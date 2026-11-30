@@ -1164,10 +1164,10 @@ Fecha: 29 de noviembre de 2026.
 - **Por qué**: vectorial en PDF y SVG, igual en el lienzo y en la exportación, sin costuras entre baldosas (D-135) y sin interrumpir los demás efectos, que siguen en la capa del elemento.
 - **Consecuencia**: la sombra no incluye el contorno en esta versión.
 
-## D-137 El zoom del lienzo no baja de 10 %
+## D-137 El zoom del lienzo va de 10 % a 500 %
 
 Fecha: 30 de noviembre de 2026.
 
-- **Decisión** (titular): el zoom del lienzo va de 10 % a 3200 %; «Alejar», la rueda, el deslizador y «Ajustar» no bajan de 10 %. Sustituye el 5 % de 03 §7.3.
-- **Por qué**: más lejos las páginas son demasiado pequeñas para usarse y las cabeceras de página no caben.
+- **Decisión** (titular): el zoom del lienzo va de 10 % a 500 %; «Alejar», «Acercar», la rueda, el deslizador, «Ajustar» y «Ajustar al ancho» no salen de ese rango. Sustituye el 5-3200 % de 03 §7.3.
+- **Por qué**: más lejos las páginas son demasiado pequeñas para usarse y las cabeceras de página no caben; más cerca no aporta nada al diseño.
 - **Consecuencia**: la cabecera de cada página tiene un ancho mínimo y se centra sobre la página (spec 056); el título se recorta con «…».

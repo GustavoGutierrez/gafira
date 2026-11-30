@@ -1,4 +1,4 @@
-//! The zoom of the canvas (spec 037, 03 §7.3 and §9.2): 10 % (D-137) to 3200 %,
+//! The zoom of the canvas (spec 037, 03 §7.3 and §9.2): 10 % to 500 % (D-137),
 //! «Ajustar» to fit the first page, fixed steps for the buttons and the
 //! shortcuts, and a smooth factor for Ctrl + wheel.
 
@@ -6,16 +6,15 @@ use egui::Key;
 
 /// 10 % (D-137; 03 §7.3 had 5 %): further out the pages are too small to use.
 pub(crate) const MIN: f32 = 0.1;
-/// 3200 % (03 §7.3).
-pub(crate) const MAX: f32 = 32.0;
+/// 500 % (D-137; 03 §7.3 had 3200 %).
+pub(crate) const MAX: f32 = 5.0;
 
 /// The fixed choices of the zoom menu after «Ajustar» (03 §7.3).
 pub(crate) const PRESETS: [f32; 3] = [0.5, 1.0, 2.0];
 
 /// The stops of «Acercar» and «Alejar».
-const STEPS: [f32; 18] = [
-    0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0,
-    32.0,
+const STEPS: [f32; 13] = [
+    0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0,
 ];
 
 /// How the canvas zoom is chosen.
@@ -197,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn s37_06_every_scale_stays_within_10_and_3200_percent() {
+    fn s37_06_every_scale_stays_within_10_and_500_percent() {
         for value in [
             -1.0,
             0.0,
@@ -227,6 +226,11 @@ mod tests {
         assert_eq!(clamp(0.05), 0.1);
         assert_eq!(step_out(0.25), 0.1);
         assert_eq!(step_out(0.1), 0.1);
+        // D-137: never over 500 %.
+        assert_eq!(MAX, 5.0);
+        assert_eq!(clamp(32.0), 5.0);
+        assert_eq!(step_in(4.0), 5.0);
+        assert_eq!(step_in(5.0), 5.0);
         assert!(by_factor(1.0, 1.1) > 1.0 && by_factor(1.0, 0.9) < 1.0);
     }
 

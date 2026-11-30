@@ -16009,7 +16009,7 @@ pub(crate) fn zoom_controls(
                 .compact()
                 .show(ui, theme);
             if changed {
-                // Within 0.05 to 32: the cast loses nothing seen.
+                // Within 0.1 to 5 (D-137): the cast loses nothing seen.
                 ask = Some(ZoomAsk::To(value as f32));
             }
         }
