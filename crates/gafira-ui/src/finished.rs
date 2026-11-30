@@ -207,6 +207,9 @@ pub(crate) fn key(node: &Node, scale: f32, images: usize) -> u64 {
 pub(crate) struct Jobs {
     done: Arc<Mutex<BTreeMap<u64, Option<egui::ColorImage>>>>,
     running: BTreeSet<u64>,
+    /// The threads still drawing: a key asked for once and then left
+    /// behind stays in `running`, but its thread ends.
+    drawing: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Jobs {
@@ -225,12 +228,15 @@ impl Jobs {
         }
         if self.running.insert(key) {
             let done = Arc::clone(&self.done);
+            let drawing = Arc::clone(&self.drawing);
             let ctx = ctx.clone();
+            drawing.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             std::thread::spawn(move || {
                 let image = make();
                 if let Ok(mut done) = done.lock() {
                     done.insert(key, image);
                 }
+                drawing.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                 ctx.request_repaint();
             });
         }
@@ -239,7 +245,7 @@ impl Jobs {
 
     /// Whether a render is still running.
     pub(crate) fn busy(&self) -> bool {
-        !self.running.is_empty()
+        self.drawing.load(std::sync::atomic::Ordering::Acquire) > 0
     }
 }
 
@@ -321,6 +327,23 @@ mod tests {
     use gafira_ports::export::PageRenderRequest;
 
     use super::*;
+
+    // S125-18: a render no one asks for again (the element changed, or the
+    // zoom) does not keep the canvas busy once its thread is done.
+    #[test]
+    fn s125_18_a_render_left_behind_is_not_busy() {
+        let ctx = egui::Context::default();
+        let mut jobs = Jobs::default();
+        assert!(jobs.poll(&ctx, 1, || None).is_none());
+        assert!(jobs.poll(&ctx, 2, || None).is_none());
+        // Key 1 is never polled again; key 2 is.
+        let start = std::time::Instant::now();
+        while jobs.busy() && start.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!jobs.busy());
+        assert!(jobs.poll(&ctx, 2, || None).is_none(), "its image was none");
+    }
 
     fn document(relief: bool) -> (Document, PageId, NodeId) {
         let mut stack = FinishStack::default();
