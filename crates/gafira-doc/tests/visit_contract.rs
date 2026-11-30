@@ -104,6 +104,7 @@ const DOMAIN_SOURCES: &[(&str, &str)] = domain_sources![
     "node.rs",
     "page.rs",
     "page_size.rs",
+    "people.rs",
     "timeline/mod.rs",
     "timeline/asset.rs",
     "timeline/clip.rs",

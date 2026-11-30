@@ -85,6 +85,8 @@ fn full() -> FinishStack {
             gradient: Some(Color::Srgb(Rgba::new(0.9, 0.2, 0.1, 1.0))),
             ..gafira_doc::OutlineFinish::for_kind(gafira_doc::OutlineKind::Shapes)
         }),
+        // On a shape: the people outline is for photos (spec 125).
+        people: None,
     }
 }
 

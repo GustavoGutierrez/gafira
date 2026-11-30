@@ -3,7 +3,7 @@
 //! puts them in the content store when the app starts, so the canvas and the
 //! exports read them like any image; the `.gaf` keeps only their names.
 
-use gafira_doc::MaterialTexture;
+use gafira_doc::{MaterialTexture, StrokeMaterial};
 use gafira_ports::store::{ContentStore, StoreError};
 
 /// A material, the bytes of its colour image and of its height image.
@@ -84,6 +84,43 @@ pub const MATERIALS: [MaterialImages; 11] = [
     ),
 ];
 
+/// The stroke textures of «Contorno de personas» (spec 125): grey, seamless
+/// WebP images where white is pigment.
+pub const STROKES: [(StrokeMaterial, &[u8]); 8] = [
+    (
+        StrokeMaterial::Chalk,
+        include_bytes!("../../../assets/textures/stroke_chalk.webp"),
+    ),
+    (
+        StrokeMaterial::Crayon,
+        include_bytes!("../../../assets/textures/stroke_crayon.webp"),
+    ),
+    (
+        StrokeMaterial::Wool,
+        include_bytes!("../../../assets/textures/stroke_wool.webp"),
+    ),
+    (
+        StrokeMaterial::Cotton,
+        include_bytes!("../../../assets/textures/stroke_cotton.webp"),
+    ),
+    (
+        StrokeMaterial::DryBrush,
+        include_bytes!("../../../assets/textures/stroke_dry_brush.webp"),
+    ),
+    (
+        StrokeMaterial::SpeckledInk,
+        include_bytes!("../../../assets/textures/stroke_speckled_ink.webp"),
+    ),
+    (
+        StrokeMaterial::FineChalk,
+        include_bytes!("../../../assets/textures/stroke_fine_chalk.webp"),
+    ),
+    (
+        StrokeMaterial::BrokenChalk,
+        include_bytes!("../../../assets/textures/stroke_broken_chalk.webp"),
+    ),
+];
+
 /// Puts the images of the materials in `store`. The store is content
 /// addressed, so a second call writes nothing new.
 ///
@@ -95,6 +132,9 @@ pub fn seed_materials(store: &dyn ContentStore) -> Result<(), StoreError> {
         if let Some(height) = height {
             store.put(&mut &height[..])?;
         }
+    }
+    for (_, bytes) in STROKES {
+        store.put(&mut &bytes[..])?;
     }
     Ok(())
 }
@@ -127,5 +167,18 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         let named: Vec<MaterialTexture> = MATERIALS.iter().map(|m| m.0).collect();
         assert_eq!(named, MaterialTexture::ALL.to_vec());
+    }
+
+    // S125-06: the stroke textures are the files the document names.
+    #[test]
+    fn s125_06_stroke_textures_match_their_hashes() {
+        let wrong: Vec<String> = STROKES
+            .iter()
+            .filter(|(m, bytes)| m.image().hex() != hex(bytes))
+            .map(|(m, bytes)| format!("{:?} {}", m, hex(bytes)))
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let named: Vec<StrokeMaterial> = STROKES.iter().map(|s| s.0).collect();
+        assert_eq!(named, StrokeMaterial::ALL.to_vec());
     }
 }
