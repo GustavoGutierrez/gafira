@@ -578,35 +578,41 @@ fn stroke_preview(painter: &egui::Painter, square: Rect, stroke: &PeopleStroke) 
     let points: Vec<Pos2> = points.into_iter().filter(rim).collect();
     let seed = stroke.material.map_or(0, |m| m as u32 + 1);
     if stroke.look == StrokeLook::TornPaper {
-        // A wide white strip, its edges uneven, over a grey one.
-        let wobble = |i: usize, s: u32| (hash(i as u32 / 3 + s) & 0xff) as f32 / 255.0 - 0.5;
-        let wide = width * 2.6;
-        for (i, w) in points.windows(2).enumerate() {
-            let n = (w[1] - w[0]).normalized().rot90();
-            let core = n * (wobble(i, 17) * wide * 0.5);
-            let grey = Color32::from_gray(150);
-            painter.line_segment([w[0] + core, w[1] + core], Stroke::new(wide * 1.1, grey));
-        }
-        for (i, w) in points.windows(2).enumerate() {
-            let n = (w[1] - w[0]).normalized().rot90();
-            let face = n * (wobble(i, 5) * wide * 0.4);
-            painter.line_segment([w[0] + face, w[1] + face], Stroke::new(wide * 0.8, color));
-        }
+        // A grey strip under a white one, each wavering its own way.
+        let wobble = |i: usize, s: u32, amp: f32| {
+            let h = hash(i as u32 / 2 + s * 977);
+            ((h & 0xff) as f32 / 255.0 - 0.5) * amp
+        };
+        let shifted = |s: u32, amp: f32| -> Vec<Pos2> {
+            points
+                .windows(2)
+                .enumerate()
+                .map(|(i, w)| w[0] + (w[1] - w[0]).normalized().rot90() * wobble(i, s, amp))
+                .collect()
+        };
+        let wide = width * 1.6;
+        let grey = Color32::from_gray(160);
+        painter.add(egui::Shape::line(
+            shifted(3, wide * 0.5),
+            Stroke::new(wide, grey),
+        ));
+        painter.add(egui::Shape::line(
+            shifted(7, wide * 0.35),
+            Stroke::new(wide * 0.7, color),
+        ));
         return;
     }
     if stroke.look == StrokeLook::Yarn {
         // Slanted plies along the line, lit on one side.
-        let wide = width * 2.2;
+        let wide = width * 1.5;
         for w in points.windows(2).step_by(2) {
             let t = (w[1] - w[0]).normalized();
             let slant = (t * 0.7 + t.rot90() * 0.7).normalized() * wide * 0.5;
             let mid = w[0];
-            painter.line_segment([mid - slant, mid + slant], Stroke::new(wide * 0.45, color));
-            let lit = Color32::from_white_alpha(70);
-            painter.line_segment(
-                [mid - slant * 0.6, mid + slant * 0.2],
-                Stroke::new(wide * 0.15, lit),
-            );
+            painter.line_segment([mid - slant, mid + slant], Stroke::new(wide * 0.4, color));
+            let lit = Color32::from_white_alpha(80);
+            let spot = [mid - slant * 0.5, mid + slant * 0.1];
+            painter.line_segment(spot, Stroke::new(wide * 0.12, lit));
         }
         return;
     }
