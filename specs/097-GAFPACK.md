@@ -383,6 +383,8 @@ Campos obligatorios iniciales: **Nombre (ES/EN)**, **Descripción (ES/EN)**, **T
 
 En **Configuración / Recursos → Paquetes instalados** mostrar: **miniatura `thumb.webp`, nombre y descripción ES/EN según idioma activo, tipo principal**, autor declarado, versión, licencia, categorías, cantidad, tamaño, fecha de instalación, estado y origen si está disponible.
 
+Arriba, una línea con cuántos paquetes hay instalados y lo que ocupan juntos, en KB, MB o GB (S97-14, titular, 2026-11-30). Al arrastrar un archivo sobre la página se muestra un recuadro que dice que se puede soltar para instalar un paquete; al soltar un `.gafpack` se abre su confirmación (§8.2).
+
 Acciones: **Ver recursos**, **Actualizar desde archivo**, **Desinstalar**, **Ver detalles**, **Abrir licencia** y **Reparar/Reindexar**.
 
 - **Mismo `id` y misma versión:** no duplicar; mostrar instalado y ofrecer reparación/reinstalación.

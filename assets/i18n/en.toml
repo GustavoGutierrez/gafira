@@ -2102,6 +2102,9 @@ loading = "Loading templates…"
 failed = "We couldn't open this template. Try again."
 
 [packs]
+installed_total = { one = "{count} package installed · {size}", other = "{count} packages installed · {size}" }
+drop_to_install = "Drop the package to install it"
+drop_hint = ".gafpack files. You will see the package before it is installed."
 all_packs = "All packages"
 author = "{name} · declared author, not verified"
 author_verified = "{name} · verified author"

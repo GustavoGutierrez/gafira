@@ -589,6 +589,67 @@ fn privacy(ui: &mut egui::Ui, theme: &Theme, texts: &Texts) {
     });
 }
 
+/// The line over the installed packages (spec 097 §8.3): how many there
+/// are and how much room they take together.
+fn packs_summary(texts: &Texts, count: usize, bytes: u64) -> String {
+    texts.t(&gafira_doc::msg!(
+        "packs.installed_total",
+        count = Count(count as u64),
+        size = Text(crate::pack_dialog::size_text(bytes))
+    ))
+}
+
+/// While a file is dragged over the page, a dashed frame over all of it
+/// that says it can be dropped to install a package (spec 097 §8.1); the
+/// window installs it when it is dropped.
+fn pack_drop_zone(ui: &egui::Ui, theme: &Theme, texts: &Texts) {
+    let hovering = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+    if !hovering {
+        return;
+    }
+    let area = ui.clip_rect().shrink(8.0);
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("settings.pack_drop"),
+    ));
+    painter.rect_filled(area, 12.0, theme.c("surface").gamma_multiply(0.92));
+    let corners = [
+        area.left_top(),
+        area.right_top(),
+        area.right_bottom(),
+        area.left_bottom(),
+        area.left_top(),
+    ];
+    painter.extend(egui::Shape::dashed_line(
+        &corners,
+        egui::Stroke::new(2.0, theme.c("primary.bg")),
+        10.0,
+        6.0,
+    ));
+    crate::icons::paint(
+        &painter,
+        egui::Rect::from_center_size(area.center() - Vec2::new(0.0, 36.0), Vec2::splat(48.0)),
+        Icon::Package,
+        crate::icons::Weight::Regular,
+        theme.c("primary.bg"),
+    );
+    painter.text(
+        area.center() + Vec2::new(0.0, 16.0),
+        egui::Align2::CENTER_CENTER,
+        texts.t(&gafira_doc::msg!("packs.drop_to_install")),
+        theme.font("body-lg"),
+        theme.c("text"),
+    );
+    painter.text(
+        area.center() + Vec2::new(0.0, 44.0),
+        egui::Align2::CENTER_CENTER,
+        texts.t(&gafira_doc::msg!("packs.drop_hint")),
+        theme.font("body-sm"),
+        theme.c("text.secondary"),
+    );
+    ui.ctx().request_repaint();
+}
+
 /// Acerca de: the logo, the version and what Gafira carries.
 /// «Paquetes» (spec 097, §8.3): «Instalar paquete…» and each installed
 /// package with its thumbnail, name and description in the language of
@@ -615,6 +676,15 @@ fn packages(
         gafira_doc::msg!("packs.settings_title"),
         gafira_doc::msg!("packs.settings_hint"),
     );
+    pack_drop_zone(ui, theme, texts);
+    // How many and how much room, at the top (spec 097 §8.3).
+    let total: u64 = packs.iter().map(|p| p.size).sum();
+    ui.label(
+        RichText::new(packs_summary(texts, packs.len(), total))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text")),
+    );
+    ui.add_space(12.0);
     if widgets::primary_icon(ui, theme, Icon::Package, t("packs.install_pack")).clicked() {
         change = Change::InstallPack;
     }
@@ -809,6 +879,27 @@ mod tests {
             },
             source,
         }
+    }
+
+    // S97-14: the sizes read in KB, MB or GB, and the line over the
+    // packages counts them and adds up their room.
+    #[test]
+    fn s97_14_sizes_and_the_summary_of_installed_packages() {
+        use crate::pack_dialog::size_text;
+        assert_eq!(size_text(2048), "2 KB");
+        assert_eq!(size_text(5 * 1024 * 1024 + 512 * 1024), "5.5 MB");
+        assert_eq!(size_text(3 * 1024 * 1024 * 1024 / 2), "1.50 GB");
+        let es = Texts::new(Locale::Es);
+        let en = Texts::new(Locale::En);
+        assert_eq!(packs_summary(&es, 1, 2048), "1 paquete instalado · 2 KB");
+        assert_eq!(
+            packs_summary(&es, 3, 1024 * 1024 * 1024),
+            "3 paquetes instalados · 1.00 GB"
+        );
+        assert_eq!(
+            packs_summary(&en, 3, 1024 * 1024),
+            "3 packages installed · 1.0 MB"
+        );
     }
 
     #[test]
