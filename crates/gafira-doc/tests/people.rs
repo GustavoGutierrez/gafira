@@ -159,3 +159,28 @@ fn s125_06_the_textures() {
     }
     assert_eq!(StrokeMaterial::ALL.len(), 8);
 }
+
+// S125-19: a stroke can be torn paper or a wool yarn; a stroke without the
+// field reads as a flat one and writes nothing new.
+#[test]
+fn s125_19_stroke_looks() {
+    use gafira_doc::StrokeLook;
+    let flat = &PeopleStyle::Solid.strokes()[0];
+    assert_eq!(flat.look, StrokeLook::Flat);
+    let json = serde_json::to_string(flat).unwrap();
+    assert!(!json.contains("look"), "{json}");
+    let paper = &PeopleStyle::TornPaper.strokes()[0];
+    assert_eq!(paper.look, StrokeLook::TornPaper);
+    let yarn = &PeopleStyle::Yarn.strokes()[0];
+    assert_eq!(yarn.look, StrokeLook::Yarn);
+    let json = serde_json::to_string(yarn).unwrap();
+    assert!(json.contains("\"look\":\"yarn\""), "{json}");
+    let back: gafira_doc::PeopleStroke = serde_json::from_str(&json).unwrap();
+    assert_eq!(&back, yarn);
+    // Torn paper and yarn are wide enough to read as what they are.
+    assert!(paper.line.width >= 12.0 && yarn.line.width >= 12.0);
+    assert_eq!(
+        PeopleStyle::of(&PeopleStyle::Yarn.strokes()),
+        Some(PeopleStyle::Yarn)
+    );
+}

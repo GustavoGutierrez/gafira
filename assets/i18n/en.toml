@@ -2842,6 +2842,10 @@ failed = "Could not print: {reason}"
 settings_failed = "Could not open the system's printer settings."
 
 [people]
+look = "Finish"
+look_ink = "Ink"
+style_torn_paper = "Torn paper"
+style_yarn = "Wool yarn"
 title = "People outline"
 intro = "Finds the people in the photo and draws a chalk, crayon, wool or other stroke around them. The photo is analysed on your computer."
 detect = "Detect people"

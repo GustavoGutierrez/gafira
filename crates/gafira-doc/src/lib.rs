@@ -85,7 +85,7 @@ pub use node::{
 };
 pub use page::Page;
 pub use page_size::{Axis, PageSize, PageSizeError};
-pub use people::{PeopleOutline, PeopleStroke, PeopleStyle, StrokeMaterial};
+pub use people::{PeopleOutline, PeopleStroke, PeopleStyle, StrokeLook, StrokeMaterial};
 pub use placement::{Flip, Placement};
 pub use project_id::{ProjectId, ProjectIdError};
 pub use qr::{

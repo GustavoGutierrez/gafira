@@ -137,7 +137,8 @@ Decisiones tomadas durante el desarrollo (§8), con la evidencia que las respald
 | Unidades | Grosor, separación y tamaño de textura están en unidades del documento: no cambian al escalar la foto. La silueta y el recorte sí acompañan a la foto (mover, escalar, girar, reflejar, recortar). |
 | Trazado | Campo de distancias con signo (Felzenszwalb) y curvas de nivel de la spec 123 sobre una rejilla de ≤ 2048 px por silueta; Individual calcula una silueta por persona, Grupo la unión. Los trazos se recortan al rectángulo de la foto, así que una persona cortada por el borde no recibe una línea artificial. Los trazos lisos son vectores; los texturizados son la textura teñida recortada al trazo (`ClipPath`). |
 | Texturas | Ocho texturas del titular (tiza, crayola, lana, algodón, pincel seco, tinta moteada, tiza fina, tiza quebrada) convertidas a grises, sin costuras al repetirse, 512 px, WebP: 808 KB en total frente a 7,6 MB de los originales. Vienen con la app y se siembran en la tienda de contenido como los materiales de la spec 119; el `.gaf` solo guarda su nombre. |
-| Estilos | Tiza, Doble (rosa con crayola y blanco fino con tiza fina), Sólido, Punteado, Guiones y uno por textura. |
+| Estilos | Tiza, Doble (rosa con crayola y blanco fino con tiza fina), Papel rasgado, Hilo de lana, Sólido, Punteado, Guiones y uno por textura. |
+| Papel rasgado e hilo | Acabados del trazo (`StrokeLook`) que Gafira dibuja en `gafira-raster/src/people.rs`. Papel rasgado: dos capas, el núcleo gris y la cara blanca, con bordes rasgados por ruido fractal anclado a la foto, grano de papel, fibras sueltas y una sombra suave. Hilo de lana: hebras inclinadas estampadas a lo largo de la curva central de la banda, sombreadas como un cordón con luz desde arriba a la izquierda y con pelusa. Toman el color, el grosor y la separación del trazo. |
 | Experiencia | La página dice en cada momento qué ocurre: «Descargando el modelo…», «Detectando personas…», «Preparando el contorno…» con barra, porcentaje y «Cancelar», y «Generando el contorno…» mientras el lienzo dibuja. Las personas se ven coloreadas sobre la foto mientras la página está abierta; un clic en una persona o en su número la incluye o la quita. «Quitar» y deshacer usan el historial del editor. |
 
 ### Evidencia
@@ -146,6 +147,7 @@ Decisiones tomadas durante el desarrollo (§8), con la evidencia que las respald
 - Comandos: la estrategia de `Property::Finish` de `gafira-edit/tests/prop_commands.rs` incluye un contorno de personas; encontró y quedó corregido que `SetProperty` lo aceptaba en una forma.
 - Render: `cargo test -p gafira-render people` (S125-07 a S125-11) y `cargo test -p gafira-render-cpu --test people` (recorte al marco por toda la ruta de exportación).
 - Detección: `cargo test -p gafira-vision people` (S125-12) y, con el modelo real, `GAFIRA_PEOPLE_MODEL=… GAFIRA_PEOPLE_PHOTOS=… cargo test -p gafira-vision --release --test people_model` (S125-13): 1, 1 y 10 personas en las tres fotos de prueba.
+- Papel rasgado e hilo: `cargo test -p gafira-doc --test people` (S125-19), `cargo test -p gafira-raster people` (S125-20, S125-21) y `cargo test -p gafira-render people` (S125-22).
 - Interfaz: `cargo test -p gafira-ui s125` (S125-14 a S125-17).
 - Prueba manual en la app (build release, Linux, entorno aislado): «Tiza» desde «Editar imagen» pidió confirmación con el tamaño real, descargó con barra y porcentaje, detectó y dibujó el contorno; «Doble» detectó y aplicó directamente; un clic sobre la persona en la foto la quitó. Los gates completos pasan: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast` (4039 tests) y los pasos de política de `ci.yml`.
 
@@ -154,6 +156,6 @@ Decisiones tomadas durante el desarrollo (§8), con la evidencia que las respald
 - Prueba del titular en la app (Linux) y en un equipo de gama baja.
 - «Refinar selección» con pinceles Agregar y Quitar (§3.5) y refinamiento por clics (MobileSAM).
 - Recorte de los trazos de una persona al cruzar a otra en Individual, y recorte a formas de recorte no rectangulares.
-- Papel rasgado, suavizado, «Contornear huecos» y «Unir figuras cercanas».
+- Suavizado, «Contornear huecos» y «Unir figuras cercanas».
 - Comparación con OpenVINO 0007 y medición de INT8 (§5).
 

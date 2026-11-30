@@ -46,6 +46,31 @@ pub struct PeopleStroke {
     /// The side of one tile of the texture, in document units. 8–800.
     #[serde(default = "default_grain")]
     pub grain: f64,
+    /// What the stroke is made of: ink, torn paper or a wool yarn.
+    #[serde(default, skip_serializing_if = "StrokeLook::is_flat")]
+    pub look: StrokeLook,
+}
+
+/// What a stroke is made of (spec 125). Torn paper and yarn are drawn by
+/// Gafira along the band of the line; they take its colour, «Grosor» and
+/// «Separación», not its kind or texture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeLook {
+    /// The line, flat or with a texture.
+    #[default]
+    Flat,
+    /// A strip of paper with torn, fibrous edges.
+    TornPaper,
+    /// A twisted wool yarn.
+    Yarn,
+}
+
+impl StrokeLook {
+    #[must_use]
+    pub fn is_flat(&self) -> bool {
+        *self == Self::Flat
+    }
 }
 
 const fn default_grain() -> f64 {
@@ -130,16 +155,24 @@ pub enum PeopleStyle {
     SpeckledInk,
     FineChalk,
     BrokenChalk,
+    /// «Papel rasgado».
+    TornPaper,
+    /// «Hilo de lana».
+    Yarn,
 }
 
 const WHITE: Color = Color::Srgb(Rgba::new(1.0, 1.0, 1.0, 1.0));
 const PINK: Color = Color::Srgb(Rgba::new(0.957, 0.561, 0.722, 1.0));
+const PAPER: Color = Color::Srgb(Rgba::new(0.97, 0.965, 0.95, 1.0));
+const LILAC: Color = Color::Srgb(Rgba::new(0.78, 0.67, 0.91, 1.0));
 
 impl PeopleStyle {
     /// In the order of the panel.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Chalk,
         Self::Double,
+        Self::TornPaper,
+        Self::Yarn,
         Self::Solid,
         Self::Dotted,
         Self::Dashed,
@@ -167,11 +200,19 @@ impl PeopleStyle {
             line: line(OutlineKind::Solid, color, 8.0, 14.0),
             material: Some(material),
             grain: default_grain(),
+            look: StrokeLook::Flat,
         };
         let flat = |line: OutlineFinish| PeopleStroke {
             line,
             material: None,
             grain: default_grain(),
+            look: StrokeLook::Flat,
+        };
+        let made = |look: StrokeLook, color: Color, width: f64, distance: f64| PeopleStroke {
+            line: line(OutlineKind::Solid, color, width, distance),
+            material: None,
+            grain: default_grain(),
+            look,
         };
         match self {
             Self::Solid => vec![flat(line(OutlineKind::Solid, WHITE, 6.0, 12.0))],
@@ -189,13 +230,17 @@ impl PeopleStyle {
                     line: line(OutlineKind::Solid, PINK, 12.0, 2.0),
                     material: Some(StrokeMaterial::Crayon),
                     grain: default_grain(),
+                    look: StrokeLook::Flat,
                 },
                 PeopleStroke {
                     line: line(OutlineKind::Solid, WHITE, 3.0, 26.0),
                     material: Some(StrokeMaterial::FineChalk),
                     grain: default_grain(),
+                    look: StrokeLook::Flat,
                 },
             ],
+            Self::TornPaper => vec![made(StrokeLook::TornPaper, PAPER, 20.0, 4.0)],
+            Self::Yarn => vec![made(StrokeLook::Yarn, LILAC, 16.0, 6.0)],
             Self::Crayon => vec![textured(StrokeMaterial::Crayon, PINK)],
             Self::Wool => vec![textured(StrokeMaterial::Wool, WHITE)],
             Self::Cotton => vec![textured(StrokeMaterial::Cotton, WHITE)],
@@ -222,14 +267,19 @@ impl PeopleStyle {
             Self::SpeckledInk => "people.style_speckled_ink",
             Self::FineChalk => "people.style_fine_chalk",
             Self::BrokenChalk => "people.style_broken_chalk",
+            Self::TornPaper => "people.style_torn_paper",
+            Self::Yarn => "people.style_yarn",
         }
     }
 
     /// The style whose strokes `strokes` are, ignoring colours and sizes.
     #[must_use]
     pub fn of(strokes: &[PeopleStroke]) -> Option<Self> {
-        let shape = |s: &[PeopleStroke]| -> Vec<(OutlineKind, Option<StrokeMaterial>)> {
-            s.iter().map(|s| (s.line.kind, s.material)).collect()
+        type Shape = (OutlineKind, Option<StrokeMaterial>, StrokeLook);
+        let shape = |s: &[PeopleStroke]| -> Vec<Shape> {
+            s.iter()
+                .map(|s| (s.line.kind, s.material, s.look))
+                .collect()
         };
         let own = shape(strokes);
         Self::ALL.into_iter().find(|s| shape(&s.strokes()) == own)

@@ -117,10 +117,11 @@ pub(crate) fn people_ops(
     } else {
         people.chosen.iter().map(|&n| vec![n]).collect()
     };
+    // Torn paper and yarn reach past their band.
     let margin = people
         .strokes
         .iter()
-        .map(|s| reach(&s.line))
+        .map(|s| reach(&s.line) + if s.look.is_flat() { 0.0 } else { s.line.width })
         .fold(0.0_f64, f64::max)
         * photo.scale
         + 2.0;
@@ -155,6 +156,11 @@ pub(crate) fn people_ops(
         }
         let d = distance(&cover, w, h);
         for stroke in &people.strokes {
+            if !stroke.look.is_flat() {
+                let canvas = (&d[..], (w, h), k);
+                strokes.extend(made(canvas, stroke, photo, &grid_to_page, people.mask));
+                continue;
+            }
             let found = pieces(&d, (w, h), &stroke.line, photo.scale * k);
             let texture = stroke.material.and_then(|m| images.get(&m.image()));
             match texture {
@@ -183,6 +189,64 @@ pub(crate) fn people_ops(
         opacity: 1.0,
     });
     out
+}
+
+/// The straight sRGB colour of `color`.
+fn srgb(color: Color) -> gafira_color::Rgba {
+    match color {
+        Color::Srgb(c) => c,
+        other => other.to_linear_srgb().to_srgb(),
+    }
+}
+
+/// A stroke Gafira draws itself (torn paper, yarn) on the grid of `d`,
+/// `k` grid px per device px, as an image laid on the page.
+fn made(
+    (d, size, k): (&[f32], (usize, usize), f64),
+    stroke: &PeopleStroke,
+    photo: Photo,
+    grid_to_page: &impl Fn(Pt) -> Point,
+    mask: gafira_doc::AssetRef,
+) -> Option<RenderOp> {
+    use gafira_raster::people::{Band, Canvas, torn_paper, yarn};
+    let px = photo.scale * k;
+    let line = &stroke.line;
+    let c = srgb(line.color);
+    let to_box = photo.transform.inverse();
+    let doc_at = |x: f64, y: f64| {
+        let p = to_box * grid_to_page((x, y));
+        (p.x, p.y)
+    };
+    // The seed of the mask: another photo, other tears.
+    let seed = mask
+        .as_hash()
+        .0
+        .iter()
+        .take(8)
+        .fold(0u64, |s, b| (s << 8) | u64::from(*b));
+    let canvas = Canvas {
+        d,
+        size,
+        doc_at: &doc_at,
+        color: [c.r, c.g, c.b, c.a * line.opacity as f32],
+        seed,
+    };
+    let band = Band {
+        inner: (line.distance * px) as f32,
+        width: (line.width * px) as f32,
+    };
+    let patch = match stroke.look {
+        gafira_doc::StrokeLook::TornPaper => torn_paper(&canvas, band, px as f32),
+        gafira_doc::StrokeLook::Yarn => yarn(&canvas, band, px as f32),
+        gafira_doc::StrokeLook::Flat => None,
+    }?;
+    // Patches are smaller than the grid: the casts are exact.
+    let image = ImageBuf::new(patch.w as u32, patch.h as u32, PixelBuf::Rgba8(patch.rgba)).ok()?;
+    let at = grid_to_page((patch.x as f64, patch.y as f64));
+    Some(RenderOp::DrawImage {
+        image: Arc::new(image),
+        transform: Affine::translate((at.x, at.y)) * Affine::scale(1.0 / k),
+    })
 }
 
 /// The box, in mask px, of the pixels of `group`; none when it has none.
@@ -410,6 +474,24 @@ mod tests {
             .expect("person 2");
         // (70, 50) in the image → (40, 50) in a box twice as wide.
         assert!((right.center().x - 40.0).abs() < 2.0, "{right:?}");
+    }
+
+    // S125-22: torn paper and yarn are drawn as images, inside the cut to
+    // the photo, around each person.
+    #[test]
+    fn s125_22_paper_and_yarn() {
+        for style in [PeopleStyle::TornPaper, PeopleStyle::Yarn] {
+            let (mut people, images) = two();
+            people.strokes = style.strokes();
+            people.strokes[0].line.width = 6.0;
+            let ops = people_ops(&people, photo(Affine::IDENTITY), &images);
+            let drawn = ops
+                .iter()
+                .filter(|op| matches!(op, RenderOp::DrawImage { .. }))
+                .count();
+            assert_eq!(drawn, 2, "{style:?}");
+            assert!(matches!(ops[ops.len() - 2], RenderOp::ClipPath { .. }));
+        }
     }
 
     // S125-11: a textured stroke is its texture cut to the stroke, with the

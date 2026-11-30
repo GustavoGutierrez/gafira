@@ -8,7 +8,9 @@
 use std::f32::consts::TAU;
 
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
-use gafira_doc::{AssetRef, OutlineKind, PeopleOutline, PeopleStroke, PeopleStyle, StrokeMaterial};
+use gafira_doc::{
+    AssetRef, OutlineKind, PeopleOutline, PeopleStroke, PeopleStyle, StrokeLook, StrokeMaterial,
+};
 use gafira_ports::store::ContentStore;
 
 use crate::charts::plain;
@@ -575,6 +577,39 @@ fn stroke_preview(painter: &egui::Painter, square: Rect, stroke: &PeopleStroke) 
     let rim = |p: &Pos2| p.y < square.bottom() - 1.0;
     let points: Vec<Pos2> = points.into_iter().filter(rim).collect();
     let seed = stroke.material.map_or(0, |m| m as u32 + 1);
+    if stroke.look == StrokeLook::TornPaper {
+        // A wide white strip, its edges uneven, over a grey one.
+        let wobble = |i: usize, s: u32| (hash(i as u32 / 3 + s) & 0xff) as f32 / 255.0 - 0.5;
+        let wide = width * 2.6;
+        for (i, w) in points.windows(2).enumerate() {
+            let n = (w[1] - w[0]).normalized().rot90();
+            let core = n * (wobble(i, 17) * wide * 0.5);
+            let grey = Color32::from_gray(150);
+            painter.line_segment([w[0] + core, w[1] + core], Stroke::new(wide * 1.1, grey));
+        }
+        for (i, w) in points.windows(2).enumerate() {
+            let n = (w[1] - w[0]).normalized().rot90();
+            let face = n * (wobble(i, 5) * wide * 0.4);
+            painter.line_segment([w[0] + face, w[1] + face], Stroke::new(wide * 0.8, color));
+        }
+        return;
+    }
+    if stroke.look == StrokeLook::Yarn {
+        // Slanted plies along the line, lit on one side.
+        let wide = width * 2.2;
+        for w in points.windows(2).step_by(2) {
+            let t = (w[1] - w[0]).normalized();
+            let slant = (t * 0.7 + t.rot90() * 0.7).normalized() * wide * 0.5;
+            let mid = w[0];
+            painter.line_segment([mid - slant, mid + slant], Stroke::new(wide * 0.45, color));
+            let lit = Color32::from_white_alpha(70);
+            painter.line_segment(
+                [mid - slant * 0.6, mid + slant * 0.2],
+                Stroke::new(wide * 0.15, lit),
+            );
+        }
+        return;
+    }
     match (line.kind, stroke.material) {
         (_, Some(_)) => {
             // Grain: specks along the line, the same each time.
@@ -666,21 +701,40 @@ fn strokes(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, next: &mut People
             .show(ui, theme)
     };
     crate::outline_panel::color_row(ui, page.texts, "people.color", &mut stroke.line.color);
+    // What the stroke is made of: ink, torn paper or yarn.
     ui.horizontal(|ui| {
-        ui.label(page.t("people.line"));
-        for (key, kind) in [
-            ("people.line_solid", OutlineKind::Solid),
-            ("people.line_dotted", OutlineKind::Dotted),
-            ("people.line_dashed", OutlineKind::Dashed),
+        ui.label(page.t("people.look"));
+        for (key, look) in [
+            ("people.look_ink", StrokeLook::Flat),
+            ("people.style_torn_paper", StrokeLook::TornPaper),
+            ("people.style_yarn", StrokeLook::Yarn),
         ] {
             if ui
-                .selectable_label(stroke.line.kind == kind, page.t(key))
+                .selectable_label(stroke.look == look, page.t(key))
                 .clicked()
             {
-                stroke.line.kind = kind;
+                stroke.look = look;
             }
         }
     });
+    let ink = stroke.look == StrokeLook::Flat;
+    if ink {
+        ui.horizontal(|ui| {
+            ui.label(page.t("people.line"));
+            for (key, kind) in [
+                ("people.line_solid", OutlineKind::Solid),
+                ("people.line_dotted", OutlineKind::Dotted),
+                ("people.line_dashed", OutlineKind::Dashed),
+            ] {
+                if ui
+                    .selectable_label(stroke.line.kind == kind, page.t(key))
+                    .clicked()
+                {
+                    stroke.line.kind = kind;
+                }
+            }
+        });
+    }
     slider(
         ui,
         "people.width",
@@ -695,7 +749,7 @@ fn strokes(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, next: &mut People
         (0.0, 200.0),
         14.0,
     );
-    if matches!(stroke.line.kind, OutlineKind::Dotted | OutlineKind::Dashed) {
+    if ink && matches!(stroke.line.kind, OutlineKind::Dotted | OutlineKind::Dashed) {
         slider(
             ui,
             "people.spacing",
@@ -704,19 +758,21 @@ fn strokes(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, next: &mut People
             14.0,
         );
     }
-    egui::ComboBox::from_label(page.t("people.texture"))
-        .selected_text(page.t(material_key(stroke.material)))
-        .show_ui(ui, |ui| {
-            let options = std::iter::once(None).chain(StrokeMaterial::ALL.map(Some));
-            for material in options {
-                ui.selectable_value(
-                    &mut stroke.material,
-                    material,
-                    page.t(material_key(material)),
-                );
-            }
-        });
-    if stroke.material.is_some() {
+    if ink {
+        egui::ComboBox::from_label(page.t("people.texture"))
+            .selected_text(page.t(material_key(stroke.material)))
+            .show_ui(ui, |ui| {
+                let options = std::iter::once(None).chain(StrokeMaterial::ALL.map(Some));
+                for material in options {
+                    ui.selectable_value(
+                        &mut stroke.material,
+                        material,
+                        page.t(material_key(material)),
+                    );
+                }
+            });
+    }
+    if ink && stroke.material.is_some() {
         slider(ui, "people.grain", &mut stroke.grain, (8.0, 800.0), 120.0);
     }
     let mut opacity = stroke.line.opacity * 100.0;

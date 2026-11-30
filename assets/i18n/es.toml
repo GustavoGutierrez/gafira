@@ -2842,6 +2842,10 @@ failed = "No se pudo imprimir: {reason}"
 settings_failed = "No se pudieron abrir los ajustes de impresoras del sistema."
 
 [people]
+look = "Acabado"
+look_ink = "Tinta"
+style_torn_paper = "Papel rasgado"
+style_yarn = "Hilo de lana"
 title = "Contorno de personas"
 intro = "Detecta a las personas de la foto y dibuja a su alrededor un trazo de tiza, crayola, lana y más. La foto se analiza en tu equipo."
 detect = "Detectar personas"
