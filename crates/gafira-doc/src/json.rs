@@ -170,7 +170,7 @@ mod tests {
     }
 
     fn group(id: u64) -> Arc<Node> {
-        node(id, NodeKind::Group(GroupNode {}))
+        node(id, NodeKind::Group(GroupNode::default()))
     }
 
     // Spec 012, S12-02: the identity is always written, in the header, and a
@@ -239,7 +239,7 @@ mod tests {
     fn numbers_keep_their_bits_through_a_document() {
         let mut n = Node::new(
             ElementBase::new(NodeId::new(2), Placement::new(-0.0, 0.0, f64::MAX, 1.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         n.base.opacity = 1e-45;
         n.base.placement.rotation_deg = 5e-324;
@@ -361,7 +361,7 @@ mod tests {
     fn full_golden_equals_the_built_document() {
         let mut group = Node::new(
             ElementBase::new(NodeId::new(2), Placement::new(1.0, 2.0, 30.0, 40.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         group.children.push(NodeId::new(5));
         group.base.name = Some("Group".to_string());

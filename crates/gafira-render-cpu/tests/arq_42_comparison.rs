@@ -310,7 +310,7 @@ fn group(id: u64, opacity: f32, children: &[u64]) -> Node {
             opacity,
             BlendMode::Normal,
         ),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     );
     node.children = children.iter().copied().map(NodeId::new).collect();
     node

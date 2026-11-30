@@ -199,7 +199,7 @@ pub(crate) fn gallery(
 }
 
 /// A colour picker in a row with its name; whether it changed `color`.
-fn color_row(
+pub(crate) fn color_row(
     ui: &mut egui::Ui,
     texts: &Texts,
     key: &'static str,

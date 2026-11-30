@@ -14,6 +14,7 @@ mod mip;
 pub mod outline;
 mod palette;
 mod pattern;
+pub mod people;
 mod pixel;
 mod quality;
 mod soft;

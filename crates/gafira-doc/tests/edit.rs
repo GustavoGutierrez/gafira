@@ -22,7 +22,7 @@ fn size(inches: f64) -> PageSize {
 fn group(id: NodeId) -> Node {
     Node::new(
         ElementBase::new(id, Placement::new(0.0, 0.0, 1.0, 1.0)),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     )
 }
 

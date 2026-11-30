@@ -46,11 +46,17 @@ pub trait Runtime: Send + Sync {
     /// Its name, for the person and for what is measured.
     fn id(&self) -> &'static str;
 
-    /// Makes the model of `bytes` ready for `inputs`.
+    /// Makes the model of `bytes` ready for `inputs`, giving its first
+    /// `outputs` outputs.
     ///
     /// # Errors
     /// [`VisionError`] when it does not run it.
-    fn load(&self, bytes: &[u8], inputs: &[Input]) -> Result<Box<dyn Session>, VisionError>;
+    fn load(
+        &self,
+        bytes: &[u8],
+        inputs: &[Input],
+        outputs: usize,
+    ) -> Result<Box<dyn Session>, VisionError>;
 }
 
 /// A model ready to run.
@@ -60,6 +66,14 @@ pub trait Session: Send + Sync {
     /// # Errors
     /// [`VisionError::Model`].
     fn run(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<f32>, VisionError>;
+
+    /// Every output it was loaded for, in order, as numbers.
+    ///
+    /// # Errors
+    /// [`VisionError::Model`].
+    fn run_all(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<Vec<f32>>, VisionError> {
+        self.run(inputs).map(|out| vec![out])
+    }
 
     /// How many pieces it is worth running at once.
     fn at_once(&self) -> usize {

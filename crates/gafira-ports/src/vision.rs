@@ -55,6 +55,8 @@ pub enum VisionTask {
     Upscale,
     /// Filling what is erased with its surroundings.
     Inpaint,
+    /// Finding the people of a photo, each on its own (spec 125).
+    People,
 }
 
 /// What went wrong.
@@ -137,6 +139,43 @@ pub trait Inpainter: Send + Sync {
         progress: &dyn Progress,
         cancel: &CancelToken,
     ) -> Result<Pixels, VisionError>;
+}
+
+/// The people found in an image (spec 125): over the whole image, at most
+/// [`PeopleMask::LONGEST`] px a side, each pixel the person it belongs to,
+/// from 1, or 0; the surest person is 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeopleMask {
+    pub width: u32,
+    pub height: u32,
+    pub labels: Vec<u8>,
+    /// How sure the model is of each person, 0–1, the surest first.
+    pub scores: Vec<f32>,
+}
+
+impl PeopleMask {
+    /// The longest side of a mask.
+    pub const LONGEST: u32 = 1024;
+
+    /// How many people it holds.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.scores.len()
+    }
+}
+
+/// Finds the people of a photo.
+pub trait PersonDetector: Send + Sync {
+    /// The people of `image`; none found is an empty mask, not an error.
+    ///
+    /// # Errors
+    /// [`VisionError`]; a cancelled one leaves nothing behind.
+    fn people(
+        &self,
+        image: &Pixels,
+        progress: &dyn Progress,
+        cancel: &CancelToken,
+    ) -> Result<PeopleMask, VisionError>;
 }
 
 /// A graphics card.
@@ -231,6 +270,12 @@ pub trait VisionModels: Send + Sync {
     /// # Errors
     /// [`VisionError::Unavailable`] when none is installed.
     fn inpainter(&self) -> Result<Arc<dyn Inpainter>, VisionError>;
+
+    /// The one in use (spec 125).
+    ///
+    /// # Errors
+    /// [`VisionError::Unavailable`] when none is installed or none runs it.
+    fn detector(&self) -> Result<Arc<dyn PersonDetector>, VisionError>;
 }
 
 #[cfg(test)]

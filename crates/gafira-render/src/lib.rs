@@ -18,6 +18,7 @@ mod graph;
 mod key;
 mod outline;
 mod page;
+mod people;
 mod planner;
 mod pool;
 mod scope;

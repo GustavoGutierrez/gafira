@@ -1892,7 +1892,7 @@ mod tests {
         };
         let mut group = Node::new(
             ElementBase::new(NodeId::new(3), place(0.0, 0.0, 100.0, 100.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         group.children = vec![NodeId::new(4)];
         let mut hidden = ElementBase::new(NodeId::new(5), place(0.0, 0.0, 100.0, 100.0));

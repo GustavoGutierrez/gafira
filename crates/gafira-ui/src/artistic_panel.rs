@@ -578,7 +578,7 @@ mod tests {
             ..a
         };
         assert!(reaches(&on, &image));
-        assert!(reaches(&on, &NodeKind::Group(GroupNode {})));
+        assert!(reaches(&on, &NodeKind::Group(GroupNode::default())));
     }
 
     // S120-10: the warnings: a wave past 100, a small text with its

@@ -316,7 +316,7 @@ mod tests {
     }
 
     fn group() -> NodeKind {
-        NodeKind::Group(GroupNode {})
+        NodeKind::Group(GroupNode::default())
     }
 
     fn shape() -> NodeKind {

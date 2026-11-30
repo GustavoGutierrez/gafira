@@ -299,7 +299,7 @@ mod tests {
         );
         let mut group = Node::new(
             ElementBase::new(n(4), place(0.0, 0.0, 1.0, 1.0)),
-            NodeKind::Group(gafira_doc::GroupNode {}),
+            NodeKind::Group(gafira_doc::GroupNode::default()),
         );
         group.children = vec![n(2), n(3)];
         page.nodes.insert(n(4), Arc::new(group));

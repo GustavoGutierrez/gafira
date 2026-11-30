@@ -142,7 +142,7 @@ fn document(count: usize) -> (Document, PageId, Vec<NodeId>) {
     for _ in 0..count {
         let node = edit.alloc_node_id().expect("ids are available");
         let base = ElementBase::new(node, Placement::new(0.0, 0.0, 1.0, 1.0));
-        let node_kind = NodeKind::Group(GroupNode {});
+        let node_kind = NodeKind::Group(GroupNode::default());
         page.nodes
             .insert(node, Arc::new(Node::new(base, node_kind)));
         page.roots.push(node);
@@ -252,7 +252,7 @@ impl Command for Grow {
         for _ in 0..self.count {
             let id = doc.alloc_node_id().expect("ids are available");
             let base = ElementBase::new(id, Placement::new(0.0, 0.0, 1.0, 1.0));
-            let node = Node::new(base, NodeKind::Group(GroupNode {}));
+            let node = Node::new(base, NodeKind::Group(GroupNode::default()));
             let page = doc.page_mut(self.page).expect("the page exists");
             page.nodes.insert(id, Arc::new(node));
             page.roots.push(id);

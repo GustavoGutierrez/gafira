@@ -19,6 +19,16 @@ pub enum Shape {
     Upscale { tile: usize, scale: u32 },
     /// Pieces of `side` × `side` and what to fill of them.
     Inpaint { side: usize, kind: Filling },
+    /// The image of `side` × `side`, 0 to 1, less the mean and over the
+    /// deviation; boxes, classes and masks of what it finds come out
+    /// (spec 125).
+    Detect {
+        side: usize,
+        mean: [f32; 3],
+        deviation: [f32; 3],
+        /// The class of a person among its classes.
+        person: usize,
+    },
 }
 
 /// How a model that fills takes its piece.
@@ -37,12 +47,22 @@ impl Shape {
         match self {
             Self::Cutout { side, .. } => vec![Input::numbers([1, 3, side, side])],
             Self::Upscale { tile, .. } => vec![Input::numbers([1, 3, tile, tile])],
+            Self::Detect { side, .. } => vec![Input::numbers([1, 3, side, side])],
             Self::Inpaint { side, kind } => [3, 1]
                 .map(|channels| Input {
                     shape: [1, channels, side, side],
                     bytes: kind == Filling::Bytes,
                 })
                 .to_vec(),
+        }
+    }
+
+    /// How many outputs it gives.
+    #[must_use]
+    pub fn outputs(self) -> usize {
+        match self {
+            Self::Detect { .. } => 3,
+            Self::Cutout { .. } | Self::Upscale { .. } | Self::Inpaint { .. } => 1,
         }
     }
 }
@@ -71,6 +91,7 @@ impl Model {
             Shape::Cutout { .. } => VisionTask::Cutout,
             Shape::Upscale { .. } => VisionTask::Upscale,
             Shape::Inpaint { .. } => VisionTask::Inpaint,
+            Shape::Detect { .. } => VisionTask::People,
         }
     }
 }
@@ -79,7 +100,7 @@ impl Model {
 const PHOTOS: ([f32; 3], [f32; 3]) = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
 
 /// The models, by task, the lightest first.
-pub const MODELS: [Model; 8] = [
+pub const MODELS: [Model; 9] = [
     Model {
         id: "u2netp",
         name: "U²-Net P",
@@ -204,6 +225,24 @@ pub const MODELS: [Model; 8] = [
         shape: Shape::Inpaint {
             side: 512,
             kind: Filling::Numbers,
+        },
+    },
+    Model {
+        id: "rf-detr-seg-nano",
+        name: "RF-DETR Seg Nano",
+        about: "vision.about_rfdetr",
+        license: "Apache-2.0",
+        source: "github.com/roboflow/rf-detr",
+        bytes: 122_610_239,
+        hash: "1d093ac35245dfa82f59c3bf2e852f2f5c2b675b0e445d64a1070d482fa9c7f9",
+        url: "https://huggingface.co/PierreMarieCurie/rf-detr-onnx/resolve/94f91976449c187be38e649863e3dadecc312437/rf-detr-seg-nano.onnx",
+        bundled: None,
+        shape: Shape::Detect {
+            side: 312,
+            mean: PHOTOS.0,
+            deviation: PHOTOS.1,
+            // COCO, as the checkpoint numbers it.
+            person: 1,
         },
     },
 ];
@@ -361,7 +400,12 @@ mod tests {
             .map(|m| m.bytes)
             .sum();
         assert!(bundled < 10_000_000);
-        for task in [VisionTask::Cutout, VisionTask::Upscale, VisionTask::Inpaint] {
+        for task in [
+            VisionTask::Cutout,
+            VisionTask::Upscale,
+            VisionTask::Inpaint,
+            VisionTask::People,
+        ] {
             assert_eq!(default_of(task).task(), task);
         }
         if let Some(library) = ONNX_RUNTIME {

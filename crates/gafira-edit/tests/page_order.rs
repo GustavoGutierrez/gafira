@@ -34,7 +34,7 @@ fn document() -> Document {
     };
     let mut group = Node::new(
         ElementBase::new(NodeId::new(5), Placement::new(6.0, 0.0, 10.0, 10.0)),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     );
     group.children = vec![NodeId::new(6)];
     one.nodes.insert(NodeId::new(4), Arc::new(rect(4)));

@@ -48,8 +48,10 @@ fn build(nodes: Vec<Make>, roots: &[u64]) -> Page {
                 ),
             ),
             Make::Group(id, at, children) => {
-                let mut group =
-                    Node::new(ElementBase::new(n(id), at), NodeKind::Group(GroupNode {}));
+                let mut group = Node::new(
+                    ElementBase::new(n(id), at),
+                    NodeKind::Group(GroupNode::default()),
+                );
                 group.children = children.into_iter().map(n).collect();
                 (id, group)
             }
@@ -206,6 +208,30 @@ fn s43_03_ungroup_restores_the_children_in_place_in_one_undo() {
     );
     assert_eq!(ungroup_plan(&nested, n(1)), None, "not a group");
     assert_eq!(ungroup_command(&nested, &[n(1)]).map(|(_, ids)| ids), None);
+}
+
+// Owner request: a picture frame or a collage of Marcos is a sealed group,
+// one element that is never ungrouped; a plain group still is.
+#[test]
+fn a_sealed_group_is_not_ungrouped() {
+    let mut page = build(
+        vec![
+            Make::Rect(1, place(0.0, 0.0, 10.0, 10.0)),
+            Make::Rect(2, place(20.0, 0.0, 10.0, 10.0)),
+            Make::Group(3, place(0.0, 0.0, 10.0, 10.0), vec![1]),
+            Make::Group(4, place(20.0, 0.0, 10.0, 10.0), vec![2]),
+        ],
+        &[3, 4],
+    );
+    let mut sealed = (**page.nodes.get(&n(3)).expect("group")).clone();
+    sealed.kind = NodeKind::Group(GroupNode::sealed());
+    page.nodes.insert(n(3), Arc::new(sealed));
+    assert!(is_sealed(&page, n(3)) && !is_sealed(&page, n(4)));
+    assert_eq!(ungroup_plan(&page, n(3)), None);
+    assert!(ungroup_plan(&page, n(4)).is_some());
+    let (_, freed) = ungroup_command(&page, &[n(3), n(4)]).expect("the plain one");
+    assert_eq!(freed, vec![n(2)]);
+    assert_eq!(ungroup_command(&page, &[n(3)]).map(|(_, ids)| ids), None);
 }
 
 /// Roots `[9]`; group 9 holds group 8 and rectangle 1; group 8 holds

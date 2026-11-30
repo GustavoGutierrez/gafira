@@ -33,7 +33,12 @@ impl Runtime for Tract {
         "CPU"
     }
 
-    fn load(&self, bytes: &[u8], inputs: &[Input]) -> Result<Box<dyn Session>, VisionError> {
+    fn load(
+        &self,
+        bytes: &[u8],
+        inputs: &[Input],
+        outputs: usize,
+    ) -> Result<Box<dyn Session>, VisionError> {
         let mut model = tract_onnx::onnx()
             .model_for_read(&mut std::io::Cursor::new(bytes))
             .map_err(failed)?;
@@ -46,7 +51,7 @@ impl Runtime for Tract {
             model = model.with_input_fact(at, fact.into()).map_err(failed)?;
         }
         // The other outputs are for training.
-        model.outputs.truncate(1);
+        model.outputs.truncate(outputs.max(1));
         let model = model
             .into_optimized()
             .and_then(|model| model.into_runnable())
@@ -71,8 +76,8 @@ struct Ready {
     threads: usize,
 }
 
-impl Session for Ready {
-    fn run(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<f32>, VisionError> {
+impl Ready {
+    fn outputs(&self, inputs: Vec<Vec<f32>>) -> Result<TVec<TValue>, VisionError> {
         let given: TVec<TValue> = self
             .inputs
             .iter()
@@ -93,7 +98,23 @@ impl Session for Ready {
         } else {
             multithread_tract_scope(Executor::MultiThread(Arc::clone(&self.pool)), run)
         };
-        let out = out.map_err(failed)?;
+        out.map_err(failed)
+    }
+}
+
+impl Session for Ready {
+    fn run_all(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<Vec<f32>>, VisionError> {
+        let out = self.outputs(inputs)?;
+        out.iter()
+            .map(|value| {
+                let view = value.to_plain_array_view::<f32>().map_err(failed)?;
+                Ok(view.iter().copied().collect())
+            })
+            .collect()
+    }
+
+    fn run(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<f32>, VisionError> {
+        let out = self.outputs(inputs)?;
         let first = out.first().ok_or_else(|| failed("no output"))?;
         if first.datum_type() == u8::datum_type() {
             let view = first.to_plain_array_view::<u8>().map_err(failed)?;

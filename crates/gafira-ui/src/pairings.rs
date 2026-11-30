@@ -788,7 +788,7 @@ pub(crate) fn group(
         })
         .collect();
     NodeSpec::new(
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
         Placement::new(left, top, widest, total),
     )
     .with_children(children)
