@@ -981,6 +981,9 @@ struct Asked {
     /// A PDF of Biblioteca added (spec 126): one page (in the middle of the
     /// page, or dropped at a screen point) or, with no page, all of them.
     pdf_add: Option<(std::path::PathBuf, Option<usize>, Option<Pos2>)>,
+    /// «Ir a la página» of the bottom bar (S56-08): show that page and make
+    /// it the active one.
+    go_to_page: Option<PageId>,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -2687,7 +2690,7 @@ impl Editor {
             };
             ui.label(RichText::new(text).font(theme.font("caption")).color(color));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                asked.export |= widgets::primary_icon(
+                asked.export |= widgets::topbar_primary_icon(
                     ui,
                     theme,
                     Icon::Export,
@@ -2778,11 +2781,7 @@ impl Editor {
                             } else if field.lost_focus() {
                                 let entered = ui.input(|i| i.key_pressed(Key::Enter));
                                 if entered && let Some(index) = page_target(typed, ids.len()) {
-                                    let page = ids[index];
-                                    self.scroll_to = Some(page);
-                                    self.active = Some(page);
-                                    self.selected = Selection::default();
-                                    self.scope = None;
+                                    asked.go_to_page = Some(ids[index]);
                                 }
                                 self.page_jump = None;
                             }
@@ -9508,6 +9507,9 @@ impl Editor {
         if let Some(id) = asked.pack_uninstall.clone() {
             self.uninstall_pack(&id);
         }
+        if let Some(page) = asked.go_to_page {
+            self.go_to_page(page);
+        }
         if let Some((file, index, at)) = asked.pdf_add.clone() {
             match index {
                 Some(index) => self.add_pdf_page_file(engine, &file, index, at),
@@ -14012,6 +14014,15 @@ impl Editor {
         }
     }
 
+    /// S56-08: `page` scrolled into view and made the active one, nothing
+    /// selected, outside any group.
+    fn go_to_page(&mut self, page: PageId) {
+        self.scroll_to = Some(page);
+        self.active = Some(page);
+        self.selected = Selection::default();
+        self.scope = None;
+    }
+
     /// Opens or closes the grid; closing it shows the page chosen last (spec 102).
     fn toggle_grid(&mut self) {
         match self.grid.take() {
@@ -16010,6 +16021,7 @@ pub(crate) fn zoom_controls(
                 ui.close();
             }
         }
+        ui.separator();
         for scale in zoom::PRESETS {
             if ui
                 .selectable_label(view == Zoom::Fixed(scale), percent(scale))
@@ -25962,6 +25974,27 @@ pub(crate) mod tests {
             Some(two)
         );
         assert_eq!(current_page_id(&[], None, Some(two)), None);
+    }
+
+    // S56-08: going to a page shows it and makes it the active one, with
+    // nothing selected.
+    #[test]
+    fn s56_08_going_to_a_page_activates_it() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let first = engine.edit().document().expect("doc").pages()[0].id;
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                go_to_page: Some(first),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(editor.active, Some(first));
+        assert_eq!(editor.scroll_to, Some(first));
+        assert!(editor.selected.is_empty());
     }
 
     // S56-08: the number typed in the page field takes you to that page,
