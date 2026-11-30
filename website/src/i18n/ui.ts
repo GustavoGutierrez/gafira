@@ -510,6 +510,16 @@ const es: Copy = {
         text: 'Plantas medicinales y aromáticas en estilo botánico: manzanilla, sábila, caléndula, romero, lavanda, jengibre, eucalipto y muchas más.',
         alt: 'Una rama de manzanilla en flor, una planta de ají con frutos rojos, una sábila, una caléndula y una rama de achiote con sus frutos',
       },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Garabatos, adornos, flechas y trazos en estilo tiza, tiza blanca, marcador y pastel para decorar textos, fotos y publicaciones.',
+        alt: 'Un paraguas lila y menta, una corona amarilla con un corazón, una fresa rosa, unos signos de exclamación coral y un telescopio menta, todos en tiza de colores',
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, crayola, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un panda rojo de fieltro, un pingüino tejido a crochet, un cupcake con una fresa en crayola, un conejito dentro de una taza en tiza y una concha de hilo de lana',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -632,6 +642,18 @@ const es: Copy = {
         text: 'Papeles vintage y antiguos con ornamentos, papeles y tarjetas con flores secas, papeles japoneses, fondos editoriales, formas geométricas, hojas botánicas para escribir, paneles de piedra, menús y diplomas.',
         alt: 'Un papel vintage con flores secas, una hoja con forma de corazón para escribir, una piedra rosa, un papel japonés con sakura, un corazón de papel lila, una tarjeta con flores secas, un diploma con borde azul, un pergamino y un menú con tomates',
         samples: ['Un papel vintage con flores secas', 'Una hoja con forma de corazón para escribir', 'Un panel de piedra rosa', 'Un papel japonés con flores de sakura', 'Un diploma con borde azul', 'Un pergamino', 'Un menú con tomates', 'Un panel de mármol'],
+      },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Adornos pastel y en tiza de colores, garabatos rosa y coral, garabatos en tiza blanca, de línea fina y con marcador, flechas y trazos para componer y trazos fotográficos en tiza.',
+        alt: 'Un globo aerostático, unas cerezas, un corazón coral, una estrella de mar, una flor coral, un lazo rosa, un candado con forma de corazón, una flecha punteada y una espiral rosa',
+        samples: ['Un globo aerostático en tiza de colores', 'Unas cerezas pastel', 'Una flor coral', 'Un lazo rosa', 'Un candado con forma de corazón', 'Un corazón coral con marcador', 'Una espiral rosa en tiza', 'Una flecha punteada lila'],
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, algodón y lana, crayola, crayola y tiza, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un ajolote tejido a crochet, una sandía, un capibara, un conejito de fieltro, un zorro, un arcoíris de lana, una rana, un panda con bambú y un pez dorado',
+        samples: ['Un ajolote tejido a crochet', 'Un conejito de fieltro con un lazo', 'Un zorro en crayola', 'Un arcoíris de hilo de lana', 'Una rana en tiza', 'Una sandía tejida', 'Un capibara con una hoja en crayola', 'Un panda tejido con bambú'],
       },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
@@ -1035,6 +1057,16 @@ const en: Copy = {
         text: 'Medicinal and aromatic plants in a botanical style: chamomile, aloe vera, calendula, rosemary, lavender, ginger, eucalyptus and many more.',
         alt: 'A flowering chamomile sprig, a chili pepper plant with red fruits, an aloe vera, a calendula and an annatto branch with its pods',
       },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Doodles, ornaments, arrows and strokes in chalk, white chalk, marker and pastel styles to decorate text, photos and posts.',
+        alt: 'A lilac and mint umbrella, a yellow crown with a heart, a pink strawberry, coral exclamation marks and a mint telescope, all in coloured chalk',
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, crayon, yarn, crochet and chalk styles.',
+        alt: 'A felt red panda, a crochet penguin, a crayon cupcake with a strawberry, a chalk bunny inside a cup and a yarn seashell',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1157,6 +1189,18 @@ const en: Copy = {
         text: 'Vintage and antique ornamental papers, dried flower papers and cards, Japanese papers, editorial backgrounds, geometric shapes, botanical writing sheets, stone panels, menus and diplomas.',
         alt: 'A vintage paper with dried flowers, a heart-shaped writing sheet, a pink stone, a Japanese paper with sakura, a lilac paper heart, a dried flower card, a diploma with a blue border, a scroll and a menu with tomatoes',
         samples: ['A vintage paper with dried flowers', 'A heart-shaped writing sheet', 'A pink stone panel', 'A Japanese paper with sakura flowers', 'A diploma with a blue border', 'A scroll', 'A menu with tomatoes', 'A marble panel'],
+      },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Pastel and coloured chalk ornaments, pink and coral doodles, white chalk, fine line and marker doodles, arrows and strokes for layouts and photographic chalk strokes.',
+        alt: 'A hot air balloon, cherries, a coral heart, a starfish, a coral flower, a pink bow, a heart-shaped padlock, a dotted arrow and a pink spiral',
+        samples: ['A coloured chalk hot air balloon', 'Pastel cherries', 'A coral flower', 'A pink bow', 'A heart-shaped padlock', 'A coral marker heart', 'A pink chalk spiral', 'A lilac dotted arrow'],
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, cotton and wool, crayon, crayon and chalk, yarn, crochet and chalk styles.',
+        alt: 'A crochet axolotl, a watermelon, a capybara, a felt bunny, a fox, a yarn rainbow, a frog, a panda with bamboo and a goldfish',
+        samples: ['A crochet axolotl', 'A felt bunny with a bow', 'A crayon fox', 'A yarn rainbow', 'A chalk frog', 'A crochet watermelon', 'A crayon capybara with a leaf', 'A crochet panda with bamboo'],
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],

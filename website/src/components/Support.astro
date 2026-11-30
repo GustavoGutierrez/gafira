@@ -32,6 +32,8 @@ import food2Cover from '../assets/packs/full-world-food-part-2.webp';
 import foodBundleCover from '../assets/packs/full-world-food-complete.webp';
 import cardsCover from '../assets/packs/full-cards-notes.webp';
 import papersCover from '../assets/packs/full-papers-backgrounds.webp';
+import kawaiiDoodlesCover from '../assets/packs/full-kawaii-doodles.webp';
+import kawaiiCharactersCover from '../assets/packs/full-kawaii-characters.webp';
 
 interface Props {
   locale: Locale;
@@ -334,6 +336,44 @@ const packs: FullPack[] = [
       'papeles-vintage-texturizados_09',
       'menus-gastronomicos_01',
       'paneles-piedra_04',
+    ],
+  },
+  {
+    id: 'kawaii-doodles',
+    url: null,
+    price: 5,
+    count: 146,
+    added: 116,
+    tint: 'var(--mint)',
+    cover: kawaiiDoodlesCover,
+    samples: [
+      'adornos-tiza-colores_01_globo-aerostatico',
+      'adornos-diario-pastel_04_cerezas',
+      'garabatos-rosa-blanco_10_flor',
+      'adornos-diario-pastel_06_lazo',
+      'adornos-tiza-colores_08_candado-corazon',
+      'garabatos-tiza-marcador_04_corazon',
+      'trazos-fotograficos-tiza-alt_07_espiral',
+      'flechas-trazos-composicion_04_flecha-punteada',
+    ],
+  },
+  {
+    id: 'kawaii-characters',
+    url: null,
+    price: 5,
+    count: 135,
+    added: 105,
+    tint: 'var(--coral)',
+    cover: kawaiiCharactersCover,
+    samples: [
+      'kawaii-lana-tejida-vol01_01_ajolote',
+      'kawaii-algodon-vol01_02_conejo',
+      'kawaii-crayola-vol01_06_zorro',
+      'kawaii-hilos-lana-vol02_05_arcoiris',
+      'kawaii-tiza-vol01_06_rana',
+      'kawaii-algodon-lana-vol03_08_sandia',
+      'kawaii-crayola-tiza-vol03_08_capibara',
+      'kawaii-lana-tejida-vol02_05_panda',
     ],
   },
 ];
