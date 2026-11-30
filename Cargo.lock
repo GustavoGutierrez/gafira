@@ -2409,6 +2409,7 @@ name = "gafira-render-cpu"
 version = "0.9.0"
 dependencies = [
  "criterion",
+ "gafira-assets",
  "gafira-color",
  "gafira-doc",
  "gafira-geom",
@@ -2417,6 +2418,7 @@ dependencies = [
  "gafira-raster",
  "gafira-render",
  "gafira-testkit",
+ "image",
  "kurbo 0.13.1",
  "png 0.18.1",
  "tiny-skia 0.12.0",

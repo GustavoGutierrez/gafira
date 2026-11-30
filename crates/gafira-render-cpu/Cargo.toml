@@ -26,6 +26,9 @@ gafira-qr.workspace = true
 # normal,build` and the V5 row do not move (ADR 0017).
 criterion.workspace = true
 png.workspace = true
+# Spec 125: the photos and the stroke textures of the visual check.
+image.workspace = true
+gafira-assets.workspace = true
 
 [[bench]]
 name = "export_png_1080"

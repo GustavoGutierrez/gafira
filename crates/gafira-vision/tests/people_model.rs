@@ -74,7 +74,7 @@ fn s125_13_people_in_real_photos() {
         );
         assert!(mask.count() >= 1, "{}", name.display());
         if let Some(out) = var("GAFIRA_PEOPLE_OUT") {
-            let grey: Vec<u8> = mask.labels.iter().map(|l| l.saturating_mul(40)).collect();
+            let grey = mask.labels.clone();
             let img = image::GrayImage::from_raw(mask.width, mask.height, grey).expect("mask");
             let stem = name
                 .file_stem()
