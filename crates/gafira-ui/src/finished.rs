@@ -238,7 +238,6 @@ impl Jobs {
     }
 
     /// Whether a render is still running.
-    #[cfg(test)]
     pub(crate) fn busy(&self) -> bool {
         !self.running.is_empty()
     }

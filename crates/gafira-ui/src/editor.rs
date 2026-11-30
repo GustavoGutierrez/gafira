@@ -4030,6 +4030,20 @@ impl Editor {
                     asked.set_finish = Some((page, stacks));
                 }
             }
+            crate::finish_panel::Ask::People(people) => {
+                let stacks: Vec<(NodeId, gafira_doc::FinishStack)> = targets
+                    .iter()
+                    .filter(|(_, n)| matches!(n.kind, gafira_doc::NodeKind::Image(_)))
+                    .filter_map(|(id, n)| {
+                        let mut next = n.base.finish.clone();
+                        next.people.clone_from(&people);
+                        (next != n.base.finish).then_some((*id, next))
+                    })
+                    .collect();
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
             crate::finish_panel::Ask::ConvertLegacy => {
                 let ids = found.iter().map(|n| n.base.id).collect();
                 asked.convert_shadows = Some((page, ids));
@@ -8427,6 +8441,7 @@ impl Editor {
                                         .and_then(Option::as_ref)
                                         .map(egui::TextureHandle::id),
                                     finish: None,
+                                    drawing: false,
                                 };
                                 let what = (&response, turn, &shape.placement);
                                 let took = edit.overlay(ui, &clip, &mut with, what, &image);
@@ -12939,6 +12954,7 @@ impl Editor {
                 set_image(engine, &target, back);
             }
             Some(Ask::Install(id)) => self.studio.install(vec![id]),
+            Some(Ask::Detect(target, style)) => self.studio.detect(&store, target, style),
             Some(Ask::Cancel) => self.studio.cancel(),
             Some(Ask::Models) => self.studio.open_models(),
             None => {}
@@ -12962,7 +12978,9 @@ impl Editor {
         use crate::vision::Arrived;
         for arrived in self.studio.pump(ctx) {
             let target = match &arrived {
-                Arrived::Image(target, _) | Arrived::Erase(target, _) => target.clone(),
+                Arrived::Image(target, _)
+                | Arrived::Erase(target, _)
+                | Arrived::People(target, ..) => target.clone(),
             };
             let now = engine
                 .edit()
@@ -12988,6 +13006,9 @@ impl Editor {
                     let (base, cut) = *opened;
                     let at = (target.page, target.node, now);
                     self.eraser = crate::eraser::Eraser::new(at, base, &cut);
+                }
+                Arrived::People(target, mask, count, style) => {
+                    set_people(engine, &target, (mask, count), style);
                 }
             }
         }
@@ -13746,6 +13767,8 @@ impl Editor {
     ) -> bool {
         self.looks.compare = None;
         let materials = self.material_pixels();
+        // The canvas still drawing a finish: the page of the people says so.
+        let drawing = self.finish_jobs.borrow().busy();
         let Some(edit) = self.image_edit.as_mut() else {
             return false;
         };
@@ -13797,6 +13820,7 @@ impl Editor {
             plain: None,
             finish: finish
                 .map(|stack| (stack, &mut part as &mut crate::image_panel::FinishPart<'_>)),
+            drawing,
         };
         let mut finish_ask = None;
         egui::SidePanel::left("editor.image")
@@ -15446,6 +15470,64 @@ fn set_image(engine: &mut Gafira, target: &crate::vision::Target, image: gafira_
         .execute(Box::new(Transaction::new(label, commands)))
     {
         eprintln!("image: {error}");
+    }
+    if gesture.is_some()
+        && let Err(error) = engine.edit().end_gesture()
+    {
+        eprintln!("end gesture: {error}");
+    }
+}
+
+/// The people found in `target` (spec 125): their mask a new asset of the
+/// document, and the outline on the photo; a new detection keeps the
+/// strokes and the mode there were. One undo step.
+fn set_people(
+    engine: &mut Gafira,
+    target: &crate::vision::Target,
+    (mask, count): (gafira_doc::AssetRef, u32),
+    style: Option<gafira_doc::PeopleStyle>,
+) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(node) = document.page(target.page).and_then(|p| p.node(target.node)) else {
+        return;
+    };
+    let mut stack = node.base.finish.clone();
+    let mut people = gafira_doc::PeopleOutline::new(mask, count);
+    if let Some(before) = &stack.people {
+        people.strokes.clone_from(&before.strokes);
+        people.together = before.together;
+    }
+    if let Some(style) = style {
+        people.strokes = style.strokes();
+    }
+    stack.people = Some(people);
+    let name = document
+        .asset(&target.image.original())
+        .map(|entry| format!("{} · people", entry.name))
+        .unwrap_or_default();
+    let mut commands: Vec<Box<dyn gafira_edit::Command>> = Vec::new();
+    if document.asset(&mask).is_none() {
+        let entry = gafira_doc::AssetEntry {
+            name,
+            storage: gafira_doc::AssetStorage::Embedded,
+        };
+        commands.push(Box::new(gafira_edit::InsertAsset::new(mask, entry)));
+    }
+    let gesture = engine.edit().begin_gesture().ok();
+    commands.push(Box::new(SetProperty::new(
+        target.page,
+        vec![target.node],
+        Property::Finish(Box::new(stack)),
+        gesture,
+    )));
+    let label = MessageKey("edit.set_finish");
+    if let Err(error) = engine
+        .edit()
+        .execute(Box::new(Transaction::new(label, commands)))
+    {
+        eprintln!("people: {error}");
     }
     if gesture.is_some()
         && let Err(error) = engine.edit().end_gesture()

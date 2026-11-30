@@ -123,6 +123,8 @@ pub(crate) enum Ask {
     ConvertLegacy,
     /// The outline of the selection (spec 123).
     Outline(gafira_doc::OutlineFinish),
+    /// The people outline of a photo, or none (spec 125).
+    People(Option<gafira_doc::PeopleOutline>),
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks

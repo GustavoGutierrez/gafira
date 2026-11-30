@@ -42,6 +42,8 @@ enum View {
     /// A finish of «Acabados», here so all of an image is in one panel
     /// (spec 119).
     Finish(crate::finish_panel::Section),
+    /// «Contorno de personas» (spec 125).
+    People,
 }
 
 impl View {
@@ -55,6 +57,7 @@ impl View {
             Self::Magic => 4,
             Self::Crop => 5,
             Self::Finish(section) => 6 + section as u8,
+            Self::People => 30,
         }
     }
 }
@@ -125,6 +128,10 @@ pub(crate) struct Editing {
     note: Option<&'static str>,
     /// A change that is a step of its own.
     step: Option<ImageNode>,
+    /// «Contorno de personas» (spec 125), and its outline as the panel
+    /// last saw it, for the people shown over the photo.
+    people: crate::people_panel::PeopleUi,
+    people_now: Option<gafira_doc::PeopleOutline>,
 }
 
 /// What the panel asks for.
@@ -163,6 +170,8 @@ pub(crate) struct With<'a> {
     /// «Acabados» of the image (spec 119): its stack, and what draws its
     /// home (`None`) or the page of a finish; none where it is not shown.
     pub finish: Option<(&'a gafira_doc::FinishStack, &'a mut FinishPart<'a>)>,
+    /// The canvas is still drawing the finishes (spec 125 tells it).
+    pub drawing: bool,
 }
 
 /// Draws the home of «Acabados» (`None`) or the page of a finish; what it
@@ -620,6 +629,8 @@ impl Editing {
             masks: Masks::default(),
             note: None,
             step: None,
+            people: crate::people_panel::PeopleUi::default(),
+            people_now: None,
         }
     }
 
@@ -702,6 +713,7 @@ impl Editing {
         self.magic = None;
         self.crop = None;
         self.note = None;
+        self.people.close();
     }
 
     /// Takes back, or does again, a stroke of what is marked to be erased;
@@ -772,6 +784,7 @@ impl Editing {
                             asks.finish = part(ui, Some(section));
                         }
                     }
+                    View::People => self.people_page(ui, with, image, &mut asks),
                 }
                 ui.add_space(16.0);
             });
@@ -789,6 +802,7 @@ impl Editing {
             View::Magic => "image.magic",
             View::Crop => "image.crop",
             View::Finish(section) => section.key(),
+            View::People => "people.title",
         };
         ui.horizontal(|ui| {
             if self.view != View::Home {
@@ -832,6 +846,12 @@ impl Editing {
                     .as_ref()
                     .is_some_and(|(stack, _)| section.is_on(stack)),
             ),
+            View::People => (
+                "image.remove",
+                with.finish
+                    .as_ref()
+                    .is_some_and(|(stack, _)| stack.people.is_some()),
+            ),
         };
         // What «Comparar» shows: the image without its look, or as it was
         // when it began to be erased.
@@ -862,6 +882,9 @@ impl Editing {
                     View::Shadows => asks.edit(image, |l| l.shadow = None),
                     View::Finish(section) => {
                         asks.finish = Some(crate::finish_panel::Ask::Set(section, false));
+                    }
+                    View::People => {
+                        asks.finish = Some(crate::finish_panel::Ask::People(None));
                     }
                     View::Crop => {
                         if let Some(cropper) = &mut self.crop {
@@ -1174,6 +1197,61 @@ impl Editing {
                 }
                 other => asks.finish = other.or(asks.finish.take()),
             }
+        }
+        // «Contorno de personas» (spec 125): a style finds the people
+        // first when they are not found yet.
+        if models {
+            let people = with.finish.as_ref().and_then(|(s, _)| s.people.clone());
+            let link = (with.t("people.title"), with.t("finish.see_all"));
+            if heading_with(ui, theme, link, true) {
+                self.view = View::People;
+            }
+            let tiles = crate::people_panel::home_tiles(ui, (theme, with.texts), people.as_ref());
+            if let Some(style) = tiles {
+                self.view = View::People;
+                match &people {
+                    Some(now) => {
+                        let next = crate::people_panel::with_style(now, style);
+                        asks.finish = Some(crate::finish_panel::Ask::People(Some(next)));
+                    }
+                    None if with.studio.people_model().is_some_and(|m| !m.installed) => {
+                        self.people.confirm = true;
+                    }
+                    None if free => asks.vision = Some(Ask::Detect(target, Some(style))),
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// The page of «Contorno de personas» (spec 125).
+    fn people_page(
+        &mut self,
+        ui: &mut Ui,
+        with: &mut With<'_>,
+        image: &ImageNode,
+        asks: &mut Asks,
+    ) {
+        let people = with.finish.as_ref().and_then(|(s, _)| s.people.clone());
+        self.people_now.clone_from(&people);
+        let page = crate::people_panel::Page {
+            theme: with.theme,
+            texts: with.texts,
+            studio: with.studio,
+            target: Target {
+                page: self.page,
+                node: self.node,
+                image: image.clone(),
+            },
+            people: people.as_ref(),
+            drawing: with.drawing,
+        };
+        let asked = crate::people_panel::page(ui, &page, &mut self.people);
+        if let Some(ask) = asked.vision {
+            asks.vision = Some(ask);
+        }
+        if let Some(people) = asked.people {
+            asks.finish = Some(crate::finish_panel::Ask::People(people));
         }
     }
 
@@ -1720,6 +1798,28 @@ impl Editing {
                 self.apply_crop(image, placement);
             }
             return true;
+        }
+        if self.view == View::People {
+            // The people found over the photo; a click takes one in or out.
+            let Some(people) = self.people_now.clone() else {
+                return false;
+            };
+            let seen = ((part.x, part.y), (part.w, part.h));
+            let mesh =
+                |texture| canvas::image_mesh_part(texture, turn, placement, seen, Color32::WHITE);
+            let share = |at: Pos2| {
+                let p = rotation::local(turn, at)?;
+                let of = |v: f64, side: f64, from: f64, size: f64| (from + v / side * size) as f32;
+                Some([
+                    of(p.x, placement.w, part.x, part.w),
+                    of(p.y, placement.h, part.y, part.h),
+                ])
+            };
+            let store = &**with.store;
+            let on = (ui, painter, response);
+            self.people.overlay(on, (store, &people), mesh, share);
+            // A click on a person is the page's, not the canvas's.
+            return self.people.toggle.is_some();
         }
         let zones = image.look.as_ref().map_or(&[][..], |look| &look.zones);
         self.settle(image);
