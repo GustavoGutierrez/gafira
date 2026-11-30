@@ -1584,6 +1584,12 @@ subtitle = "Subtítulo"
 body = "Escribe aquí tu texto"
 
 [library]
+page_of = "{page} de {count}"
+apply_pages = { one = "Aplicar {count} página", many = "Aplicar {count} de páginas", other = "Aplicar {count} páginas" }
+pages_hint = "Haz clic en una página para añadirla a tu diseño, o arrástrala a una página."
+pdf_unreadable = "No pudimos leer el PDF. Puede estar dañado o protegido con contraseña."
+pdf_missing_fonts = "Estas fuentes del PDF no están en Gafira: {fonts}. Usamos las más parecidas de tu biblioteca."
+pdf_truncated = "Una página tenía demasiados elementos; se importaron los primeros {count}."
 models = "3D"
 empty_models = "Aún no has importado modelos 3D. Usa «Importar archivo…» o arrastra un .glb u .obj al lienzo."
 kind_model = "Modelo 3D"
@@ -1606,7 +1612,7 @@ search = "Buscar en tus archivos"
 images = "Imágenes"
 designs = "Diseños"
 empty_images = "Aún no has importado imágenes. Usa «Importar archivo…» o arrástralas al lienzo."
-empty_designs = "Aún no has importado diseños (SVG o PDF) para marcos."
+empty_designs = "Aún no has importado diseños. Usa «Importar archivo…» o arrastra un PDF o un SVG al lienzo."
 import_image = "Importar imagen…"
 import_failed = "No pudimos importar la imagen."
 

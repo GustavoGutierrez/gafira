@@ -360,6 +360,11 @@ pub(crate) struct Editor {
     /// The time of the last frame, for [`Editor::brand_note`].
     brand_clock: f64,
     library_previews: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Preview>>,
+    /// The pictures of the pages of PDFs in Biblioteca, by file and page
+    /// (S126-12), and how many pages each has.
+    pdf_previews:
+        std::cell::RefCell<std::collections::HashMap<(std::path::PathBuf, usize), PagePicture>>,
+    pdf_counts: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, PdfSizes>>,
     /// The decoded pixels of the photos of frames, by content hash, cut
     /// out by each frame's shape into a texture (spec 066).
     photos: std::collections::HashMap<gafira_doc::ContentHash, Option<Arc<egui::ColorImage>>>,
@@ -708,6 +713,8 @@ impl Default for Editor {
             brand_note: None,
             brand_clock: 0.0,
             library_previews: std::cell::RefCell::default(),
+            pdf_previews: std::cell::RefCell::default(),
+            pdf_counts: std::cell::RefCell::default(),
             drag: None,
             marquee: None,
             versions: Versions::default(),
@@ -967,6 +974,9 @@ struct Asked {
     /// A file of Biblioteca added: in the middle of the page, or dropped
     /// at a screen point (spec 068).
     library_add: Option<(std::path::PathBuf, bool, Option<Pos2>)>,
+    /// A PDF of Biblioteca added (spec 126): one page (in the middle of the
+    /// page, or dropped at a screen point) or, with no page, all of them.
+    pdf_add: Option<(std::path::PathBuf, Option<usize>, Option<Pos2>)>,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -1689,6 +1699,7 @@ impl Editor {
         self.path_textures.borrow_mut().clear();
         self.curved_covers.borrow_mut().clear();
         self.library_previews.borrow_mut().clear();
+        self.pdf_previews.borrow_mut().clear();
         self.pairing_samples.borrow_mut().clear();
         self.drag = None;
     }
@@ -9443,6 +9454,12 @@ impl Editor {
         if let Some(id) = asked.pack_uninstall.clone() {
             self.uninstall_pack(&id);
         }
+        if let Some((file, index, at)) = asked.pdf_add.clone() {
+            match index {
+                Some(index) => self.add_pdf_page_file(engine, &file, index, at),
+                None => self.add_pdf_pages_file(engine, &file),
+            }
+        }
         if let Some((file, design, at)) = asked.library_add.clone() {
             // An SVG of Biblioteca comes in the way it came in before: no
             // question (spec 068).
@@ -11099,12 +11116,10 @@ impl Editor {
                 self.open_sheet(engine, path, crate::sheets::Purpose::Table, at);
                 continue;
             }
-            // A PDF makes a custom frame of its outline (S66-10).
-            if is_vector_path(path) {
-                if let Some(outline) = vector_outline(path) {
-                    self.remember(path, true);
-                    self.place_custom_frame(engine, outline, at.map(|at| at + Vec2::splat(step)));
-                }
+            // A PDF comes in as an editable design (spec 126); only «Importar
+            // forma» makes a frame of its outline (S66-10).
+            if crate::pdf_import::is_pdf(path) {
+                self.place_pdf(engine, path, at.map(|at| at + Vec2::splat(step)));
                 continue;
             }
             let Some(natural) = crate::files::dimensions(path) else {
@@ -11335,6 +11350,236 @@ impl Editor {
         }
     }
 
+    /// A PDF as an editable design (spec 126): one page goes on the page
+    /// in view (S126-10), more pages come in as new pages (S126-11).
+    fn place_pdf(&mut self, engine: &mut Gafira, path: &std::path::Path, at: Option<Pos2>) {
+        let count = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| gafira_io_vector::pdf_info(&bytes).ok())
+            .map(|info| info.pages.len());
+        let Some(count) = count else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        self.remember(path, true);
+        if count == 1 {
+            self.add_pdf_page_file(engine, path, 0, at);
+        } else {
+            self.add_pdf_pages_file(engine, path);
+        }
+    }
+
+    /// Page `index` of a PDF as Gafira elements, its pictures kept in the
+    /// project (S126-08); what it could not bring is said in a note.
+    fn read_pdf_page(
+        &mut self,
+        engine: &mut Gafira,
+        bytes: &[u8],
+        index: usize,
+        notes: &mut (std::collections::BTreeSet<String>, bool),
+    ) -> Option<(gafira_io_vector::PdfPage, Vec<Option<gafira_doc::AssetRef>>)> {
+        let families = crate::pdf_import::families();
+        let names: Vec<&str> = families.iter().map(String::as_str).collect();
+        let page = gafira_io_vector::pdf_page(bytes, index, &names, &crate::pdf_import::similar)
+            .map_err(|error| eprintln!("pdf page {index}: {error}"))
+            .ok()?;
+        let images = page
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                gafira_io_vector::PdfItem::Image(image) => Some(image),
+                _ => None,
+            })
+            .enumerate()
+            .map(|(n, image)| {
+                let png = crate::pdf_import::png(image)?;
+                engine
+                    .assets()
+                    .import_bytes(&format!("pdf-{}-{n}.png", index + 1), &png)
+                    .map_err(|error| eprintln!("pdf image: {error}"))
+                    .ok()
+            })
+            .collect();
+        notes.0.extend(page.missing_fonts.iter().cloned());
+        notes.1 |= page.truncated;
+        Some((page, images))
+    }
+
+    /// The note after a PDF came in: the fonts it uses that Gafira has not
+    /// (S126-05), or that a page had too many elements (S126-09).
+    fn pdf_note(&mut self, (missing, truncated): (std::collections::BTreeSet<String>, bool)) {
+        let note = if !missing.is_empty() {
+            let fonts = missing.into_iter().collect::<Vec<_>>().join(", ");
+            Some(gafira_doc::msg!(
+                "library.pdf_missing_fonts",
+                fonts = Text(fonts)
+            ))
+        } else if truncated {
+            Some(gafira_doc::msg!(
+                "library.pdf_truncated",
+                count = Count(gafira_io_vector::MAX_SHAPES as u64)
+            ))
+        } else {
+            None
+        };
+        if let Some(note) = note {
+            self.brand_note = Some((note, self.brand_clock));
+        }
+    }
+
+    /// S126-10: page `index` of the PDF at `path` on the page in view (or
+    /// the one under `at`), fitted and centred, its elements selected, in
+    /// one undo step; its background becomes the page's.
+    fn add_pdf_page_file(
+        &mut self,
+        engine: &mut Gafira,
+        path: &std::path::Path,
+        index: usize,
+        at: Option<Pos2>,
+    ) {
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let mut notes = Default::default();
+        let Some((read, images)) = self.read_pdf_page(engine, &bytes, index, &mut notes) else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let dropped = at.and_then(|at| canvas::drop_point(&self.page_rects, self.zoom, at));
+        let page = match dropped {
+            Some((page, _)) => page,
+            None => match self.current_page(&document) {
+                Some(page) => page.id,
+                None => return,
+            },
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        let target = (size.width(), size.height());
+        let (k, mut origin) = crate::pdf_import::fit(read.size, target);
+        if let Some((_, point)) = dropped {
+            origin = (
+                point.0 - read.size.0 * k / 2.0,
+                point.1 - read.size.1 * k / 2.0,
+            );
+        }
+        let specs = crate::pdf_import::specs(&read, k, origin, &images);
+        let mut commands: Vec<Box<dyn Command>> = Vec::new();
+        let added = specs.len() as u64;
+        if !specs.is_empty() {
+            commands.push(Box::new(InsertNodes::new(
+                page,
+                None,
+                on.roots.len(),
+                specs,
+            )));
+        }
+        if let Some(background) = crate::pdf_import::background(&read) {
+            commands.push(Box::new(SetProperty::page(
+                page,
+                Property::PageBackground(Some(background)),
+                None,
+            )));
+        }
+        if commands.is_empty() {
+            return;
+        }
+        let first = document.next_id();
+        let step = Transaction::new(MessageKey("edit.insert_nodes"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => {
+                self.selected = Selection::of(page, (first..first + added).map(NodeId::new));
+                self.active = Some(page);
+                self.pdf_note(notes);
+            }
+            Err(error) => eprintln!("pdf: {error}"),
+        }
+    }
+
+    /// S126-11: every page of the PDF at `path` as a new page after the one
+    /// in view, with its size, background and elements, in one undo step.
+    fn add_pdf_pages_file(&mut self, engine: &mut Gafira, path: &std::path::Path) {
+        use gafira_geom::{Length, Unit};
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let Ok(info) = gafira_io_vector::pdf_info(&bytes) else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        let mut notes = Default::default();
+        // The pictures go into the project first, so the ids below are the
+        // ones the commands will take.
+        let pages: Vec<_> = (0..info.pages.len())
+            .filter_map(|index| self.read_pdf_page(engine, &bytes, index, &mut notes))
+            .collect();
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let at = self
+            .current_page(&document)
+            .and_then(|page| document.pages().iter().position(|p| p.id == page.id))
+            .map_or(document.pages().len(), |i| i + 1);
+        let guides = document
+            .pages()
+            .first()
+            .map(|page| page.guides.clone())
+            .filter(|guides| !guides.0.is_empty());
+        let mut next = document.next_id();
+        let mut first = None;
+        let mut commands: Vec<Box<dyn Command>> = Vec::new();
+        for (n, (read, images)) in pages.iter().enumerate() {
+            let size = gafira_doc::PageSize {
+                width: Length::new(read.size.0, Unit::Px),
+                height: Length::new(read.size.1, Unit::Px),
+            };
+            // A new page takes the next id, its nodes the ones after it.
+            let id = PageId::new(next);
+            next += 1;
+            first.get_or_insert(id);
+            commands.push(Box::new(InsertPage::new(at + n, String::new(), size)));
+            if let Some(guides) = &guides {
+                commands.push(Box::new(SetProperty::page(
+                    id,
+                    Property::Guides(guides.clone()),
+                    None,
+                )));
+            }
+            let specs = crate::pdf_import::specs(read, 1.0, (0.0, 0.0), images);
+            if !specs.is_empty() {
+                next += specs.len() as u64;
+                commands.push(Box::new(InsertNodes::new(id, None, 0, specs)));
+            }
+            if let Some(background) = crate::pdf_import::background(read) {
+                commands.push(Box::new(SetProperty::page(
+                    id,
+                    Property::PageBackground(Some(background)),
+                    None,
+                )));
+            }
+        }
+        let Some(first) = first else {
+            return;
+        };
+        let step = Transaction::new(MessageKey("edit.insert_page"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => {
+                self.selected = Selection::default();
+                self.scope = None;
+                self.active = Some(first);
+                self.pdf_note(notes);
+            }
+            Err(error) => eprintln!("pdf pages: {error}"),
+        }
+    }
+
     /// Biblioteca remembers `file` as just imported (spec 068).
     fn remember(&self, file: &std::path::Path, design: bool) {
         if self.quiet.get() {
@@ -11371,6 +11616,11 @@ impl Editor {
         let info = self.library_view.borrow().0.info.clone();
         if let Some(entry) = info {
             self.library_info(ui, theme, texts, &entry, asked);
+            return;
+        }
+        let pages = self.library_view.borrow().0.pages.clone();
+        if let Some(file) = pages {
+            self.library_pdf_pages(ui, theme, texts, &file, asked);
             return;
         }
         let width = ui.available_width();
@@ -11528,8 +11778,28 @@ impl Editor {
         } else {
             None
         };
+        // A PDF shows its first page, and its pages one after another under
+        // the pointer, with «1 de N» (S126-12).
+        let pdf = crate::pdf_import::is_pdf(file);
+        let pages = if pdf {
+            self.pdf_pages(file).map_or(0, |p| p.len())
+        } else {
+            0
+        };
+        let page_shown = if pages > 1 && ui.rect_contains_pointer(rect) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+            (ui.input(|i| i.time) as usize) % pages
+        } else {
+            0
+        };
         let preview = if model {
             None
+        } else if pdf {
+            self.pdf_preview(ui.ctx(), file, page_shown, 256.0).zip(
+                self.pdf_pages(file)
+                    .and_then(|p| p.get(page_shown).copied()),
+            )
         } else {
             self.library_preview(ui.ctx(), file, design)
         };
@@ -11604,6 +11874,20 @@ impl Editor {
                         theme.c("text.secondary"),
                     );
                 }
+            }
+            if pages > 1 {
+                let badge = texts.t(&gafira_doc::msg!(
+                    "library.page_of",
+                    page = Count(page_shown as u64 + 1),
+                    count = Count(pages as u64)
+                ));
+                let galley = painter.layout_no_wrap(badge, theme.font("caption"), Color32::WHITE);
+                let at = Rect::from_min_size(
+                    picture.right_bottom() - galley.size() - Vec2::new(18.0, 12.0),
+                    galley.size() + Vec2::new(12.0, 6.0),
+                );
+                painter.rect_filled(at, 8.0, Color32::from_black_alpha(170));
+                painter.galley(at.min + Vec2::new(6.0, 3.0), galley, Color32::WHITE);
             }
         }
         let hovered = ui.rect_contains_pointer(rect);
@@ -11707,7 +11991,12 @@ impl Editor {
         // A click adds it; the second click of a double click does not add
         // it again (spec 068).
         if response.clicked() && !response.double_clicked() {
-            asked.library_add = Some((entry.path.clone(), design, None));
+            if pages > 1 {
+                // A PDF of several pages shows them, to add one or all (S126-12).
+                self.library_view.borrow_mut().0.pages = Some(entry.path.clone());
+            } else {
+                asked.library_add = Some((entry.path.clone(), design, None));
+            }
         }
         let at = ui.input(|i| i.pointer.latest_pos());
         if response.dragged()
@@ -11747,13 +12036,179 @@ impl Editor {
             && let Some(at) = at
             && canvas::drop_point(&self.page_rects, self.zoom, at).is_some()
         {
-            asked.library_add = Some((entry.path.clone(), design, Some(at)));
+            if pdf {
+                asked.pdf_add = Some((entry.path.clone(), Some(page_shown), Some(at)));
+            } else {
+                asked.library_add = Some((entry.path.clone(), design, Some(at)));
+            }
         }
         let name = file
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         response.on_hover_text(name);
+    }
+
+    /// The size of each page of the PDF at `file`, read once (S126-12).
+    fn pdf_pages(&self, file: &std::path::Path) -> Option<Vec<(f64, f64)>> {
+        self.pdf_counts
+            .borrow_mut()
+            .entry(file.to_path_buf())
+            .or_insert_with(|| {
+                let bytes = std::fs::read(file).ok()?;
+                gafira_io_vector::pdf_info(&bytes)
+                    .ok()
+                    .map(|info| info.pages)
+            })
+            .clone()
+    }
+
+    /// A picture of page `index` of the PDF at `file`, its longest side
+    /// `side` px, made once (S126-12).
+    fn pdf_preview(
+        &self,
+        ctx: &egui::Context,
+        file: &std::path::Path,
+        index: usize,
+        side: f32,
+    ) -> Option<egui::TextureHandle> {
+        self.pdf_previews
+            .borrow_mut()
+            .entry((file.to_path_buf(), index))
+            .or_insert_with(|| {
+                let bytes = std::fs::read(file).ok()?;
+                let (rgba, w, h) = gafira_io_vector::pdf_thumbnail(&bytes, index, side).ok()?;
+                let image =
+                    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                Some(ctx.load_texture(
+                    format!("library:{}#{index}", file.display()),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ))
+            })
+            .clone()
+    }
+
+    /// The pages of a PDF of Biblioteca (S126-12): its name with a way back,
+    /// «Aplicar N páginas», and every page; a click adds that page to the
+    /// page in view, a drag carries it to a page.
+    fn library_pdf_pages(
+        &self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        texts: &Texts,
+        file: &std::path::Path,
+        asked: &mut Asked,
+    ) {
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        ui.horizontal(|ui| {
+            let back = IconButton::new(Icon::Back, plain(texts, "library.back"))
+                .small()
+                .show(ui, theme);
+            if back.clicked() {
+                self.library_view.borrow_mut().0.pages = None;
+            }
+            ui.label(
+                RichText::new(&name)
+                    .font(theme.font("ui-label"))
+                    .color(theme.c("text")),
+            );
+        });
+        ui.add_space(12.0);
+        let sizes = self.pdf_pages(file).unwrap_or_default();
+        let width = ui.available_width();
+        let apply = ui.add_sized(
+            [width, 36.0],
+            egui::Button::new(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "library.apply_pages",
+                    count = Count(sizes.len() as u64)
+                )))
+                .color(theme.c("primary.fg")),
+            )
+            .fill(theme.c("primary.bg")),
+        );
+        if apply.clicked() {
+            asked.pdf_add = Some((file.to_path_buf(), None, None));
+        }
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(plain(texts, "library.pages_hint"))
+                .font(theme.font("body-sm"))
+                .color(theme.c("text.muted")),
+        );
+        ui.add_space(12.0);
+        const COLUMNS: usize = 3;
+        let gap = 8.0;
+        let column = (ui.available_width() - gap * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let indexed: Vec<(usize, (f64, f64))> = sizes.iter().copied().enumerate().collect();
+            for row in indexed.chunks(COLUMNS) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                    for &(index, (w, h)) in row {
+                        let tall = if w > 0.0 { (h / w) as f32 } else { 1.4 };
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(column, column * tall.clamp(0.4, 2.0)),
+                            egui::Sense::click_and_drag(),
+                        );
+                        let painter = ui.painter();
+                        painter.rect_filled(rect, theme.radius_md(), theme.c("surface.sunken"));
+                        if let Some(texture) = self.pdf_preview(ui.ctx(), file, index, 256.0) {
+                            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                            painter.image(texture.id(), rect, uv, Color32::WHITE);
+                        }
+                        if response.hovered() {
+                            painter.rect_stroke(
+                                rect,
+                                theme.radius_md(),
+                                Stroke::new(2.0, theme.c("primary.bg")),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
+                            asked.pdf_add = Some((file.to_path_buf(), Some(index), None));
+                        }
+                        let at = ui.input(|i| i.pointer.latest_pos());
+                        if response.dragged()
+                            && let Some(at) = at
+                            && let Some(texture) = self.pdf_preview(ui.ctx(), file, index, 256.0)
+                        {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            let ghost = ui.ctx().layer_painter(egui::LayerId::new(
+                                egui::Order::Tooltip,
+                                egui::Id::new("editor.library_ghost"),
+                            ));
+                            let tex = texture.size_vec2();
+                            let k = 96.0 / tex.x.max(tex.y);
+                            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                            ghost.image(
+                                texture.id(),
+                                Rect::from_center_size(at, tex * k),
+                                uv,
+                                Color32::WHITE.gamma_multiply(0.7),
+                            );
+                        }
+                        if response.drag_stopped()
+                            && let Some(at) = at
+                            && canvas::drop_point(&self.page_rects, self.zoom, at).is_some()
+                        {
+                            asked.pdf_add = Some((file.to_path_buf(), Some(index), Some(at)));
+                        }
+                        response.on_hover_text(texts.t(&gafira_doc::msg!(
+                            "library.page_of",
+                            page = Count(index as u64 + 1),
+                            count = Count(sizes.len() as u64)
+                        )));
+                    }
+                });
+                ui.add_space(gap);
+            }
+        });
     }
 
     /// «Más información» (spec 068): the file's name with a way back, its
@@ -15235,6 +15690,12 @@ fn current_page_id(
 /// The preview of a file of Biblioteca and its size in px; `None` when it
 /// could not be read (spec 068).
 type Preview = Option<(egui::TextureHandle, (f64, f64))>;
+
+/// The picture of a page of a PDF of Biblioteca (S126-12).
+type PagePicture = Option<egui::TextureHandle>;
+
+/// The size of each page of a PDF of Biblioteca, `None` when unreadable.
+type PdfSizes = Option<Vec<(f64, f64)>>;
 
 /// Whether `path` names a vector file whose outline makes a frame (spec
 /// 066, S66-10): SVG or PDF.
@@ -20885,6 +21346,155 @@ pub(crate) mod tests {
         library.record(&png, false);
         std::fs::remove_file(&png).expect("deleted");
         assert!(library.existing().is_empty(), "a deleted file is not shown");
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    /// A PDF whose pages are `(width, height, content)` in points.
+    fn pdf_file(path: &std::path::Path, pages: &[(u32, u32, &str)]) {
+        let kids: Vec<String> = (0..pages.len())
+            .map(|i| format!("{} 0 R", 3 + i * 2))
+            .collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {} >>",
+                kids.join(" "),
+                pages.len()
+            ),
+        ];
+        for (index, (w, h, content)) in pages.iter().enumerate() {
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {} 0 R >>",
+                4 + index * 2
+            ));
+            objects.push(format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ));
+        }
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{body}\nendobj\n", index + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            out.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .bytes(),
+        );
+        std::fs::write(path, out).expect("a pdf");
+    }
+
+    // S126-10, S126-11, S126-12: a PDF of one page comes in on the page in
+    // view as separate elements, selected, in one undo step, its background
+    // the page's; one of several pages adds them all as new pages, in one
+    // undo step; both are remembered as designs.
+    #[test]
+    fn s126_10_pdf_pages_come_in_editable() {
+        use crate::LibraryStore as _;
+        let dir = std::env::temp_dir().join(format!("gafira-ui-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let one = dir.join("una.pdf");
+        pdf_file(
+            &one,
+            &[(
+                300,
+                300,
+                "1 1 0 rg 0 0 300 300 re f 0 0 1 rg 30 30 60 30 re f 1 0 0 rg 150 150 40 40 re f",
+            )],
+        );
+        let many = dir.join("varias.pdf");
+        pdf_file(
+            &many,
+            &[
+                (300, 300, "0 0 1 rg 10 10 50 50 re f"),
+                (600, 300, "0 1 0 rg 10 10 50 50 re f"),
+            ],
+        );
+        let store = Arc::new(gafira_assets::FsStore::new(dir.join("store")));
+        let mut engine = engine_with(Arc::new(Nothing), store);
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let library = std::rc::Rc::new(MemoryLibrary::default());
+        editor.library = Some(library.clone());
+        let roots = |engine: &mut Gafira| {
+            engine.edit().document().expect("doc").pages()[0]
+                .roots
+                .len()
+        };
+        let pages = |engine: &mut Gafira| engine.edit().document().expect("doc").pages().len();
+        let before = roots(&mut engine);
+        editor.place_images(&mut engine, std::slice::from_ref(&one), None);
+        assert_eq!(
+            roots(&mut engine),
+            before + 2,
+            "two shapes, the yellow fill is the background"
+        );
+        assert_eq!(editor.selected.len(), 2, "what came in is selected");
+        let document = engine.edit().document().expect("doc");
+        assert!(matches!(
+            document.pages()[0].background,
+            Some(gafira_doc::PageBackground::Solid(_))
+        ));
+        engine.edit().undo().expect("undo");
+        assert_eq!(roots(&mut engine), before, "one undo step");
+        assert!(
+            engine.edit().document().expect("doc").pages()[0]
+                .background
+                .is_none()
+        );
+
+        let count = pages(&mut engine);
+        editor.place_images(&mut engine, std::slice::from_ref(&many), None);
+        assert_eq!(pages(&mut engine), count + 2, "every page is a new page");
+        let document = engine.edit().document().expect("doc");
+        let added = &document.pages()[1..3];
+        assert_eq!(
+            added.iter().map(|p| p.roots.len()).collect::<Vec<_>>(),
+            [1, 1]
+        );
+        let size = added[1].size.to_px(document.dpi()).expect("px");
+        assert!((size.width() - 800.0).abs() < 0.5 && (size.height() - 400.0).abs() < 0.5);
+        assert_eq!(
+            editor.active,
+            Some(added[0].id),
+            "the first new page is in view"
+        );
+        engine.edit().undo().expect("undo");
+        assert_eq!(pages(&mut engine), count, "one undo step");
+        // From Biblioteca: a page of the list, then all.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pdf_add: Some((many.clone(), Some(1), None)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(roots(&mut engine), before + 1, "page 2 on the page in view");
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pdf_add: Some((many.clone(), None, None)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(pages(&mut engine), count + 2);
+        let remembered: Vec<_> = library
+            .existing()
+            .into_iter()
+            .map(|e| (e.path, e.design))
+            .collect();
+        assert_eq!(remembered, [(many.clone(), true), (one.clone(), true)]);
         std::fs::remove_dir_all(dir).expect("clean up");
     }
 
