@@ -70,6 +70,7 @@ mod packs;
 mod page_grid;
 mod paint;
 mod pairings;
+mod paper_frames;
 mod people_panel;
 mod perspective;
 mod photos;

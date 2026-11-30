@@ -1460,6 +1460,7 @@ price_list = "Price list"
 price_list_words = "Potato wedges|$16|Cooked slowly at low temperatures,\nallowing them to become tender|Corn chowder|$11|A thick cream-based soup,\nwith sweet corn|Steamed clams|$15|Fresh clams cooked by steaming\nwith garlic, lemon and parsley"
 
 [frames]
+torn_paper = "Paper frames"
 search = "Search frames"
 empty = "We found no frames. Try another word."
 see_all = "See all"

@@ -1460,6 +1460,7 @@ price_list = "Lista de precios"
 price_list_words = "Papas gajo|$16|Cocinadas lentamente a baja temperatura\npara que queden tiernas|Crema de elote|$11|Sopa espesa a base de crema,\ncon granos de elote dulce|Almejas al vapor|$15|Almejas frescas cocinadas al vapor\ncon ajo, limón y perejil"
 
 [frames]
+torn_paper = "Marcos de papel"
 search = "Buscar marcos"
 empty = "No encontramos marcos. Prueba otra palabra."
 see_all = "Ver todo"

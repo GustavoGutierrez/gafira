@@ -5792,14 +5792,30 @@ impl Editor {
             format!("frame kind {kind:?} {side} {scale}").hash(&mut hasher);
             hasher.finish()
         };
+        let spec = crate::frames::spec(kind, (side, side), (side / 2.0, side / 2.0));
         let made = self.path_texture(ctx, key, || {
-            let spec = crate::frames::spec(kind, (side, side), (side / 2.0, side / 2.0))?;
-            canvas::spec_preview(&spec, side, scale)
+            canvas::spec_preview(spec.as_ref()?, side, scale)
         });
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        let square = Rect::from_center_size(rect.center(), Vec2::splat(side as f32));
         if let Some(texture) = made {
-            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            let square = Rect::from_center_size(rect.center(), Vec2::splat(side as f32));
             painter.image(texture, square, uv, Color32::WHITE);
+        }
+        // A frame of torn paper: its picture over the sample photo in its
+        // hole, where it goes on the page.
+        if let (crate::frames::Kind::Paper(i), Some(spec)) = (kind, &spec) {
+            let paper_key = key ^ 0x9e37_79b9_7f4a_7c15;
+            let picture = self.path_texture(ctx, paper_key, || {
+                crate::frames::paper_preview(i, side * f64::from(scale))
+            });
+            if let Some(picture) = picture {
+                // Fitted and centred, as the preview fits the frame.
+                let p = &spec.placement;
+                let k = side / p.w.max(p.h).max(1e-9);
+                let size = Vec2::new((p.w * k) as f32, (p.h * k) as f32);
+                let at = Rect::from_center_size(square.center(), size);
+                painter.image(picture, at, uv, Color32::WHITE);
+            }
         }
     }
 
@@ -8758,11 +8774,14 @@ impl Editor {
                             && let Some(asset) =
                                 shapes.iter().find(|s| s.node == image).and_then(|s| s.image)
                         {
-                            let others: Vec<Shape> =
-                                shapes.iter().filter(|s| s.node != image).cloned().collect();
-                            if let Some(frame) = canvas::hit(&others, *rect, zoom, at)
-                                && others.iter().any(|s| s.node == frame && s.frame.is_some())
-                            {
+                            // Only the frames: one under the picture of a paper
+                            // frame takes the photo too.
+                            let frames: Vec<Shape> = shapes
+                                .iter()
+                                .filter(|s| s.node != image && s.frame.is_some())
+                                .cloned()
+                                .collect();
+                            if let Some(frame) = canvas::hit(&frames, *rect, zoom, at) {
                                 self.frame_target = Some(FrameTarget {
                                     page: page_id,
                                     frame,
@@ -9714,7 +9733,29 @@ impl Editor {
             let centre = dropped.map_or((pw / 2.0, ph / 2.0), |(_, point)| point);
             if let Some(spec) = crate::frames::spec(kind, (pw, ph), centre) {
                 let next = NodeId::new(document.next_id());
-                let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
+                let mut commands: Vec<Box<dyn gafira_edit::Command>> = Vec::new();
+                // A frame of torn paper brings its picture into the project.
+                if let crate::frames::Kind::Paper(i) = kind
+                    && let Some(asset) = crate::frames::paper_asset(i)
+                    && document.asset(&asset).is_none()
+                {
+                    let bytes = crate::paper_frames::PAPER_FRAMES[usize::from(i)].bytes;
+                    if let Err(error) = engine.ports().store.put(&mut &bytes[..]) {
+                        eprintln!("paper frame: {error}");
+                    }
+                    let entry = gafira_doc::AssetEntry {
+                        name: format!("marco-papel-{}.webp", i + 1),
+                        storage: gafira_doc::AssetStorage::Embedded,
+                    };
+                    commands.push(Box::new(gafira_edit::InsertAsset::new(asset, entry)));
+                }
+                commands.push(Box::new(InsertNodes::new(
+                    page,
+                    None,
+                    on.roots.len(),
+                    vec![spec],
+                )));
+                let command = Transaction::new(MessageKey("edit.insert_nodes"), commands);
                 match engine.edit().execute(Box::new(command)) {
                     Ok(_) => {
                         self.selected = Selection::one(page, next);
@@ -20943,6 +20984,7 @@ pub(crate) mod tests {
         for (kind, group) in [
             (Kind::Glyph('A'), false),
             (Kind::Holder(Holder::Phone), true),
+            (Kind::Paper(0), true),
         ] {
             let depth = undo_depth(&mut engine);
             ask(
@@ -20971,6 +21013,11 @@ pub(crate) mod tests {
             }
             assert_eq!(undo_depth(&mut engine), depth + 1);
         }
+        // The picture of the paper frame is an asset of the project (the
+        // store of these tests keeps nothing).
+        let paper = crate::frames::paper_asset(0).expect("asset");
+        let document = engine.edit().document().expect("doc");
+        assert!(document.asset(&paper).is_some());
     }
 
     // S66-09 (owner request): a Foto collage fills the whole current page,
