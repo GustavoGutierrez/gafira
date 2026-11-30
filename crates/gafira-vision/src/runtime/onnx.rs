@@ -58,7 +58,12 @@ impl Runtime for Onnx {
         }
     }
 
-    fn load(&self, bytes: &[u8], inputs: &[Input]) -> Result<Box<dyn Session>, VisionError> {
+    fn load(
+        &self,
+        bytes: &[u8],
+        inputs: &[Input],
+        _outputs: usize,
+    ) -> Result<Box<dyn Session>, VisionError> {
         let environment = environment(&self.library)?;
         let mut builder = OrtSession::builder(environment).map_err(failed)?;
         if self.device == Device::Gpu {
@@ -87,8 +92,11 @@ struct Ready {
     inputs: Vec<(String, Input)>,
 }
 
-impl Session for Ready {
-    fn run(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<f32>, VisionError> {
+impl Ready {
+    fn given(
+        &self,
+        inputs: Vec<Vec<f32>>,
+    ) -> Result<Vec<(&str, SessionInputValue<'_>)>, VisionError> {
         let mut given: Vec<(&str, SessionInputValue<'_>)> = Vec::new();
         for ((name, input), values) in self.inputs.iter().zip(inputs) {
             let value: SessionInputValue<'_> = if input.bytes {
@@ -101,6 +109,25 @@ impl Session for Ready {
             };
             given.push((name.as_str(), value));
         }
+        Ok(given)
+    }
+}
+
+impl Session for Ready {
+    fn run_all(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<Vec<f32>>, VisionError> {
+        let given = self.given(inputs)?;
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        let out = session.run(given).map_err(failed)?;
+        let mut all = Vec::with_capacity(out.len());
+        for (_, value) in out.iter() {
+            let (_, values) = value.try_extract_tensor::<f32>().map_err(failed)?;
+            all.push(values.to_vec());
+        }
+        Ok(all)
+    }
+
+    fn run(&self, inputs: Vec<Vec<f32>>) -> Result<Vec<f32>, VisionError> {
+        let given = self.given(inputs)?;
         let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         let out = session.run(given).map_err(failed)?;
         if let Ok((_, values)) = out[0].try_extract_tensor::<u8>() {
