@@ -9,8 +9,9 @@ pub(crate) const MIN: f32 = 0.1;
 /// 500 % (D-137; 03 §7.3 had 3200 %).
 pub(crate) const MAX: f32 = 5.0;
 
-/// The fixed choices of the zoom menu after «Ajustar» (03 §7.3).
-pub(crate) const PRESETS: [f32; 3] = [0.5, 1.0, 2.0];
+/// The fixed choices of the zoom menu after «Ajustar», largest first
+/// (03 §7.3, D-137).
+pub(crate) const PRESETS: [f32; 10] = [5.0, 4.0, 3.0, 2.0, 1.25, 1.0, 0.75, 0.5, 0.25, 0.1];
 
 /// The stops of «Acercar» and «Alejar».
 const STEPS: [f32; 13] = [
@@ -178,6 +179,17 @@ mod tests {
         assert_eq!(by_factor(2.0, 0.5), 1.0);
         assert_eq!(by_factor(MAX, 2.0), MAX);
         assert_eq!(by_factor(MIN, 0.5), MIN);
+    }
+
+    // D-137: the menu offers 500 % down to 10 %, largest first, every one
+    // within the limits.
+    #[test]
+    fn s37_06_the_menu_choices() {
+        assert_eq!(
+            PRESETS,
+            [5.0, 4.0, 3.0, 2.0, 1.25, 1.0, 0.75, 0.5, 0.25, 0.1]
+        );
+        assert!(PRESETS.iter().all(|p| (MIN..=MAX).contains(p)));
     }
 
     #[test]
