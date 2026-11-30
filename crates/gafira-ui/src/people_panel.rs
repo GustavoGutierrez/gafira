@@ -303,10 +303,7 @@ fn status(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, asked: &mut Asked)
         return;
     }
     if page.drawing && page.people.is_some() {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(RichText::new(page.t("people.stage_draw")).font(theme.font("body-sm")));
-        });
+        drawing_badge(ui, page);
     }
     let model = page.studio.people_model();
     let missing = model.as_ref().filter(|m| !m.installed);
@@ -372,6 +369,45 @@ fn status(ui: &mut Ui, page: &Page<'_>, state: &mut PeopleUi, asked: &mut Asked)
         let text = RichText::new(page.t(key)).font(theme.font("body-sm"));
         crate::widgets::note(ui, crate::icons::Icon::Warning, text, theme.c("error.fg"));
     }
+}
+
+/// «Generando el contorno…» floating at the top right of what is seen of
+/// the page, above it: it takes no room, so the page does not jump while
+/// the canvas draws, and it shows however far the page is scrolled.
+fn drawing_badge(ui: &Ui, page: &Page<'_>) {
+    let theme = page.theme;
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("people.drawing"),
+    ));
+    let text = page.t("people.stage_draw");
+    let galley = painter.layout_no_wrap(text, theme.font("body-sm"), theme.c("text"));
+    let size = Vec2::new(galley.size().x + 40.0, 28.0);
+    let seen = ui.clip_rect();
+    let rect = Rect::from_min_size(
+        Pos2::new(seen.right() - size.x - 4.0, seen.top() + 6.0),
+        size,
+    );
+    painter.rect(
+        rect,
+        14.0,
+        theme.c("surface"),
+        Stroke::new(1.0, theme.c("border")),
+        StrokeKind::Inside,
+    );
+    // A turning arc, like a spinner.
+    let centre = Pos2::new(rect.left() + 16.0, rect.center().y);
+    let turn = ui.input(|i| i.time) as f32 * 5.0;
+    let arc: Vec<Pos2> = (0..=16)
+        .map(|k| {
+            let a = turn + k as f32 / 16.0 * TAU * 0.75;
+            centre + Vec2::new(a.cos(), a.sin()) * 6.0
+        })
+        .collect();
+    painter.add(egui::Shape::line(arc, Stroke::new(2.0, theme.c("accent"))));
+    let at = Pos2::new(rect.left() + 30.0, rect.center().y - galley.size().y / 2.0);
+    painter.galley(at, galley, theme.c("text"));
+    ui.ctx().request_repaint();
 }
 
 /// The people found: «Todas», «Ninguna» and one chip each, in its colour.
@@ -578,41 +614,54 @@ fn stroke_preview(painter: &egui::Painter, square: Rect, stroke: &PeopleStroke) 
     let points: Vec<Pos2> = points.into_iter().filter(rim).collect();
     let seed = stroke.material.map_or(0, |m| m as u32 + 1);
     if stroke.look == StrokeLook::TornPaper {
-        // A grey strip under a white one, each wavering its own way.
-        let wobble = |i: usize, s: u32, amp: f32| {
-            let h = hash(i as u32 / 2 + s * 977);
-            ((h & 0xff) as f32 / 255.0 - 0.5) * amp
-        };
-        let shifted = |s: u32, amp: f32| -> Vec<Pos2> {
-            points
-                .windows(2)
-                .enumerate()
-                .map(|(i, w)| w[0] + (w[1] - w[0]).normalized().rot90() * wobble(i, s, amp))
-                .collect()
-        };
+        // Discs of changing size along the line: the strip swells, thins
+        // and has bites torn out of it; a grey layer shows under it.
         let wide = width * 1.6;
-        let grey = Color32::from_gray(160);
-        painter.add(egui::Shape::line(
-            shifted(3, wide * 0.5),
-            Stroke::new(wide, grey),
-        ));
-        painter.add(egui::Shape::line(
-            shifted(7, wide * 0.35),
-            Stroke::new(wide * 0.7, color),
-        ));
+        let jitter = |i: usize, s: u32| (hash(i as u32 * 31 + s) & 0xff) as f32 / 255.0 - 0.5;
+        let radius = |i: usize| {
+            let swell = (i as f32 * 0.13).sin() * 0.35 + (i as f32 * 0.047).cos() * 0.25;
+            let bite = if hash(i as u32 / 6 + 99).is_multiple_of(5) {
+                0.35
+            } else {
+                0.0
+            };
+            (wide * 0.5 * (1.0 + swell - bite) + jitter(i, 7) * wide * 0.25).max(wide * 0.15)
+        };
+        let n_of = |i: usize| {
+            let (a, b) = (points[i], points[(i + 1).min(points.len() - 1)]);
+            (b - a).normalized().rot90()
+        };
+        let grey = Color32::from_gray(165);
+        for (i, point) in points.iter().enumerate() {
+            let p = *point + n_of(i) * jitter(i, 3) * wide * 0.3;
+            painter.circle_filled(p, radius(i) * 1.15, grey);
+        }
+        for (i, point) in points.iter().enumerate() {
+            let p = *point + n_of(i) * jitter(i, 11) * wide * 0.2;
+            painter.circle_filled(p, radius(i) * 0.85, color);
+        }
         return;
     }
     if stroke.look == StrokeLook::Yarn {
-        // Slanted plies along the line, lit on one side.
-        let wide = width * 1.5;
-        for w in points.windows(2).step_by(2) {
+        // A braid: a darker cord under loops leaning left and right in turn.
+        let wide = width * 1.7;
+        let body = color.gamma_multiply(0.75);
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(wide * 0.8, body),
+        ));
+        for (k, w) in points.windows(2).step_by(2).enumerate() {
             let t = (w[1] - w[0]).normalized();
-            let slant = (t * 0.7 + t.rot90() * 0.7).normalized() * wide * 0.5;
-            let mid = w[0];
-            painter.line_segment([mid - slant, mid + slant], Stroke::new(wide * 0.4, color));
-            let lit = Color32::from_white_alpha(80);
-            let spot = [mid - slant * 0.5, mid + slant * 0.1];
-            painter.line_segment(spot, Stroke::new(wide * 0.12, lit));
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let n = t.rot90() * side;
+            let lean = (t * 0.75 + n * 0.65).normalized() * wide * 0.28;
+            let mid = w[0] + n * wide * 0.17;
+            painter.line_segment([mid - lean, mid + lean], Stroke::new(wide * 0.36, color));
+            let lit = Color32::from_white_alpha(60);
+            painter.line_segment(
+                [mid - lean * 0.5, mid + lean * 0.3],
+                Stroke::new(wide * 0.1, lit),
+            );
         }
         return;
     }

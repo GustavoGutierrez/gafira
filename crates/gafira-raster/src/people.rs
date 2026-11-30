@@ -78,7 +78,7 @@ pub fn torn_paper(c: &Canvas<'_>, band: Band, px_per_unit: f32) -> Option<Patch>
     let (bx, by, bw, bh) = bounds(
         c,
         band.inner - wander - 2.0,
-        band.inner + width + wander + fibres,
+        band.inner + width * 1.6 + wander + fibres,
     )?;
     let unit = f64::from(px_per_unit.max(1e-3));
     // The scale of the tears, in document units: about the width.
@@ -98,8 +98,19 @@ pub fn torn_paper(c: &Canvas<'_>, band: Band, px_per_unit: f32) -> Option<Patch>
             let edge = |o: f32, e0: f32, e1: f32| {
                 smoothstep(e0 - 0.6, e0 + 0.6, o) * (1.0 - smoothstep(e1 - 0.6, e1 + 0.6, o))
             };
-            let core0 = band.inner + n(0x11, tear, 4) * wander * 0.5;
-            let core1 = band.inner + width + n(0x22, tear, 5) * wander;
+            // The strip swells and thins slowly along its length, has deep
+            // bites torn out of it here and there, and a fine jagged edge.
+            let swell = n(0x88, tear * 4.0, 2);
+            let bite = smoothstep(0.58, 0.72, fbm(c.seed ^ 0x99, u / tear, v / tear, 3));
+            let jag = n(0xAA, tear * 0.12, 2) * 0.1 * width;
+            let core0 = band.inner
+                + n(0x11, tear, 4) * wander * 0.5
+                + swell.max(0.0) * 0.2 * width
+                + jag * 0.6;
+            let core1 = band.inner + width * (1.0 + 0.55 * swell) + n(0x22, tear, 5) * wander
+                - bite * 0.55 * width
+                + jag;
+            let core1 = core1.max(core0 + 0.15 * width);
             let face0 = core0 + 0.06 * width + n(0x33, tear * 0.7, 4).abs() * wander * 0.5;
             let face1 = core1 - 0.12 * width - n(0x44, tear * 0.7, 5).abs() * wander * 0.7;
             let core = edge(o, core0, core1);
@@ -179,12 +190,20 @@ fn along(curve: &[Pt], step: f64) -> Vec<(Pt, Pt)> {
     out
 }
 
-/// «Hilo de lana»: a twisted yarn along the middle of the band, its plies
-/// slanted across it, lit from the top left, with a fuzz of fibres.
+/// Lays `src` (premultiplied) over `cell`.
+fn over(cell: &mut [f32; 4], src: [f32; 4]) {
+    for k in 0..4 {
+        cell[k] = src[k] + cell[k] * (1.0 - src[3]);
+    }
+}
+
+/// «Hilo de lana»: a plump braided cord along the middle of the band, its
+/// loops leaning left and right in turn like a chain of stitches, matte and
+/// softly lit, with dark creases between the loops and a halo of fuzz.
 #[must_use]
 pub fn yarn(c: &Canvas<'_>, band: Band, px_per_unit: f32) -> Option<Patch> {
     let width = band.width.max(2.0);
-    let fuzz = 0.22 * width;
+    let fuzz = 0.3 * width;
     let reach = width * 0.6 + fuzz;
     let centre = band.inner + width / 2.0;
     let (bx, by, bw, bh) = bounds(c, centre - reach - 2.0, centre + reach + 2.0)?;
@@ -194,68 +213,89 @@ pub fn yarn(c: &Canvas<'_>, band: Band, px_per_unit: f32) -> Option<Patch> {
         return None;
     }
     let unit = f64::from(px_per_unit.max(1e-3));
-    // Premultiplied colour and alpha, as floats, laid one ply over another.
     let mut acc = vec![[0.0f32; 4]; bw * bh];
     let [r, g, b, a] = c.color;
-    let (sx, sy) = (f64::from(width) * 0.46, f64::from(width) * 0.2);
-    let slant = 0.75_f64;
-    let light = (-0.45_f32, -0.6_f32, 0.66_f32);
+    let tint = |shade: f32, alpha: f32| {
+        [
+            (r * shade).min(1.0) * alpha,
+            (g * shade).min(1.0) * alpha,
+            (b * shade).min(1.0) * alpha,
+            alpha,
+        ]
+    };
+    // The halo of fuzz around the cord: fine loose fibres, lighter than it.
+    for y in 0..bh {
+        for x in 0..bw {
+            let (gx, gy) = (bx + x, by + y);
+            let across = (-c.d[gy * w + gx] - centre).abs();
+            // The body of the cord, in the shade of its creases, so no
+            // ground shows between the loops.
+            let body = smoothstep(width * 0.44, width * 0.36, across);
+            if body > 0.0 {
+                over(&mut acc[y * bw + x], tint(0.62, body));
+            }
+            let off = across - width * 0.45;
+            if off <= 0.0 || off >= fuzz {
+                continue;
+            }
+            let (u, v) = (c.doc_at)(gx as f64 + 0.5, gy as f64 + 0.5);
+            let hair = fbm(c.seed ^ 0x77, u * unit / 0.5, v * unit / 0.5, 3);
+            let fade = 1.0 - off / fuzz;
+            let f = smoothstep(0.4, 0.68, hair) * fade * fade.sqrt() * 0.75;
+            if f > 0.0 {
+                over(&mut acc[y * bw + x], tint(1.12, f));
+            }
+        }
+    }
+    let wd = f64::from(width);
+    // Each loop: an elongated rounded lobe, leaning away from the middle.
+    let (sx, sy) = (wd * 0.42, wd * 0.24);
+    let light = (-0.4_f32, -0.65_f32, 0.65_f32);
     for curve in &curves {
-        for ((px, py), (tx, ty)) in along(curve, f64::from(width) * 0.3) {
-            // The ply runs slanted across the yarn.
-            let (cs, sn) = (slant.cos(), slant.sin());
+        for (k, ((px, py), (tx, ty))) in along(curve, wd * 0.22).into_iter().enumerate() {
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let (nx, ny) = (-ty, tx);
+            // The lobe sits on its side of the cord and leans forwards.
+            let (cx, cy) = (px + nx * side * wd * 0.16, py + ny * side * wd * 0.16);
+            let lean = side * 0.7;
+            let (cs, sn) = (lean.cos(), lean.sin());
             let (ax, ay) = (tx * cs - ty * sn, tx * sn + ty * cs);
-            let (nx, ny) = (-ay, ax);
-            let r_out = sx.max(sy) * 1.35;
-            let (x0, x1) = ((px - r_out).floor().max(bx as f64), (px + r_out).ceil());
-            let (y0, y1) = ((py - r_out).floor().max(by as f64), (py + r_out).ceil());
-            let (x1, y1) = (x1.min((bx + bw) as f64), y1.min((by + bh) as f64));
+            let (mx, my) = (-ay, ax);
+            let r_out = sx * 1.1;
+            let x0 = (cx - r_out).floor().max(bx as f64);
+            let y0 = (cy - r_out).floor().max(by as f64);
+            let x1 = (cx + r_out).ceil().min((bx + bw) as f64);
+            let y1 = (cy + r_out).ceil().min((by + bh) as f64);
             let mut gy = y0;
             while gy < y1 {
                 let mut gx = x0;
                 while gx < x1 {
-                    let (dx, dy) = (gx + 0.5 - px, gy + 0.5 - py);
-                    let (eu, ev) = ((dx * ax + dy * ay) / sx, (dx * nx + dy * ny) / sy);
+                    let (dx, dy) = (gx + 0.5 - cx, gy + 0.5 - cy);
+                    let (eu, ev) = ((dx * ax + dy * ay) / sx, (dx * mx + dy * my) / sy);
                     let rr = (eu * eu + ev * ev) as f32;
-                    let (ix, iy) = (gx as usize - bx, gy as usize - by);
-                    let cell = &mut acc[iy * bw + ix];
                     if rr < 1.0 {
-                        // The ply as a rounded cord: its normal, its light.
                         let hgt = (1.0 - rr).sqrt();
                         let (nu, nv) = (eu as f32, ev as f32);
-                        let n = (
-                            nu * ax as f32 + nv * nx as f32,
-                            nu * ay as f32 + nv * ny as f32,
+                        let nrm = (
+                            nu * 0.6 * ax as f32 + nv * mx as f32,
+                            nu * 0.6 * ay as f32 + nv * my as f32,
                             hgt,
                         );
-                        let len = (n.0 * n.0 + n.1 * n.1 + n.2 * n.2).sqrt().max(1e-6);
+                        let len = (nrm.0 * nrm.0 + nrm.1 * nrm.1 + nrm.2 * nrm.2)
+                            .sqrt()
+                            .max(1e-6);
                         let lambert =
-                            ((n.0 * light.0 + n.1 * light.1 + n.2 * light.2) / len).max(0.0);
+                            ((nrm.0 * light.0 + nrm.1 * light.1 + nrm.2 * light.2) / len).max(0.0);
+                        // Fine fibres along the lobe, and its matte grain.
                         let (u, v) = (c.doc_at)(gx + 0.5, gy + 0.5);
-                        let fibre =
-                            fbm(c.seed ^ 0x66, u * unit / 1.5, v * unit / 1.5, 2) * 0.12 - 0.06;
-                        let shade = (0.45 + 0.6 * lambert + fibre) * (0.7 + 0.3 * hgt);
-                        let edge = smoothstep(1.0, 0.82, rr);
-                        let src = [
-                            (r * shade).min(1.0) * edge,
-                            (g * shade).min(1.0) * edge,
-                            (b * shade).min(1.0) * edge,
-                            edge,
-                        ];
-                        for k in 0..4 {
-                            cell[k] = src[k] + cell[k] * (1.0 - edge);
-                        }
-                    } else if rr < 1.8 {
-                        // Fuzz: loose fibres around the ply.
-                        let (u, v) = (c.doc_at)(gx + 0.5, gy + 0.5);
-                        let hair = fbm(c.seed ^ 0x77, u * unit / 0.6, v * unit / 0.6, 2);
-                        let f = smoothstep(0.6, 0.85, hair) * (1.8 - rr) / 0.8 * 0.45;
-                        if f > 0.0 {
-                            let src = [r * 0.95 * f, g * 0.95 * f, b * 0.95 * f, f];
-                            for k in 0..4 {
-                                cell[k] = src[k] + cell[k] * (1.0 - f);
-                            }
-                        }
+                        let grain = fbm(c.seed ^ 0x66, u * unit / 1.2, v * unit / 1.2, 2) - 0.5;
+                        let strands = (ev as f32 * 9.0 + grain * 3.0).sin() * 0.04;
+                        // Soft light, and a dark crease where lobes meet.
+                        let crease = 0.62 + 0.38 * smoothstep(0.0, 0.55, hgt);
+                        let shade = (0.7 + 0.42 * lambert + strands + grain * 0.08) * crease;
+                        let edge = smoothstep(1.0, 0.86, rr);
+                        let (ix, iy) = (gx as usize - bx, gy as usize - by);
+                        over(&mut acc[iy * bw + ix], tint(shade, edge));
                     }
                     gx += 1.0;
                 }
@@ -339,25 +379,30 @@ mod tests {
             covered += usize::from(alpha(&p, x as usize, y as usize) > 200);
         }
         assert!(covered >= 30, "{covered}");
-        // The outer edge: where the paper ends varies around the disc.
-        let ends: Vec<f64> = (0..72)
+        // Irregular, not a ripple: the solid strip is far wider in some
+        // parts than in others, by more than half its width.
+        let widths: Vec<f64> = (0..180)
             .map(|k| {
-                let t = k as f64 / 72.0 * std::f64::consts::TAU;
-                let mut r = 46.0;
-                while r < 90.0 {
+                let t = k as f64 / 180.0 * std::f64::consts::TAU;
+                let at = |r: f64| {
                     let (x, y) = (100.0 + r * t.cos(), 100.0 + r * t.sin());
-                    if alpha(&p, x as usize, y as usize) < 100 {
-                        break;
-                    }
-                    r += 0.5;
+                    alpha(&p, x as usize, y as usize)
+                };
+                let mut r = 40.0;
+                while r < 95.0 && at(r) <= 240 {
+                    r += 0.25;
                 }
-                r
+                let start = r;
+                while r < 95.0 && at(r) > 240 {
+                    r += 0.25;
+                }
+                r - start
             })
             .collect();
-        let (lo, hi) = ends
+        let (lo, hi) = widths
             .iter()
             .fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(*r), b.max(*r)));
-        assert!(hi - lo > 4.0, "{lo} {hi}");
+        assert!(hi - lo > 12.0, "{lo} {hi}");
         // The same paper again.
         assert_eq!(torn_paper(&c, band, 1.0), Some(p));
     }

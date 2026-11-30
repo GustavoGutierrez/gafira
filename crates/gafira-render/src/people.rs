@@ -121,7 +121,14 @@ pub(crate) fn people_ops(
     let margin = people
         .strokes
         .iter()
-        .map(|s| reach(&s.line) + if s.look.is_flat() { 0.0 } else { s.line.width })
+        .map(|s| {
+            reach(&s.line)
+                + if s.look.is_flat() {
+                    0.0
+                } else {
+                    1.5 * s.line.width
+                }
+        })
         .fold(0.0_f64, f64::max)
         * photo.scale
         + 2.0;
