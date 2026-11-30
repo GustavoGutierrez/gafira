@@ -424,6 +424,9 @@ pub(crate) struct Editor {
     grid: Option<crate::page_grid::Grid>,
     /// Scroll the canvas to this page in the next frame (spec 102, leaving the grid).
     scroll_to: Option<PageId>,
+    /// What is typed in «Ir a la página» of the bottom bar while it is
+    /// open, and whether it has had the focus yet (S56-08).
+    page_jump: Option<(String, bool)>,
     /// The presentation on the whole screen, while it is open (spec 101).
     presenting: Option<crate::present::Presenting>,
     /// The pictures of 3D models, drawn on a worker (spec 100, D-130).
@@ -738,6 +741,7 @@ impl Default for Editor {
             icon_panel: std::cell::RefCell::default(),
             grid: None,
             scroll_to: None,
+            page_jump: None,
             presenting: None,
             model3d_studio: std::cell::RefCell::default(),
             model3d_session: None,
@@ -2752,11 +2756,52 @@ impl Editor {
                             .as_deref()
                             .and_then(|d| self.current_page(d))
                             .map(|page| page.id);
-                        ui.label(label(texts.t(&gafira_doc::msg!(
-                            "editor.page_of",
-                            current = Count(page_number(&ids, current) as u64),
-                            total = Count(ids.len() as u64)
-                        ))));
+                        let number = page_number(&ids, current);
+                        // A click on «n de N» opens a field to go to a page
+                        // (S56-08): the current number is its hint; Enter goes
+                        // to the page typed, anything else stays.
+                        if let Some((typed, focused)) = self.page_jump.as_mut() {
+                            ui.label(label(texts.t(&gafira_doc::msg!(
+                                "editor.page_total",
+                                total = Count(ids.len() as u64)
+                            ))));
+                            let field = ui.add(
+                                egui::TextEdit::singleline(typed)
+                                    .desired_width(32.0)
+                                    .char_limit(5)
+                                    .horizontal_align(Align::Center)
+                                    .hint_text(number.to_string()),
+                            );
+                            if !*focused {
+                                field.request_focus();
+                                *focused = true;
+                            } else if field.lost_focus() {
+                                let entered = ui.input(|i| i.key_pressed(Key::Enter));
+                                if entered && let Some(index) = page_target(typed, ids.len()) {
+                                    let page = ids[index];
+                                    self.scroll_to = Some(page);
+                                    self.active = Some(page);
+                                    self.selected = Selection::default();
+                                    self.scope = None;
+                                }
+                                self.page_jump = None;
+                            }
+                        } else {
+                            let shown = ui
+                                .add(
+                                    egui::Label::new(label(texts.t(&gafira_doc::msg!(
+                                        "editor.page_of",
+                                        current = Count(number as u64),
+                                        total = Count(ids.len() as u64)
+                                    ))))
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(plain(texts, "editor.go_to_page"));
+                            if shown.clicked() && ids.len() > 1 {
+                                self.page_jump = Some((String::new(), false));
+                            }
+                        }
                         ui.add_space(8.0);
                         ui.label(label(texts.t(&gafira_doc::msg!("bottom.pages"))));
                         bar_separator(ui, theme);
@@ -16654,6 +16699,13 @@ fn document_fonts(document: &Document) -> Vec<String> {
 
 /// The number «n de N» shows (S49-05): the place of `current` among
 /// `pages`, from 1; 1 when it is not one of them, 0 with no page.
+/// The page «Ir a la página» goes to: the number typed, if it names one of
+/// the `count` pages (S56-08); anything else stays where it is.
+fn page_target(typed: &str, count: usize) -> Option<usize> {
+    let number: usize = typed.trim().parse().ok()?;
+    (1..=count).contains(&number).then(|| number - 1)
+}
+
 fn page_number(pages: &[PageId], current: Option<PageId>) -> usize {
     if pages.is_empty() {
         return 0;
@@ -25910,6 +25962,20 @@ pub(crate) mod tests {
             Some(two)
         );
         assert_eq!(current_page_id(&[], None, Some(two)), None);
+    }
+
+    // S56-08: the number typed in the page field takes you to that page,
+    // counted from 1; an empty, wrong or out of range one changes nothing.
+    #[test]
+    fn s56_08_page_target() {
+        assert_eq!(page_target("2", 3), Some(1));
+        assert_eq!(page_target(" 3 ", 3), Some(2));
+        assert_eq!(page_target("1", 1), Some(0));
+        assert_eq!(page_target("4", 3), None);
+        assert_eq!(page_target("0", 3), None);
+        assert_eq!(page_target("", 3), None);
+        assert_eq!(page_target("dos", 3), None);
+        assert_eq!(page_target("-1", 3), None);
     }
 
     // S49-05: «n de N» counts from the page of the selection.

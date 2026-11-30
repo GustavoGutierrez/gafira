@@ -537,6 +537,8 @@ mod tests {
         "editor.export",
         "editor.page",
         "editor.page_of",
+        "editor.page_total",
+        "editor.go_to_page",
         "editor.search_templates",
         "editor.unsaved",
         "editor.undo",
