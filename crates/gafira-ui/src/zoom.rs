@@ -139,6 +139,36 @@ pub(crate) fn page_origin(
     egui::Vec2::new(content_w / 2.0 - size.x * zoom / 2.0, top + above)
 }
 
+/// «Lupa»: the scale a click asks for, a step in, or out with Alt (or a
+/// right click).
+pub(crate) fn lupa_click(now: f32, out: bool) -> f32 {
+    if out { step_out(now) } else { step_in(now) }
+}
+
+/// «Lupa»: the scale at which a rectangle dragged `size` px on screen fills
+/// the `view`, or `None` when it is too small to be a drag (a click).
+pub(crate) fn lupa_drag(now: f32, size: egui::Vec2, view: egui::Vec2) -> Option<f32> {
+    /// Less than this on either side is a click that slipped.
+    const LEAST: f32 = 6.0;
+    if size.x < LEAST || size.y < LEAST || view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    // A little room around what was framed.
+    let fill = (view.x / size.x).min(view.y / size.y) * 0.95;
+    Some(clamp(now * fill))
+}
+
+/// The scroll offset that puts `point` (page px) of a page whose origin in
+/// the content is `origin` at the middle of a `view`, at scale `next`.
+pub(crate) fn centred(
+    origin: egui::Vec2,
+    point: egui::Vec2,
+    next: f32,
+    view: egui::Vec2,
+) -> egui::Vec2 {
+    (origin + point * next - view / 2.0).max(egui::Vec2::ZERO)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +213,43 @@ mod tests {
 
     // D-137: the menu offers 500 % down to 10 %, largest first, every one
     // within the limits.
+    // «Lupa»: a click steps in, Alt steps out; a drag fills the view with
+    // what it framed, within the limits; a tiny drag is a click; the framed
+    // point ends in the middle of the view.
+    #[test]
+    fn lupa_clicks_drags_and_centres() {
+        assert_eq!(lupa_click(1.0, false), 1.25);
+        assert_eq!(lupa_click(1.0, true), 0.75);
+        assert_eq!(lupa_click(MAX, false), MAX);
+        assert_eq!(lupa_click(MIN, true), MIN);
+        let view = egui::Vec2::new(1000.0, 600.0);
+        let got = lupa_drag(1.0, egui::Vec2::new(400.0, 200.0), view).expect("a drag");
+        assert!((got - 2.375).abs() < 1e-4, "{got}");
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(20.0, 20.0), view), Some(MAX));
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(4.0, 3.0), view), None);
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(400.0, 0.0), view), None);
+        let offset = centred(
+            egui::Vec2::new(48.0, 48.0),
+            egui::Vec2::new(100.0, 50.0),
+            2.0,
+            view,
+        );
+        assert_eq!(
+            offset,
+            egui::Vec2::new(48.0 + 200.0 - 500.0, 48.0 + 100.0 - 300.0).max(egui::Vec2::ZERO)
+        );
+        let far = centred(
+            egui::Vec2::new(48.0, 900.0),
+            egui::Vec2::new(800.0, 400.0),
+            2.0,
+            view,
+        );
+        assert_eq!(
+            far,
+            egui::Vec2::new(48.0 + 1600.0 - 500.0, 900.0 + 800.0 - 300.0)
+        );
+    }
+
     #[test]
     fn s37_06_the_menu_choices() {
         assert_eq!(

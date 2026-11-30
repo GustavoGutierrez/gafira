@@ -435,6 +435,8 @@ front = "Al frente"
 back = "Al fondo"
 
 [zoom]
+lupa = "Lupa"
+lupa_hint = "Clic para acercar, Alt + clic o clic derecho para alejar; arrastra para encuadrar una zona. Esc para salir."
 fit_width = "Ajustar al ancho"
 in = "Acercar"
 out = "Alejar"

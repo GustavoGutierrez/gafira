@@ -435,6 +435,8 @@ front = "Bring to front"
 back = "Send to back"
 
 [zoom]
+lupa = "Zoom tool"
+lupa_hint = "Click to zoom in, Alt + click or right click to zoom out; drag to frame an area. Esc to leave."
 fit_width = "Fit to width"
 in = "Zoom in"
 out = "Zoom out"

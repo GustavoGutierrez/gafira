@@ -579,6 +579,8 @@ mod tests {
         "zoom.fit_width",
         "view.panels",
         "zoom.menu",
+        "zoom.lupa",
+        "zoom.lupa_hint",
         "tooltip.shortcut",
         "tab.templates",
         "tab.pieces",

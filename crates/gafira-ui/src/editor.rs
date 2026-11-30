@@ -427,6 +427,11 @@ pub(crate) struct Editor {
     /// What is typed in «Ir a la página» of the bottom bar while it is
     /// open, and whether it has had the focus yet (S56-08).
     page_jump: Option<(String, bool)>,
+    /// «Lupa» (the zoom tool) is on; where a drag of it started; and the
+    /// zoom it asked for, applied by the canvas in the next frame.
+    lupa: bool,
+    lupa_from: Option<Pos2>,
+    lupa_ask: Option<LupaAsk>,
     /// The presentation on the whole screen, while it is open (spec 101).
     presenting: Option<crate::present::Presenting>,
     /// The pictures of 3D models, drawn on a worker (spec 100, D-130).
@@ -742,6 +747,9 @@ impl Default for Editor {
             grid: None,
             scroll_to: None,
             page_jump: None,
+            lupa: false,
+            lupa_from: None,
+            lupa_ask: None,
             presenting: None,
             model3d_studio: std::cell::RefCell::default(),
             model3d_session: None,
@@ -984,6 +992,8 @@ struct Asked {
     /// «Ir a la página» of the bottom bar (S56-08): show that page and make
     /// it the active one.
     go_to_page: Option<PageId>,
+    /// «Lupa» on or off: its button or Z.
+    lupa_toggle: bool,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -1928,6 +1938,16 @@ impl Editor {
                 });
             }
         }
+        // «Lupa»: Z turns it on or off, Esc leaves it (not while writing).
+        if !ctx.wants_keyboard_input() {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&LUPA)
+                    || (self.lupa && i.consume_key(Modifiers::NONE, Key::Escape))
+                {
+                    asked.lupa_toggle = true;
+                }
+            });
+        }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
         let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom;
@@ -2812,6 +2832,23 @@ impl Editor {
                         bar_separator(ui, theme);
                         asked.zoom =
                             zoom_controls(ui, theme, texts, (self.zoom, self.view)).or(asked.zoom);
+                        // «Lupa» (owner request): on, a click zooms in,
+                        // Alt + click out, a drag frames an area.
+                        let name = plain(texts, "zoom.lupa");
+                        let tooltip = format!(
+                            "{}\n{}",
+                            with_keys(ui.ctx(), texts, name.clone(), LUPA),
+                            plain(texts, "zoom.lupa_hint")
+                        );
+                        if IconButton::new(Icon::ZoomTool, name)
+                            .tooltip(tooltip)
+                            .active(self.lupa)
+                            .small()
+                            .show(ui, theme)
+                            .clicked()
+                        {
+                            asked.lupa_toggle = true;
+                        }
                         bar_separator(ui, theme);
                         // Imán on or off (03 §2.6, FD-06, spec 044).
                         let name = plain(texts, "view.magnet");
@@ -7281,6 +7318,34 @@ impl Editor {
                     }
                     self.view = Zoom::Fixed(next);
                 }
+                // What «Lupa» asked for in the last frame.
+                if let Some(ask) = self.lupa_ask.take() {
+                    let (next, at) = match ask {
+                        LupaAsk::At(next, at) => (next, at),
+                        LupaAsk::Frame(next, framed) => (next, framed.center()),
+                    };
+                    let ids: Vec<PageId> = document
+                        .map(|d| d.pages().iter().map(|p| p.id).collect())
+                        .unwrap_or_default();
+                    if let Some(page) = ruler::page_at(&self.page_rects, at.y)
+                        && let Some((_, rect)) = self.page_rects.iter().find(|(id, _)| *id == page)
+                        && let Some(index) = ids.iter().position(|id| *id == page)
+                    {
+                        let point = (at - rect.min) / self.zoom;
+                        let origin = zoom::page_origin(
+                            &sizes,
+                            index,
+                            next,
+                            area.size(),
+                            (CANVAS_MARGIN, PAGE_GAP),
+                        );
+                        anchored = Some(match ask {
+                            LupaAsk::At(..) => (origin + point * next - (at - area.min)).max(Vec2::ZERO),
+                            LupaAsk::Frame(..) => zoom::centred(origin, point, next, area.size()),
+                        });
+                    }
+                    self.view = Zoom::Fixed(next);
+                }
                 let Some(first) = sizes.first().copied() else {
                     return;
                 };
@@ -7329,10 +7394,20 @@ impl Editor {
                         scroll = scroll.scroll_offset(offset);
                     }
                     scroll.show(ui, |ui| {
+                        // With «Lupa» on the canvas only follows the pointer:
+                        // its clicks and drags zoom instead of selecting.
+                        let sense = if self.lupa {
+                            egui::Sense::hover()
+                        } else {
+                            egui::Sense::click_and_drag()
+                        };
                         let (rect, response) = ui.allocate_exact_size(
                             Vec2::new(width.max(area.width()), height.max(area.height())),
-                            egui::Sense::click_and_drag(),
+                            sense,
                         );
+                        if self.lupa {
+                            self.lupa_input(ui, rect, theme);
+                        }
                         let painter = &ui.painter().clone();
                         let pages = document.map(Document::pages).unwrap_or_default();
                         // A drag starts only once the pointer has moved a few
@@ -9515,6 +9590,10 @@ impl Editor {
         }
         if let Some(page) = asked.go_to_page {
             self.go_to_page(page);
+        }
+        if asked.lupa_toggle {
+            self.lupa = !self.lupa;
+            self.lupa_from = None;
         }
         if let Some((file, index, at)) = asked.pdf_add.clone() {
             match index {
@@ -14020,6 +14099,70 @@ impl Editor {
         }
     }
 
+    /// «Lupa» on the canvas: a click zooms in a step at the point, Alt + click
+    /// or a right click out; a drag frames a rectangle that then fills the
+    /// view. The cursor is a magnifier, with a minus while Alt is held.
+    fn lupa_input(&mut self, ui: &mut egui::Ui, rect: Rect, theme: &Theme) {
+        let response = ui.interact(
+            rect,
+            egui::Id::new("editor.lupa"),
+            egui::Sense::click_and_drag(),
+        );
+        let out = ui.input(|i| i.modifiers.alt);
+        let cursor = if out {
+            egui::CursorIcon::ZoomOut
+        } else {
+            egui::CursorIcon::ZoomIn
+        };
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::new(crate::slider::CURSOR_OVERRIDE), cursor));
+        }
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        if response.drag_started() {
+            self.lupa_from = ui.input(|i| i.pointer.press_origin());
+        }
+        if response.dragged()
+            && let (Some(from), Some(to)) = (self.lupa_from, pointer)
+        {
+            let framed = Rect::from_two_pos(from, to);
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("editor.lupa.frame"),
+            ));
+            let ink = theme.c("canvas.selection");
+            painter.rect_filled(framed, 2.0, ink.gamma_multiply(0.12));
+            painter.rect_stroke(framed, 2.0, Stroke::new(1.5, ink), egui::StrokeKind::Inside);
+        }
+        if response.drag_stopped()
+            && let (Some(from), Some(to)) = (self.lupa_from.take(), pointer)
+        {
+            let framed = Rect::from_two_pos(from, to);
+            self.lupa_ask = Some(
+                match zoom::lupa_drag(
+                    self.zoom,
+                    framed.size(),
+                    rect.size().min(ui.clip_rect().size()),
+                ) {
+                    Some(next) => LupaAsk::Frame(next, framed),
+                    None => LupaAsk::At(zoom::lupa_click(self.zoom, out), to),
+                },
+            );
+        } else if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.lupa_ask = Some(LupaAsk::At(zoom::lupa_click(self.zoom, out), at));
+        } else if response.secondary_clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.lupa_ask = Some(LupaAsk::At(zoom::lupa_click(self.zoom, true), at));
+        }
+        if self.lupa_ask.is_some() {
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// S56-08: `page` scrolled into view and made the active one, nothing
     /// selected, outside any group.
     fn go_to_page(&mut self, page: PageId) {
@@ -15761,6 +15904,18 @@ fn current_page_id(
 /// The preview of a file of Biblioteca and its size in px; `None` when it
 /// could not be read (spec 068).
 type Preview = Option<(egui::TextureHandle, (f64, f64))>;
+
+/// What «Lupa» asked the canvas for: a scale with the screen point that
+/// stays under the pointer (a click), or a scale with the screen rectangle
+/// framed, which ends in the middle of the view (a drag).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LupaAsk {
+    At(f32, Pos2),
+    Frame(f32, Rect),
+}
+
+/// «Lupa» on or off.
+const LUPA: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Z);
 
 /// The least width of a page header (spec 056): «Página N - », a little of
 /// the title and its seven buttons, whatever the zoom.
@@ -17717,6 +17872,7 @@ fn shortcut_groups() -> Vec<crate::help::Group> {
                 ("zoom.out", ZOOM_OUT),
                 ("zoom.fit", ZOOM_FIT),
                 ("zoom.fit_width", ZOOM_WIDTH),
+                ("zoom.lupa", LUPA),
                 ("view.rulers", RULERS),
                 ("view.guides", GUIDES),
                 ("view.magnet", MAGNET),
