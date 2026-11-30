@@ -184,3 +184,21 @@ fn s125_19_stroke_looks() {
         Some(PeopleStyle::Yarn)
     );
 }
+
+// S125-23: a yarn stroke draws with the photo of a yarn that comes with the
+// app: the stack names it among its pixels, not among its assets.
+#[test]
+fn s125_23_the_yarn_image() {
+    use gafira_doc::StrokeLook;
+    let yarn = StrokeLook::Yarn.image().expect("an image");
+    assert_eq!(StrokeLook::Flat.image(), None);
+    assert_eq!(StrokeLook::TornPaper.image(), None);
+    let mut o = outline();
+    o.strokes = PeopleStyle::Yarn.strokes();
+    let stack = FinishStack {
+        people: Some(o),
+        ..FinishStack::default()
+    };
+    assert_eq!(stack.assets().collect::<Vec<_>>(), [mask()]);
+    assert_eq!(stack.pixels().collect::<Vec<_>>(), [mask(), yarn]);
+}

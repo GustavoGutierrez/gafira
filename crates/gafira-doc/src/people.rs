@@ -71,6 +71,21 @@ impl StrokeLook {
     pub fn is_flat(&self) -> bool {
         *self == Self::Flat
     }
+
+    /// The stem of the file of its image in `assets/textures/`.
+    pub const YARN_STEM: &'static str = "stroke_yarn";
+
+    /// The image it is drawn with, which comes with the app: the photo of a
+    /// yarn, laid along the line (spec 125).
+    #[must_use]
+    pub const fn image(self) -> Option<AssetRef> {
+        match self {
+            Self::Yarn => Some(AssetRef::new(ContentHash(hex32(
+                "bd933ec41b95e262e275fa124277ed11306affbc77151ea6da90c37f1b5979a3",
+            )))),
+            Self::Flat | Self::TornPaper => None,
+        }
+    }
 }
 
 const fn default_grain() -> f64 {
@@ -307,12 +322,12 @@ impl PeopleOutline {
 
     /// The images of the textures it uses, which come with the app.
     pub fn textures(&self) -> impl Iterator<Item = AssetRef> + '_ {
-        let mut seen: Vec<StrokeMaterial> = Vec::new();
+        let mut seen: Vec<AssetRef> = Vec::new();
         self.strokes.iter().filter_map(move |s| {
-            let m = s.material?;
-            (!seen.contains(&m)).then(|| {
-                seen.push(m);
-                m.image()
+            let image = s.look.image().or(s.material.map(StrokeMaterial::image))?;
+            (!seen.contains(&image)).then(|| {
+                seen.push(image);
+                image
             })
         })
     }

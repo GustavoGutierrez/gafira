@@ -165,7 +165,11 @@ pub(crate) fn people_ops(
         for stroke in &people.strokes {
             if !stroke.look.is_flat() {
                 let canvas = (&d[..], (w, h), k);
-                strokes.extend(made(canvas, stroke, photo, &grid_to_page, people.mask));
+                let yarn = gafira_doc::StrokeLook::Yarn
+                    .image()
+                    .and_then(|a| images.get(&a));
+                let seeds = (people.mask, yarn.map(|y| &**y));
+                strokes.extend(made(canvas, stroke, photo, &grid_to_page, seeds));
                 continue;
             }
             let found = pieces(&d, (w, h), &stroke.line, photo.scale * k);
@@ -213,9 +217,9 @@ fn made(
     stroke: &PeopleStroke,
     photo: Photo,
     grid_to_page: &impl Fn(Pt) -> Point,
-    mask: gafira_doc::AssetRef,
+    (mask, yarn_photo): (gafira_doc::AssetRef, Option<&ImageBuf>),
 ) -> Option<RenderOp> {
-    use gafira_raster::people::{Band, Canvas, torn_paper, yarn};
+    use gafira_raster::people::{Band, Canvas, Strip, torn_paper, yarn, yarn_strip};
     let px = photo.scale * k;
     let line = &stroke.line;
     let c = srgb(line.color);
@@ -244,7 +248,21 @@ fn made(
     };
     let patch = match stroke.look {
         gafira_doc::StrokeLook::TornPaper => torn_paper(&canvas, band, px as f32),
-        gafira_doc::StrokeLook::Yarn => yarn(&canvas, band, px as f32),
+        gafira_doc::StrokeLook::Yarn => match yarn_photo.map(|i| (i.width(), i.height(), i.data()))
+        {
+            // The photo of a yarn that comes with the app.
+            Some((sw, sh, PixelBuf::Rgba8(bytes))) => {
+                let strip = Strip {
+                    size: (sw as usize, sh as usize),
+                    rgba: bytes,
+                    // The yarn is this share of the photo's height; the rest
+                    // is its fuzz.
+                    core: 0.71,
+                };
+                yarn_strip(&canvas, band, &strip)
+            }
+            _ => yarn(&canvas, band, px as f32),
+        },
         gafira_doc::StrokeLook::Flat => None,
     }?;
     // Patches are smaller than the grid: the casts are exact.

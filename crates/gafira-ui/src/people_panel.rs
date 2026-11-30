@@ -643,19 +643,19 @@ fn stroke_preview(painter: &egui::Painter, square: Rect, stroke: &PeopleStroke) 
         return;
     }
     if stroke.look == StrokeLook::Yarn {
-        // A braid: a darker cord under loops leaning left and right in turn.
+        // A twisted yarn: a darker cord under slanted plies.
         let wide = width * 1.7;
         let body = color.gamma_multiply(0.75);
         painter.add(egui::Shape::line(
             points.clone(),
             Stroke::new(wide * 0.8, body),
         ));
-        for (k, w) in points.windows(2).step_by(2).enumerate() {
+        for w in points.windows(2).step_by(2) {
             let t = (w[1] - w[0]).normalized();
-            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-            let n = t.rot90() * side;
-            let lean = (t * 0.75 + n * 0.65).normalized() * wide * 0.28;
-            let mid = w[0] + n * wide * 0.17;
+            // Twisted: every ply leans the same way, as in the photo.
+            let n = t.rot90();
+            let lean = (t * 0.6 + n * 0.8).normalized() * wide * 0.4;
+            let mid = w[0];
             painter.line_segment([mid - lean, mid + lean], Stroke::new(wide * 0.36, color));
             let lit = Color32::from_white_alpha(60);
             painter.line_segment(

@@ -121,6 +121,10 @@ pub const STROKES: [(StrokeMaterial, &[u8]); 8] = [
     ),
 ];
 
+/// The photo of a yarn the yarn strokes are drawn with (spec 125): a grey,
+/// seamless strip, white where the fibres are lit.
+pub const YARN: &[u8] = include_bytes!("../../../assets/textures/stroke_yarn.webp");
+
 /// Puts the images of the materials in `store`. The store is content
 /// addressed, so a second call writes nothing new.
 ///
@@ -136,6 +140,7 @@ pub fn seed_materials(store: &dyn ContentStore) -> Result<(), StoreError> {
     for (_, bytes) in STROKES {
         store.put(&mut &bytes[..])?;
     }
+    store.put(&mut &YARN[..])?;
     Ok(())
 }
 
@@ -180,5 +185,7 @@ mod tests {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         let named: Vec<StrokeMaterial> = STROKES.iter().map(|s| s.0).collect();
         assert_eq!(named, StrokeMaterial::ALL.to_vec());
+        let yarn = gafira_doc::StrokeLook::Yarn.image().expect("an image");
+        assert_eq!(yarn.hex(), hex(YARN), "the yarn");
     }
 }

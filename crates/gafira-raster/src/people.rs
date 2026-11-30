@@ -190,6 +190,154 @@ fn along(curve: &[Pt], step: f64) -> Vec<(Pt, Pt)> {
     out
 }
 
+/// A photo of a yarn, as a strip: its columns run along the yarn and repeat
+/// without a seam; `core` is the share of its height the yarn itself takes,
+/// the rest is fuzz. Premultiplied grey bytes, white where it is lit.
+pub struct Strip<'a> {
+    pub size: (usize, usize),
+    pub rgba: &'a [u8],
+    pub core: f32,
+}
+
+/// «Hilo de lana» from a photo: `strip` laid along the middle of the band,
+/// bent with the curve, tinted with the colour.
+#[must_use]
+pub fn yarn_strip(c: &Canvas<'_>, band: Band, strip: &Strip<'_>) -> Option<Patch> {
+    let (sw, sh) = strip.size;
+    if sw == 0 || sh == 0 || strip.rgba.len() < sw * sh * 4 {
+        return None;
+    }
+    let width = band.width.max(2.0);
+    let centre = band.inner + width / 2.0;
+    // The height of the strip on the grid: the yarn is its core.
+    let tall = width / strip.core.clamp(0.1, 1.0);
+    let (bx, by, bw, bh) = bounds(c, centre - tall / 2.0 - 1.0, centre + tall / 2.0 + 1.0)?;
+    let (w, h) = c.size;
+    let curves = levels(c.d, w, h, -centre);
+    // The segments of the middle line, with how far along their curve they
+    // start and the length the strip repeats over on it, so a closed curve
+    // takes a whole number of repeats and closes without a jump.
+    let repeat = f64::from(tall) * sw as f64 / sh as f64;
+    let mut segments: Vec<(Pt, Pt, f64, f64)> = Vec::new();
+    for curve in &curves {
+        let n = curve.len();
+        if n < 2 {
+            continue;
+        }
+        let total: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (curve[i], curve[(i + 1) % n]);
+                (b.0 - a.0).hypot(b.1 - a.1)
+            })
+            .sum();
+        let times = (total / repeat).round().max(1.0);
+        let period = total / times;
+        let mut along = 0.0;
+        for i in 0..n {
+            let (a, b) = (curve[i], curve[(i + 1) % n]);
+            segments.push((a, b, along, period));
+            along += (b.0 - a.0).hypot(b.1 - a.1);
+        }
+    }
+    if segments.is_empty() {
+        return None;
+    }
+    // Buckets of segments, a strip's height a side, to find the nearest.
+    let cell = f64::from(tall).max(4.0);
+    let (cw, ch) = (
+        (w as f64 / cell).ceil() as usize + 1,
+        (h as f64 / cell).ceil() as usize + 1,
+    );
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); cw * ch];
+    for (k, (a, b, _, _)) in segments.iter().enumerate() {
+        let (x0, x1) = (a.0.min(b.0) / cell, a.0.max(b.0) / cell);
+        let (y0, y1) = (a.1.min(b.1) / cell, a.1.max(b.1) / cell);
+        for gy in (y0.floor().max(0.0) as usize)..=(y1.floor().max(0.0) as usize).min(ch - 1) {
+            for gx in (x0.floor().max(0.0) as usize)..=(x1.floor().max(0.0) as usize).min(cw - 1) {
+                buckets[gy * cw + gx].push(k);
+            }
+        }
+    }
+    let texel = |x: usize, y: usize| -> [f32; 2] {
+        let i = (y * sw + x) * 4;
+        [
+            f32::from(strip.rgba[i]) / 255.0,
+            f32::from(strip.rgba[i + 3]) / 255.0,
+        ]
+    };
+    let [r, g, b, a] = c.color;
+    let mut rgba = vec![0u8; bw * bh * 4];
+    for y in 0..bh {
+        for x in 0..bw {
+            let (gx, gy) = (bx + x, by + y);
+            let across = -c.d[gy * w + gx] - centre;
+            if across.abs() > tall / 2.0 {
+                continue;
+            }
+            let p = (gx as f64 + 0.5, gy as f64 + 0.5);
+            let (cx, cy) = ((p.0 / cell) as usize, (p.1 / cell) as usize);
+            let mut best = (f64::MAX, 0.0);
+            for ny in cy.saturating_sub(1)..=(cy + 1).min(ch - 1) {
+                for nx in cx.saturating_sub(1)..=(cx + 1).min(cw - 1) {
+                    for &k in &buckets[ny * cw + nx] {
+                        let (sa, sb, from, period) = segments[k];
+                        let (dx, dy) = (sb.0 - sa.0, sb.1 - sa.1);
+                        let len2 = dx * dx + dy * dy;
+                        let t = if len2 > 0.0 {
+                            (((p.0 - sa.0) * dx + (p.1 - sa.1) * dy) / len2).clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        let (qx, qy) = (sa.0 + dx * t, sa.1 + dy * t);
+                        let dist = (p.0 - qx).hypot(p.1 - qy);
+                        if dist < best.0 {
+                            let u = (from + t * len2.sqrt()) / period;
+                            best = (dist, u);
+                        }
+                    }
+                }
+            }
+            if best.0 == f64::MAX {
+                continue;
+            }
+            // Along: wraps; across: from the top of the strip to its bottom.
+            let u = best.1.rem_euclid(1.0) * sw as f64 - 0.5;
+            let v = (f64::from(across / tall) + 0.5) * sh as f64 - 0.5;
+            let (u0, v0) = (u.floor(), v.floor().clamp(0.0, (sh - 1) as f64));
+            let (tu, tv) = ((u - u0) as f32, (v - v0).clamp(0.0, 1.0) as f32);
+            let ux = |k: f64| (k.rem_euclid(sw as f64)) as usize;
+            let vy = |k: f64| (k.clamp(0.0, (sh - 1) as f64)) as usize;
+            let mix = |p: [f32; 2], q: [f32; 2], t: f32| {
+                [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]
+            };
+            let top = mix(texel(ux(u0), vy(v0)), texel(ux(u0 + 1.0), vy(v0)), tu);
+            let bottom = mix(
+                texel(ux(u0), vy(v0 + 1.0)),
+                texel(ux(u0 + 1.0), vy(v0 + 1.0)),
+                tu,
+            );
+            let [lit, cover] = mix(top, bottom, tv);
+            if cover <= 0.0 {
+                continue;
+            }
+            let at = (y * bw + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&[
+                byte(r * lit * a),
+                byte(g * lit * a),
+                byte(b * lit * a),
+                byte(cover * a),
+            ]);
+        }
+    }
+    Some(Patch {
+        x: bx,
+        y: by,
+        w: bw,
+        h: bh,
+        rgba,
+    })
+}
+
 /// Lays `src` (premultiplied) over `cell`.
 fn over(cell: &mut [f32; 4], src: [f32; 4]) {
     for k in 0..4 {
@@ -437,6 +585,53 @@ mod tests {
         assert!(covered >= 30, "{covered}");
         let (lo, hi) = (lights.iter().min().unwrap(), lights.iter().max().unwrap());
         assert!(hi - lo > 30, "shaded plies: {lo} {hi}");
+    }
+
+    // S125-24: the photo of a yarn is laid along the middle of the band:
+    // across it, its rows follow the distance from the edge; along it, its
+    // columns follow the curve, and the ring closes without a jump.
+    #[test]
+    fn s125_24_a_yarn_strip_along_the_line() {
+        let n = 200;
+        let d = disc(n, 40.0);
+        let at = |x: f64, y: f64| (x, y);
+        let c = canvas(&d, n, &at);
+        // A strip of 8 × 4: opaque, its columns black and white in turn,
+        // its top and bottom rows clear (the fuzz).
+        let (sw, sh) = (8usize, 4usize);
+        let mut px = vec![0u8; sw * sh * 4];
+        for y in 1..3 {
+            for x in 0..sw {
+                let v = if x % 2 == 0 { 255 } else { 0 };
+                px[(y * sw + x) * 4..][..4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        let strip = Strip {
+            size: (sw, sh),
+            rgba: &px,
+            core: 0.5,
+        };
+        let band = Band {
+            inner: 6.0,
+            width: 16.0,
+        };
+        let p = yarn_strip(&c, band, &strip).expect("a patch");
+        // The middle of the band all around is yarn; the person is clear.
+        let mut lights = Vec::new();
+        for k in 0..360 {
+            let t = f64::from(k) / 360.0 * std::f64::consts::TAU;
+            let (x, y) = (100.0 + 54.0 * t.cos(), 100.0 + 54.0 * t.sin());
+            let (x, y) = (x as usize, y as usize);
+            assert!(alpha(&p, x, y) > 200, "{k}");
+            lights.push(p.rgba[((y - p.y) * p.w + (x - p.x)) * 4]);
+        }
+        assert_eq!(alpha(&p, 100, 75), 0);
+        // Along it, light and dark in turn: the columns follow the curve.
+        let flips = lights
+            .windows(2)
+            .filter(|w| (w[0] > 128) != (w[1] > 128))
+            .count();
+        assert!(flips > 20, "{flips}");
     }
 
     // A silhouette with nothing on the grid gives no patch.
