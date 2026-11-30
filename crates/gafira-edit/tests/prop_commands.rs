@@ -196,7 +196,7 @@ fn node_spec() -> impl Strategy<Value = NodeSpec> {
         });
     leaf.prop_recursive(2, 6, 3, |inner| {
         (placement(), prop::collection::vec(inner, 0..=3)).prop_map(|(at, kids)| {
-            NodeSpec::new(NodeKind::Group(GroupNode {}), at).with_children(kids)
+            NodeSpec::new(NodeKind::Group(GroupNode::default()), at).with_children(kids)
         })
     })
 }

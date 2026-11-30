@@ -198,7 +198,7 @@ pub(crate) fn spec_of(cells: &[Cell], (w, h): (f64, f64), gap: f64) -> NodeSpec 
         })
         .collect();
     NodeSpec::new(
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::sealed()),
         Placement::new(0.0, 0.0, w, h),
     )
     .with_children(children)

@@ -186,7 +186,7 @@ mod tests {
             node(
                 4,
                 Placement::new(100.0, 100.0, 50.0, 20.0),
-                NodeKind::Group(GroupNode {}),
+                NodeKind::Group(GroupNode::default()),
                 &[2, 3],
             ),
             node(5, Placement::new(200.0, 250.0, 100.0, 100.0), rect(), &[]),

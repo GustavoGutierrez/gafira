@@ -384,7 +384,7 @@ fn build_node(id: NodeId, spec: &NodeSpec) -> Node {
     base.blend = spec.blend;
     (base.visible, base.locked) = spec.flags;
     let kind = match &spec.kind {
-        KindSpec::Group => NodeKind::Group(GroupNode {}),
+        KindSpec::Group => NodeKind::Group(GroupNode::default()),
         KindSpec::Shape(geometry, fill) => NodeKind::Shape(ShapeNode {
             geometry: geometry.clone(),
             fill: *fill,
@@ -624,7 +624,7 @@ fn fresh(edit: &mut DocMut<'_>, kind: NodeKind) -> Node {
 }
 
 fn group() -> NodeKind {
-    NodeKind::Group(GroupNode {})
+    NodeKind::Group(GroupNode::default())
 }
 
 fn extension(type_id: &str, payload: Value) -> NodeKind {

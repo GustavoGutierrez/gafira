@@ -142,7 +142,7 @@ fn document() -> Document {
     let mut group = node(
         6,
         Placement::new(100.0, 100.0, 600.0, 300.0),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     );
     group.children = vec![NodeId::new(2), NodeId::new(3)];
     page.nodes.insert(group.base.id, Arc::new(group));

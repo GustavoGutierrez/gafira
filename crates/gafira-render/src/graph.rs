@@ -2790,7 +2790,7 @@ mod tests {
     #[test]
     fn arq_141_the_keys_do_not_depend_on_the_order_of_the_walk() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2810,7 +2810,7 @@ mod tests {
     #[test]
     fn arq_141_the_graph_holds_the_operations_of_the_page_and_none_of_the_extension() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         add(
             &mut page,
@@ -2835,7 +2835,7 @@ mod tests {
     #[test]
     fn arq_141_the_preview_and_the_export_hold_the_same_operations() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2865,7 +2865,7 @@ mod tests {
     #[test]
     fn arq_141_the_transform_is_the_placement_of_the_node() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2903,9 +2903,9 @@ mod tests {
     #[test]
     fn arq_141_the_layers_are_balanced() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
-        add(&mut page, 3, NodeKind::Group(GroupNode {}));
+        add(&mut page, 3, NodeKind::Group(GroupNode::default()));
         add(&mut page, 4, shape());
         children_of(&mut page, 1, &[2, 3]);
         children_of(&mut page, 3, &[4]);
@@ -2958,7 +2958,7 @@ mod tests {
     #[test]
     fn arq_140_the_same_input_gives_the_same_graph() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -3026,7 +3026,7 @@ mod tests {
     #[test]
     fn arq_139_the_build_reports_the_progress_and_honours_the_cancel() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         for id in 2..=65 {
             add(&mut page, id, shape());
         }

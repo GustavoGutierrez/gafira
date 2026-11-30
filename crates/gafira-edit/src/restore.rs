@@ -157,7 +157,7 @@ mod tests {
         let mut sheet = Page::new(PageId::new(page), format!("p{page}"), size(100.0));
         let group = Node::new(
             ElementBase::new(NodeId::new(node), Placement::new(0.0, 0.0, 10.0, 10.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         sheet.nodes.insert(NodeId::new(node), Arc::new(group));
         sheet.roots.push(NodeId::new(node));

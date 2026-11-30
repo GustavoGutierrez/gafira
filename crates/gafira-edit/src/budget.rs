@@ -156,7 +156,7 @@ mod tests {
         for i in 0..count {
             let id = edit.alloc_node_id().expect("ids are available");
             let mut base = ElementBase::new(id, Placement::new(0.0, 0.0, 1.0, 1.0));
-            let mut node_kind = NodeKind::Group(GroupNode {});
+            let mut node_kind = NodeKind::Group(GroupNode::default());
             if i == 0 {
                 base.name = name.clone();
                 node_kind = kind.clone().unwrap_or(node_kind);
@@ -311,7 +311,7 @@ mod tests {
 
     fn group(id: u64) -> Node {
         let base = ElementBase::new(NodeId::new(id), Placement::new(0.0, 0.0, 1.0, 1.0));
-        Node::new(base, NodeKind::Group(GroupNode {}))
+        Node::new(base, NodeKind::Group(GroupNode::default()))
     }
 
     fn with_node(mut page: Page, node: Node) -> Page {

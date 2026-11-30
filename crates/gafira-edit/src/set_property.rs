@@ -721,7 +721,7 @@ mod tests {
         };
         let group = Node::new(
             ElementBase::new(GROUP, at(0.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         for node in [shape(A), shape(B), group] {
             page.roots.push(node.base.id);

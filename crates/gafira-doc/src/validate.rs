@@ -629,8 +629,10 @@ mod tests {
         let mut p = Page::new(PageId::new(id), String::new(), px(100.0, 100.0));
         for &n in nodes {
             p.roots.push(NodeId::new(n));
-            p.nodes
-                .insert(NodeId::new(n), node(n, NodeKind::Group(GroupNode {})));
+            p.nodes.insert(
+                NodeId::new(n),
+                node(n, NodeKind::Group(GroupNode::default())),
+            );
         }
         p
     }
@@ -708,7 +710,7 @@ mod tests {
         assert_eq!(Document::default().validate(), Ok(()));
         assert_eq!(base().validate(), Ok(()));
         let base = ElementBase::new(NodeId::new(2), Placement::new(0.0, 0.0, 9.0, 9.0));
-        let mut group = Node::new(base, NodeKind::Group(GroupNode {}));
+        let mut group = Node::new(base, NodeKind::Group(GroupNode::default()));
         group.children = vec![NodeId::new(3), NodeId::new(4)];
         let ext = ExtensionNode {
             type_id: "x".to_string(),
@@ -1265,9 +1267,10 @@ mod tests {
             n.base.placement.x = f64::NAN;
         }
         let with_eight = |d: &mut Document| {
-            first(d)
-                .nodes
-                .insert(NodeId::new(8), node(8, NodeKind::Group(GroupNode {})));
+            first(d).nodes.insert(
+                NodeId::new(8),
+                node(8, NodeKind::Group(GroupNode::default())),
+            );
             first(d).roots.push(NodeId::new(8));
         };
         let too_deep = || extension("x", nested(65, false));
@@ -1486,7 +1489,7 @@ mod tests {
         for id in 2..2 + DEPTH {
             let mut n = Node::new(
                 ElementBase::new(NodeId::new(id), Placement::new(0.0, 0.0, 1.0, 1.0)),
-                NodeKind::Group(GroupNode {}),
+                NodeKind::Group(GroupNode::default()),
             );
             if id + 1 < 2 + DEPTH {
                 n.children = vec![NodeId::new(id + 1)];

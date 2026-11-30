@@ -233,7 +233,7 @@ mod tests {
         for &n in node_ids {
             let node = Node::new(
                 ElementBase::new(NodeId::new(n), Placement::new(0.0, 0.0, 1.0, 1.0)),
-                NodeKind::Group(GroupNode {}),
+                NodeKind::Group(GroupNode::default()),
             );
             p.nodes.insert(NodeId::new(n), Arc::new(node));
         }

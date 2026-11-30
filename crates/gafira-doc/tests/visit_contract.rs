@@ -507,7 +507,7 @@ fn size() -> PageSize {
 fn page() -> Page {
     let mut p = Page::new(PageId::new(1), "P".to_string(), size());
     for (id, kind) in [
-        (1u64, NodeKind::Group(GroupNode {})),
+        (1u64, NodeKind::Group(GroupNode::default())),
         (2, NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect))),
         (
             3,

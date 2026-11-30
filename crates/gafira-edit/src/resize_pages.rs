@@ -110,7 +110,7 @@ mod tests {
         let mut page = Page::new(PageId::new(id), format!("p{id}"), size(100.0, 100.0));
         let group = Node::new(
             ElementBase::new(NodeId::new(node), Placement::new(10.0, 10.0, 20.0, 20.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         page.nodes.insert(NodeId::new(node), Arc::new(group));
         page.roots.push(NodeId::new(node));

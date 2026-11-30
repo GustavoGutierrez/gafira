@@ -254,7 +254,10 @@ fn s117_09_invalid_finish_is_rejected() {
         Document::from_parts(
             3,
             Dpi::new(96),
-            vec![Arc::new(page_with(NodeKind::Group(GroupNode {}), finish))],
+            vec![Arc::new(page_with(
+                NodeKind::Group(GroupNode::default()),
+                finish,
+            ))],
         )
     };
     assert!(group(FinishStack::default()).is_ok());

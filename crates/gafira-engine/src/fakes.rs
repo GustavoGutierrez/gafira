@@ -1080,8 +1080,10 @@ pub(crate) fn two_page_document() -> Document {
         for &node in nodes {
             let id = NodeId::new(node);
             let base = ElementBase::new(id, Placement::new(0.0, 0.0, 1.0, 1.0));
-            page.nodes
-                .insert(id, Arc::new(Node::new(base, NodeKind::Group(GroupNode {}))));
+            page.nodes.insert(
+                id,
+                Arc::new(Node::new(base, NodeKind::Group(GroupNode::default()))),
+            );
             page.roots.push(id);
         }
         Arc::new(page)

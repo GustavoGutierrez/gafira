@@ -412,6 +412,7 @@ spell_none = "Sin sugerencias"
 spell_ignore = "Ignorar"
 group = "Agrupar"
 ungroup = "Desagrupar"
+separate_photo = "Separar imagen"
 
 [arrange]
 menu = "Organizar"
@@ -1461,6 +1462,7 @@ price_list_words = "Papas gajo|$16|Cocinadas lentamente a baja temperatura\npara
 
 [frames]
 torn_paper = "Marcos de papel"
+vintage = "Vintage kawaii"
 search = "Buscar marcos"
 empty = "No encontramos marcos. Prueba otra palabra."
 see_all = "Ver todo"

@@ -412,6 +412,7 @@ spell_none = "No suggestions"
 spell_ignore = "Ignore"
 group = "Group"
 ungroup = "Ungroup"
+separate_photo = "Separate image"
 
 [arrange]
 menu = "Arrange"
@@ -1461,6 +1462,7 @@ price_list_words = "Potato wedges|$16|Cooked slowly at low temperatures,\nallowi
 
 [frames]
 torn_paper = "Paper frames"
+vintage = "Vintage kawaii"
 search = "Search frames"
 empty = "We found no frames. Try another word."
 see_all = "See all"

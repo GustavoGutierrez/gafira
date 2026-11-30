@@ -116,7 +116,7 @@ mod tests {
         a.stroke = Some(ShapeStroke::new(rgb(0.0, 0.0, 1.0), 2.0));
         let mut b = ShapeNode::new(ShapeGeometry::Ellipse);
         b.fill = Some(rgb(1.0, 0.0, 0.0));
-        let mut group = Node::new(base(2), NodeKind::Group(GroupNode {}));
+        let mut group = Node::new(base(2), NodeKind::Group(GroupNode::default()));
         group.children = vec![NodeId::new(3), NodeId::new(4)];
         for node in [
             group,

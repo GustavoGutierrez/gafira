@@ -108,6 +108,7 @@ mod textbox;
 mod texture_panel;
 mod transfer;
 mod versions;
+mod vintage_frames;
 mod vision;
 mod widgets;
 mod zones;

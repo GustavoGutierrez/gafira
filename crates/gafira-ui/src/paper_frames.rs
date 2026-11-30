@@ -3,27 +3,30 @@
 //! hole and the outline of that hole, traced from the picture and grown a
 //! little under the paper, so the photo reaches under its torn edge.
 
-/// A frame of torn paper.
+/// A picture frame: a picture with clear holes that take photos.
 #[derive(Debug)]
-pub(crate) struct PaperFrame {
+pub(crate) struct PictureFrame {
     pub(crate) words: &'static str,
+    /// The file name of its picture in a project.
+    pub(crate) name: &'static str,
     /// The picture: WebP with its transparency.
     pub(crate) bytes: &'static [u8],
     /// The BLAKE3 hash of `bytes`, its name in the content store.
     pub(crate) hash: &'static str,
     /// Its size in px.
     pub(crate) size: (u32, u32),
-    /// The hole, as shares of the picture's sides.
-    pub(crate) hole: &'static [(f64, f64)],
+    /// The holes, each as shares of the picture's sides, in reading order.
+    pub(crate) holes: &'static [&'static [(f64, f64)]],
 }
 
-pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
-    PaperFrame {
+pub(crate) const PAPER_FRAMES: [PictureFrame; 8] = [
+    PictureFrame {
         words: "papel rasgado ovalado óvalo paper torn oval",
+        name: "marco-papel-1.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_oval.webp"),
         hash: "11f1aaad776ea4b58f3638f2a5ea8a871d832a74fd187be8df93417cd7d869e8",
         size: (736, 1000),
-        hole: &[
+        holes: &[&[
             (0.5245, 0.038),
             (0.4674, 0.047),
             (0.4524, 0.046),
@@ -107,14 +110,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.5829, 0.052),
             (0.5584, 0.043),
             (0.5394, 0.043),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado corazón corazon paper torn heart",
+        name: "marco-papel-2.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_heart.webp"),
         hash: "d5b7a5d55037381f1d9e8186ce25ee1ebfe7fa8f6c63979a893e19458bed5a1d",
         size: (1000, 873),
-        hole: &[
+        holes: &[&[
             (0.75, 0.0515),
             (0.733, 0.0504),
             (0.719, 0.0607),
@@ -212,14 +216,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.801, 0.0813),
             (0.778, 0.0733),
             (0.767, 0.0607),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado arco arqueado paper torn arch",
+        name: "marco-papel-3.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_arch.webp"),
         hash: "3ee0b477224e5c19c1fb2f99dcee3a29dd13b2f3b4d418b14379687b3b5b3383",
         size: (708, 1000),
-        hole: &[
+        holes: &[&[
             (0.3277, 0.068),
             (0.2302, 0.108),
             (0.178, 0.139),
@@ -310,14 +315,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.4266, 0.044),
             (0.4011, 0.056),
             (0.3715, 0.056),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado flor paper torn flower",
+        name: "marco-papel-4.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_flower.webp"),
         hash: "e17cf1dc896dae803e184501c6c9d98b6c8961d73b74f5e44ebdd2141bb626aa",
         size: (1000, 985),
-        hole: &[
+        holes: &[&[
             (0.532, 0.0365),
             (0.507, 0.0325),
             (0.471, 0.0416),
@@ -447,14 +453,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.624, 0.0995),
             (0.603, 0.0772),
             (0.57, 0.0548),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado marfil rectangular paper torn ivory",
+        name: "marco-papel-5.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_ivory.webp"),
         hash: "ed16c17498eaccb82faaa963c9661c2d28526c793c9786bd52643e5791eb4ea1",
         size: (831, 1000),
-        hole: &[
+        holes: &[&[
             (0.9037, 0.065),
             (0.8905, 0.061),
             (0.864, 0.065),
@@ -573,14 +580,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.935, 0.121),
             (0.9374, 0.106),
             (0.9314, 0.091),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado kraft marrón ovalado paper torn kraft brown",
+        name: "marco-papel-6.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_kraft.webp"),
         hash: "e35bdcfd2f5778198e456ffaf37c9f72450df9b66a028043e5b9772a5291a22b",
         size: (739, 1000),
-        hole: &[
+        holes: &[&[
             (0.4817, 0.081),
             (0.4696, 0.085),
             (0.433, 0.085),
@@ -672,14 +680,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.6373, 0.137),
             (0.6076, 0.113),
             (0.5413, 0.09),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado orgánico organico horizontal paper torn organic",
+        name: "marco-papel-7.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_organic.webp"),
         hash: "73603f6da1ac18935d35aa8d4a9164e117b4f95da5923ea6959b1f20303d5117",
         size: (1000, 612),
-        hole: &[
+        holes: &[&[
             (0.951, 0.3448),
             (0.929, 0.2974),
             (0.916, 0.2369),
@@ -766,14 +775,15 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.968, 0.4967),
             (0.958, 0.4314),
             (0.957, 0.3791),
-        ],
+        ]],
     },
-    PaperFrame {
+    PictureFrame {
         words: "papel rasgado irregular gris paper torn rough",
+        name: "marco-papel-8.webp",
         bytes: include_bytes!("../../../assets/frames/paper/paper_rough.webp"),
         hash: "7bfe1865a5eac43664a79e05aa1409cd51544c7cdffae42d542d876f4ce2a38b",
         size: (775, 1000),
-        hole: &[
+        holes: &[&[
             (0.8877, 0.047),
             (0.8671, 0.051),
             (0.8542, 0.049),
@@ -911,7 +921,7 @@ pub(crate) const PAPER_FRAMES: [PaperFrame; 8] = [
             (0.9665, 0.088),
             (0.9484, 0.074),
             (0.9045, 0.061),
-        ],
+        ]],
     },
 ];
 
@@ -925,7 +935,7 @@ mod tests {
         let wrong: Vec<String> = PAPER_FRAMES
             .iter()
             .filter(|f| blake3::hash(f.bytes).to_hex().as_str() != f.hash)
-            .map(|f| format!("{} {}", f.words, blake3::hash(f.bytes).to_hex()))
+            .map(|f| format!("{} {}", f.name, blake3::hash(f.bytes).to_hex()))
             .collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }

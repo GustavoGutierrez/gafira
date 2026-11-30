@@ -28,7 +28,7 @@ fn id(n: u64) -> NodeId {
 
 fn add(p: &mut Page, n: u64, placement: Placement, is_group: bool, children: &[u64]) {
     let kind = if is_group {
-        NodeKind::Group(GroupNode {})
+        NodeKind::Group(GroupNode::default())
     } else {
         NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect))
     };

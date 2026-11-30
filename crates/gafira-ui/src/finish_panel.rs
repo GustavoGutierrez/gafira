@@ -932,9 +932,9 @@ mod tests {
             )
             .kind
         ));
-        assert!(!takes_finish(&NodeKind::Group(GroupNode {})));
+        assert!(!takes_finish(&NodeKind::Group(GroupNode::default())));
         let lit = light(4);
-        let group = node(5, NodeKind::Group(GroupNode {}));
+        let group = node(5, NodeKind::Group(GroupNode::default()));
         let targets = [(NodeId::new(4), &lit), (NodeId::new(5), &group)];
         assert!(changes(&targets, Section::Relief, true).is_empty());
         assert_eq!(changes(&targets, Section::Shadow, true).len(), 1);
@@ -949,7 +949,7 @@ mod tests {
     fn s118_10_one_relief_for_the_whole_selection() {
         let a = with(shape(1), shadow());
         let lit = light(2);
-        let group = node(3, NodeKind::Group(GroupNode {}));
+        let group = node(3, NodeKind::Group(GroupNode::default()));
         let targets = [
             (NodeId::new(1), &a),
             (NodeId::new(2), &lit),
@@ -979,7 +979,7 @@ mod tests {
         let (on_light, skipped) = pasted(&full, &light(2).kind);
         assert_eq!(skipped, vec![Section::Relief, Section::Texture]);
         assert_eq!(on_light, Some(shadow()));
-        let (on_group, skipped) = pasted(&full, &NodeKind::Group(GroupNode {}));
+        let (on_group, skipped) = pasted(&full, &NodeKind::Group(GroupNode::default()));
         assert_eq!(on_group, None);
         assert_eq!(skipped.len(), 3);
         let _ = Arc::new(());

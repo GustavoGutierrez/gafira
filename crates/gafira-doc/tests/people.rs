@@ -122,7 +122,7 @@ fn s125_04_in_the_stack() {
     assert_eq!(pixels, [mask(), StrokeMaterial::Chalk.image()]);
     let image = NodeKind::Image(ImageNode::new(mask()));
     assert_eq!(stack.problem(&image), None);
-    let group = NodeKind::Group(gafira_doc::GroupNode {});
+    let group = NodeKind::Group(gafira_doc::GroupNode::default());
     assert_eq!(stack.problem(&group), Some(FinishProblem::UnsupportedNode));
     stack.people.as_mut().unwrap().found = 0;
     assert_eq!(stack.problem(&image), Some(FinishProblem::OutOfRange));

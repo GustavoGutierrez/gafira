@@ -153,7 +153,7 @@ mod tests {
         page.nodes.insert(n(3), Arc::new(rect(3, 200.0)));
         let mut group = Node::new(
             ElementBase::new(n(9), Placement::new(200.0, 10.0, 100.0, 100.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         group.children = vec![n(3)];
         page.nodes.insert(n(9), Arc::new(group));

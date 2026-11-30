@@ -55,7 +55,29 @@ fn document_order(page: &Page) -> Vec<NodeId> {
 /// Whether `id` is a group of `page`.
 pub(crate) fn is_group(page: &Page, id: NodeId) -> bool {
     page.node(id)
-        .is_some_and(|node| matches!(node.kind, NodeKind::Group(GroupNode {})))
+        .is_some_and(|node| matches!(node.kind, NodeKind::Group(GroupNode { .. })))
+}
+
+/// Whether `outer` is `leaf` or holds it, however deep.
+pub(crate) fn holds(page: &Page, outer: NodeId, leaf: NodeId) -> bool {
+    let parents = parents(page);
+    let mut at = Some(leaf);
+    // At most one step per node, so a broken tree cannot loop.
+    for _ in 0..=parents.len() {
+        match at {
+            Some(id) if id == outer => return true,
+            Some(id) => at = parents.get(&id).copied().flatten(),
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Whether `id` is a sealed group: one element made of parts, which is
+/// never ungrouped.
+pub(crate) fn is_sealed(page: &Page, id: NodeId) -> bool {
+    page.node(id)
+        .is_some_and(|node| matches!(node.kind, NodeKind::Group(GroupNode { sealed: true })))
 }
 
 /// What a click on the drawn element `leaf` selects when the canvas is in
@@ -247,7 +269,7 @@ pub(crate) fn group_command(
 ) -> Option<(Box<dyn Command>, NodeId)> {
     let plan = group_plan(page, nodes)?;
     let group = NodeId::new(next);
-    let spec = NodeSpec::new(NodeKind::Group(GroupNode {}), plan.placement);
+    let spec = NodeSpec::new(NodeKind::Group(GroupNode::default()), plan.placement);
     let commands: Vec<Box<dyn Command>> = vec![
         Box::new(InsertNodes::new(
             page.id,
@@ -272,10 +294,10 @@ pub(crate) struct UngroupPlan {
     pub(crate) children: Vec<NodeId>,
 }
 
-/// The plan that ungroups `group`; `None` when it is not a group or has no
-/// children.
+/// The plan that ungroups `group`; `None` when it is not a group, is a
+/// sealed one (a picture frame or a collage of Marcos) or has no children.
 pub(crate) fn ungroup_plan(page: &Page, group: NodeId) -> Option<UngroupPlan> {
-    if !is_group(page, group) {
+    if !is_group(page, group) || is_sealed(page, group) {
         return None;
     }
     let children = page.node(group)?.children.clone();
