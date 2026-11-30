@@ -260,7 +260,7 @@ fn finite_out_of_range_values_survive_serde_by_bits() {
     let mut base = ElementBase::new(NodeId::new(5), Placement::new(0.0, 0.0, 1.0, 1.0));
     base.opacity = 1.5;
     base.placement.rotation_deg = 1e300;
-    let node = Node::new(base, NodeKind::Group(GroupNode {}));
+    let node = Node::new(base, NodeKind::Group(GroupNode::default()));
     let json = serde_json::to_string(&node).unwrap();
     let back: Node = serde_json::from_str(&json).unwrap();
     assert_eq!(back.base.opacity.to_bits(), 1.5f32.to_bits());

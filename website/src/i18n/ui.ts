@@ -505,6 +505,11 @@ const es: Copy = {
         text: 'Papeles vintage, japoneses y con flores secas, formas geométricas, hojas para escribir, paneles de piedra, menús y diplomas.',
         alt: 'Una hoja verde para escribir, un corazón de papel lila, un papel japonés con olas, un panel de piedra arenisca y una tarjeta vintage con flores secas',
       },
+      {
+        name: 'Plantas medicinales',
+        text: 'Plantas medicinales y aromáticas en estilo botánico: manzanilla, sábila, caléndula, romero, lavanda, jengibre, eucalipto y muchas más.',
+        alt: 'Una rama de manzanilla en flor, una planta de ají con frutos rojos, una sábila, una caléndula y una rama de achiote con sus frutos',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -1024,6 +1029,11 @@ const en: Copy = {
         name: 'Papers & backgrounds',
         text: 'Vintage, Japanese and dried flower papers, geometric shapes, writing sheets, stone panels, menus and diplomas.',
         alt: 'A green leaf-shaped writing sheet, a lilac paper heart, a Japanese paper with waves, a sandstone panel and a vintage card with dried flowers',
+      },
+      {
+        name: 'Medicinal plants',
+        text: 'Medicinal and aromatic plants in a botanical style: chamomile, aloe vera, calendula, rosemary, lavender, ginger, eucalyptus and many more.',
+        alt: 'A flowering chamomile sprig, a chili pepper plant with red fruits, an aloe vera, a calendula and an annatto branch with its pods',
       },
     ],
     install: {

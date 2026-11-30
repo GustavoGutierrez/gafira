@@ -50,6 +50,12 @@ enum Message {
     Installed {
         result: Result<(), VisionError>,
     },
+    /// The people of a photo (spec 125): its mask and how many.
+    Found {
+        target: Target,
+        style: Option<gafira_doc::PeopleStyle>,
+        result: Result<(AssetRef, u32), VisionError>,
+    },
 }
 
 /// What came of the work, for the editor.
@@ -58,6 +64,9 @@ pub(crate) enum Arrived {
     Image(Target, ImageNode),
     /// The image and its opacity, to erase pixels of.
     Erase(Target, Box<(Pixels, Vec<u8>)>),
+    /// The people found in a photo: their mask (a new asset), how many,
+    /// and the style asked for with the detection (spec 125).
+    People(Target, AssetRef, u32, Option<gafira_doc::PeopleStyle>),
 }
 
 /// A piece of work going on.
@@ -73,6 +82,8 @@ struct Job {
 /// How far it is, for the interface to see.
 struct Meter {
     share: AtomicU32,
+    /// What is being done, for a page that tells it (spec 125).
+    stage: Arc<AtomicU32>,
     ctx: Option<egui::Context>,
 }
 
@@ -104,6 +115,8 @@ pub(crate) struct Studio {
     panel: bool,
     listed: RwLock<Option<Arc<Listed>>>,
     ctx: Option<egui::Context>,
+    /// The photo where the last detection found nobody (spec 125).
+    nobody: Option<NodeId>,
 }
 
 struct Listed {
@@ -123,6 +136,7 @@ impl Default for Studio {
             panel: false,
             listed: RwLock::default(),
             ctx: None,
+            nobody: None,
         }
     }
 }
@@ -253,7 +267,17 @@ impl Studio {
     fn start(
         &mut self,
         ctx: Option<&egui::Context>,
+        at: (Option<Target>, bool),
+        run: impl FnOnce(&dyn Progress, &CancelToken) -> Message + Send + 'static,
+    ) {
+        self.start_staged(ctx, at, Arc::new(AtomicU32::new(0)), run);
+    }
+
+    fn start_staged(
+        &mut self,
+        ctx: Option<&egui::Context>,
         (target, scan): (Option<Target>, bool),
+        stage: Arc<AtomicU32>,
         run: impl FnOnce(&dyn Progress, &CancelToken) -> Message + Send + 'static,
     ) {
         if self.job.is_some() {
@@ -262,6 +286,7 @@ impl Studio {
         self.error = None;
         let progress = Arc::new(Meter {
             share: AtomicU32::new(0),
+            stage,
             ctx: ctx.cloned(),
         });
         let cancel = CancelToken::new();
@@ -315,6 +340,72 @@ impl Studio {
                 Message::Made { target, result }
             },
         );
+    }
+
+    /// Finds the people of `target` on a thread (spec 125), downloading the
+    /// model first when it is not there: the person agreed to it.
+    pub fn detect(
+        &mut self,
+        store: &Arc<dyn ContentStore>,
+        target: Target,
+        style: Option<gafira_doc::PeopleStyle>,
+    ) {
+        let Some(models) = self.models.clone() else {
+            return;
+        };
+        let missing = self.people_model().filter(|m| !m.installed).map(|m| m.id);
+        self.nobody = None;
+        let store = Arc::clone(store);
+        let ctx = self.ctx.clone();
+        let stage = Arc::new(AtomicU32::new(Stage::Detecting as u32));
+        let told = Arc::clone(&stage);
+        self.start_staged(
+            ctx.as_ref(),
+            (Some(target.clone()), true),
+            stage,
+            move |progress, cancel| {
+                let tell = |s: Stage| told.store(s as u32, Ordering::Relaxed);
+                let at = (&target.image, missing);
+                let result = found(&*models, &*store, at, (progress, &tell), cancel);
+                Message::Found {
+                    target,
+                    style,
+                    result,
+                }
+            },
+        );
+    }
+
+    /// The model that finds people: the one in use, or the one to download.
+    pub fn people_model(&self) -> Option<ModelInfo> {
+        let listed = self.listed();
+        let of = || {
+            let all = listed.models.iter();
+            all.filter(|m| m.task == Some(VisionTask::People))
+        };
+        of().find(|m| m.chosen)
+            .or_else(|| of().find(|m| m.installed))
+            .or_else(|| of().next())
+            .cloned()
+    }
+
+    /// Whether the last detection on `node` found nobody.
+    pub fn found_nobody(&self, node: NodeId) -> bool {
+        self.nobody == Some(node)
+    }
+
+    /// The work on `node`, if any: how far, and what is being done.
+    pub fn working_on(&self, node: NodeId) -> Option<(f32, Stage)> {
+        let job = self.job.as_ref()?;
+        (job.target.as_ref()?.node == node).then(|| {
+            let stage = Stage::of(job.progress.stage.load(Ordering::Relaxed));
+            (job.progress.share(), stage)
+        })
+    }
+
+    /// The error of the last work, for a page that shows its own progress.
+    pub fn error_key(&self) -> Option<&'static str> {
+        self.error.as_ref().map(message)
     }
 
     /// The models that fill: the one in use, or the one to download.
@@ -411,6 +502,21 @@ impl Studio {
                     Err(error) => Some(error),
                 },
                 Message::Installed { result } => result.err(),
+                Message::Found {
+                    target,
+                    style,
+                    result,
+                } => match result {
+                    Ok((_, 0)) => {
+                        self.nobody = Some(target.node);
+                        None
+                    }
+                    Ok((mask, count)) => {
+                        arrived.push(Arrived::People(target, mask, count, style));
+                        None
+                    }
+                    Err(error) => Some(error),
+                },
             };
             self.error = error.filter(|e| *e != VisionError::Cancelled);
         }
@@ -464,6 +570,84 @@ fn message(error: &VisionError) -> &'static str {
     }
 }
 
+/// The people of `image` (spec 125): their mask, kept as a grey PNG in
+/// `store`, and how many; `missing` is downloaded first.
+fn found(
+    models: &dyn VisionModels,
+    store: &dyn ContentStore,
+    (image, missing): (&ImageNode, Option<&'static str>),
+    (progress, tell): (&dyn Progress, &dyn Fn(Stage)),
+    cancel: &CancelToken,
+) -> Result<(AssetRef, u32), VisionError> {
+    let detect_from = if let Some(id) = missing {
+        tell(Stage::Downloading);
+        let part = Part {
+            whole: progress,
+            from: 0.0,
+            share: 0.85,
+        };
+        models.install(id, &part, cancel)?;
+        models.choose(id)?;
+        0.85
+    } else {
+        0.0
+    };
+    tell(Stage::Detecting);
+    let part = Part {
+        whole: progress,
+        from: detect_from,
+        share: 1.0 - detect_from,
+    };
+    // The whole frame, before any cut: the mask covers all of it.
+    let base = decoded(store, image.base())?;
+    let mask = models.detector()?.people(&base, &part, cancel)?;
+    cancel.check().map_err(|_| VisionError::Cancelled)?;
+    tell(Stage::Saving);
+    let count = u32::try_from(mask.count()).unwrap_or(0);
+    if count == 0 {
+        return Ok((AssetRef::new(ContentHash([0; 32])), 0));
+    }
+    let io = |e: &dyn std::fmt::Display| VisionError::Io(e.to_string());
+    let grey = image::GrayImage::from_raw(mask.width, mask.height, mask.labels)
+        .ok_or(VisionError::TooLarge)?;
+    let mut bytes = Vec::new();
+    grey.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    )
+    .map_err(|e| io(&e))?;
+    let hash = store
+        .put(&mut std::io::Cursor::new(bytes))
+        .map_err(|e| io(&e))?;
+    Ok((AssetRef::new(hash), count))
+}
+
+/// What a detection is doing, for the person to read (spec 125).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    Downloading = 1,
+    Detecting = 2,
+    Saving = 3,
+}
+
+impl Stage {
+    fn of(value: u32) -> Self {
+        match value {
+            1 => Self::Downloading,
+            3 => Self::Saving,
+            _ => Self::Detecting,
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Downloading => "people.stage_download",
+            Self::Detecting => "people.stage_detect",
+            Self::Saving => "people.stage_save",
+        }
+    }
+}
+
 /// What is marked of an image, at a size of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Marked {
@@ -514,6 +698,8 @@ pub(crate) enum Ask {
     /// The image as it was before, its look as it is.
     Back(Target, ImageNode),
     Install(&'static str),
+    /// Find the people of a photo, then outline them in a style (spec 125).
+    Detect(Target, Option<gafira_doc::PeopleStyle>),
     /// The whole image back, at its better resolution.
     Background(Target),
     Original(Target),
@@ -697,6 +883,7 @@ impl Studio {
                         ("vision.group_cut", Some(VisionTask::Cutout)),
                         ("vision.group_enhance", Some(VisionTask::Upscale)),
                         ("vision.group_fill", Some(VisionTask::Inpaint)),
+                        ("vision.group_people", Some(VisionTask::People)),
                         ("vision.group_speed", None),
                     ];
                     for (key, task) in groups {
@@ -1040,6 +1227,63 @@ mod tests {
         fn inpainter(&self) -> Result<Arc<dyn gafira_ports::vision::Inpainter>, VisionError> {
             Ok(Arc::new(Fake))
         }
+        fn detector(&self) -> Result<Arc<dyn gafira_ports::vision::PersonDetector>, VisionError> {
+            Ok(Arc::new(Fake))
+        }
+    }
+
+    /// Finds a person on the left half of a light photo, nobody in a dark
+    /// one.
+    impl gafira_ports::vision::PersonDetector for Fake {
+        fn people(
+            &self,
+            image: &Pixels,
+            _: &dyn Progress,
+            _: &CancelToken,
+        ) -> Result<gafira_ports::vision::PeopleMask, VisionError> {
+            let (w, h) = image.size();
+            let light = image.rgba()[0] > 100;
+            let labels = (0..w * h)
+                .map(|i| u8::from(light && i % w < w / 2))
+                .collect();
+            Ok(gafira_ports::vision::PeopleMask {
+                width: w,
+                height: h,
+                labels,
+                scores: if light { vec![0.9] } else { Vec::new() },
+            })
+        }
+    }
+
+    // S125-17: the people found are kept as a grey mask over the whole
+    // photo, before any cut; nobody found keeps nothing.
+    #[test]
+    fn s125_17_the_people_are_kept() {
+        let store = Contents::default();
+        let photo = Pixels::new(4, 2, [200, 200, 200, 255].repeat(8)).unwrap();
+        let start = ImageNode::new(stored(&store, photo).unwrap());
+        let (progress, cancel) = (gafira_doc::contract::NoProgress, CancelToken::new());
+        let stages = std::sync::Mutex::new(Vec::new());
+        let tell = |s: Stage| stages.lock().unwrap().push(s);
+        let (mask, count) =
+            found(&Fake, &store, (&start, None), (&progress, &tell), &cancel).expect("found");
+        assert_eq!(count, 1);
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut store.open(mask.as_hash()).unwrap(), &mut bytes).unwrap();
+        let grey = image::load_from_memory(&bytes).unwrap().into_luma8();
+        assert_eq!(grey.dimensions(), (4, 2));
+        assert_eq!(grey.as_raw(), &[1, 1, 0, 0, 1, 1, 0, 0]);
+        assert_eq!(*stages.lock().unwrap(), [Stage::Detecting, Stage::Saving]);
+        // A model to download first is downloaded and said.
+        stages.lock().unwrap().clear();
+        let at = (&start, Some("rf-detr-seg-nano"));
+        found(&Fake, &store, at, (&progress, &tell), &cancel).expect("found");
+        assert_eq!(stages.lock().unwrap()[0], Stage::Downloading);
+        let dark = Pixels::new(2, 2, [9, 9, 9, 255].repeat(4)).unwrap();
+        let dark = ImageNode::new(stored(&store, dark).unwrap());
+        let (_, nobody) =
+            found(&Fake, &store, (&dark, None), (&progress, &tell), &cancel).expect("ran");
+        assert_eq!(nobody, 0);
     }
 
     /// Fills in green.

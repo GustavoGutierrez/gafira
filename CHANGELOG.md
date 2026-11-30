@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+Decorated outlines around the people of a photo, paper and vintage kawaii frames that take photos, and frames and collages that stay one element.
+
+### Added
+
+- People outline (spec 125): Edit image → «Contorno de personas» finds the people in a photo with a small model that runs on the computer (downloaded once, on first use) and draws decorated outlines around them: chalk, crayon, wool, cotton, dry brush, speckled ink, fine and broken chalk, solid, dotted, dashed, double, torn paper and wool yarn. Each person or the whole group, one or two strokes, with colour, width, distance, texture size and opacity; a click on a person in the photo takes them out or puts them back. Progress shows each step (downloading, finding people, drawing outlines) and the photo updates as you change it.
+- Elementos → Marcos → «Marcos de papel»: eight torn paper frames whose middle takes a photo.
+- Elementos → Marcos → «Vintage kawaii»: twenty-two scrapbook pages and cameras with one to five windows that take photos.
+- «Separar imagen» in the right-click menu of a frame with a photo: the photo comes out as an image where it is seen, and the frame is left empty.
+
+### Changed
+
+- Picture frames and photo collages are one element: «Desagrupar» no longer splits them.
+
+### Fixed
+
+- A photo dropped from the library or from a file onto a frame under a picture goes into the frame.
+
 ## [0.9.0] - 2026-11-29
 
 Printing, page margins, column and row guides, and clearer guides and pages on the canvas.

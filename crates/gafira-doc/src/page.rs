@@ -132,7 +132,7 @@ mod tests {
     fn node(id: u64) -> Arc<Node> {
         Arc::new(Node::new(
             ElementBase::new(NodeId::new(id), Placement::new(0.0, 0.0, 1.0, 1.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         ))
     }
 
@@ -178,7 +178,7 @@ mod tests {
         let mut p = Page::new(PageId::new(1), String::new(), size());
         let mut looped = Node::new(
             ElementBase::new(NodeId::new(3), Placement::new(0.0, 0.0, 1.0, 1.0)),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
         );
         looped.children.push(NodeId::new(3));
         p.nodes.insert(NodeId::new(3), Arc::new(looped));

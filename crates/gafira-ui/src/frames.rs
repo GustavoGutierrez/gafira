@@ -26,6 +26,12 @@ pub(crate) enum Kind {
     Glyph(char),
     /// A device or a film that holds frames.
     Holder(Holder),
+    /// A frame of torn paper, by its place in
+    /// [`crate::paper_frames::PAPER_FRAMES`].
+    Paper(u8),
+    /// A vintage kawaii page or camera, by its place in
+    /// [`crate::vintage_frames::VINTAGE_FRAMES`].
+    Vintage(u8),
 }
 
 /// The outlines made here, beyond the library's shapes.
@@ -386,6 +392,22 @@ pub(crate) fn collections() -> &'static [Collection] {
                 items: paper,
             },
             Collection {
+                key: "frames.torn_paper",
+                items: crate::paper_frames::PAPER_FRAMES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| item("torn-paper", f.words, Kind::Paper(i as u8)))
+                    .collect(),
+            },
+            Collection {
+                key: "frames.vintage",
+                items: crate::vintage_frames::VINTAGE_FRAMES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, f)| item("vintage", f.words, Kind::Vintage(i as u8)))
+                    .collect(),
+            },
+            Collection {
                 key: "frames.flowers",
                 items: flowers,
             },
@@ -456,7 +478,7 @@ pub(crate) fn outline(kind: Kind) -> Option<(ShapeGeometry, f64, f64)> {
             let (path, aspect) = glyph(c)?;
             Some((ShapeGeometry::Path(path), aspect, 0.0))
         }
-        Kind::Holder(_) => None,
+        Kind::Holder(_) | Kind::Paper(_) | Kind::Vintage(_) => None,
     }
 }
 
@@ -464,6 +486,9 @@ pub(crate) fn outline(kind: Kind) -> Option<(ShapeGeometry, f64, f64)> {
 pub(crate) fn aspect(kind: Kind) -> f64 {
     match kind {
         Kind::Holder(holder) => holder_aspect(holder),
+        Kind::Paper(_) | Kind::Vintage(_) => {
+            picture(kind).map_or(1.0, |f| f64::from(f.size.0) / f64::from(f.size.1))
+        }
         other => outline(other).map_or(1.0, |(_, aspect, _)| aspect),
     }
 }
@@ -992,7 +1017,11 @@ pub(crate) fn holder(holder: Holder, (x, y, w, h): (f64, f64, f64, f64)) -> Node
     if let Some(more) = held(holder, (x, y, w, h)) {
         parts.extend(more);
     }
-    NodeSpec::new(NodeKind::Group(GroupNode {}), Placement::new(x, y, w, h)).with_children(parts)
+    NodeSpec::new(
+        NodeKind::Group(GroupNode::default()),
+        Placement::new(x, y, w, h),
+    )
+    .with_children(parts)
 }
 
 /// The parts of the flower and paper holders in the box `(x, y, w, h)`.
@@ -1254,12 +1283,91 @@ fn held(holder: Holder, (x, y, w, h): (f64, f64, f64, f64)) -> Option<Vec<NodeSp
     Some(parts)
 }
 
+/// The picture frame `kind` is, if it is one.
+pub(crate) fn picture(kind: Kind) -> Option<&'static crate::paper_frames::PictureFrame> {
+    match kind {
+        Kind::Paper(i) => crate::paper_frames::PAPER_FRAMES.get(usize::from(i)),
+        Kind::Vintage(i) => crate::vintage_frames::VINTAGE_FRAMES.get(usize::from(i)),
+        _ => None,
+    }
+}
+
+/// The picture of the picture frame `kind` in the content store: the hash
+/// of its bytes, which go into the store as the frame is put on a page.
+pub(crate) fn picture_asset(kind: Kind) -> Option<gafira_doc::AssetRef> {
+    let hex = picture(kind)?.hash.as_bytes();
+    let digit = |c: u8| (c as char).to_digit(16);
+    let mut bytes = [0u8; 32];
+    for (k, byte) in bytes.iter_mut().enumerate() {
+        // Two hex digits make a byte: the cast is exact.
+        *byte = (digit(hex[2 * k])? * 16 + digit(hex[2 * k + 1])?) as u8;
+    }
+    Some(gafira_doc::AssetRef::new(gafira_doc::ContentHash(bytes)))
+}
+
+/// The picture of the picture frame `kind`, `side` px on its longer side,
+/// for the tile of the panel.
+pub(crate) fn picture_preview(kind: Kind, side: f64) -> Option<egui::ColorImage> {
+    let frame = picture(kind)?;
+    let picture = image::load_from_memory(frame.bytes).ok()?;
+    // Small: the cast is exact.
+    let side = side.clamp(16.0, 512.0) as u32;
+    let small = picture.thumbnail(side, side).to_rgba8();
+    let size = [small.width() as usize, small.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        small.as_raw(),
+    ))
+}
+
+/// The picture frame `kind` in the box `(x, y, w, h)`: a frame cut to each
+/// hole, which takes a photo, under the picture, as one sealed group that
+/// is not ungrouped.
+fn pictured(kind: Kind, (x, y, w, h): (f64, f64, f64, f64)) -> Option<NodeSpec> {
+    let frame = picture(kind)?;
+    let mut children: Vec<NodeSpec> = frame
+        .holes
+        .iter()
+        .map(|hole| {
+            let mut path = BezPath::new();
+            for (k, (u, v)) in hole.iter().enumerate() {
+                let p = (u * w, v * h);
+                if k == 0 {
+                    path.move_to(p);
+                } else {
+                    path.line_to(p);
+                }
+            }
+            path.close_path();
+            let b = kurbo::Shape::bounding_box(&path);
+            let (outline, _) = finished(path);
+            NodeSpec::new(
+                NodeKind::Frame(FrameNode::new(ShapeGeometry::Path(outline))),
+                Placement::new(x + b.x0, y + b.y0, b.width(), b.height()),
+            )
+        })
+        .collect();
+    children.push(NodeSpec::new(
+        NodeKind::Image(gafira_doc::ImageNode::new(picture_asset(kind)?)),
+        Placement::new(x, y, w, h),
+    ));
+    Some(
+        NodeSpec::new(
+            NodeKind::Group(GroupNode::sealed()),
+            Placement::new(x, y, w, h),
+        )
+        .with_children(children),
+    )
+}
+
 /// `kind` as what goes on a page of `page_px`: half the page's shorter side
 /// (three fifths for a device or film), centred on `centre` (page px).
 pub(crate) fn spec(kind: Kind, (pw, ph): (f64, f64), centre: (f64, f64)) -> Option<NodeSpec> {
     let ratio = aspect(kind);
     let side = pw.min(ph)
-        * if matches!(kind, Kind::Holder(_)) {
+        * if matches!(kind, Kind::Vintage(_)) {
+            0.9
+        } else if matches!(kind, Kind::Holder(_) | Kind::Paper(_)) {
             0.6
         } else {
             0.5
@@ -1272,6 +1380,7 @@ pub(crate) fn spec(kind: Kind, (pw, ph): (f64, f64), centre: (f64, f64)) -> Opti
     let (x, y) = (centre.0 - w / 2.0, centre.1 - h / 2.0);
     match kind {
         Kind::Holder(h_kind) => Some(holder(h_kind, (x, y, w, h))),
+        Kind::Paper(_) | Kind::Vintage(_) => pictured(kind, (x, y, w, h)),
         other => {
             let (geometry, _, corner) = outline(other)?;
             let mut frame = FrameNode::new(geometry);
@@ -1301,6 +1410,8 @@ mod tests {
                 "frames.film",
                 "frames.devices",
                 "frames.paper",
+                "frames.torn_paper",
+                "frames.vintage",
                 "frames.flowers",
                 "frames.blobs",
                 "frames.letters",
@@ -1310,12 +1421,14 @@ mod tests {
         );
         assert!(all[0].items.len() >= 40, "the basic shapes");
         assert!(all[3].items.len() >= 29, "paper");
-        assert!(all[4].items.len() >= 33, "flowers");
-        assert_eq!(all[6].items.len(), 27, "A to Z and Ñ");
-        assert_eq!(all[7].items.len(), 10);
+        assert_eq!(all[4].items.len(), 8, "torn paper");
+        assert_eq!(all[5].items.len(), 22, "vintage kawaii");
+        assert!(all[6].items.len() >= 33, "flowers");
+        assert_eq!(all[8].items.len(), 27, "A to Z and Ñ");
+        assert_eq!(all[9].items.len(), 10);
         for item in all.iter().flat_map(|c| &c.items) {
             match item.kind {
-                Kind::Holder(_) => {}
+                Kind::Holder(_) | Kind::Paper(_) | Kind::Vintage(_) => {}
                 kind => {
                     let (_, aspect, _) = outline(kind).unwrap_or_else(|| panic!("{}", item.words));
                     assert!(
@@ -1358,6 +1471,66 @@ mod tests {
                 .filter(|c| matches!(c.kind, NodeKind::Frame(_)))
                 .count(),
             3
+        );
+    }
+
+    // Owner request: a frame of torn paper is its picture over a frame cut
+    // to its hole, which is inside it; the picture is the one that comes
+    // with the app.
+    #[test]
+    fn a_picture_frame_holds_a_photo_in_each_hole() {
+        let papers = (0..crate::paper_frames::PAPER_FRAMES.len()).map(|i| Kind::Paper(i as u8));
+        let vintage =
+            (0..crate::vintage_frames::VINTAGE_FRAMES.len()).map(|i| Kind::Vintage(i as u8));
+        for kind in papers.chain(vintage) {
+            let frame = picture(kind).expect("a picture frame");
+            let spec = spec(kind, (1000.0, 1000.0), (500.0, 500.0)).expect("a spec");
+            // One sealed group: it is not ungrouped.
+            assert!(matches!(spec.kind, NodeKind::Group(g) if g.sealed));
+            let (w, h) = frame.size;
+            assert!((aspect(kind) - f64::from(w) / f64::from(h)).abs() < 1e-9);
+            let Some((picture_spec, holes)) = spec.children.split_last() else {
+                panic!("holes and a picture");
+            };
+            assert_eq!(holes.len(), frame.holes.len(), "{}", frame.name);
+            assert!(!holes.is_empty(), "{}", frame.name);
+            for hole in holes {
+                let NodeKind::Frame(f) = &hole.kind else {
+                    panic!("the holes first");
+                };
+                assert!(matches!(f.clip_shape, ShapeGeometry::Path(_)));
+                let (g, p) = (&spec.placement, &hole.placement);
+                assert!(p.x >= g.x - 1e-6 && p.y >= g.y - 1e-6);
+                assert!(p.x + p.w <= g.x + g.w + 1e-6 && p.y + p.h <= g.y + g.h + 1e-6);
+                assert!(p.w > g.w * 0.05 && p.h > g.h * 0.05, "{}", frame.name);
+            }
+            let NodeKind::Image(image) = &picture_spec.kind else {
+                panic!("the picture over them");
+            };
+            assert_eq!(Some(image.asset), picture_asset(kind));
+            assert_eq!(picture_spec.placement, spec.placement);
+        }
+        assert!(
+            search("papel rasgado corazón")
+                .iter()
+                .any(|i| i.kind == Kind::Paper(1))
+        );
+        assert!(
+            search("tren")
+                .iter()
+                .any(|i| matches!(i.kind, Kind::Vintage(_)))
+        );
+        // Every window of the vintage pages takes a photo, the small hearts
+        // of the lockets too; the gap inside a strap does not.
+        let holes: Vec<usize> = crate::vintage_frames::VINTAGE_FRAMES
+            .iter()
+            .map(|f| f.holes.len())
+            .collect();
+        assert_eq!(
+            holes,
+            [
+                4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 2, 5, 5, 5, 1, 2, 2, 2, 2
+            ]
         );
     }
 

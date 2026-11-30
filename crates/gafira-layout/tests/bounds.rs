@@ -23,7 +23,7 @@ fn page() -> Page {
 
 fn add(page: &mut Page, id: u64, placement: Placement, group: bool, children: &[u64]) {
     let kind = if group {
-        NodeKind::Group(GroupNode {})
+        NodeKind::Group(GroupNode::default())
     } else {
         NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect))
     };

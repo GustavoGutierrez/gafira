@@ -44,7 +44,7 @@ fn page() -> Arc<Page> {
     };
     let mut page = Page::new(PageId::new(1), "Cover".to_string(), size);
     let base = ElementBase::new(NodeId::new(2), Placement::new(0.0, 0.0, 1.0, 1.0));
-    let node = Node::new(base, NodeKind::Group(GroupNode {}));
+    let node = Node::new(base, NodeKind::Group(GroupNode::default()));
     page.roots.push(NodeId::new(2));
     page.nodes.insert(NodeId::new(2), Arc::new(node));
     Arc::new(page)

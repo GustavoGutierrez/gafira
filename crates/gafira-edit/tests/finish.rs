@@ -31,7 +31,7 @@ fn document() -> Document {
     }
     let group = Node::new(
         ElementBase::new(GROUP, Placement::new(0.0, 100.0, 10.0, 10.0)),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     );
     page.nodes.insert(GROUP, Arc::new(group));
     page.roots = vec![SHAPES[0], SHAPES[1], SHAPES[2], GROUP];

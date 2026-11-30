@@ -55,7 +55,7 @@ fn template() -> Vec<Page> {
     let mut first = Page::new(P1, "Portada".to_owned(), size(200.0, 100.0));
     let mut group = Node::new(
         ElementBase::new(NodeId::new(3), Placement::new(0.0, 0.0, 50.0, 50.0)),
-        NodeKind::Group(GroupNode {}),
+        NodeKind::Group(GroupNode::default()),
     );
     group.children = vec![NodeId::new(4)];
     let mut start = LineEnd::new([0.0, 0.0], LineCap::default());

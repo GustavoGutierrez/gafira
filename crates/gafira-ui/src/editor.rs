@@ -491,6 +491,9 @@ pub(crate) struct Editor {
     /// The menu has not been drawn yet: the click that opened it is not a
     /// click outside it.
     element_menu_new: bool,
+    /// The frame with a photo under the right click that opened the menu,
+    /// for «Separar imagen».
+    element_frame: Option<NodeId>,
     /// The right button went down during a move: its click opens no menu
     /// (spec 114).
     right_in_drag: bool,
@@ -751,6 +754,7 @@ impl Default for Editor {
             field_hint: None,
             element_menu: None,
             element_menu_new: false,
+            element_frame: None,
             right_in_drag: false,
             spell: None,
             spell_menu: None,
@@ -1047,6 +1051,9 @@ struct Asked {
     /// it sits (spec 066).
     frame_content: Option<Option<gafira_doc::FrameContent>>,
     frame_fit: Option<gafira_doc::Fit>,
+    /// «Separar imagen» of the menu of an element: the photo of this frame
+    /// comes out as an image where it is seen, and the frame is emptied.
+    separate_photo: Option<(PageId, NodeId)>,
     /// A new text element of this preset (Texto tab, spec 027).
     /// With the words it starts with, already in the interface language.
     insert_text: Option<(canvas::TextPreset, String)>,
@@ -4030,6 +4037,20 @@ impl Editor {
                     asked.set_finish = Some((page, stacks));
                 }
             }
+            crate::finish_panel::Ask::People(people) => {
+                let stacks: Vec<(NodeId, gafira_doc::FinishStack)> = targets
+                    .iter()
+                    .filter(|(_, n)| matches!(n.kind, gafira_doc::NodeKind::Image(_)))
+                    .filter_map(|(id, n)| {
+                        let mut next = n.base.finish.clone();
+                        next.people.clone_from(&people);
+                        (next != n.base.finish).then_some((*id, next))
+                    })
+                    .collect();
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
             crate::finish_panel::Ask::ConvertLegacy => {
                 let ids = found.iter().map(|n| n.base.id).collect();
                 asked.convert_shadows = Some((page, ids));
@@ -5778,14 +5799,30 @@ impl Editor {
             format!("frame kind {kind:?} {side} {scale}").hash(&mut hasher);
             hasher.finish()
         };
+        let spec = crate::frames::spec(kind, (side, side), (side / 2.0, side / 2.0));
         let made = self.path_texture(ctx, key, || {
-            let spec = crate::frames::spec(kind, (side, side), (side / 2.0, side / 2.0))?;
-            canvas::spec_preview(&spec, side, scale)
+            canvas::spec_preview(spec.as_ref()?, side, scale)
         });
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        let square = Rect::from_center_size(rect.center(), Vec2::splat(side as f32));
         if let Some(texture) = made {
-            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            let square = Rect::from_center_size(rect.center(), Vec2::splat(side as f32));
             painter.image(texture, square, uv, Color32::WHITE);
+        }
+        // A picture frame: its picture over the sample photos in its
+        // holes, where it goes on the page.
+        if let (Some(_), Some(spec)) = (crate::frames::picture(kind), &spec) {
+            let paper_key = key ^ 0x9e37_79b9_7f4a_7c15;
+            let picture = self.path_texture(ctx, paper_key, || {
+                crate::frames::picture_preview(kind, side * f64::from(scale))
+            });
+            if let Some(picture) = picture {
+                // Fitted and centred, as the preview fits the frame.
+                let p = &spec.placement;
+                let k = side / p.w.max(p.h).max(1e-9);
+                let size = Vec2::new((p.w * k) as f32, (p.h * k) as f32);
+                let at = Rect::from_center_size(square.center(), size);
+                painter.image(picture, at, uv, Color32::WHITE);
+            }
         }
     }
 
@@ -8427,6 +8464,7 @@ impl Editor {
                                         .and_then(Option::as_ref)
                                         .map(egui::TextureHandle::id),
                                     finish: None,
+                                    drawing: false,
                                 };
                                 let what = (&response, turn, &shape.placement);
                                 let took = edit.overlay(ui, &clip, &mut with, what, &image);
@@ -8598,6 +8636,32 @@ impl Editor {
                             }
                             self.element_menu = Some((page, node, at));
                             self.element_menu_new = true;
+                            // The frame with a photo under the click, in the
+                            // element: a picture frame has several.
+                            let filled: Vec<Shape> = laid
+                                .iter()
+                                .find(|(id, _, _)| *id == page)
+                                .map(|(_, _, shapes)| {
+                                    shapes
+                                        .iter()
+                                        .filter(|s| {
+                                            s.frame.as_ref().is_some_and(|f| f.content.is_some())
+                                        })
+                                        .cloned()
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let page_doc = document.and_then(|d| d.page(page));
+                            let inside = |frame: NodeId| {
+                                page_doc.is_some_and(|p| group::holds(p, node, frame))
+                            };
+                            let mine: Vec<Shape> =
+                                filled.into_iter().filter(|s| inside(s.node)).collect();
+                            self.element_frame = laid
+                                .iter()
+                                .find(|(id, _, _)| *id == page)
+                                .and_then(|(_, rect, _)| canvas::hit(&mine, *rect, zoom, at))
+                                .or_else(|| (mine.len() == 1).then(|| mine[0].node));
                             self.painting = false;
                         }
                         if self.painting && self.drawing_tool().is_none() {
@@ -8743,11 +8807,14 @@ impl Editor {
                             && let Some(asset) =
                                 shapes.iter().find(|s| s.node == image).and_then(|s| s.image)
                         {
-                            let others: Vec<Shape> =
-                                shapes.iter().filter(|s| s.node != image).cloned().collect();
-                            if let Some(frame) = canvas::hit(&others, *rect, zoom, at)
-                                && others.iter().any(|s| s.node == frame && s.frame.is_some())
-                            {
+                            // Only the frames: one under the picture of a paper
+                            // frame takes the photo too.
+                            let frames: Vec<Shape> = shapes
+                                .iter()
+                                .filter(|s| s.node != image && s.frame.is_some())
+                                .cloned()
+                                .collect();
+                            if let Some(frame) = canvas::hit(&frames, *rect, zoom, at) {
                                 self.frame_target = Some(FrameTarget {
                                     page: page_id,
                                     frame,
@@ -9699,7 +9766,29 @@ impl Editor {
             let centre = dropped.map_or((pw / 2.0, ph / 2.0), |(_, point)| point);
             if let Some(spec) = crate::frames::spec(kind, (pw, ph), centre) {
                 let next = NodeId::new(document.next_id());
-                let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
+                let mut commands: Vec<Box<dyn gafira_edit::Command>> = Vec::new();
+                // A picture frame brings its picture into the project.
+                if let Some(frame) = crate::frames::picture(kind)
+                    && let Some(asset) = crate::frames::picture_asset(kind)
+                    && document.asset(&asset).is_none()
+                {
+                    let bytes = frame.bytes;
+                    if let Err(error) = engine.ports().store.put(&mut &bytes[..]) {
+                        eprintln!("paper frame: {error}");
+                    }
+                    let entry = gafira_doc::AssetEntry {
+                        name: frame.name.to_owned(),
+                        storage: gafira_doc::AssetStorage::Embedded,
+                    };
+                    commands.push(Box::new(gafira_edit::InsertAsset::new(asset, entry)));
+                }
+                commands.push(Box::new(InsertNodes::new(
+                    page,
+                    None,
+                    on.roots.len(),
+                    vec![spec],
+                )));
+                let command = Transaction::new(MessageKey("edit.insert_nodes"), commands);
                 match engine.edit().execute(Box::new(command)) {
                     Ok(_) => {
                         self.selected = Selection::one(page, next);
@@ -10444,6 +10533,9 @@ impl Editor {
                 }
             }
         }
+        if let Some((page, frame)) = asked.separate_photo {
+            self.separate_photo(engine, page, frame);
+        }
         if let Some((page, node, index)) = asked.reorder {
             let command = gafira_edit::Reorder::new(page, node, index);
             log(
@@ -10905,6 +10997,36 @@ impl Editor {
 
     /// An image dropped on a frame becomes its photo (spec 066): the move is
     /// undone and one step sets the photo and removes the image.
+    /// «Separar imagen»: the photo of `frame` comes out as an image where it
+    /// is seen, on top of the page, selected; the frame is emptied. One
+    /// undo step.
+    fn separate_photo(&mut self, engine: &mut Gafira, page: PageId, frame: NodeId) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Some(spec) = separated(&document, page, frame) else {
+            return;
+        };
+        let image = NodeId::new(document.next_id());
+        let commands: Vec<Box<dyn Command>> = vec![
+            Box::new(InsertNodes::new(page, None, on.roots.len(), vec![spec])),
+            Box::new(SetProperty::new(
+                page,
+                vec![frame],
+                Property::FrameContent(None),
+                None,
+            )),
+        ];
+        let command = Transaction::new(MessageKey("editor.separate_photo"), commands);
+        match engine.edit().execute(Box::new(command)) {
+            Ok(_) => self.selected = Selection::one(page, image),
+            Err(error) => eprintln!("separate photo: {error}"),
+        }
+    }
+
     fn drop_into_frame(&mut self, engine: &mut Gafira, target: FrameTarget) {
         let hash = target.asset.as_hash();
         let natural = natural_size(engine, hash).or_else(|| {
@@ -11190,7 +11312,7 @@ impl Editor {
             children.remove(0)
         } else {
             gafira_edit::NodeSpec::new(
-                gafira_doc::NodeKind::Group(gafira_doc::GroupNode {}),
+                gafira_doc::NodeKind::Group(gafira_doc::GroupNode::default()),
                 gafira_doc::Placement::new(origin.0, origin.1, dw * k, dh * k),
             )
             .with_children(children)
@@ -11994,11 +12116,17 @@ impl Editor {
         let Some(on) = document.page(page) else {
             return;
         };
-        // Over a frame: the photo of the frame (spec 066).
+        // Over a frame: the photo of the frame (spec 066). Only the frames
+        // are hit, as when an image is dragged: one under the picture of a
+        // picture frame takes the photo too.
+        let frames: Vec<Shape> = canvas::shapes(on)
+            .into_iter()
+            .filter(|s| s.frame.is_some())
+            .collect();
         if into_frame
             && let Some((_, _, screen)) = dropped
             && let Some((_, rect)) = self.page_rects.iter().find(|(id, _)| *id == page)
-            && let Some(frame) = canvas::hit(&canvas::shapes(on), *rect, self.zoom, screen)
+            && let Some(frame) = canvas::hit(&frames, *rect, self.zoom, screen)
             && frame_of(&document, page, frame).is_some()
         {
             let content = gafira_doc::FrameContent { asset, natural };
@@ -12939,6 +13067,7 @@ impl Editor {
                 set_image(engine, &target, back);
             }
             Some(Ask::Install(id)) => self.studio.install(vec![id]),
+            Some(Ask::Detect(target, style)) => self.studio.detect(&store, target, style),
             Some(Ask::Cancel) => self.studio.cancel(),
             Some(Ask::Models) => self.studio.open_models(),
             None => {}
@@ -12962,7 +13091,9 @@ impl Editor {
         use crate::vision::Arrived;
         for arrived in self.studio.pump(ctx) {
             let target = match &arrived {
-                Arrived::Image(target, _) | Arrived::Erase(target, _) => target.clone(),
+                Arrived::Image(target, _)
+                | Arrived::Erase(target, _)
+                | Arrived::People(target, ..) => target.clone(),
             };
             let now = engine
                 .edit()
@@ -12988,6 +13119,9 @@ impl Editor {
                     let (base, cut) = *opened;
                     let at = (target.page, target.node, now);
                     self.eraser = crate::eraser::Eraser::new(at, base, &cut);
+                }
+                Arrived::People(target, mask, count, style) => {
+                    set_people(engine, &target, (mask, count), style);
                 }
             }
         }
@@ -13746,6 +13880,8 @@ impl Editor {
     ) -> bool {
         self.looks.compare = None;
         let materials = self.material_pixels();
+        // The canvas still drawing a finish: the page of the people says so.
+        let drawing = self.finish_jobs.borrow().busy();
         let Some(edit) = self.image_edit.as_mut() else {
             return false;
         };
@@ -13797,6 +13933,7 @@ impl Editor {
             plain: None,
             finish: finish
                 .map(|stack| (stack, &mut part as &mut crate::image_panel::FinishPart<'_>)),
+            drawing,
         };
         let mut finish_ask = None;
         egui::SidePanel::left("editor.image")
@@ -15192,6 +15329,32 @@ fn percent_decode(text: &str) -> String {
 }
 
 /// The frame `node` of `page`, if it is one.
+/// The image the photo of `frame` becomes when it is taken out: the whole
+/// photo where it lies in the frame, turned as it is seen.
+fn separated(document: &Document, page: PageId, frame: NodeId) -> Option<gafira_edit::NodeSpec> {
+    let node = document.page(page)?.node(frame)?;
+    let gafira_doc::NodeKind::Frame(held) = &node.kind else {
+        return None;
+    };
+    let content = held.content?;
+    let p = &node.base.placement;
+    let bounds = held.photo_bounds(p.w, p.h)?;
+    // The centre of the photo, turned with the frame about its centre.
+    let (dx, dy) = (bounds.center().x - p.w / 2.0, bounds.center().y - p.h / 2.0);
+    let (sin, cos) = p.rotation_deg.to_radians().sin_cos();
+    let centre = (
+        p.x + p.w / 2.0 + dx * cos - dy * sin,
+        p.y + p.h / 2.0 + dx * sin + dy * cos,
+    );
+    let (w, h) = (bounds.width(), bounds.height());
+    let mut placement = Placement::new(centre.0 - w / 2.0, centre.1 - h / 2.0, w, h);
+    placement.rotation_deg = p.rotation_deg + held.content_rotation_deg;
+    Some(gafira_edit::NodeSpec::new(
+        gafira_doc::NodeKind::Image(gafira_doc::ImageNode::new(content.asset)),
+        placement,
+    ))
+}
+
 fn frame_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_doc::FrameNode> {
     match &document.page(page)?.node(node)?.kind {
         gafira_doc::NodeKind::Frame(frame) => Some(frame.clone()),
@@ -15446,6 +15609,64 @@ fn set_image(engine: &mut Gafira, target: &crate::vision::Target, image: gafira_
         .execute(Box::new(Transaction::new(label, commands)))
     {
         eprintln!("image: {error}");
+    }
+    if gesture.is_some()
+        && let Err(error) = engine.edit().end_gesture()
+    {
+        eprintln!("end gesture: {error}");
+    }
+}
+
+/// The people found in `target` (spec 125): their mask a new asset of the
+/// document, and the outline on the photo; a new detection keeps the
+/// strokes and the mode there were. One undo step.
+fn set_people(
+    engine: &mut Gafira,
+    target: &crate::vision::Target,
+    (mask, count): (gafira_doc::AssetRef, u32),
+    style: Option<gafira_doc::PeopleStyle>,
+) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(node) = document.page(target.page).and_then(|p| p.node(target.node)) else {
+        return;
+    };
+    let mut stack = node.base.finish.clone();
+    let mut people = gafira_doc::PeopleOutline::new(mask, count);
+    if let Some(before) = &stack.people {
+        people.strokes.clone_from(&before.strokes);
+        people.together = before.together;
+    }
+    if let Some(style) = style {
+        people.strokes = style.strokes();
+    }
+    stack.people = Some(people);
+    let name = document
+        .asset(&target.image.original())
+        .map(|entry| format!("{} · people", entry.name))
+        .unwrap_or_default();
+    let mut commands: Vec<Box<dyn gafira_edit::Command>> = Vec::new();
+    if document.asset(&mask).is_none() {
+        let entry = gafira_doc::AssetEntry {
+            name,
+            storage: gafira_doc::AssetStorage::Embedded,
+        };
+        commands.push(Box::new(gafira_edit::InsertAsset::new(mask, entry)));
+    }
+    let gesture = engine.edit().begin_gesture().ok();
+    commands.push(Box::new(SetProperty::new(
+        target.page,
+        vec![target.node],
+        Property::Finish(Box::new(stack)),
+        gesture,
+    )));
+    let label = MessageKey("edit.set_finish");
+    if let Err(error) = engine
+        .edit()
+        .execute(Box::new(Transaction::new(label, commands)))
+    {
+        eprintln!("people: {error}");
     }
     if gesture.is_some()
         && let Err(error) = engine.edit().end_gesture()
@@ -18462,6 +18683,7 @@ impl Editor {
             })
             .unwrap_or_default();
         let has_copy = self.painter.is_some();
+        let framed = self.element_frame;
         let mut open = true;
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("element.menu"));
         egui::Popup::new(
@@ -18487,6 +18709,13 @@ impl Editor {
                 asked.cut = true;
             }
             layer_menu(ui, theme, texts, &what, asked);
+            if let Some(frame) = framed {
+                ui.separator();
+                let text = plain(texts, "editor.separate_photo");
+                if menu_item(ui, theme, (Icon::CategoryPhotos, text), None, true) {
+                    asked.separate_photo = Some((page, frame));
+                }
+            }
             if what.can.group || what.can.ungroup {
                 ui.separator();
             }
@@ -20861,6 +21090,7 @@ pub(crate) mod tests {
         for (kind, group) in [
             (Kind::Glyph('A'), false),
             (Kind::Holder(Holder::Phone), true),
+            (Kind::Paper(0), true),
         ] {
             let depth = undo_depth(&mut engine);
             ask(
@@ -20889,6 +21119,100 @@ pub(crate) mod tests {
             }
             assert_eq!(undo_depth(&mut engine), depth + 1);
         }
+        // The picture of the paper frame is an asset of the project (the
+        // store of these tests keeps nothing).
+        let paper = crate::frames::picture_asset(Kind::Paper(0)).expect("asset");
+        let document = engine.edit().document().expect("doc");
+        assert!(document.asset(&paper).is_some());
+    }
+
+    // Owner request: a vintage frame is one sealed group (Desagrupar does
+    // nothing), and «Separar imagen» takes the photo of one of its holes
+    // out as an image where it is seen, the hole emptied; one undo step.
+    #[test]
+    fn a_picture_frame_is_sealed_and_its_photo_comes_out() {
+        use crate::frames::Kind;
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_frame_kind: Some((Kind::Vintage(0), None)),
+                ..Asked::default()
+            },
+        );
+        let (page, group) = editor.selected.single().expect("the frame");
+        let document = engine.edit().document().expect("doc");
+        let holes: Vec<NodeId> = document.pages()[0]
+            .node(group)
+            .expect("group")
+            .children
+            .iter()
+            .copied()
+            .filter(|c| frame_of(&document, page, *c).is_some())
+            .collect();
+        assert_eq!(holes.len(), 4);
+        // Desagrupar leaves it as it is.
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                ungroup: true,
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth);
+        assert!(!editor.can.ungroup);
+        // A photo in the second hole, then out.
+        // The picture of the frame is an asset of the project: the photo.
+        let photo = crate::frames::picture_asset(Kind::Vintage(0)).expect("asset");
+        let content = gafira_doc::FrameContent {
+            asset: photo,
+            natural: (400, 300),
+        };
+        let command = SetProperty::new(
+            page,
+            vec![holes[1]],
+            Property::FrameContent(Some(content)),
+            None,
+        );
+        engine.edit().execute(Box::new(command)).expect("a photo");
+        let document = engine.edit().document().expect("doc");
+        let frame = document.pages()[0].node(holes[1]).expect("hole");
+        let seen = frame.base.placement;
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                separate_photo: Some((page, holes[1])),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let on = &document.pages()[0];
+        assert_eq!(
+            frame_of(&document, page, holes[1]).expect("hole").content,
+            None
+        );
+        let (_, image) = editor.selected.single().expect("the image");
+        assert_eq!(on.roots.last(), Some(&image));
+        let image = on.node(image).expect("image");
+        let gafira_doc::NodeKind::Image(node) = &image.kind else {
+            panic!("an image");
+        };
+        assert_eq!(node.asset, photo);
+        // «Rellenar»: the whole photo, about the hole's centre, covering it.
+        let p = image.base.placement;
+        assert!((p.w / p.h - 400.0 / 300.0).abs() < 1e-6);
+        assert!(p.w >= seen.w - 1e-6 && p.h >= seen.h - 1e-6);
+        let centre = |q: Placement| (q.x + q.w / 2.0, q.y + q.h / 2.0);
+        let (a, b) = (centre(p), centre(seen));
+        assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6);
     }
 
     // S66-09 (owner request): a Foto collage fills the whole current page,

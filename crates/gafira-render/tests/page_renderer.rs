@@ -74,7 +74,7 @@ fn page() -> Page {
     );
     let group = Node::new(
         ElementBase::new(NodeId::new(3), Placement::new(20.0, 20.0, 20.0, 20.0)),
-        NodeKind::Group(gafira_doc::GroupNode {}),
+        NodeKind::Group(gafira_doc::GroupNode::default()),
     );
     page.nodes.insert(NodeId::new(2), Arc::new(shape));
     page.nodes.insert(NodeId::new(3), Arc::new(group));

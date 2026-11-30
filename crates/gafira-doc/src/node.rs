@@ -5,9 +5,32 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ElementBase, ImageNode, NodeId, RichText, TextAlign, TextNode};
 
-/// A group: it only arranges its children and carries no data of its own.
+/// A group: it arranges its children.
+///
+/// A sealed group is one element made of parts, such as a picture frame
+/// or a photo collage of Marcos: it moves and resizes as a whole and is
+/// never ungrouped. `sealed` is written only when set, so a document
+/// without sealed groups writes the bytes it wrote before.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GroupNode {}
+pub struct GroupNode {
+    /// Whether the group is one element that is not ungrouped.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sealed: bool,
+}
+
+impl GroupNode {
+    /// A group that is one element and is not ungrouped.
+    #[must_use]
+    pub const fn sealed() -> Self {
+        Self { sealed: true }
+    }
+}
+
+// Serde's `skip_serializing_if` passes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 /// The outline of a shape, drawn inside the placement box.
 ///
@@ -290,7 +313,7 @@ mod tests {
     #[test]
     fn variant_sets_are_exhaustive() {
         let kind_name = |k: &NodeKind| match k {
-            NodeKind::Group(GroupNode {}) => "group",
+            NodeKind::Group(GroupNode { .. }) => "group",
             NodeKind::Shape(_) => "shape",
             NodeKind::Text(_) => "text",
             NodeKind::Image(_) => "image",
@@ -307,7 +330,7 @@ mod tests {
             ShapeGeometry::Ellipse => "ellipse",
             ShapeGeometry::Path(_) => "path",
         };
-        assert_eq!(kind_name(&NodeKind::Group(GroupNode {})), "group");
+        assert_eq!(kind_name(&NodeKind::Group(GroupNode::default())), "group");
         assert_eq!(
             kind_name(&NodeKind::Shape(ShapeNode::new(ShapeGeometry::Rect))),
             "shape"
@@ -336,7 +359,7 @@ mod tests {
 
     #[test]
     fn new_node_has_no_children() {
-        let n = Node::new(base(3), NodeKind::Group(GroupNode {}));
+        let n = Node::new(base(3), NodeKind::Group(GroupNode::default()));
         assert_eq!(n.base.id, NodeId::new(3));
         assert!(n.children.is_empty());
     }
@@ -357,7 +380,7 @@ mod tests {
     fn nan_placement_node_is_not_equal_to_itself() {
         let mut b = base(1);
         b.placement = Placement::new(f64::NAN, 0.0, 1.0, 1.0);
-        let n = Node::new(b, NodeKind::Group(GroupNode {}));
+        let n = Node::new(b, NodeKind::Group(GroupNode::default()));
         let copy = n.clone();
         assert_ne!(n, copy);
         assert_eq!(
@@ -373,7 +396,7 @@ mod tests {
     #[test]
     fn kinds_have_their_wire_shapes() {
         let kind = |n: &Node| serde_json::to_value(n).unwrap()["kind"].to_string();
-        let group = Node::new(base(1), NodeKind::Group(GroupNode {}));
+        let group = Node::new(base(1), NodeKind::Group(GroupNode::default()));
         assert_eq!(kind(&group), r#"{"type":"group"}"#);
         assert!(node_json(&group).ends_with(r#""kind":{"type":"group"},"children":[]}"#));
         let bare = Node::new(
@@ -474,7 +497,10 @@ mod tests {
     #[test]
     fn kind_defaults_required_fields_and_vocabulary() {
         let n = parse_kind(r#"{"type":"group","extra":1}"#).unwrap();
-        assert_eq!(n, Node::new(base_for(1), NodeKind::Group(GroupNode {})));
+        assert_eq!(
+            n,
+            Node::new(base_for(1), NodeKind::Group(GroupNode::default()))
+        );
         let s = parse_kind(r#"{"type":"shape","geometry":"rect"}"#).unwrap();
         assert!(matches!(
             s.kind,

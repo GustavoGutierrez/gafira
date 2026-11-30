@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use gafira_doc::contract::{CancelToken, Progress};
 use gafira_ports::vision::{
-    BackgroundRemover, Inpainter, Machine, ModelInfo, Upscaler, VisionError, VisionModels,
-    VisionTask,
+    BackgroundRemover, Inpainter, Machine, ModelInfo, PersonDetector, Upscaler, VisionError,
+    VisionModels, VisionTask,
 };
 
 use rayon::prelude::*;
@@ -19,6 +19,7 @@ use crate::catalog::{
 use crate::cutout::Cutter;
 use crate::fetch::Fetch;
 use crate::inpaint::Filler;
+use crate::people::Detector;
 use crate::runtime::tract::Tract;
 use crate::runtime::{Runtime, Session};
 use crate::store::{Settings, Store};
@@ -37,6 +38,7 @@ struct State {
     cutout: Option<Loaded>,
     upscale: Option<Loaded>,
     inpaint: Option<Loaded>,
+    people: Option<Loaded>,
 }
 
 /// The adapter of [`VisionModels`].
@@ -55,6 +57,7 @@ fn name(task: VisionTask) -> &'static str {
         VisionTask::Cutout => "cutout",
         VisionTask::Upscale => "upscale",
         VisionTask::Inpaint => "inpaint",
+        VisionTask::People => "people",
     }
 }
 
@@ -121,6 +124,7 @@ impl Vision {
                 VisionTask::Cutout => &state.cutout,
                 VisionTask::Upscale => &state.upscale,
                 VisionTask::Inpaint => &state.inpaint,
+                VisionTask::People => &state.people,
             };
             slot.as_ref()
                 .filter(|loaded| loaded.id == chosen.id)
@@ -155,6 +159,7 @@ impl Vision {
             VisionTask::Cutout => state.cutout = loaded,
             VisionTask::Upscale => state.upscale = loaded,
             VisionTask::Inpaint => state.inpaint = loaded,
+            VisionTask::People => state.people = loaded,
         }
         Ok((chosen, session))
     }
@@ -165,6 +170,7 @@ impl Vision {
         state.cutout = None;
         state.upscale = None;
         state.inpaint = None;
+        state.people = None;
         state.settings.measured.clear();
         self.store.save(&state.settings)
     }
@@ -190,7 +196,7 @@ fn fastest(
         let mut order: Vec<&Box<dyn Runtime>> = runtimes.iter().collect();
         order.sort_by_key(|r| known.get(r.id()).copied().unwrap_or(u32::MAX));
         for runtime in order {
-            match runtime.load(bytes, &shape.inputs()) {
+            match runtime.load(bytes, &shape.inputs(), shape.outputs()) {
                 Ok(session) => return Ok((session, known)),
                 Err(failed) => error = failed,
             }
@@ -207,7 +213,7 @@ fn fastest(
             continue;
         }
         match runtime
-            .load(bytes, &shape.inputs())
+            .load(bytes, &shape.inputs(), shape.outputs())
             .and_then(|s| timed(s, shape))
         {
             Ok((ms, session)) => {
@@ -239,7 +245,7 @@ fn timed(session: Box<dyn Session>, shape: Shape) -> Result<(u32, Box<dyn Sessio
     let first = start.elapsed();
     let at_once = match shape {
         Shape::Upscale { .. } => session.at_once(),
-        Shape::Cutout { .. } | Shape::Inpaint { .. } => 1,
+        Shape::Cutout { .. } | Shape::Inpaint { .. } | Shape::Detect { .. } => 1,
     };
     // The first one prepares the graphics card; a slow one is slow.
     let warm = if at_once > 1 {
@@ -403,6 +409,29 @@ impl VisionModels for Vision {
             kind,
         }))
     }
+
+    fn detector(&self) -> Result<Arc<dyn PersonDetector>, VisionError> {
+        if !self.store.has(self.chosen(VisionTask::People)) {
+            return Err(VisionError::Unavailable("people".to_owned()));
+        }
+        let (model, session) = self.ready(VisionTask::People)?;
+        let Shape::Detect {
+            side,
+            mean,
+            deviation,
+            person,
+        } = model.shape
+        else {
+            return Err(VisionError::Unavailable(model.id.to_owned()));
+        };
+        Ok(Arc::new(Detector {
+            session,
+            side,
+            mean,
+            deviation,
+            person,
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -433,7 +462,7 @@ mod tests {
             self.0
         }
 
-        fn load(&self, _: &[u8], _: &[Input]) -> Result<Box<dyn Session>, VisionError> {
+        fn load(&self, _: &[u8], _: &[Input], _: usize) -> Result<Box<dyn Session>, VisionError> {
             self.2.fetch_add(1, Ordering::Relaxed);
             let ms = self.1.ok_or(VisionError::Model("no".into()))?;
             Ok(Box::new(Takes(ms)))

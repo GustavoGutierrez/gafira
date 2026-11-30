@@ -165,7 +165,7 @@ pub(crate) fn as_shapes(qr: &QrNode, placement: &Placement) -> Option<NodeSpec> 
         .collect();
     Some(
         NodeSpec::new(
-            NodeKind::Group(gafira_doc::GroupNode {}),
+            NodeKind::Group(gafira_doc::GroupNode::default()),
             Placement::new(group.x, group.y, group.w, group.h),
         )
         .with_children(children),

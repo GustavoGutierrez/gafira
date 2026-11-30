@@ -78,6 +78,15 @@ fn finish() -> impl Strategy<Value = FinishStack> {
             }),
             ..FinishStack::default()
         }),
+        // Spec 125: people on an element that is not a photo, with a mask
+        // that is not in the document: refused.
+        (1..=3_u32).prop_map(|found| FinishStack {
+            people: Some(gafira_doc::PeopleOutline::new(
+                gafira_doc::AssetRef::new(gafira_doc::ContentHash([3; 32])),
+                found,
+            )),
+            ..FinishStack::default()
+        }),
         Just(FinishStack {
             relief: Some(ReliefFinish {
                 width: f64::NAN,
@@ -187,7 +196,7 @@ fn node_spec() -> impl Strategy<Value = NodeSpec> {
         });
     leaf.prop_recursive(2, 6, 3, |inner| {
         (placement(), prop::collection::vec(inner, 0..=3)).prop_map(|(at, kids)| {
-            NodeSpec::new(NodeKind::Group(GroupNode {}), at).with_children(kids)
+            NodeSpec::new(NodeKind::Group(GroupNode::default()), at).with_children(kids)
         })
     })
 }

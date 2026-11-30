@@ -38,7 +38,7 @@ pub(crate) fn bounds_with(
                 fold(&mut stack, b);
             } else {
                 let node = page.node(id).ok_or(LayoutError::UnknownNode(id))?;
-                let is_group = matches!(node.kind, NodeKind::Group(GroupNode {}));
+                let is_group = matches!(node.kind, NodeKind::Group(GroupNode { .. }));
                 if is_group && !node.children.is_empty() {
                     check_placement(&node.base.placement)?;
                     open.insert(id);

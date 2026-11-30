@@ -6,5 +6,5 @@
 mod materials;
 mod store;
 
-pub use materials::{MATERIALS, seed_materials};
+pub use materials::{MATERIALS, STROKES, YARN, seed_materials};
 pub use store::FsStore;

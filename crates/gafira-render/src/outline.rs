@@ -151,20 +151,36 @@ pub(crate) fn outline_ops(ops: &[RenderOp], outline: &OutlineFinish, scale: f64)
     let d = distance(&mask, w, h);
     let from_grid =
         |(x, y): Pt| kurbo::Point::new(origin.0 + area.x0 + x / k, origin.1 + area.y0 + y / k);
+    painted(pieces(&d, (w, h), outline, scale * k), outline, from_grid)
+}
+
+/// The path of `polygons` on a grid, laid on the page by `from_grid`.
+pub(crate) fn path_of(polygons: &[Vec<Pt>], from_grid: impl Fn(Pt) -> kurbo::Point) -> BezPath {
+    let mut path = BezPath::new();
+    for poly in polygons {
+        let mut points = poly.iter().map(|p| from_grid(*p));
+        if let Some(first) = points.next() {
+            path.move_to(first);
+            for p in points {
+                path.line_to(p);
+            }
+            path.close_path();
+        }
+    }
+    path
+}
+
+/// The steps that fill `pieces` of `outline` in its inks, laid on the page
+/// by `from_grid`.
+pub(crate) fn painted(
+    pieces: Vec<gafira_raster::outline::Piece>,
+    outline: &OutlineFinish,
+    from_grid: impl Fn(Pt) -> kurbo::Point,
+) -> Vec<RenderOp> {
     let opacity = outline.opacity;
     let mut out = Vec::new();
-    for piece in pieces(&d, (w, h), outline, scale * k) {
-        let mut path = BezPath::new();
-        for poly in &piece.polygons {
-            let mut points = poly.iter().map(|p| from_grid(*p));
-            if let Some(first) = points.next() {
-                path.move_to(first);
-                for p in points {
-                    path.line_to(p);
-                }
-                path.close_path();
-            }
-        }
+    for piece in pieces {
+        let path = path_of(&piece.polygons, &from_grid);
         let share = f64::from(piece.alpha) * opacity;
         let second = outline
             .second

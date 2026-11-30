@@ -27,6 +27,9 @@ pub struct FinishStack {
     /// «Contorno» (spec 123).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline: Option<OutlineFinish>,
+    /// «Contorno de personas» (spec 125), on photos only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub people: Option<crate::PeopleOutline>,
 }
 
 /// «Contorno»: a line, or its ornaments, along the silhouette of the
@@ -216,7 +219,7 @@ impl OutlineFinish {
         }
     }
 
-    fn problem(&self) -> Option<FinishProblem> {
+    pub(crate) fn problem(&self) -> Option<FinishProblem> {
         let own = checked(
             &[
                 (self.width, (0.5, 100.0)),
@@ -462,7 +465,7 @@ pub enum MaterialTexture {
 }
 
 /// 64 hex digits as 32 bytes, at compile time.
-const fn hex32(hex: &str) -> [u8; 32] {
+pub(crate) const fn hex32(hex: &str) -> [u8; 32] {
     const fn digit(c: u8) -> u8 {
         match c {
             b'0'..=b'9' => c - b'0',
@@ -1293,6 +1296,7 @@ impl FinishStack {
             && self.artistic.is_none()
             && self.shadow.is_none()
             && self.outline.is_none()
+            && self.people.is_none()
     }
 
     /// Whether a finish changes the surface (relief, texture or artistic):
@@ -1310,6 +1314,13 @@ impl FinishStack {
             kind,
             NodeKind::Shape(_) | NodeKind::Text(_) | NodeKind::Image(_) | NodeKind::Line(_)
         )
+    }
+
+    /// Whether this stack can be on an element of `kind`: a kind that takes
+    /// finishes, and a photo for «Contorno de personas» (spec 125).
+    #[must_use]
+    pub fn fits(&self, kind: &NodeKind) -> bool {
+        Self::supports(kind) && (self.people.is_none() || matches!(kind, NodeKind::Image(_)))
     }
 
     /// The assets the stack names: a texture image, brushes and paper.
@@ -1330,7 +1341,12 @@ impl FinishStack {
             PaperSource::Asset(asset) => Some(asset),
             PaperSource::Builtin(_) => None,
         });
-        texture.into_iter().chain(brushes).chain(paper)
+        let people = self.people.as_ref().map(|p| p.mask);
+        texture
+            .into_iter()
+            .chain(brushes)
+            .chain(paper)
+            .chain(people)
     }
 
     /// The images its pixels come from: [`Self::assets`] and the images of a
@@ -1344,7 +1360,8 @@ impl FinishStack {
         let images = material
             .into_iter()
             .flat_map(|m| std::iter::once(m.color()).chain(m.height()));
-        self.assets().chain(images)
+        let strokes = self.people.iter().flat_map(crate::PeopleOutline::textures);
+        self.assets().chain(images).chain(strokes)
     }
 
     /// What is wrong with the stack on an element of `kind`, if anything;
@@ -1354,7 +1371,7 @@ impl FinishStack {
         if self.is_empty() {
             return None;
         }
-        if !Self::supports(kind) {
+        if !self.fits(kind) {
             return Some(FinishProblem::UnsupportedNode);
         }
         self.value_problem()
@@ -1370,6 +1387,7 @@ impl FinishStack {
             self.artistic.as_ref().and_then(ArtisticFinish::problem),
             self.shadow.as_ref().and_then(ShadowFinish::problem),
             self.outline.as_ref().and_then(OutlineFinish::problem),
+            self.people.as_ref().and_then(crate::PeopleOutline::problem),
         ];
         problems.into_iter().flatten().next()
     }

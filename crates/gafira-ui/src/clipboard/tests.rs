@@ -80,7 +80,7 @@ fn document() -> Document {
         node(
             4,
             place(100.0, 100.0, 80.0, 60.0),
-            NodeKind::Group(GroupNode {}),
+            NodeKind::Group(GroupNode::default()),
             &[2, 3],
         ),
         node(5, place(600.0, 600.0, 300.0, 100.0), rect(), &[]),

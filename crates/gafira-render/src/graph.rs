@@ -258,7 +258,9 @@ enum RecordKind {
     Text(TextNode),
     /// An image: it draws the pixels it shows into its box (spec 032), and
     /// its shadow around it (spec 085).
-    Image(AssetRef, Option<gafira_doc::ImageShadow>),
+    /// The part of the image it shows, for «Contorno de personas»
+    /// (spec 125).
+    Image(AssetRef, Option<gafira_doc::ImageShadow>, [f64; 4]),
     /// A line: a stroke between its resolved ends, with its caps (spec 058).
     Line(gafira_doc::LineNode),
     /// A frame: its photo cut out by its shape, and its outline (spec 066).
@@ -1039,7 +1041,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                             opacity: record.base.opacity,
                         });
                     }
-                    RecordKind::Image(asset, shadow) => {
+                    RecordKind::Image(asset, shadow, _) => {
                         let placement = &record.base.placement;
                         let Some(image) = self.images.get(&asset) else {
                             // No pixels for the asset (the preview): nothing.
@@ -1134,6 +1136,21 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                 {
                     let ops = crate::outline::outline_ops(&sub.ops[mark..], outline, self.scale);
                     sub.ops.extend(ops);
+                }
+                // The people of a photo (spec 125), after it and its outline.
+                if let (RecordKind::Image(_, _, crop), Some(people)) =
+                    (&record.kind, record.base.finish.people.as_ref())
+                    && sub.ops.len() > mark + 1
+                {
+                    let placement = &record.base.placement;
+                    let photo = crate::people::Photo {
+                        size: (placement.w, placement.h),
+                        crop: *crop,
+                        transform: self.transform_of(placement),
+                        scale: self.scale,
+                    };
+                    sub.ops
+                        .extend(crate::people::people_ops(people, photo, &self.images));
                 }
             }
 
@@ -1441,6 +1458,7 @@ impl<P: WorkerPool> NodeVisitor for RenderGraphBuilder<'_, P> {
                 kind: RecordKind::Image(
                     image.shown(),
                     image.look.as_ref().and_then(|look| look.shadow),
+                    crate::people::Photo::crop_of(image.crop.as_deref()),
                 ),
             },
         );
@@ -1454,7 +1472,7 @@ impl<P: WorkerPool> NodeVisitor for RenderGraphBuilder<'_, P> {
             node.base.id,
             Record {
                 base: node.base.clone(),
-                kind: RecordKind::Image(model.shown(), None),
+                kind: RecordKind::Image(model.shown(), None, [0.0, 0.0, 1.0, 1.0]),
             },
         );
         node.base.id
@@ -2772,7 +2790,7 @@ mod tests {
     #[test]
     fn arq_141_the_keys_do_not_depend_on_the_order_of_the_walk() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2792,7 +2810,7 @@ mod tests {
     #[test]
     fn arq_141_the_graph_holds_the_operations_of_the_page_and_none_of_the_extension() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         add(
             &mut page,
@@ -2817,7 +2835,7 @@ mod tests {
     #[test]
     fn arq_141_the_preview_and_the_export_hold_the_same_operations() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2847,7 +2865,7 @@ mod tests {
     #[test]
     fn arq_141_the_transform_is_the_placement_of_the_node() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -2885,9 +2903,9 @@ mod tests {
     #[test]
     fn arq_141_the_layers_are_balanced() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
-        add(&mut page, 3, NodeKind::Group(GroupNode {}));
+        add(&mut page, 3, NodeKind::Group(GroupNode::default()));
         add(&mut page, 4, shape());
         children_of(&mut page, 1, &[2, 3]);
         children_of(&mut page, 3, &[4]);
@@ -2940,7 +2958,7 @@ mod tests {
     #[test]
     fn arq_140_the_same_input_gives_the_same_graph() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         add(&mut page, 2, shape());
         children_of(&mut page, 1, &[2]);
         page.roots = vec![NodeId::new(1)];
@@ -3008,7 +3026,7 @@ mod tests {
     #[test]
     fn arq_139_the_build_reports_the_progress_and_honours_the_cancel() {
         let mut page = new_page();
-        add(&mut page, 1, NodeKind::Group(GroupNode {}));
+        add(&mut page, 1, NodeKind::Group(GroupNode::default()));
         for id in 2..=65 {
             add(&mut page, id, shape());
         }

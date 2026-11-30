@@ -68,7 +68,8 @@ fn command(doc: &Document, step: &Step) -> Option<Box<dyn Command>> {
         Step::Insert { page, index, group } => {
             let target = doc.pages().get(page.checked_rem(doc.pages().len())?)?;
             let spec = if *group {
-                NodeSpec::new(NodeKind::Group(GroupNode {}), at()).with_children(vec![shape()])
+                NodeSpec::new(NodeKind::Group(GroupNode::default()), at())
+                    .with_children(vec![shape()])
             } else {
                 shape()
             };

@@ -36,7 +36,7 @@ fn shape() -> NodeSpec {
 }
 
 fn group(children: Vec<NodeSpec>) -> NodeSpec {
-    NodeSpec::new(NodeKind::Group(GroupNode {}), at()).with_children(children)
+    NodeSpec::new(NodeKind::Group(GroupNode::default()), at()).with_children(children)
 }
 
 /// One empty page (id 1) in a document whose counter stands at `next_id`.

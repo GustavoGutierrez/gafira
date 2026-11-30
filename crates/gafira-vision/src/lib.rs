@@ -15,6 +15,7 @@ mod inpaint;
 mod machine;
 #[cfg(feature = "online")]
 pub mod online;
+mod people;
 pub mod runtime;
 mod service;
 mod store;
