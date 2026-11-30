@@ -9,6 +9,10 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use crate::style::Theme;
 use crate::text::Texts;
 
+/// Where a slider leaves the cursor that must win over the canvas's in this
+/// frame (the hand of the zoom of the bottom bar).
+pub(crate) const CURSOR_OVERRIDE: &str = "gafira.slider.cursor";
+
 /// The colours along a track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Track {
@@ -264,11 +268,20 @@ impl<'a> Slider<'a> {
             ui.allocate_exact_size(Vec2::new(wide, height), Sense::click_and_drag());
         // The compact one (the zoom of the bottom bar) shows a hand that
         // grabs it, and holds it while it is dragged (owner request).
+        // The canvas sets its cursor after the bars are drawn: the hand is
+        // left for the editor to set last in the frame.
         if compact {
-            if response.dragged() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            let hand = if response.dragged() {
+                Some(egui::CursorIcon::Grabbing)
             } else if response.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                Some(egui::CursorIcon::Grab)
+            } else {
+                None
+            };
+            if let Some(hand) = hand {
+                ui.ctx().set_cursor_icon(hand);
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::new(CURSOR_OVERRIDE), hand));
             }
         }
         // The knob stays whole inside.

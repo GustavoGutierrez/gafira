@@ -2220,6 +2220,12 @@ impl Editor {
             &mut asked,
         );
         self.canvas(ctx, engine, theme, texts, document.as_deref(), &mut asked);
+        // The hand on the zoom slider wins over the canvas's cursor.
+        if let Some(hand) = ctx.data_mut(|d| {
+            d.remove_temp::<egui::CursorIcon>(egui::Id::new(crate::slider::CURSOR_OVERRIDE))
+        }) {
+            ctx.set_cursor_icon(hand);
+        }
         if let Some(edit) = &mut self.image_edit
             && let Some(image) = edit.take_step()
         {
