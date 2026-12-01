@@ -17942,6 +17942,35 @@ fn bar_effects(ui: &mut egui::Ui, texts: &Texts, effects: Option<BarEffects>, as
     }
 }
 
+/// «Agrupar» for several elements, «Desagrupar» for a group, as icons in
+/// the context bar with their shortcuts (owner request); nothing otherwise.
+fn group_button(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    (can, count): (CanArrange, usize),
+    asked: &mut Asked,
+) -> bool {
+    let (icon, key, keys, flag) = if can.ungroup && count == 1 {
+        (Icon::Ungroup, "editor.ungroup", UNGROUP, &mut asked.ungroup)
+    } else if can.group && count > 1 {
+        (Icon::Group, "editor.group", GROUP, &mut asked.group)
+    } else {
+        return false;
+    };
+    let name = plain(texts, key);
+    let tooltip = with_keys(ui.ctx(), texts, name.clone(), keys);
+    if IconButton::new(icon, name)
+        .small()
+        .tooltip(tooltip)
+        .show(ui, theme)
+        .clicked()
+    {
+        *flag = true;
+    }
+    true
+}
+
 /// The common font sizes the size field offers, in px (owner request).
 const FONT_SIZES: [f64; 20] = [
     8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0, 56.0, 64.0, 72.0,
@@ -17990,15 +18019,16 @@ fn bar_number(
     (name, hint): (BarName, Option<String>),
     value: &mut f64,
     (range, suffix): (std::ops::RangeInclusive<f64>, &str),
+    (speed, decimals): (f64, usize),
 ) -> bool {
     let label = bar_name(ui, theme, name);
     if let Some(hint) = &hint {
         label.on_hover_text(hint);
     }
     let drag = egui::DragValue::new(value)
-        .speed(1.0)
+        .speed(speed)
         .range(range)
-        .max_decimals(1)
+        .max_decimals(decimals)
         .suffix(suffix);
     let field = ui.add_sized(Vec2::new(56.0, BAR_CONTROL), drag);
     match hint {
@@ -18062,7 +18092,7 @@ fn bar_opacity(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, opacity: f32, as
         BarName::Icon(Icon::Opacity),
         Some(plain(texts, "inspector.opacity")),
     );
-    if bar_number(ui, theme, name, &mut percent, (0.0..=100.0, " %")) {
+    if bar_number(ui, theme, name, &mut percent, (0.0..=100.0, " %"), (1.0, 0)) {
         // Within 0 to 1: the cast loses nothing seen.
         asked.opacity = Some((percent / 100.0) as f32);
     }
@@ -18099,6 +18129,37 @@ fn bar_one(
         text_style_row(ui, theme, texts, (style, &words, true), asked);
         text_align_row(ui, theme, texts, (text.align, true), asked);
         bar_gap(ui, theme);
+        // Letter spacing and line height, as in the panel (owner request).
+        let mut letters = text.letter_spacing;
+        let mut lines = text.line_height.unwrap_or(1.0);
+        let spacing = gafira_doc::TextNode::LETTER_SPACING;
+        let a = bar_number(
+            ui,
+            theme,
+            (
+                BarName::Icon(Icon::Streak),
+                Some(plain(texts, "inspector.letter_spacing")),
+            ),
+            &mut letters,
+            (spacing, ""),
+            (1.0, 0),
+        );
+        let b = bar_number(
+            ui,
+            theme,
+            (
+                BarName::Icon(Icon::LineHeight),
+                Some(plain(texts, "inspector.line_height")),
+            ),
+            &mut lines,
+            (gafira_doc::TextNode::LINE_HEIGHT, ""),
+            (0.01, 2),
+        );
+        if a || b {
+            let lines = (b || text.line_height.is_some()).then_some(lines);
+            asked.text_spacing = Some((letters, lines));
+        }
+        bar_gap(ui, theme);
     }
     // «Editar imagen» of a picture, as in its panel (owner request).
     if shape.image.is_some() && !shape.locked {
@@ -18115,6 +18176,9 @@ fn bar_one(
     }
     bar_opacity(ui, theme, texts, shape.opacity, asked);
     bar_gap(ui, theme);
+    if group_button(ui, theme, texts, (can, 1), asked) {
+        bar_gap(ui, theme);
+    }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
     let mut placement = shape.placement;
@@ -18130,7 +18194,7 @@ fn bar_one(
             BarName::Word(plain(texts, key)),
             hint.map(|h| plain(texts, h)),
         );
-        changed |= bar_number(ui, theme, name, value, (least..=f64::MAX, " px"));
+        changed |= bar_number(ui, theme, name, value, (least..=f64::MAX, " px"), (1.0, 1));
     }
     bar_gap(ui, theme);
     if !shape.group {
@@ -18145,7 +18209,14 @@ fn bar_one(
             BarName::Icon(Icon::Angle),
             Some(plain(texts, "inspector.rotation")),
         );
-        if bar_number(ui, theme, name, &mut degrees, (-180.0..=180.0, "°")) {
+        if bar_number(
+            ui,
+            theme,
+            name,
+            &mut degrees,
+            (-180.0..=180.0, "°"),
+            (1.0, 1),
+        ) {
             placement.rotation_deg = rotation::normalized(degrees);
             changed = true;
         }
@@ -18243,6 +18314,9 @@ fn bar_many(
     }
     bar_opacity(ui, theme, texts, primary.opacity, asked);
     bar_gap(ui, theme);
+    if group_button(ui, theme, texts, (can, shapes.len()), asked) {
+        bar_gap(ui, theme);
+    }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
     turn_menu(ui, theme, texts, asked);

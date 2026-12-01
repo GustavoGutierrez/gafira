@@ -23,6 +23,7 @@ No alcance: bloquear la proporción de ancho y alto; acciones que Gafira no tien
 | S127-05 | Panel más corto. | El panel «Propiedades» ya no muestra «Posición y tamaño», «Giro», «Aspecto», «Alinear» ni «Orden»; conserva lo propio de cada tipo de elemento. |
 | S127-06 | Tamaños habituales (titular, 2026-11-30). | Junto al campo del tamaño de letra, que sigue aceptando cualquier número, un desplegable ofrece 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 120, 144 y 200 px, con el actual marcado; en la barra y en el panel (`s127_06_common_font_sizes`). |
 | S127-07 | Efectos y Editar imagen (titular, 2026-11-30). | Tras el formato de texto, «Efectos» abre los efectos de un texto, o el panel de efectos de formas, líneas y el resto que los admiten (como la barra flotante de selección); con una imagen desbloqueada, «Editar imagen» abre su editor. El menú de girar y voltear no es más ancho que sus entradas. |
+| S127-08 | Espaciado, interlineado y agrupar (titular, 2026-11-30). | En un texto, tras su alineación, Espaciado (milésimas de em) e Interlineado (múltiplo del tamaño) con su icono y descripción, como en el panel; con varios elementos, el icono «Agrupar», y con un grupo, «Desagrupar», con sus atajos, antes de Alinear. «Modelos…» de la edición de imagen es un botón discreto con borde y un relleno suave al pasar el puntero. |
 
 ## TDD
 

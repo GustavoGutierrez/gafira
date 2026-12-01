@@ -54,6 +54,12 @@ pub(crate) enum Icon {
     Opacity,
     /// The font size of the context bar (spec 127).
     TextSize,
+    /// The line height of the context bar (spec 127).
+    LineHeight,
+    /// «Agrupar» in the context bar (spec 127).
+    Group,
+    /// «Desagrupar» in the context bar (spec 127).
+    Ungroup,
     Expand,
     RotateLeft,
     RotateRight,
@@ -163,7 +169,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 102] = [
+    pub(crate) const ALL: [Self; 105] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -184,6 +190,9 @@ impl Icon {
         Self::Angle,
         Self::Opacity,
         Self::TextSize,
+        Self::LineHeight,
+        Self::Group,
+        Self::Ungroup,
         Self::Expand,
         Self::RotateLeft,
         Self::RotateRight,
@@ -291,6 +300,9 @@ impl Icon {
             Self::Angle => "angle",
             Self::Opacity => "drop-half",
             Self::TextSize => "text-aa",
+            Self::LineHeight => "arrows-out-line-vertical",
+            Self::Group => "bounding-box",
+            Self::Ungroup => "selection-slash",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",

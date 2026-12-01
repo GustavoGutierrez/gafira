@@ -73,6 +73,36 @@ pub(crate) fn secondary(ui: &mut Ui, theme: &Theme, text: String) -> Response {
     ui.add(button)
 }
 
+/// A quiet button for a side action («Modelos…»): no fill, a thin border,
+/// and a soft fill under the pointer, so it reads as a button but stands
+/// below the main and secondary ones (owner request).
+pub(crate) fn quiet(ui: &mut Ui, theme: &Theme, text: String) -> Response {
+    let border = Stroke::new(1.0, theme.c("border"));
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for (state, fill) in [
+            (&mut widgets.inactive, egui::Color32::TRANSPARENT),
+            (&mut widgets.hovered, theme.c("surface.sunken")),
+            (&mut widgets.active, theme.c("surface.sunken")),
+        ] {
+            state.weak_bg_fill = fill;
+            state.bg_fill = fill;
+            state.bg_stroke = border;
+            state.expansion = 0.0;
+        }
+        let button = Button::new(
+            RichText::new(text)
+                .font(theme.font("ui-label"))
+                .color(theme.c("text")),
+        )
+        .corner_radius(theme.radius_md())
+        .min_size(Vec2::new(0.0, px(theme.tokens.size.control.md)));
+        ui.add(button)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 /// The coral button with an icon before its label («Exportar», 03 §2.2).
 pub(crate) fn primary_icon(ui: &mut Ui, theme: &Theme, icon: Icon, text: String) -> Response {
     primary_icon_tall(ui, theme, icon, text, px(theme.tokens.size.control.lg))
