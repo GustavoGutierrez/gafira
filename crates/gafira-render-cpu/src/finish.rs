@@ -65,6 +65,18 @@ pub(crate) fn run(
     size: (u32, u32),
     drawn: IRect,
 ) -> Result<(), RenderError> {
+    run_over(spec, target, None, size, drawn)
+}
+
+/// [`run`], with what is drawn under the layer (`under`, the same size),
+/// which glass shows through itself (spec 129).
+pub(crate) fn run_over(
+    spec: &FinishSpec,
+    target: &mut [f32],
+    under: Option<&[f32]>,
+    size: (u32, u32),
+    drawn: IRect,
+) -> Result<(), RenderError> {
     let (w, h) = (size.0 as usize, size.1 as usize);
     // An element that does not reach this tile left its layer empty.
     if !meets(spec, drawn) {
@@ -88,6 +100,15 @@ pub(crate) fn run(
         .chunks_exact(4)
         .map(|px| px[3].clamp(0.0, 1.0))
         .collect();
+    // What is under the same crop, for glass.
+    let backdrop: Option<Vec<f32>> = under.filter(|u| u.len() == target.len()).map(|u| {
+        let mut out = vec![0.0f32; cw * ch * 4];
+        for y in 0..ch {
+            let from = ((cy0 + y) * w + cx0) * 4;
+            out[y * cw * 4..(y + 1) * cw * 4].copy_from_slice(&u[from..from + cw * 4]);
+        }
+        out
+    });
     let crop_size = (cw as u32, ch as u32);
     let plan = {
         let view = ImageView::new(crop_size.0, crop_size.1, PixelData::RgbaF32(&crop))
@@ -96,6 +117,7 @@ pub(crate) fn run(
             rgba: view,
             mask: &mask,
             origin: (drawn.x0 + cx0 as i32, drawn.y0 + cy0 as i32),
+            backdrop: backdrop.as_deref(),
         };
         plan_finish(&input, spec, FinishQuality::Export).map_err(|error| match error {
             FinishError::TooLarge { .. } => RenderError::OutOfMemory,
@@ -222,6 +244,7 @@ mod tests {
                 rgba: view,
                 mask: &mask,
                 origin: (0, 0),
+                backdrop: None,
             };
             let plan = plan_finish(&input, &spec, FinishQuality::Export).expect("plan");
             let mut whole = layer.clone();

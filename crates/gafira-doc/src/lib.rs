@@ -57,12 +57,12 @@ pub use effect::{EffectProblem, Light, ShapeEffect};
 pub use element::ElementBase;
 pub use error::{NodeField, PathProblem, ValidationError};
 pub use finish::{
-    ArtisticFinish, ArtisticMedium, BrushSource, BuiltinBrush, BuiltinPaper, BuiltinTexture,
-    DEFAULT_LIGHT_AZIMUTH_DEG, DEFAULT_LIGHT_ELEVATION_DEG, FinishProblem, FinishShadowKind,
-    FinishStack, MaterialTexture, OutlineColor, OutlineFinish, OutlineKind, OutlinePosition,
-    OutlineShape, PaintKind, PaperSource, ReliefFinish, ReliefKind, ReliefProfile, ShadowFinish,
-    ShadowLayer, ShadowStyle, TextureCorner, TextureFinish, TextureMode, TextureSource,
-    TextureWrap,
+    ArtisticFinish, ArtisticMedium, BlurEdge, BlurFinish, BlurKind, BrushSource, BuiltinBrush,
+    BuiltinPaper, BuiltinTexture, DEFAULT_LIGHT_AZIMUTH_DEG, DEFAULT_LIGHT_ELEVATION_DEG,
+    FinishProblem, FinishShadowKind, FinishStack, GlassFinish, MaterialTexture, OutlineColor,
+    OutlineFinish, OutlineKind, OutlinePosition, OutlineShape, PaintKind, PaperSource,
+    ReliefFinish, ReliefKind, ReliefProfile, ShadowFinish, ShadowLayer, ShadowStyle, TextureCorner,
+    TextureFinish, TextureMode, TextureSource, TextureWrap,
 };
 pub use frame::{Fit, FrameContent, FrameNode};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
@@ -81,7 +81,7 @@ pub use line::{Anchor, Attachment, LineCap, LineDash, LineEnd, LineNode, line_pi
 pub use model3d::{Model3dCamera, Model3dFormat, Model3dLighting, Model3dNode, Model3dProjection};
 pub use node::{
     ExtensionNode, GroupNode, MAX_EXTENSION_DEPTH, Node, NodeKind, PathCommand, ShapeGeometry,
-    ShapeNode, ShapePath, ShapeStroke, ShapeText, VerticalAlign,
+    ShapeNode, ShapePath, ShapeStroke, ShapeText, StrokeCap, StrokeDash, StrokeJoin, VerticalAlign,
 };
 pub use page::Page;
 pub use page_size::{Axis, PageSize, PageSizeError};

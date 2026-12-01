@@ -113,6 +113,53 @@ fn alone(
     .ok()
 }
 
+/// Whether `node` shows what is under it (spec 129: glass), so its preview
+/// draws the page under it too, where it is.
+pub(crate) fn sees_under(node: &Node) -> bool {
+    node.base.finish.glass.is_some()
+}
+
+/// The page with only what is drawn up to `node`: the roots before it, it
+/// and the background, in place.
+fn up_to(page: &Page, node: NodeId) -> Page {
+    let mut only = page.clone();
+    if let Some(i) = page.roots.iter().position(|r| *r == node) {
+        only.roots.truncate(i + 1);
+    }
+    keep_reachable(&mut only);
+    only
+}
+
+/// `page` without the nodes its roots no longer reach, which would make
+/// the document invalid (orphans).
+fn keep_reachable(page: &mut Page) {
+    let mut keep = BTreeSet::new();
+    let mut stack: Vec<NodeId> = page.roots.clone();
+    while let Some(id) = stack.pop() {
+        if keep.insert(id)
+            && let Some(n) = page.nodes.get(&id)
+        {
+            stack.extend(n.children.iter().copied());
+        }
+    }
+    page.nodes.retain(|id, _| keep.contains(id));
+}
+
+/// What a preview of glass depends on beyond the element: the elements
+/// under it, by identity (an edited one is a new value), and the page's
+/// background.
+pub(crate) fn under_key(page: &Page, node: NodeId) -> u64 {
+    let mut key = format!("{:?}", page.background);
+    for root in page.roots.iter().take_while(|r| **r != node) {
+        if let Some(n) = page.nodes.get(root) {
+            key.push_str(&format!(" {:p}", Arc::as_ptr(n)));
+        }
+    }
+    key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// `node` of `page` drawn with its finish at `scale` device px per
 /// document unit, over [`cover`]: premultiplied sRGB, as an image the
 /// canvas uploads. The element is drawn moved to the corner of its cover,
@@ -127,6 +174,53 @@ pub(crate) fn render(
     let on = document.page(page)?;
     let element = on.node(node)?;
     let cover = cover(element, scale);
+    // Glass is drawn where it is, over what is under it (spec 129).
+    if sees_under(element) {
+        let only = Document::from_parts_with_assets(
+            document.next_id(),
+            document.dpi(),
+            vec![Arc::new(up_to(on, node))],
+            document.assets().clone(),
+        )
+        .ok()?;
+        let request = PageRenderRequest {
+            page,
+            time: Default::default(),
+            scale,
+            region: region(cover, scale),
+            transparent: true,
+        };
+        let whole = pages
+            .for_document(&only, images.clone())
+            .render(&request, &CancelToken::new())
+            .ok()?;
+        // Cut to the element's own silhouette, so the canvas shows itself
+        // live around it: the element alone, without its glass, is its
+        // coverage.
+        let mut lone = up_to(on, node);
+        lone.roots = vec![node];
+        lone.background = None;
+        keep_reachable(&mut lone);
+        if let Some(n) = lone.nodes.get(&node) {
+            let mut bare = (**n).clone();
+            // Its shadow and blur stay: they draw past the silhouette.
+            bare.base.finish.glass = None;
+            bare.base.opacity = 1.0;
+            lone.nodes.insert(node, Arc::new(bare));
+        }
+        let only = Document::from_parts_with_assets(
+            document.next_id(),
+            document.dpi(),
+            vec![Arc::new(lone)],
+            document.assets().clone(),
+        )
+        .ok()?;
+        let shape = pages
+            .for_document(&only, images)
+            .render(&request, &CancelToken::new())
+            .ok()?;
+        return cut(&whole, &shape);
+    }
     let extent = (cover[2] - cover[0], cover[3] - cover[1]);
     let only = alone(document, on, node, (cover[0], cover[1]), extent)?;
     let renderer = pages.for_document(&only, images);
@@ -139,6 +233,42 @@ pub(crate) fn render(
         transparent: true,
     };
     renderer.render(&request, &CancelToken::new()).ok()
+}
+
+/// `image` kept only where `shape` has coverage: every channel of each
+/// premultiplied pixel times the shape's alpha there. `None` when their
+/// sizes or formats differ.
+fn cut(image: &ImageBuf, shape: &ImageBuf) -> Option<ImageBuf> {
+    if image.width() != shape.width() || image.height() != shape.height() {
+        return None;
+    }
+    match (image.data(), shape.data()) {
+        (PixelBuf::Rgba8(px), PixelBuf::Rgba8(mask)) => {
+            let out: Vec<u8> = px
+                .chunks_exact(4)
+                .zip(mask.chunks_exact(4))
+                .flat_map(|(p, m)| {
+                    let k = u16::from(m[3]);
+                    p.iter()
+                        .map(move |c| ((u16::from(*c) * k + 127) / 255) as u8)
+                        .collect::<Vec<u8>>()
+                })
+                .collect();
+            ImageBuf::new(image.width(), image.height(), PixelBuf::Rgba8(out)).ok()
+        }
+        (PixelBuf::RgbaF32(px), PixelBuf::RgbaF32(mask)) => {
+            let out: Vec<f32> = px
+                .chunks_exact(4)
+                .zip(mask.chunks_exact(4))
+                .flat_map(|(p, m)| {
+                    let k = m[3].clamp(0.0, 1.0);
+                    p.iter().map(move |c| c * k).collect::<Vec<f32>>()
+                })
+                .collect();
+            ImageBuf::new(image.width(), image.height(), PixelBuf::RgbaF32(out)).ok()
+        }
+        _ => None,
+    }
 }
 
 /// The side of the tile the previews draw a variant on, in document units:
@@ -169,7 +299,34 @@ pub(crate) fn tile(finish: &FinishStack) -> Option<Document> {
     page.nodes
         .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
     page.roots = vec![node];
-    Document::from_parts(3, Dpi::new(96), vec![Arc::new(page)]).ok()
+    // Glass shows what is under it: stripes of colour behind it, so a card
+    // shows it bending them (spec 129).
+    if finish.glass.is_some() {
+        let colours = [
+            (0.98, 0.72, 0.18),
+            (0.88, 0.27, 0.48),
+            (0.27, 0.62, 0.86),
+            (0.40, 0.78, 0.47),
+        ];
+        let stripe = side / 6.0;
+        let mut under = Vec::new();
+        for i in 0..6 {
+            let id = NodeId::new(10 + i);
+            let (r, g, b) = colours[i as usize % colours.len()];
+            let mut s = ShapeNode::new(ShapeGeometry::Rect);
+            s.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
+                r, g, b, 1.0,
+            )));
+            let base = ElementBase::new(id, Placement::new(stripe * i as f64, 0.0, stripe, side));
+            page.nodes
+                .insert(id, Arc::new(Node::new(base, NodeKind::Shape(s))));
+            under.push(id);
+        }
+        under.push(node);
+        page.roots = under;
+    }
+    let next = if finish.glass.is_some() { 20 } else { 3 };
+    Document::from_parts(next, Dpi::new(96), vec![Arc::new(page)]).ok()
 }
 
 /// `image` as an egui image: 8-bit premultiplied sRGB, or linear float
@@ -695,5 +852,28 @@ mod tests {
         looked.insert(shown, pixels());
         let drawn = render(pages.as_ref(), &doc, (page_id, node), 1.0, looked).expect("drawn");
         assert!(bytes(&drawn).iter().any(|b| *b != 0), "it is drawn");
+    }
+
+    /// The page under a glass that is not on top leaves out what is above
+    /// it without orphans, so its preview renders (spec 129).
+    #[test]
+    fn s129_05_the_page_under_glass_has_no_orphans() {
+        let mut doc = tile(&FinishStack {
+            glass: Some(gafira_doc::GlassFinish::default()),
+            ..FinishStack::default()
+        })
+        .expect("a tile");
+        // Put the glass under the last stripe.
+        let page = doc.pages()[0].clone();
+        let mut page = (*page).clone();
+        let glass = TILE_AT.1;
+        page.roots.retain(|r| *r != glass);
+        page.roots.insert(2, glass);
+        let under = up_to(&page, glass);
+        assert_eq!(under.roots.len(), 3);
+        assert!(under.nodes.len() == 3, "{}", under.nodes.len());
+        doc = Document::from_parts(20, gafira_doc::Dpi::new(96), vec![Arc::new(under)])
+            .expect("valid: no orphans");
+        assert_eq!(doc.pages().len(), 1);
     }
 }

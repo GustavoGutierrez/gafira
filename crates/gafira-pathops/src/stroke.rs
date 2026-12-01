@@ -73,7 +73,13 @@ impl Path {
             tolerance,
         );
 
-        let refined = refine_round_arcs(&outline, self.as_bez_path(), style.width / 2.0, tolerance);
+        // Only round caps and joins draw arcs to refine.
+        let round = style.cap == Cap::Round || style.join == Join::Round;
+        let refined = if round {
+            refine_round_arcs(&outline, self.as_bez_path(), style.width / 2.0, tolerance)
+        } else {
+            outline
+        };
 
         Ok(Path::new(close_all(refined), FillRule::NonZero))
     }
@@ -101,6 +107,24 @@ fn refine_round_arcs(
         .collect();
     let slack = radius * 1e-3;
     let on_circle = |c: Point, p: Point| (c.distance(p) - radius).abs() <= slack;
+    // The vertices by cell of a grid as wide as the radius, so each arc
+    // looks only at the vertices around it, not at every one.
+    let cell = (radius * 2.0).max(f64::MIN_POSITIVE);
+    let key = |p: Point| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+    let mut grid: std::collections::BTreeMap<(i64, i64), Vec<Point>> =
+        std::collections::BTreeMap::new();
+    for v in &vertices {
+        grid.entry(key(*v)).or_default().push(*v);
+    }
+    let near = |p: Point| {
+        let (cx, cy) = key(p);
+        (-1..=1)
+            .flat_map(move |dx| (-1..=1).map(move |dy| (cx + dx, cy + dy)))
+            .filter_map(|k| grid.get(&k))
+            .flatten()
+            .copied()
+            .collect::<Vec<Point>>()
+    };
 
     let mut refined = BezPath::new();
     let mut current = Point::ORIGIN;
@@ -108,9 +132,8 @@ fn refine_round_arcs(
         if let PathEl::CurveTo(c1, c2, end) = *el {
             let cubic = CubicBez::new(current, c1, c2, end);
             let mid = cubic.eval(0.5);
-            let replaced = vertices
-                .iter()
-                .copied()
+            let replaced = near(current)
+                .into_iter()
                 .filter(|c| on_circle(*c, current) && on_circle(*c, end) && on_circle(*c, mid))
                 .find_map(|c| arc_sweep(c, current, mid).map(|sweep| (c, sweep)));
             if let Some((centre, sweep)) = replaced {

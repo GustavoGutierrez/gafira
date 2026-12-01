@@ -10,15 +10,18 @@
 
 mod artistic;
 mod cache;
+mod gem;
 mod lighting;
 mod noise;
 mod relief;
 mod sdf;
 mod shadow;
+mod soften;
 mod texture;
 
 pub use artistic::{FinishTarget, SMALL_GLYPH_PX, small_text_warning};
 pub use cache::{FinishCache, FinishKey};
+pub use gem::{GemCut, cut as gem_cut, stamp as gem_stamp};
 pub use lighting::{AMBIENT, Light, SHININESS, normal_from_height};
 pub use noise::{fbm, value_noise};
 pub use relief::{profile, relief_is_clamped};
@@ -121,6 +124,10 @@ pub struct FinishInput<'a> {
     /// Where the top-left pixel of the layer is on the page, in device px,
     /// so noise lands on the same document point in every tile.
     pub origin: (i32, i32),
+    /// What is already drawn under the layer, the same size and format:
+    /// what glass shows through itself (spec 129). `None` where it cannot
+    /// be read, and glass shows its tint and light alone.
+    pub backdrop: Option<&'a [f32]>,
 }
 
 /// What to draw for a finished element (spec 117, «Contrato de render»).
@@ -188,7 +195,11 @@ pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let outline = stack.outline.as_ref().map_or_else(Bleed::default, |o| {
         Bleed::even(crate::outline::reach(o) * f64::from(scale))
     });
-    shadow.max(relief).max(artistic).max(outline)
+    // A blur spreading past the silhouette (spec 129).
+    let blur = stack.blur.as_ref().map_or_else(Bleed::default, |b| {
+        Bleed::even(soften::blur_reach(b, size) * f64::from(scale))
+    });
+    shadow.max(relief).max(artistic).max(outline).max(blur)
 }
 
 /// How far around a tile the pixels a finish reads reach: its bleed, and
@@ -205,9 +216,15 @@ pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let read = stack.shadow.as_ref().map_or(0.0, |s| {
         (s.distance + s.spread + s.blur + 2.0) * f64::from(scale)
     });
+    // Glass reads what is under it past its edge (spec 129).
+    let glass = stack
+        .glass
+        .as_ref()
+        .map_or(0.0, |g| soften::glass_reach(g) * f64::from(scale));
     bleed_of(stack, scale, size)
         .max(Bleed::even(inside))
         .max(Bleed::even(read))
+        .max(Bleed::even(glass))
 }
 
 /// A linear premultiplied image of `width` × `height` from `px`.
@@ -227,6 +244,8 @@ pub fn is_drawn(stack: &FinishStack) -> bool {
         || stack.texture.is_some()
         || stack.artistic.is_some()
         || stack.shadow.is_some()
+        || stack.blur.is_some()
+        || stack.glass.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -332,6 +351,25 @@ pub fn plan_finish(
             target: spec.target,
         };
         surface = Some(artistic::draw(&layer, a, quality));
+    }
+    // Glass, then the blur, over the surface (spec 129).
+    if spec.stack.glass.is_some() || spec.stack.blur.is_some() {
+        let [a, b, c, d, e, f] = spec.to_local;
+        let (ox, oy) = (f64::from(input.origin.0), f64::from(input.origin.1));
+        let place = soften::Place {
+            width: width as usize,
+            height: height as usize,
+            scale: f64::from(spec.scale),
+            to_local: [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f],
+            size: spec.size,
+        };
+        if let Some(glass) = &spec.stack.glass {
+            surface = Some(soften::glass(input.mask, input.backdrop, &place, glass));
+        }
+        if let Some(blur) = &spec.stack.blur {
+            let rgba: &[f32] = surface.as_deref().unwrap_or(source);
+            surface = Some(soften::blur(rgba, input.mask, &place, blur));
+        }
     }
     // The shadow last, of the element as it is drawn (spec 121): the
     // silhouette of the artistic finish when it follows it.
