@@ -21,6 +21,7 @@ No alcance: bloquear la proporción de ancho y alto; acciones que Gafira no tien
 | S127-03 | Varios elementos. | «N elementos»; Opacidad; Alinear, Distribuir y Orden; menú para girar y voltear. |
 | S127-04 | Sin selección. | «Ninguna selección»; la página activa y su tamaño en px; Reglas, Guías e Imán como interruptores y «Diseños de guías…». |
 | S127-05 | Panel más corto. | El panel «Propiedades» ya no muestra «Posición y tamaño», «Giro», «Aspecto», «Alinear» ni «Orden»; conserva lo propio de cada tipo de elemento. |
+| S127-06 | Tamaños habituales (titular, 2026-11-30). | Junto al campo del tamaño de letra, que sigue aceptando cualquier número, un desplegable ofrece 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 120, 144 y 200 px, con el actual marcado; en la barra y en el panel (`s127_06_common_font_sizes`). |
 
 ## TDD
 

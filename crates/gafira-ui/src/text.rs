@@ -581,6 +581,7 @@ mod tests {
         "zoom.menu",
         "context.nothing",
         "context.w",
+        "inspector.font_sizes",
         "context.turn",
         "context.h",
         "zoom.lupa",

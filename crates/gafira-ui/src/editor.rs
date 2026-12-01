@@ -17905,6 +17905,12 @@ fn card_frame(ui: &egui::Ui, theme: &Theme, rect: Rect, hovered: bool) {
     );
 }
 
+/// The common font sizes the size field offers, in px (owner request).
+const FONT_SIZES: [f64; 20] = [
+    8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0, 56.0, 64.0, 72.0,
+    96.0, 120.0, 144.0, 200.0,
+];
+
 /// What names a field of the context bar: a short word (X, Y, W, H) or an
 /// icon that says it alone (owner request), its meaning in the tooltip.
 enum BarName {
@@ -18666,6 +18672,38 @@ fn text_style_row(
                 },
             );
         }
+        // Common sizes in a menu beside the field, which still takes any
+        // number typed (owner request).
+        let caret = crate::icons::image(
+            ui.ctx(),
+            Icon::Expand,
+            crate::icons::Weight::Regular,
+            px(theme.tokens.size.icon.sm),
+            theme.c("text"),
+        );
+        let menu = ui.menu_image_button(caret, |ui| {
+            widgets::menu_style(ui, theme);
+            ui.set_min_width(72.0);
+            egui::ScrollArea::vertical()
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    for common in FONT_SIZES {
+                        let on = (style.size - common).abs() < 0.05;
+                        if ui.selectable_label(on, format!("{common:.0}")).clicked() {
+                            restyle(
+                                asked,
+                                gafira_doc::SpanStyle {
+                                    size: common,
+                                    ..style.clone()
+                                },
+                            );
+                            ui.close();
+                        }
+                    }
+                });
+        });
+        menu.response
+            .on_hover_text(plain(texts, "inspector.font_sizes"));
         ui.add_space(8.0);
         if format_tile(
             ui,
@@ -25094,6 +25132,21 @@ pub(crate) mod tests {
         assert_eq!(bottom.order, [true, false, true, false]);
         assert!(!bottom.distribute);
         assert_eq!(can(Selection::one(page, b)).order, [true; 4]);
+    }
+
+    // S127-06: the font size menu offers common sizes, smallest first, each
+    // a size a text can take.
+    #[test]
+    fn s127_06_common_font_sizes() {
+        assert_eq!(FONT_SIZES.len(), 20);
+        assert_eq!((FONT_SIZES[0], FONT_SIZES[19]), (8.0, 200.0));
+        assert!(FONT_SIZES.windows(2).all(|w| w[0] < w[1]));
+        assert!(
+            FONT_SIZES
+                .iter()
+                .all(|s| *s > 0.0 && *s <= gafira_doc::TextNode::MAX_SIZE)
+        );
+        assert!(FONT_SIZES.contains(&12.0) && FONT_SIZES.contains(&72.0));
     }
 
     // S127-01: the context bar shows the page with nothing selected, the

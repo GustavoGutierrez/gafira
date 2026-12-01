@@ -1706,6 +1706,7 @@ corner_radius = "Corner radius"
 rotation = "Rotation"
 text = "Text"
 font_size = "Size"
+font_sizes = "Common sizes"
 text_color = "Colour"
 count = { one = "{count} element", other = "{count} elements" }
 
