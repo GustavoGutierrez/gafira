@@ -18656,8 +18656,11 @@ fn text_style_row(
             ui.label(plain(texts, "inspector.font_size"));
         }
         let mut size = style.size;
+        // A fixed width: the row does not shift as the number grows or
+        // shrinks (owner request).
         if ui
-            .add(
+            .add_sized(
+                Vec2::new(48.0, BAR_CONTROL),
                 egui::DragValue::new(&mut size)
                     .speed(1.0)
                     .range(1.0..=gafira_doc::TextNode::MAX_SIZE),
