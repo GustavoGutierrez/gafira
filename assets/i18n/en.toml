@@ -2913,3 +2913,6 @@ style_dry_brush = "Dry brush"
 style_speckled_ink = "Speckled ink"
 style_fine_chalk = "Fine chalk"
 style_broken_chalk = "Broken chalk"
+
+[context]
+nothing = "No selection"

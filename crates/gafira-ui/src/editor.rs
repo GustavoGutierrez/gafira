@@ -2177,6 +2177,14 @@ impl Editor {
         self.studio.models_panel(ctx, theme, texts);
         self.can = CanArrange::of(document.as_deref(), &self.selected);
         self.bars(ctx, theme, texts, &document, &header, &mut asked);
+        self.context_bar(
+            ctx,
+            theme,
+            texts,
+            document.as_deref(),
+            &selection,
+            &mut asked,
+        );
         crate::help::show(ctx, theme, texts, &mut self.help, &shortcut_groups());
         if let Some(ask) = asked.zoom {
             self.view = ask.apply(self.zoom);
@@ -3702,7 +3710,7 @@ impl Editor {
                     }
                     [shape] => shape,
                     many => {
-                        many_fields(ui, theme, texts, many, can, asked);
+                        many_fields(ui, theme, texts, many, asked);
                         // «Acabados» for all of them (spec 117).
                         let nodes: Vec<NodeId> = many.iter().map(|s| s.node).collect();
                         if let Some(page) = many.first().map(|s| s.page) {
@@ -3737,7 +3745,6 @@ impl Editor {
                             // Not one of the elements that take finishes (spec 117).
                             crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
-                            box_fields(ui, theme, texts, shape, can, asked);
                         });
                     return;
                 }
@@ -3790,7 +3797,6 @@ impl Editor {
                             // Not one of the elements that take finishes (spec 117).
                             crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
-                            box_fields(ui, theme, texts, shape, can, asked);
                         });
                     self.model3d_tab = tab;
                     return;
@@ -3811,7 +3817,6 @@ impl Editor {
                             // Not one of the elements that take finishes (spec 117).
                             crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
-                            box_fields(ui, theme, texts, shape, can, asked);
                         });
                     return;
                 }
@@ -3834,7 +3839,6 @@ impl Editor {
                             // Not one of the elements that take finishes (spec 117).
                             crate::finish_panel::unsupported(ui, theme, texts);
                             ui.add_space(16.0);
-                            box_fields(ui, theme, texts, shape, can, asked);
                         });
                     asked.qr_rest = ctx.memory(|m| m.focused().is_none())
                         && !ctx.input(|i| i.pointer.any_down())
@@ -3856,7 +3860,7 @@ impl Editor {
                             let what = (shape, asset, name, image);
                             // «Acabados» of an image is inside «Editar
                             // imagen» (spec 119).
-                            self.image_fields(ui, (theme, texts), what, can, asked);
+                            self.image_fields(ui, (theme, texts), what, asked);
                             ui.add_space(16.0);
                         });
                     return;
@@ -3947,7 +3951,6 @@ impl Editor {
                             Self::finish_button(ui, (theme, texts), document, at, asked);
                         }
                         ui.add_space(8.0);
-                        box_fields(ui, theme, texts, shape, can, asked);
                         ui.add_space(16.0);
                     });
             });
@@ -4174,7 +4177,6 @@ impl Editor {
             String,
             Option<gafira_doc::ImageNode>,
         ),
-        can: CanArrange,
         asked: &mut Asked,
     ) {
         use crate::image_panel::main_button;
@@ -4214,7 +4216,6 @@ impl Editor {
             let ask = crate::vision::buttons(ui, theme, texts, &self.studio, target);
             asked.vision = ask.or(asked.vision.take());
         }
-        box_fields(ui, theme, texts, shape, can, asked);
     }
 
     /// The Capas tab (03 §2.4, spec 098): the elements of the selected
@@ -14163,6 +14164,61 @@ impl Editor {
         }
     }
 
+    /// The context bar under the project tabs (spec 127): the common
+    /// actions on what is selected, or the page and the view when nothing is.
+    fn context_bar(
+        &mut self,
+        ctx: &egui::Context,
+        theme: &Theme,
+        texts: &Texts,
+        document: Option<&Document>,
+        selection: &[Shape],
+        asked: &mut Asked,
+    ) {
+        let can = self.can;
+        let shown = self.shown;
+        let page = document.and_then(|d| {
+            let page = self.current_page(d)?;
+            let number = d.pages().iter().position(|p| p.id == page.id)? + 1;
+            let size = page.size.to_px(d.dpi()).ok()?;
+            Some((number, size.width(), size.height()))
+        });
+        egui::TopBottomPanel::top("editor.contextbar")
+            .exact_height(px(theme.tokens.size.bottombar))
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme.c("bg"))
+                    .stroke(Stroke::new(1.0, theme.c("border")))
+                    .inner_margin(egui::Margin::symmetric(12, 0)),
+            )
+            .show(ctx, |ui| {
+                // Past the window's width it scrolls sideways, with a thin bar
+                // that says there is more.
+                egui::ScrollArea::horizontal()
+                    .id_salt("editor.contextbar")
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
+                    .show(ui, |ui| {
+                        ui.set_min_height(ui.available_height());
+                        ui.horizontal_centered(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            match bar_mode(selection) {
+                                BarMode::One => {
+                                    bar_one(ui, theme, texts, &selection[0], can, asked)
+                                }
+                                BarMode::Many(_) => {
+                                    bar_many(ui, theme, texts, selection, can, asked)
+                                }
+                                BarMode::Nothing => {
+                                    bar_nothing(ui, theme, texts, (page, shown), asked)
+                                }
+                            }
+                        });
+                    });
+            });
+    }
+
     /// S56-08: `page` scrolled into view and made the active one, nothing
     /// selected, outside any group.
     fn go_to_page(&mut self, page: PageId) {
@@ -17264,26 +17320,6 @@ fn gradient_swatch(gradient: &gafira_doc::Gradient, rect: Rect) -> egui::Shape {
     egui::Shape::mesh(mesh)
 }
 
-/// «Opacidad»: a slider showing `shape`'s opacity in percent.
-fn opacity_field(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    texts: &Texts,
-    shape: &Shape,
-    asked: &mut Asked,
-) {
-    let mut percent = f64::from(shape.opacity) * 100.0;
-    let name = texts.t(&gafira_doc::msg!("inspector.opacity"));
-    if crate::slider::Slider::new(name, &mut percent, (0.0, 100.0))
-        .rest(100.0)
-        .suffix(crate::slider::percent(texts))
-        .show(ui, theme)
-    {
-        // Within 0 to 1: the cast loses nothing seen.
-        asked.opacity = Some((percent / 100.0) as f32);
-    }
-}
-
 /// The Inspector of a multi-selection (spec 040): how many elements, then
 /// the fields they all have, showing the primary's value and set on all of
 /// them in one step: the fill when every one is a shape, and the opacity.
@@ -17293,7 +17329,6 @@ fn many_fields(
     theme: &Theme,
     texts: &Texts,
     shapes: &[Shape],
-    can: CanArrange,
     asked: &mut Asked,
 ) {
     let Some(primary) = shapes.last() else { return };
@@ -17306,10 +17341,6 @@ fn many_fields(
         .color(theme.c("text")),
     );
     ui.add_space(16.0);
-    turn_buttons(ui, theme, texts, asked);
-    ui.add_space(16.0);
-    arrange_buttons(ui, theme, texts, can, asked);
-    ui.add_space(16.0);
     if shapes.iter().all(|shape| {
         shape.text.is_none()
             && shape.image.is_none()
@@ -17319,9 +17350,7 @@ fn many_fields(
             && !shape.group
     }) {
         fill_field(ui, (theme, texts), (primary, &[]), false, asked);
-        ui.add_space(8.0);
     }
-    opacity_field(ui, theme, texts, primary, asked);
 }
 
 /// Girar 90° a la izquierda y a la derecha, Voltear horizontalmente y
@@ -17401,66 +17430,6 @@ fn distribute_tooltip(texts: &Texts, key: &'static str, enabled: bool) -> String
             action = Text(name)
         ))
     }
-}
-
-/// «Alinear» (six actions and the two of Distribute) and «Orden» (four
-/// actions) in the Posición tab (03 §2.4, §7.3 wireframe; spec 042).
-fn arrange_buttons(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    texts: &Texts,
-    can: CanArrange,
-    asked: &mut Asked,
-) {
-    let heading = |ui: &mut egui::Ui, key| {
-        widgets::section_heading(ui, theme, plain(texts, key));
-    };
-    heading(ui, "arrange.align");
-    ui.horizontal_wrapped(|ui| {
-        for (action, key, icon, keys) in ALIGNS {
-            let tooltip = arrange_tooltip(ui.ctx(), texts, key, keys);
-            let button = ui.add_enabled_ui(can.align, |ui| {
-                IconButton::new(icon, plain(texts, key))
-                    .small()
-                    .tooltip(tooltip)
-                    .show(ui, theme)
-            });
-            if button.inner.clicked() {
-                asked.align = Some(action);
-            }
-        }
-    });
-    // A row of their own: in the one above they reached the edge.
-    ui.horizontal(|ui| {
-        for (axis, key, icon) in DISTRIBUTES {
-            let tooltip = distribute_tooltip(texts, key, can.distribute);
-            let button = ui.add_enabled_ui(can.distribute, |ui| {
-                IconButton::new(icon, plain(texts, key))
-                    .small()
-                    .tooltip(tooltip)
-                    .show(ui, theme)
-            });
-            if button.inner.clicked() {
-                asked.distribute = Some(axis);
-            }
-        }
-    });
-    ui.add_space(8.0);
-    heading(ui, "arrange.order");
-    ui.horizontal(|ui| {
-        for (index, (order, key, icon, keys)) in ORDERS.into_iter().enumerate() {
-            let tooltip = arrange_tooltip(ui.ctx(), texts, key, Some(keys));
-            let button = ui.add_enabled_ui(can.order[index], |ui| {
-                IconButton::new(icon, plain(texts, key))
-                    .small()
-                    .tooltip(tooltip)
-                    .show(ui, theme)
-            });
-            if button.inner.clicked() {
-                asked.order = Some(order);
-            }
-        }
-    });
 }
 
 /// The element a menu of Capas is for, and what can be done now.
@@ -17986,12 +17955,90 @@ fn card_frame(ui: &egui::Ui, theme: &Theme, rect: Rect, hovered: bool) {
     );
 }
 
-/// The box of the selected element, as «Editar imagen» shows it (spec 098):
-/// «Posición y tamaño» with X and Y, then width and height, side by side;
-/// «Giro» as a slider from −180° to 180° and the turn and flip buttons (a
-/// group has no turn of its own: its box is upright around its children,
-/// spec 043); «Apariencia» with the opacity; and the arrange buttons.
-fn box_fields(
+/// A number of the context bar (S127-02): its short name and a compact
+/// field; whether it changed.
+fn bar_number(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    name: String,
+    value: &mut f64,
+    (range, suffix): (std::ops::RangeInclusive<f64>, &str),
+) -> bool {
+    ui.label(
+        RichText::new(name)
+            .font(theme.font("body-sm"))
+            .color(theme.c("text.secondary")),
+    );
+    let drag = egui::DragValue::new(value)
+        .speed(1.0)
+        .range(range)
+        .max_decimals(1)
+        .suffix(suffix);
+    ui.add_sized(Vec2::new(64.0, 26.0), drag).changed()
+}
+
+/// Align, distribute and order in one row of the context bar (S127-02),
+/// each off when it cannot act, its shortcut in its tooltip.
+fn arrange_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    can: CanArrange,
+    asked: &mut Asked,
+) {
+    for (action, key, icon, keys) in ALIGNS {
+        let tooltip = arrange_tooltip(ui.ctx(), texts, key, keys);
+        let button = ui.add_enabled_ui(can.align, |ui| {
+            IconButton::new(icon, plain(texts, key))
+                .small()
+                .tooltip(tooltip)
+                .show(ui, theme)
+        });
+        if button.inner.clicked() {
+            asked.align = Some(action);
+        }
+    }
+    for (axis, key, icon) in DISTRIBUTES {
+        let tooltip = distribute_tooltip(texts, key, can.distribute);
+        let button = ui.add_enabled_ui(can.distribute, |ui| {
+            IconButton::new(icon, plain(texts, key))
+                .small()
+                .tooltip(tooltip)
+                .show(ui, theme)
+        });
+        if button.inner.clicked() {
+            asked.distribute = Some(axis);
+        }
+    }
+    bar_separator(ui, theme);
+    for (index, (order, key, icon, keys)) in ORDERS.into_iter().enumerate() {
+        let tooltip = arrange_tooltip(ui.ctx(), texts, key, Some(keys));
+        let button = ui.add_enabled_ui(can.order[index], |ui| {
+            IconButton::new(icon, plain(texts, key))
+                .small()
+                .tooltip(tooltip)
+                .show(ui, theme)
+        });
+        if button.inner.clicked() {
+            asked.order = Some(order);
+        }
+    }
+}
+
+/// The opacity of the context bar (S127-02), 0 to 100 %.
+fn bar_opacity(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, opacity: f32, asked: &mut Asked) {
+    let mut percent = (f64::from(opacity) * 100.0).round();
+    let name = plain(texts, "inspector.opacity");
+    if bar_number(ui, theme, name, &mut percent, (0.0..=100.0, " %")) {
+        // Within 0 to 1: the cast loses nothing seen.
+        asked.opacity = Some((percent / 100.0) as f32);
+    }
+}
+
+/// One element in the context bar (S127-02): its kind; X, Y, width and
+/// height; its turn, the turn and flip buttons; align, distribute and
+/// order; opacity; for a text its font, size, bold, italic and alignment.
+fn bar_one(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
@@ -17999,36 +18046,29 @@ fn box_fields(
     can: CanArrange,
     asked: &mut Asked,
 ) {
-    use crate::image_panel::heading;
-    use crate::slider::Slider;
-    heading(ui, theme, plain(texts, "inspector.position_size"));
+    ui.label(
+        RichText::new(plain(texts, kind_title(shape)))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text")),
+    );
+    bar_separator(ui, theme);
     let mut placement = shape.placement;
     let mut changed = false;
-    let half = ((ui.available_width() - 12.0) / 2.0).floor();
-    let mut field = |ui: &mut egui::Ui, key, value: &mut f64, least: f64| {
-        ui.vertical(|ui| {
-            ui.set_width(half);
-            let label = RichText::new(plain(texts, key)).font(theme.font("body-sm"));
-            ui.label(label.color(theme.c("text.secondary")));
-            let drag = egui::DragValue::new(value)
-                .speed(1.0)
-                .range(least..=f64::MAX)
-                .max_decimals(1);
-            changed |= ui.add_sized(Vec2::new(half, 32.0), drag).changed();
-        });
-    };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        field(ui, "inspector.x", &mut placement.x, f64::MIN);
-        field(ui, "inspector.y", &mut placement.y, f64::MIN);
-    });
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 12.0;
-        field(ui, "inspector.width", &mut placement.w, 1.0);
-        field(ui, "inspector.height", &mut placement.h, 1.0);
-    });
-    ui.add_space(10.0);
+    for (key, value, least) in [
+        ("inspector.x", &mut placement.x, f64::MIN),
+        ("inspector.y", &mut placement.y, f64::MIN),
+        ("inspector.width", &mut placement.w, 1.0),
+        ("inspector.height", &mut placement.h, 1.0),
+    ] {
+        changed |= bar_number(
+            ui,
+            theme,
+            plain(texts, key),
+            value,
+            (least..=f64::MAX, " px"),
+        );
+    }
+    bar_separator(ui, theme);
     if !shape.group {
         // From −180 to 180: none is in the middle.
         let turned = rotation::normalized(placement.rotation_deg);
@@ -18037,14 +18077,8 @@ fn box_fields(
         } else {
             turned
         };
-        let turn = Slider::new(
-            plain(texts, "inspector.rotation"),
-            &mut degrees,
-            (-180.0, 180.0),
-        )
-        .rest(0.0)
-        .suffix(crate::slider::degrees(texts));
-        if turn.show(ui, theme) {
+        let name = plain(texts, "inspector.rotation");
+        if bar_number(ui, theme, name, &mut degrees, (-180.0..=180.0, "°")) {
             placement.rotation_deg = rotation::normalized(degrees);
             changed = true;
         }
@@ -18053,10 +18087,134 @@ fn box_fields(
         asked.place = Some(placement);
     }
     turn_buttons(ui, theme, texts, asked);
-    heading(ui, theme, plain(texts, "inspector.looks"));
-    opacity_field(ui, theme, texts, shape, asked);
-    ui.add_space(12.0);
-    arrange_buttons(ui, theme, texts, can, asked);
+    // Align and order right after the box: the actions most reached for
+    // (owner request), before what depends on the kind.
+    bar_separator(ui, theme);
+    arrange_row(ui, theme, texts, can, asked);
+    bar_separator(ui, theme);
+    bar_opacity(ui, theme, texts, shape.opacity, asked);
+    if let Some(text) = &shape.text
+        && let Some(style) = text.content.first_style()
+    {
+        bar_separator(ui, theme);
+        let face = text_family(ui.ctx(), theme, style);
+        let font =
+            egui::Button::new(RichText::new(&style.font).font(egui::FontId::new(13.0, face)))
+                .truncate();
+        if ui
+            .add_sized(Vec2::new(120.0, 26.0), font)
+            .on_hover_text(plain(texts, "fonts.title"))
+            .clicked()
+        {
+            asked.font_panel = Some(true);
+        }
+        let words = text.content.plain_text();
+        text_style_row(ui, theme, texts, (style, &words), asked);
+        bar_separator(ui, theme);
+        text_align_row(ui, theme, texts, text.align, asked);
+    }
+}
+
+/// Several elements in the context bar (S127-03): how many; turn and flip;
+/// align, distribute and order; opacity.
+fn bar_many(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    shapes: &[Shape],
+    can: CanArrange,
+    asked: &mut Asked,
+) {
+    let Some(primary) = shapes.last() else { return };
+    ui.label(
+        RichText::new(texts.t(&gafira_doc::msg!(
+            "inspector.count",
+            count = Count(shapes.len() as u64)
+        )))
+        .font(theme.font("ui-label"))
+        .color(theme.c("text")),
+    );
+    bar_separator(ui, theme);
+    turn_buttons(ui, theme, texts, asked);
+    bar_separator(ui, theme);
+    arrange_row(ui, theme, texts, can, asked);
+    bar_separator(ui, theme);
+    bar_opacity(ui, theme, texts, primary.opacity, asked);
+}
+
+/// Nothing selected in the context bar (S127-04): the page in view and its
+/// size, the rulers, guides and magnet, and «Agregar guías…».
+fn bar_nothing(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    (page, now): (Option<(usize, f64, f64)>, ViewSettings),
+    asked: &mut Asked,
+) {
+    ui.label(
+        RichText::new(plain(texts, "context.nothing"))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text")),
+    );
+    if let Some((number, w, h)) = page {
+        bar_separator(ui, theme);
+        ui.label(
+            RichText::new(format!(
+                "{} · {w:.0} × {h:.0} px",
+                texts.t(&gafira_doc::msg!(
+                    "editor.page",
+                    number = Count(number as u64)
+                ))
+            ))
+            .font(theme.font("body-sm"))
+            .color(theme.c("text.secondary")),
+        );
+    }
+    bar_separator(ui, theme);
+    for (key, on, flip) in [
+        (
+            "view.rulers",
+            now.rulers,
+            ViewSettings::new(!now.rulers, now.guides, now.magnet),
+        ),
+        (
+            "view.guides",
+            now.guides,
+            ViewSettings::new(now.rulers, !now.guides, now.magnet),
+        ),
+        (
+            "view.magnet",
+            now.magnet,
+            ViewSettings::new(now.rulers, now.guides, !now.magnet),
+        ),
+    ] {
+        if ui.selectable_label(on, plain(texts, key)).clicked() {
+            asked.shown = Some(flip.with_margins(now.margins));
+        }
+    }
+    bar_separator(ui, theme);
+    if ui.button(plain(texts, "view.add_guides")).clicked() {
+        asked.guide_card = true;
+    }
+}
+
+/// What the context bar shows (S127-02 to S127-04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarMode {
+    /// Nothing selected: the page and the view.
+    Nothing,
+    /// One element: its box, turn, opacity and arrange actions.
+    One,
+    /// Several: turn, opacity and arrange actions.
+    Many(usize),
+}
+
+fn bar_mode(selection: &[Shape]) -> BarMode {
+    match selection.len() {
+        0 => BarMode::Nothing,
+        1 => BarMode::One,
+        n => BarMode::Many(n),
+    }
 }
 
 /// The title of «Propiedades» for `shape`: what kind of element it is.
@@ -18426,26 +18584,18 @@ fn shape_text_fields(
     });
 }
 
-/// The Inspector fields of a text element (spec 070): size, bold and
-/// italic, alignment, letter spacing, line height and its colour, from the
-/// picker, the colours of the design, the solid presets or the gradient
-/// presets. One style per element for now (spec 027).
-fn text_fields(
+/// Size, bold and italic of a text (spec 070), in the Inspector and the
+/// context bar (S127-02).
+fn text_style_row(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    (text, design, target): (&gafira_doc::TextNode, &DesignColors, crate::presets::Target),
+    (style, words): (&gafira_doc::SpanStyle, &str),
     asked: &mut Asked,
 ) {
-    use gafira_doc::TextAlign;
-    let Some(style) = text.content.first_style().cloned() else {
-        return;
-    };
-    let words = text.content.plain_text();
     let restyle = |asked: &mut Asked, style: gafira_doc::SpanStyle| {
-        asked.text = Some(gafira_doc::RichText::plain(&words, &style));
+        asked.text = Some(gafira_doc::RichText::plain(words, &style));
     };
-    // Size, bold and italic.
     ui.horizontal(|ui| {
         ui.label(plain(texts, "inspector.font_size"));
         let mut size = style.size;
@@ -18529,8 +18679,18 @@ fn text_fields(
             );
         }
     });
-    ui.add_space(6.0);
-    // Alignment: four lines each, set as the text sets them.
+}
+
+/// The alignment of a text (spec 070): four lines each, set as the text
+/// sets them; in the Inspector and the context bar (S127-02).
+fn text_align_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    now: gafira_doc::TextAlign,
+    asked: &mut Asked,
+) {
+    use gafira_doc::TextAlign;
     ui.horizontal(|ui| {
         for (align, key) in [
             (TextAlign::Left, "inspector.text_left"),
@@ -18538,35 +18698,49 @@ fn text_fields(
             (TextAlign::Right, "inspector.text_right"),
             (TextAlign::Justify, "inspector.text_justify"),
         ] {
-            let clicked = format_tile(
-                ui,
-                theme,
-                text.align == align,
-                plain(texts, key),
-                |p, r, c| {
-                    for (row, length) in [1.0_f32, 0.6, 1.0, 0.7].into_iter().enumerate() {
-                        let length = if align == TextAlign::Justify {
-                            1.0
-                        } else {
-                            length
-                        };
-                        let w = 16.0 * length;
-                        let y = r.top() + 10.0 + row as f32 * 4.0;
-                        let x = match align {
-                            TextAlign::Left | TextAlign::Justify => r.center().x - 8.0,
-                            TextAlign::Center => r.center().x - w / 2.0,
-                            TextAlign::Right => r.center().x + 8.0 - w,
-                        };
-                        p.line_segment([Pos2::new(x, y), Pos2::new(x + w, y)], Stroke::new(1.5, c));
-                    }
-                },
-            )
+            let clicked = format_tile(ui, theme, now == align, plain(texts, key), |p, r, c| {
+                for (row, length) in [1.0_f32, 0.6, 1.0, 0.7].into_iter().enumerate() {
+                    let length = if align == TextAlign::Justify {
+                        1.0
+                    } else {
+                        length
+                    };
+                    let w = 16.0 * length;
+                    let y = r.top() + 10.0 + row as f32 * 4.0;
+                    let x = match align {
+                        TextAlign::Left | TextAlign::Justify => r.center().x - 8.0,
+                        TextAlign::Center => r.center().x - w / 2.0,
+                        TextAlign::Right => r.center().x + 8.0 - w,
+                    };
+                    p.line_segment([Pos2::new(x, y), Pos2::new(x + w, y)], Stroke::new(1.5, c));
+                }
+            })
             .clicked();
             if clicked {
                 asked.text_align = Some(align);
             }
         }
     });
+}
+
+/// The Inspector fields of a text element (spec 070): size, bold and
+/// italic, alignment, letter spacing, line height and its colour, from the
+/// picker, the colours of the design, the solid presets or the gradient
+/// presets. One style per element for now (spec 027).
+fn text_fields(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    (text, design, target): (&gafira_doc::TextNode, &DesignColors, crate::presets::Target),
+    asked: &mut Asked,
+) {
+    let Some(style) = text.content.first_style().cloned() else {
+        return;
+    };
+    let words = text.content.plain_text();
+    text_style_row(ui, theme, texts, (&style, &words), asked);
+    ui.add_space(6.0);
+    text_align_row(ui, theme, texts, text.align, asked);
     ui.add_space(6.0);
     // Letter spacing and line height (FD-41).
     use crate::slider::Slider;
@@ -24855,6 +25029,19 @@ pub(crate) mod tests {
         assert_eq!(bottom.order, [true, false, true, false]);
         assert!(!bottom.distribute);
         assert_eq!(can(Selection::one(page, b)).order, [true; 4]);
+    }
+
+    // S127-01: the context bar shows the page with nothing selected, the
+    // box of one element, and the count of several.
+    #[test]
+    fn s127_01_what_the_bar_shows() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        three_pieces(&mut engine, &mut editor);
+        let shapes = the_shapes(&mut engine);
+        assert_eq!(bar_mode(&[]), BarMode::Nothing);
+        assert_eq!(bar_mode(&shapes[..1]), BarMode::One);
+        assert_eq!(bar_mode(&shapes), BarMode::Many(3));
     }
 
     // S42-16: frames draw the arrange buttons for one and for several

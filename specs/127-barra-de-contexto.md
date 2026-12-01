@@ -1,0 +1,40 @@
+# 127 — Barra de contexto bajo las pestañas
+
+> **Estado:** in-progress — 2026-11-30 — pedida por el titular con capturas de referencia: acceso directo a las acciones comunes del elemento seleccionado.
+
+## Objetivo
+
+Que las acciones más usadas sobre lo seleccionado (posición y tamaño, giro, voltear, opacidad, alinear, distribuir y orden) estén siempre a la vista, en una barra bajo las pestañas de proyectos, en lugar de al final del panel «Propiedades», donde había que desplazarse para llegar a ellas.
+
+## Alcance / no alcance
+
+Alcance: una barra de una fila, `editor.contextbar`, bajo la barra de pestañas y a todo el ancho, cuyo contenido cambia con la selección; mover a ella «Posición y tamaño», «Giro», los botones de girar y voltear, «Aspecto» (opacidad), «Alinear», «Distribuir» y «Orden», que salen del panel «Propiedades».
+
+No alcance: bloquear la proporción de ancho y alto; acciones que Gafira no tiene en el panel (las capturas de referencia son solo de referencia, titular); menú «···» de desbordamiento (en una ventana estrecha la barra se desplaza en horizontal); personalizar la barra.
+
+## Requisitos
+
+| ID | Requisito | Criterio de aceptación |
+| --- | --- | --- |
+| S127-01 | Barra bajo las pestañas. | `TopBottomPanel::top("editor.contextbar")` de 40 px (`size.bottombar`), fondo `bg` y borde `border`, bajo `shell.tabs` y a todo el ancho; grupos separados por divisores; si no cabe, se desplaza en horizontal y muestra una barra de desplazamiento fina. |
+| S127-02 | Un elemento. | En este orden: tipo de elemento («Forma», «Texto», «Imagen»…); X, Y, Ancho y Alto como campos numéricos (Ancho y Alto ≥ 1); Giro en grados de −180 a 180 (no en grupos) con girar 90° a la izquierda y a la derecha y voltear en horizontal y vertical; Alinear (6), Distribuir (2, deshabilitado con su motivo) y Orden (4), con sus atajos en la descripción y deshabilitados cuando no pueden actuar (`CanArrange`); Opacidad de 0 a 100 %; en un texto, además, su fuente (abre el panel «Fuente»), tamaño, negrita, cursiva y alineación (titular: «Carácter» y «Párrafo»), que también siguen en el panel. |
+| S127-03 | Varios elementos. | «N elementos»; girar y voltear; Alinear, Distribuir y Orden; Opacidad. |
+| S127-04 | Sin selección. | «Ninguna selección»; la página activa y su tamaño en px; Reglas, Guías e Imán como interruptores y «Diseños de guías…». |
+| S127-05 | Panel más corto. | El panel «Propiedades» ya no muestra «Posición y tamaño», «Giro», «Aspecto», «Alinear» ni «Orden»; conserva lo propio de cada tipo de elemento. |
+
+## TDD
+
+Lógica pura: `s127_01_what_the_bar_shows` (qué modo muestra según la selección). El resto se valida con las pruebas de fotogramas del editor (`s42_16_frames_draw_the_arrange_buttons` y el resto de la suite) y a ojo en la app.
+
+## Evidencia
+
+- Revisión a ojo en Xephyr (1440 × 900): sin selección, con un texto seleccionado (Alinear y Orden visibles tras la geometría; la fuente tras el desplazamiento horizontal).
+
+## Evidencia para cerrar
+
+- Pruebas y gates de `AGENTS.md` en verde.
+- Prueba del titular en la app: un elemento, varios y ninguno; ventana estrecha.
+
+## Riesgos
+
+- Una ventana estrecha esconde parte de la barra tras el desplazamiento horizontal; si molesta, una spec posterior añade un menú «···».

@@ -2913,3 +2913,6 @@ style_dry_brush = "Pincel seco"
 style_speckled_ink = "Tinta moteada"
 style_fine_chalk = "Tiza fina"
 style_broken_chalk = "Tiza quebrada"
+
+[context]
+nothing = "Ninguna selección"
