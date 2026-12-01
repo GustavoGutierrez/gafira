@@ -18171,6 +18171,22 @@ fn bar_one(
             let lines = (b || text.line_height.is_some()).then_some(lines);
             asked.text_spacing = Some((letters, lines));
         }
+        // «Curva», from a cup (-100) to an arch (100), as in the panel.
+        let mut curve = text.curve;
+        let max = gafira_doc::TextNode::MAX_CURVE;
+        if bar_number(
+            ui,
+            theme,
+            (
+                BarName::Icon(Icon::Curve),
+                Some(plain(texts, "inspector.curve")),
+            ),
+            &mut curve,
+            (-max..=max, ""),
+            (1.0, 0),
+        ) {
+            asked.text_curve = Some(curve);
+        }
         bar_gap(ui, theme);
     }
     // «Editar imagen» of a picture, as in its panel (owner request).

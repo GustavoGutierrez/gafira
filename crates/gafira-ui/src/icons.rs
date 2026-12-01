@@ -56,6 +56,8 @@ pub(crate) enum Icon {
     TextSize,
     /// The line height of the context bar (spec 127).
     LineHeight,
+    /// The curve of a text in the context bar (spec 127).
+    Curve,
     /// «Agrupar» in the context bar (spec 127).
     Group,
     /// «Desagrupar» in the context bar (spec 127).
@@ -169,7 +171,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 105] = [
+    pub(crate) const ALL: [Self; 106] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -191,6 +193,7 @@ impl Icon {
         Self::Opacity,
         Self::TextSize,
         Self::LineHeight,
+        Self::Curve,
         Self::Group,
         Self::Ungroup,
         Self::Expand,
@@ -301,6 +304,7 @@ impl Icon {
             Self::Opacity => "drop-half",
             Self::TextSize => "text-aa",
             Self::LineHeight => "arrows-out-line-vertical",
+            Self::Curve => "bezier-curve",
             Self::Group => "group",
             Self::Ungroup => "ungroup",
             Self::Expand => "caret-down",
