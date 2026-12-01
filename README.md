@@ -23,7 +23,7 @@
 
 Gafira is a local-first graphic design app for everyone and for content creators, written in Rust (egui). Pick a template, make it yours and share it. It runs on Windows, macOS and Linux, in Spanish and English. It is free and open source software under the GPL, version 3 or later.
 
-Current version: `1.2.0` (see `CHANGELOG.md`).
+Current version: `1.3.0` (see `CHANGELOG.md`).
 
 Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). Its source is in `website/`.
 
@@ -42,6 +42,7 @@ Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). I
 - **Images:** non-destructive adjustments, filters, shadows and crops with shapes; background removal, upscaling, the magic eraser and decorated outlines around the people of a photo (chalk, crayon, wool, torn paper, yarn…) with local models (CPU or GPU); free photos and illustrations from the Elements panel.
 - **Gradients, blur and glass:** place a linear or radial gradient by hand on the canvas, drag its ends and stops, add stops with a click and set each stop's colour and opacity beside it; blur an element evenly, progressively from a sharp zone to a soft one, or with motion, spin or zoom; turn a shape into liquid glass that bends and frosts what is under it.
 - **Gems:** turn any shape into a cut gem of its own colour, brilliant or step cut, and paint with the gem brush: rows of round stones, hearts, stars, drops and more, in one colour or mixed.
+- **Updates:** when it opens, Gafira tells you if a new version is out; one click downloads it, checks its signature and integrity, installs it without touching your projects and restarts already updated. It can be turned off in Settings → About.
 - **Pen and freehand:** draw lines and shapes point by point (P), by hand with a smooth curve (Smooth curve mode) or freehand (N), fitted to a few editable curves: click for corners, drag for curves, click the first point to close; edit the points and handles of any path afterwards. Outlines take dashes, dots, round or square ends, round or bevelled corners and arrowheads or circles at each end, chosen from drawn samples in the context bar.
 - **Import PDF:** a PDF comes in as an editable design: text boxes with their fonts, sizes and colours, shapes, lines and photos, each its own element; a PDF of several pages shows its pages in Biblioteca, to add one to the canvas or all as new pages. A font Gafira lacks is replaced by the closest one of its library.
 - **3D objects:** import `.glb` and `.obj` models and place them like any element; double-click to rotate, move, scale and orbit them with on-canvas gizmos, quick views and lighting presets, then apply. They are drawn on the CPU, saved inside the `.gaf` and exported as the view their camera sees.

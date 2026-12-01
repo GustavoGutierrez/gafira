@@ -262,7 +262,18 @@ fn main() -> eframe::Result {
     let catalog = Arc::new(gafira_photos::Catalog::new(Box::new(
         gafira_photos::online::UreqHttp::new(env!("CARGO_PKG_VERSION")),
     )));
-    gafira_ui::run(gafira_ui::UiConfig {
+    // Spec 131: a newer version offered at start, and put in place.
+    // A development build can pretend to be an older version, to try the
+    // card against the published manifest; a release never reads it.
+    let pretend = std::env::var("GAFIRA_PRETEND_VERSION")
+        .ok()
+        .filter(|_| cfg!(debug_assertions));
+    let current = pretend.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"));
+    let updates: Option<Arc<dyn gafira_ports::update::UpdateService>> = Some(Arc::new(
+        gafira_platform::update::Updater::new(&data_dir, current),
+    ));
+    let ran = gafira_ui::run(gafira_ui::UiConfig {
+        updates,
         open: project_argument(),
         start_monitor: gafira_platform::pointer_monitor().map(|m| (m.x, m.y, m.width, m.height)),
         locale,
@@ -349,7 +360,10 @@ fn main() -> eframe::Result {
                 EventChannel::new(waker, clock),
             )
         }),
-    })
+    });
+    // «Reiniciar ahora»: the new version starts once the window is gone.
+    gafira_platform::update::relaunch_after_exit();
+    ran
 }
 
 /// The pages of an export (spec 030): the render graph on the CPU backend,

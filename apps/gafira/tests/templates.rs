@@ -10,12 +10,15 @@ use gafira_format::{Limits, read_gaf, read_template_info};
 use gafira_ports::store::{ContentStore, StoreError};
 use gafira_ports::system::ReadSeek;
 
-/// A store that holds nothing: the templates embed no asset.
+/// A store that keeps nothing: it only names what the templates embed
+/// (the photos of the résumés, spec 132) by their BLAKE3 hash.
 struct Empty;
 
 impl ContentStore for Empty {
-    fn put(&self, _src: &mut dyn io::Read) -> Result<ContentHash, StoreError> {
-        Err(StoreError::Io(io::Error::other("no asset expected")))
+    fn put(&self, src: &mut dyn io::Read) -> Result<ContentHash, StoreError> {
+        let mut bytes = Vec::new();
+        src.read_to_end(&mut bytes).map_err(StoreError::Io)?;
+        Ok(ContentHash(*blake3::hash(&bytes).as_bytes()))
     }
 
     fn open(&self, hash: ContentHash) -> Result<Box<dyn ReadSeek + Send>, StoreError> {
@@ -73,6 +76,20 @@ fn s91_09_the_bundled_templates_open_with_kind_thumbnail_and_both_languages() {
         );
         let loaded = read_gaf(Cursor::new(&bytes), Limits::default(), &Empty).expect("it opens");
         assert!(!loaded.document.pages().is_empty());
+        // S132-02: a résumé carries its photo in a frame, embedded.
+        let file = path.file_name().expect("a name").to_string_lossy();
+        if file.starts_with("cv-") {
+            let json = loaded.document.to_json().expect("json");
+            assert!(json.contains("\"type\":\"frame\""), "{file} has a frame");
+            assert_eq!(loaded.document.assets().len(), 1, "{file} embeds its photo");
+            let held = loaded
+                .document
+                .assets()
+                .keys()
+                .all(|asset| json.contains(&asset.hex()));
+            assert!(held, "{file}: its frame holds the photo");
+            assert!(bytes.len() < 120_000, "{file} weighs {} bytes", bytes.len());
+        }
         let folder = path.parent().expect("a folder").to_path_buf();
         let stem = path.file_name().expect("a name").to_string_lossy();
         let design = stem.split('.').next().expect("a design").to_owned();

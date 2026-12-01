@@ -1,37 +1,37 @@
 {
     "assets": [
         {
-            "name": "Gafira-1.1.0-macos-arm64.dmg",
-            "size": 134935623,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/Gafira-1.1.0-macos-arm64.dmg"
+            "name": "Gafira-1.2.0-macos-arm64.dmg",
+            "size": 134715500,
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/Gafira-1.2.0-macos-arm64.dmg"
         },
         {
-            "name": "Gafira-1.1.0-Setup-x64.exe",
-            "size": 104599009,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/Gafira-1.1.0-Setup-x64.exe"
+            "name": "Gafira-1.2.0-Setup-x64.exe",
+            "size": 83139075,
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/Gafira-1.2.0-Setup-x64.exe"
         },
         {
-            "name": "Gafira-1.1.0-windows-x64.zip",
-            "size": 133148142,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/Gafira-1.1.0-windows-x64.zip"
+            "name": "Gafira-1.2.0-windows-x64.zip",
+            "size": 113044684,
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/Gafira-1.2.0-windows-x64.zip"
         },
         {
-            "name": "Gafira-1.1.0-x86_64.AppImage",
-            "size": 131123704,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/Gafira-1.1.0-x86_64.AppImage"
+            "name": "Gafira-1.2.0-x86_64.AppImage",
+            "size": 129096184,
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/Gafira-1.2.0-x86_64.AppImage"
         },
         {
-            "name": "gafira_1.1.0_amd64.deb",
-            "size": 113079376,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/gafira_1.1.0_amd64.deb"
+            "name": "gafira_1.2.0_amd64.deb",
+            "size": 105050196,
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/gafira_1.2.0_amd64.deb"
         },
         {
             "name": "SHA256SUMS",
             "size": 467,
-            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.1.0/SHA256SUMS"
+            "url": "https://github.com/GustavoGutierrez/gafira/releases/download/v1.2.0/SHA256SUMS"
         }
     ],
-    "published": "2026-12-01T02:14:01Z",
-    "tag": "v1.1.0",
-    "url": "https://github.com/GustavoGutierrez/gafira/releases/tag/v1.1.0"
+    "published": "2026-12-01T19:02:26Z",
+    "tag": "v1.2.0",
+    "url": "https://github.com/GustavoGutierrez/gafira/releases/tag/v1.2.0"
 }

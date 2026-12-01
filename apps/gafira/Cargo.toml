@@ -41,6 +41,10 @@ ed25519-dalek.workspace = true
 gafira-doc.workspace = true
 gafira-geom.workspace = true
 gafira-time.workspace = true
+# Spec 132: the photos of the résumés are embedded by their BLAKE3 hash,
+# and a preview of a page is written from its pixels.
+blake3.workspace = true
+gafira-raster.workspace = true
 
 [build-dependencies]
 # Spec 090: the icon and the details of the Windows executable.

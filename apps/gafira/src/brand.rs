@@ -697,7 +697,7 @@ mod tests {
                 .expect("font"),
         );
         store.save(&kit);
-        let template = repo("assets/templates/documents/resume-columns.es.gaf");
+        let template = repo("assets/templates/documents/cv-executive.es.gaf");
         let meta = gafira_ui::brand_template_meta("kit-1", "CV", None);
         store
             .add_template("kit-1", &template, &meta)

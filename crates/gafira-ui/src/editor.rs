@@ -7051,8 +7051,22 @@ impl Editor {
                     let content = kept_styles(&text.content, words, &style);
                     // The words and the height of the box in one command,
                     // so the whole edit stays one undo step (spec 061).
-                    let mut fitted = asked
-                        .edit_height
+                    // A text drawn from its outline (its own spacing, line
+                    // height, several styles…) is measured as it is drawn,
+                    // so the box is as tall while written as when left.
+                    let mut measured = text.clone();
+                    measured.content = content.clone();
+                    let outlined = (measured.styled() && measured.curve == 0.0)
+                        .then(|| {
+                            canvas::curved_height(
+                                &measured,
+                                node.base.placement.w,
+                                node.base.placement.h,
+                            )
+                        })
+                        .flatten();
+                    let mut fitted = outlined
+                        .or(asked.edit_height)
                         .and_then(|h| canvas::text_fit(text.sizing, &node.base.placement, h))
                         .unwrap_or(node.base.placement);
                     // A box that grows sideways follows its widest line
@@ -7206,6 +7220,47 @@ impl Editor {
             }
         };
         let size = style.as_ref().map_or(24.0, |s| s.size) as f32 * zoom;
+        // The room between its letters (thousandths of an em) and the
+        // height of its lines on screen. A text drawn from its outline has
+        // the lines of that drawing, measured on one line of it, so they
+        // are as far apart while written as when left.
+        // `down`: how far the first line of that drawing starts under
+        // where the field would put it, so the words do not jump.
+        let mut down = 0.0;
+        let spacing = match &node.kind {
+            gafira_doc::NodeKind::Text(text) => {
+                let probe = (text.styled() && text.curve == 0.0)
+                    .then(|| {
+                        let mut probe = text.clone();
+                        probe.content = gafira_doc::RichText::plain("H", style.as_ref()?);
+                        probe.align = gafira_doc::TextAlign::Left;
+                        Some(probe)
+                    })
+                    .flatten();
+                let line = probe
+                    .as_ref()
+                    .and_then(|probe| canvas::curved_height(probe, 100_000.0, 100_000.0))
+                    .map(|line| line as f32 * zoom);
+                let spacing = (text.letter_spacing, line);
+                if let Some(probe) = &probe
+                    && let Some(top) = canvas::outline_top(probe, 100_000.0, 100_000.0)
+                {
+                    let job = styled_job(
+                        ui.ctx(),
+                        theme,
+                        (&probe.content, "H"),
+                        (zoom, f32::INFINITY, Align::LEFT),
+                        spacing,
+                    );
+                    let ink = ui.fonts_mut(|f| f.layout_job(job)).mesh_bounds.min.y;
+                    if ink.is_finite() {
+                        down = top as f32 * zoom - ink;
+                    }
+                }
+                spacing
+            }
+            _ => (0.0, None),
+        };
         let color = style.as_ref().map_or_else(
             || crate::style::color32(theme.tokens.brand.ink),
             |s| canvas::screen_color(s.color),
@@ -7237,7 +7292,10 @@ impl Editor {
                 )
                 .size()
                 .x
-                + size;
+                + size
+                // The room between its letters widens the line.
+                + editing.words.lines().map(|l| l.chars().count()).max().unwrap_or(0) as f32
+                    * (spacing.0 as f32 / 1000.0 * size).max(0.0);
             let w = field_rect.width().max(line);
             let x = match align {
                 gafira_doc::TextAlign::Center => field_rect.center().x - w / 2.0,
@@ -7268,27 +7326,48 @@ impl Editor {
                 self.field_hint = None;
             }
         }
-        // Spec 106: a text of several styles is written in them.
+        // The words are laid out here, not by the field: in their styles
+        // (spec 106), with the letter spacing and line height of the text,
+        // and each line aligned across the box as when it is not written.
         let rich = match &node.kind {
             gafira_doc::NodeKind::Text(text) => Some(text.content.clone()),
             gafira_doc::NodeKind::Shape(shape) => shape.text.as_ref().map(|t| t.content.clone()),
             _ => None,
         }
-        .filter(gafira_doc::RichText::mixed);
+        .filter(|rich| rich.first_style().is_some());
         let mut layouter = rich.map(|rich| {
             let ctx = ui.ctx().clone();
             move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
-                let job = styled_job(&ctx, theme, (&rich, buffer.as_str()), (zoom, wrap, halign));
-                ui.fonts_mut(|f| f.layout_job(job))
+                let job = styled_job(
+                    &ctx,
+                    theme,
+                    (&rich, buffer.as_str()),
+                    (zoom, wrap, halign),
+                    spacing,
+                );
+                across_the_box(ui.fonts_mut(|f| f.layout_job(job)), wrap, halign, down)
             }
         });
+        // Lines laid out here are already in their place across the box.
+        let field_align = if layouter.is_some() {
+            Align::LEFT
+        } else {
+            halign
+        };
         let field = egui::TextEdit::multiline(&mut editing.words)
             .frame(false)
             .background_color(Color32::TRANSPARENT)
             .font(egui::FontId::new(size.max(1.0), family))
             .text_color(color)
-            .horizontal_align(halign)
+            .horizontal_align(field_align)
             .vertical_align(vertical)
+            // As tall as its words, not the four rows of a form field: a
+            // taller field would cover the elements under the box and
+            // take their clicks.
+            .desired_rows(1)
+            // No room around the words: they sit and wrap exactly as when
+            // the box is not being written.
+            .margin(egui::Margin::ZERO)
             .desired_width(field_rect.width());
         let field = match layouter.as_mut() {
             Some(layouter) => field.layouter(layouter),
@@ -7298,7 +7377,7 @@ impl Editor {
         let mut cursor = None;
         let mut chosen = None;
         let mut laid = None;
-        let response = ui.put(field_rect, |ui: &mut egui::Ui| {
+        let show = |ui: &mut egui::Ui| {
             let output = field.show(ui);
             height = Some(output.galley.size().y);
             laid = Some((output.galley.clone(), output.galley_pos));
@@ -7308,7 +7387,21 @@ impl Editor {
                 a.min(b)..a.max(b)
             });
             output.response
-        });
+        };
+        // A text box holds its words from its top, whatever their height:
+        // a field centred in the box would move them when they are taller
+        // or shorter than it. A shape places them by its own alignment.
+        let response = if valign.is_none() {
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(field_rect)
+                    .layout(egui::Layout::top_down(Align::LEFT)),
+                show,
+            )
+            .inner
+        } else {
+            ui.put(field_rect, show)
+        };
         // The letters chosen, kept while the bar takes the pointer.
         if let Some(range) = chosen {
             editing.selection = (!range.is_empty()).then_some(range);
@@ -20862,6 +20955,7 @@ fn styled_job(
     theme: &Theme,
     (rich, buffer): (&gafira_doc::RichText, &str),
     (zoom, wrap, halign): (f32, f32, Align),
+    (letters, line): (f64, Option<f32>),
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
@@ -20870,20 +20964,23 @@ fn styled_job(
     let format_of = |style: Option<&gafira_doc::SpanStyle>| {
         let style = style.or(fallback.as_ref());
         match style {
-            Some(style) => egui::TextFormat::simple(
-                egui::FontId::new(
-                    (style.size as f32 * zoom).max(1.0),
-                    text_family(ctx, theme, style),
-                ),
-                // Letters in a gradient are written in its first colour.
-                canvas::screen_color(
-                    style
-                        .gradient
-                        .as_ref()
-                        .and_then(|g| g.stops.first())
-                        .map_or(style.color, |stop| stop.color),
-                ),
-            ),
+            Some(style) => {
+                let size = (style.size as f32 * zoom).max(1.0);
+                let mut format = egui::TextFormat::simple(
+                    egui::FontId::new(size, text_family(ctx, theme, style)),
+                    // Letters in a gradient are written in its first colour.
+                    canvas::screen_color(
+                        style
+                            .gradient
+                            .as_ref()
+                            .and_then(|g| g.stops.first())
+                            .map_or(style.color, |stop| stop.color),
+                    ),
+                );
+                format.extra_letter_spacing = letters as f32 / 1000.0 * size;
+                format.line_height = line;
+                format
+            }
             None => egui::TextFormat::default(),
         }
     };
@@ -20904,6 +21001,43 @@ fn styled_job(
     let last = current.flatten();
     job.append(&buffer[start..], 0.0, format_of(last.as_ref()));
     job
+}
+
+/// `galley` with its lines in their place across a box `wide`, from its
+/// left edge. A galley of centred or right-aligned lines has them around
+/// its origin (to its left, or half to each side); a text field places a
+/// galley by its left edge, so such lines would sit outside the box.
+/// `down` lowers every line (or lifts them, when negative).
+fn across_the_box(
+    galley: Arc<egui::Galley>,
+    wide: f32,
+    halign: Align,
+    down: f32,
+) -> Arc<egui::Galley> {
+    let across = match halign {
+        Align::Min => 0.0,
+        Align::Center => wide / 2.0,
+        Align::Max => wide,
+    };
+    if !across.is_finite() || !down.is_finite() || (across == 0.0 && down == 0.0) {
+        return galley;
+    }
+    let shift = Vec2::new(across, down);
+    let mut placed = (*galley).clone();
+    for row in &mut placed.rows {
+        row.pos += shift;
+    }
+    placed.mesh_bounds = placed.mesh_bounds.translate(shift);
+    let wide = if across == 0.0 {
+        placed.rect.width()
+    } else {
+        wide
+    };
+    placed.rect = Rect::from_min_size(
+        Pos2::ZERO,
+        Vec2::new(wide, (placed.rect.height() + down).max(1.0)),
+    );
+    Arc::new(placed)
 }
 
 /// `content` with `words` as its letters, the styles of what stayed kept
@@ -21200,6 +21334,92 @@ pub(crate) mod tests {
     /// One frame's [`Asked`] applied by a fresh editor.
     fn run(engine: &mut Gafira, snapshot: &Option<Arc<Document>>, asked: &Asked) -> Go {
         Editor::default().apply(engine, snapshot, asked, &theme(), None)
+    }
+
+    // A text is written with its own letter spacing and line height, so it
+    // looks the same in the field as on the page.
+    #[test]
+    fn the_field_writes_with_the_spacing_and_line_height_of_the_text() {
+        let theme = theme();
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let style = gafira_doc::SpanStyle {
+            font: theme.tokens.typography.ui.clone(),
+            size: 40.0,
+            color: canvas::document_color(Color32::BLACK),
+            bold: false,
+            italic: false,
+            gradient: None,
+        };
+        let rich = gafira_doc::RichText::plain("two\nlines", &style);
+        let job = |spacing| {
+            styled_job(
+                &ctx,
+                &theme,
+                (&rich, "two\nlines"),
+                (0.5, 400.0, Align::LEFT),
+                spacing,
+            )
+        };
+        let own = job((0.0, None));
+        assert_eq!(own.sections[0].format.extra_letter_spacing, 0.0);
+        assert_eq!(own.sections[0].format.line_height, None);
+        // 100 thousandths of an em of 40 px at half zoom: 2 points; lines
+        // 30 points apart.
+        let spaced = job((100.0, Some(30.0)));
+        assert!((spaced.sections[0].format.extra_letter_spacing - 2.0).abs() < 1e-4);
+        assert_eq!(spaced.sections[0].format.line_height, Some(30.0));
+    }
+
+    // Centred and right-aligned lines sit inside the box of the field,
+    // each in its place, not around its left edge.
+    #[test]
+    fn the_lines_of_the_field_stay_inside_the_box() {
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |_| {});
+        let lay = |halign| {
+            let mut job = egui::text::LayoutJob::simple(
+                "a long line\nshort".to_owned(),
+                egui::FontId::proportional(20.0),
+                Color32::BLACK,
+                400.0,
+            );
+            job.halign = halign;
+            across_the_box(ctx.fonts_mut(|f| f.layout_job(job)), 400.0, halign, 0.0)
+        };
+        for halign in [Align::LEFT, Align::Center, Align::RIGHT] {
+            let galley = lay(halign);
+            for row in &galley.rows {
+                let rect = row.rect();
+                assert!(
+                    rect.min.x >= -0.5 && rect.max.x <= 400.5,
+                    "{halign:?} {rect:?}"
+                );
+            }
+        }
+        // Centred: the middle of each line is the middle of the box.
+        let centred = lay(Align::Center);
+        for row in &centred.rows {
+            assert!((row.rect().center().x - 200.0).abs() < 1.0);
+        }
+        // To the right: each line ends at the right edge.
+        let right = lay(Align::RIGHT);
+        for row in &right.rows {
+            assert!((row.rect().max.x - 400.0).abs() < 1.0);
+        }
+        assert_eq!(centred.rect.width(), 400.0);
+        // Lowered: every line 6 points down, the rest as it was.
+        let job = egui::text::LayoutJob::simple(
+            "one\ntwo".to_owned(),
+            egui::FontId::proportional(20.0),
+            Color32::BLACK,
+            400.0,
+        );
+        let plain = ctx.fonts_mut(|f| f.layout_job(job));
+        let lowered = across_the_box(Arc::clone(&plain), 400.0, Align::LEFT, 6.0);
+        for (was, now) in plain.rows.iter().zip(&lowered.rows) {
+            assert_eq!(now.pos, was.pos + Vec2::new(0.0, 6.0));
+        }
     }
 
     fn theme() -> Theme {
