@@ -606,32 +606,6 @@ version = "2.1.1"
 source_file = "assets/regular/arrows-out-line-vertical.svg"
 
 [[asset]]
-path = "assets/icons/phosphor/regular/bounding-box.svg"
-hash = "e8f0d67d18de4087a7195be14a1bb875a284f22ff5909d820538e893e277745b"
-license = "MIT"
-"autoría" = "Copyright (c) 2023 Phosphor Icons"
-origin = "npm @phosphor-icons/core 2.1.1, assets/regular/bounding-box.svg (https://github.com/phosphor-icons/core)"
-"exige atribución" = "true"
-modificado = "false"
-license_file = "assets/icons/phosphor/LICENSE"
-upstream = "https://github.com/phosphor-icons/core"
-version = "2.1.1"
-source_file = "assets/regular/bounding-box.svg"
-
-[[asset]]
-path = "assets/icons/phosphor/regular/selection-slash.svg"
-hash = "3e4d76a921ed136a91c53367a421a09514f5e22339c8aae202d5a57d8bfa0a7c"
-license = "MIT"
-"autoría" = "Copyright (c) 2023 Phosphor Icons"
-origin = "npm @phosphor-icons/core 2.1.1, assets/regular/selection-slash.svg (https://github.com/phosphor-icons/core)"
-"exige atribución" = "true"
-modificado = "false"
-license_file = "assets/icons/phosphor/LICENSE"
-upstream = "https://github.com/phosphor-icons/core"
-version = "2.1.1"
-source_file = "assets/regular/selection-slash.svg"
-
-[[asset]]
 path = "assets/icons/phosphor/regular/minus.svg"
 hash = "5d6fd5b44b552e8c016b4969213e92bd8079b40b1383941dd31eac574f8fadb4"
 license = "MIT"
@@ -4546,6 +4520,24 @@ license = "LicenseRef-Gafira"
 origin = "Drawn for Gafira: a box of outlines on the 256-unit icon grid, for «Instalar paquete»."
 "exige atribución" = "false"
 modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/group.svg"
+hash = "36ae052b1f2204e457ccfd1e1af5f45b73383d46de6a1b6c77e6b4743e4f8640"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (drawn by the owner, spec 127)"
+origin = "Drawn by the owner for «Agrupar» of the context bar; moved to the 256-unit icon grid with a 20-unit margin and its contours turned for the non-zero fill (holes unchanged); the shape is unchanged."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/icons/gafira/ungroup.svg"
+hash = "0851f5a837b91a5ffb3561be1207ff6bf445088771c57f03040e15a77577a21f"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (drawn by the owner, spec 127)"
+origin = "Drawn by the owner for «Desagrupar» of the context bar; moved to the 256-unit icon grid with a 20-unit margin and its contours turned for the non-zero fill (holes unchanged); the shape is unchanged."
+"exige atribución" = "false"
+modificado = "true"
 
 [[asset]]
 path = "assets/icons/tabler/tabler.json.gz"

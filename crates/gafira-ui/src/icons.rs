@@ -301,8 +301,8 @@ impl Icon {
             Self::Opacity => "drop-half",
             Self::TextSize => "text-aa",
             Self::LineHeight => "arrows-out-line-vertical",
-            Self::Group => "bounding-box",
-            Self::Ungroup => "selection-slash",
+            Self::Group => "group",
+            Self::Ungroup => "ungroup",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",
@@ -413,7 +413,10 @@ impl Icon {
     /// Whether the icon is one of Gafira's own (`assets/icons/gafira`),
     /// drawn in a single weight.
     fn is_own(self) -> bool {
-        matches!(self, Self::Move | Self::Package)
+        matches!(
+            self,
+            Self::Move | Self::Package | Self::Group | Self::Ungroup
+        )
     }
 
     /// The table key of the icon in `weight`.
