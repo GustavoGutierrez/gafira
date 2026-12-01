@@ -115,8 +115,11 @@ pub(crate) fn under_topbar(ctx: &egui::Context, theme: &Theme) {
 /// Draws the strip of `tabs`; what was asked.
 fn strip(ctx: &egui::Context, theme: &Theme, tabs: &[TabView], words: &Words) -> Option<TabAsk> {
     let mut asked = None;
+    // Its own light border only: egui's separator line of a panel is darker
+    // than the panels' borders (owner request).
     egui::TopBottomPanel::top("shell.tabs")
         .exact_height(HEIGHT)
+        .show_separator_line(false)
         .frame(
             egui::Frame::NONE
                 .fill(theme.c("surface.sunken"))

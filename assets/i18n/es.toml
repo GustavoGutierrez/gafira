@@ -1706,6 +1706,7 @@ corner_radius = "Radio de esquina"
 rotation = "Giro"
 text = "Texto"
 font_size = "Tamaño"
+font_sizes = "Tamaños habituales"
 text_color = "Color"
 count = { one = "{count} elemento", many = "{count} de elementos", other = "{count} elementos" }
 
@@ -2913,3 +2914,11 @@ style_dry_brush = "Pincel seco"
 style_speckled_ink = "Tinta moteada"
 style_fine_chalk = "Tiza fina"
 style_broken_chalk = "Tiza quebrada"
+
+[context]
+align = "Alineación del párrafo"
+spacing = "Espaciado, interlineado y curva"
+turn = "Girar y voltear"
+w = "W"
+h = "H"
+nothing = "Ninguna selección"

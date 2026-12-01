@@ -1706,6 +1706,7 @@ corner_radius = "Corner radius"
 rotation = "Rotation"
 text = "Text"
 font_size = "Size"
+font_sizes = "Common sizes"
 text_color = "Colour"
 count = { one = "{count} element", other = "{count} elements" }
 
@@ -2913,3 +2914,11 @@ style_dry_brush = "Dry brush"
 style_speckled_ink = "Speckled ink"
 style_fine_chalk = "Fine chalk"
 style_broken_chalk = "Broken chalk"
+
+[context]
+align = "Paragraph alignment"
+spacing = "Spacing, line height and curve"
+turn = "Turn and flip"
+w = "W"
+h = "H"
+nothing = "No selection"

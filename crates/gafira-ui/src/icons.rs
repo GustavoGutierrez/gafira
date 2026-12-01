@@ -48,6 +48,20 @@ pub(crate) enum Icon {
     ZoomIn,
     /// «Lupa», the zoom tool of the bottom bar.
     ZoomTool,
+    /// The turn of the context bar (spec 127).
+    Angle,
+    /// The opacity of the context bar (spec 127).
+    Opacity,
+    /// The font size of the context bar (spec 127).
+    TextSize,
+    /// The line height of the context bar (spec 127).
+    LineHeight,
+    /// The curve of a text in the context bar (spec 127).
+    Curve,
+    /// «Agrupar» in the context bar (spec 127).
+    Group,
+    /// «Desagrupar» in the context bar (spec 127).
+    Ungroup,
     Expand,
     RotateLeft,
     RotateRight,
@@ -157,7 +171,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 99] = [
+    pub(crate) const ALL: [Self; 106] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -175,6 +189,13 @@ impl Icon {
         Self::ZoomOut,
         Self::ZoomIn,
         Self::ZoomTool,
+        Self::Angle,
+        Self::Opacity,
+        Self::TextSize,
+        Self::LineHeight,
+        Self::Curve,
+        Self::Group,
+        Self::Ungroup,
         Self::Expand,
         Self::RotateLeft,
         Self::RotateRight,
@@ -279,6 +300,13 @@ impl Icon {
             Self::ZoomOut => "minus",
             Self::ZoomIn => "plus",
             Self::ZoomTool => "magnifying-glass-plus",
+            Self::Angle => "angle",
+            Self::Opacity => "drop-half",
+            Self::TextSize => "text-aa",
+            Self::LineHeight => "arrows-out-line-vertical",
+            Self::Curve => "bezier-curve",
+            Self::Group => "group",
+            Self::Ungroup => "ungroup",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",
@@ -389,7 +417,10 @@ impl Icon {
     /// Whether the icon is one of Gafira's own (`assets/icons/gafira`),
     /// drawn in a single weight.
     fn is_own(self) -> bool {
-        matches!(self, Self::Move | Self::Package)
+        matches!(
+            self,
+            Self::Move | Self::Package | Self::Group | Self::Ungroup
+        )
     }
 
     /// The table key of the icon in `weight`.

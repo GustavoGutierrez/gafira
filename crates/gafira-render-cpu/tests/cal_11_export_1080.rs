@@ -153,8 +153,9 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 }
 
 /// The PNG's length and digest on `x86_64-unknown-linux-gnu`, the platform a
-/// stored golden is generated on (ARQ-113).
-const PINNED_PNG: (usize, u64) = (82_840, 0xb8fe_38af_ef16_1061);
+/// stored golden is generated on (ARQ-113); deflated with zlib-rs since spec
+/// 126 (the pixels did not change).
+const PINNED_PNG: (usize, u64) = (82_530, 0x8ca8_a48f_60b6_f00c);
 
 // CAL-11, ARQ-111, ARQ-113, W21: the frame's PNG is the same bytes in every
 // process, not only twice in one; on the golden platform it is pinned exactly,
