@@ -2915,4 +2915,7 @@ style_fine_chalk = "Fine chalk"
 style_broken_chalk = "Broken chalk"
 
 [context]
+turn = "Turn and flip"
+w = "W"
+h = "H"
 nothing = "No selection"

@@ -48,6 +48,12 @@ pub(crate) enum Icon {
     ZoomIn,
     /// «Lupa», the zoom tool of the bottom bar.
     ZoomTool,
+    /// The turn of the context bar (spec 127).
+    Angle,
+    /// The opacity of the context bar (spec 127).
+    Opacity,
+    /// The font size of the context bar (spec 127).
+    TextSize,
     Expand,
     RotateLeft,
     RotateRight,
@@ -157,7 +163,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 99] = [
+    pub(crate) const ALL: [Self; 102] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -175,6 +181,9 @@ impl Icon {
         Self::ZoomOut,
         Self::ZoomIn,
         Self::ZoomTool,
+        Self::Angle,
+        Self::Opacity,
+        Self::TextSize,
         Self::Expand,
         Self::RotateLeft,
         Self::RotateRight,
@@ -279,6 +288,9 @@ impl Icon {
             Self::ZoomOut => "minus",
             Self::ZoomIn => "plus",
             Self::ZoomTool => "magnifying-glass-plus",
+            Self::Angle => "angle",
+            Self::Opacity => "drop-half",
+            Self::TextSize => "text-aa",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",

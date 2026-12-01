@@ -14202,7 +14202,9 @@ impl Editor {
                     .show(ui, |ui| {
                         ui.set_min_height(ui.available_height());
                         ui.horizontal_centered(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            // Every button as tall as the fields: one line.
+                            ui.spacing_mut().interact_size.y = BAR_CONTROL;
                             match bar_mode(selection) {
                                 BarMode::One => {
                                     bar_one(ui, theme, texts, &selection[0], can, asked)
@@ -17353,58 +17355,6 @@ fn many_fields(
     }
 }
 
-/// Girar 90° a la izquierda y a la derecha, Voltear horizontalmente y
-/// verticalmente: icon buttons for the whole selection (spec 041).
-fn turn_buttons(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
-    ui.horizontal(|ui| {
-        for (icon, key, turn) in [
-            (
-                Icon::RotateLeft,
-                gafira_doc::msg!("editor.rotate_left"),
-                -90.0,
-            ),
-            (
-                Icon::RotateRight,
-                gafira_doc::msg!("editor.rotate_right"),
-                90.0,
-            ),
-        ] {
-            if IconButton::new(icon, texts.t(&key))
-                .small()
-                .show(ui, theme)
-                .clicked()
-            {
-                asked.turn = Some(turn);
-            }
-        }
-        for (icon, key, axis, keys) in [
-            (
-                Icon::FlipHorizontal,
-                gafira_doc::msg!("editor.flip_horizontal"),
-                Axis::Horizontal,
-                FLIP_H,
-            ),
-            (
-                Icon::FlipVertical,
-                gafira_doc::msg!("editor.flip_vertical"),
-                Axis::Vertical,
-                FLIP_V,
-            ),
-        ] {
-            let name = texts.t(&key);
-            let tooltip = with_keys(ui.ctx(), texts, name.clone(), keys);
-            if IconButton::new(icon, name)
-                .small()
-                .tooltip(tooltip)
-                .show(ui, theme)
-                .clicked()
-            {
-                asked.flip = Some(axis);
-            }
-        }
-    });
-}
-
 /// The name of an arrange action and, when it has one, its shortcut.
 fn arrange_tooltip(
     ctx: &egui::Context,
@@ -17955,26 +17905,63 @@ fn card_frame(ui: &egui::Ui, theme: &Theme, rect: Rect, hovered: bool) {
     );
 }
 
-/// A number of the context bar (S127-02): its short name and a compact
+/// What names a field of the context bar: a short word (X, Y, W, H) or an
+/// icon that says it alone (owner request), its meaning in the tooltip.
+enum BarName {
+    Word(String),
+    Icon(Icon),
+}
+
+/// The name of a field of the context bar, small and muted.
+fn bar_name(ui: &mut egui::Ui, theme: &Theme, name: BarName) -> egui::Response {
+    match name {
+        BarName::Word(word) => ui.label(
+            RichText::new(word)
+                .font(theme.font("caption"))
+                .color(theme.c("text.secondary")),
+        ),
+        BarName::Icon(icon) => {
+            let side = px(theme.tokens.size.icon.sm);
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::hover());
+            crate::icons::paint(
+                ui.painter(),
+                rect,
+                icon,
+                crate::icons::Weight::Regular,
+                theme.c("text.secondary"),
+            );
+            response
+        }
+    }
+}
+
+/// The height of every control of the context bar, so the row lines up.
+const BAR_CONTROL: f32 = 28.0;
+
+/// A number of the context bar (S127-02): its short name, small, with
+/// `hint` saying what it is when the name is a letter, and a compact
 /// field; whether it changed.
 fn bar_number(
     ui: &mut egui::Ui,
     theme: &Theme,
-    name: String,
+    (name, hint): (BarName, Option<String>),
     value: &mut f64,
     (range, suffix): (std::ops::RangeInclusive<f64>, &str),
 ) -> bool {
-    ui.label(
-        RichText::new(name)
-            .font(theme.font("body-sm"))
-            .color(theme.c("text.secondary")),
-    );
+    let label = bar_name(ui, theme, name);
+    if let Some(hint) = &hint {
+        label.on_hover_text(hint);
+    }
     let drag = egui::DragValue::new(value)
         .speed(1.0)
         .range(range)
         .max_decimals(1)
         .suffix(suffix);
-    ui.add_sized(Vec2::new(64.0, 26.0), drag).changed()
+    let field = ui.add_sized(Vec2::new(56.0, BAR_CONTROL), drag);
+    match hint {
+        Some(hint) => field.on_hover_text(hint).changed(),
+        None => field.changed(),
+    }
 }
 
 /// Align, distribute and order in one row of the context bar (S127-02),
@@ -18010,7 +17997,7 @@ fn arrange_row(
             asked.distribute = Some(axis);
         }
     }
-    bar_separator(ui, theme);
+    bar_gap(ui, theme);
     for (index, (order, key, icon, keys)) in ORDERS.into_iter().enumerate() {
         let tooltip = arrange_tooltip(ui.ctx(), texts, key, Some(keys));
         let button = ui.add_enabled_ui(can.order[index], |ui| {
@@ -18028,16 +18015,21 @@ fn arrange_row(
 /// The opacity of the context bar (S127-02), 0 to 100 %.
 fn bar_opacity(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, opacity: f32, asked: &mut Asked) {
     let mut percent = (f64::from(opacity) * 100.0).round();
-    let name = plain(texts, "inspector.opacity");
+    let name = (
+        BarName::Icon(Icon::Opacity),
+        Some(plain(texts, "inspector.opacity")),
+    );
     if bar_number(ui, theme, name, &mut percent, (0.0..=100.0, " %")) {
         // Within 0 to 1: the cast loses nothing seen.
         asked.opacity = Some((percent / 100.0) as f32);
     }
 }
 
-/// One element in the context bar (S127-02): its kind; X, Y, width and
-/// height; its turn, the turn and flip buttons; align, distribute and
-/// order; opacity; for a text its font, size, bold, italic and alignment.
+/// One element in the context bar (S127-02), compact so it fits a window
+/// and in the order design tools use, from what is the element's own to
+/// the exact numbers (owner request): for a text its font, size, bold,
+/// italic and alignment; opacity; align, distribute and order; X, Y, W, H,
+/// its turn and a menu to turn and flip.
 fn bar_one(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -18046,29 +18038,45 @@ fn bar_one(
     can: CanArrange,
     asked: &mut Asked,
 ) {
-    ui.label(
-        RichText::new(plain(texts, kind_title(shape)))
-            .font(theme.font("ui-label"))
-            .color(theme.c("text")),
-    );
-    bar_separator(ui, theme);
+    if let Some(text) = &shape.text
+        && let Some(style) = text.content.first_style()
+    {
+        let face = text_family(ui.ctx(), theme, style);
+        let font =
+            egui::Button::new(RichText::new(&style.font).font(egui::FontId::new(13.0, face)))
+                .truncate();
+        if ui
+            .add_sized(Vec2::new(112.0, BAR_CONTROL), font)
+            .on_hover_text(plain(texts, "fonts.title"))
+            .clicked()
+        {
+            asked.font_panel = Some(true);
+        }
+        let words = text.content.plain_text();
+        text_style_row(ui, theme, texts, (style, &words, true), asked);
+        text_align_row(ui, theme, texts, (text.align, true), asked);
+        bar_gap(ui, theme);
+    }
+    bar_opacity(ui, theme, texts, shape.opacity, asked);
+    bar_gap(ui, theme);
+    arrange_row(ui, theme, texts, can, asked);
+    bar_gap(ui, theme);
     let mut placement = shape.placement;
     let mut changed = false;
-    for (key, value, least) in [
-        ("inspector.x", &mut placement.x, f64::MIN),
-        ("inspector.y", &mut placement.y, f64::MIN),
-        ("inspector.width", &mut placement.w, 1.0),
-        ("inspector.height", &mut placement.h, 1.0),
+    // W and H by their letter, «Ancho» and «Alto» on hover (owner request).
+    for (key, hint, value, least) in [
+        ("inspector.x", None, &mut placement.x, f64::MIN),
+        ("inspector.y", None, &mut placement.y, f64::MIN),
+        ("context.w", Some("inspector.width"), &mut placement.w, 1.0),
+        ("context.h", Some("inspector.height"), &mut placement.h, 1.0),
     ] {
-        changed |= bar_number(
-            ui,
-            theme,
-            plain(texts, key),
-            value,
-            (least..=f64::MAX, " px"),
+        let name = (
+            BarName::Word(plain(texts, key)),
+            hint.map(|h| plain(texts, h)),
         );
+        changed |= bar_number(ui, theme, name, value, (least..=f64::MAX, " px"));
     }
-    bar_separator(ui, theme);
+    bar_gap(ui, theme);
     if !shape.group {
         // From −180 to 180: none is in the middle.
         let turned = rotation::normalized(placement.rotation_deg);
@@ -18077,7 +18085,10 @@ fn bar_one(
         } else {
             turned
         };
-        let name = plain(texts, "inspector.rotation");
+        let name = (
+            BarName::Icon(Icon::Angle),
+            Some(plain(texts, "inspector.rotation")),
+        );
         if bar_number(ui, theme, name, &mut degrees, (-180.0..=180.0, "°")) {
             placement.rotation_deg = rotation::normalized(degrees);
             changed = true;
@@ -18086,37 +18097,71 @@ fn bar_one(
     if changed {
         asked.place = Some(placement);
     }
-    turn_buttons(ui, theme, texts, asked);
-    // Align and order right after the box: the actions most reached for
-    // (owner request), before what depends on the kind.
-    bar_separator(ui, theme);
-    arrange_row(ui, theme, texts, can, asked);
-    bar_separator(ui, theme);
-    bar_opacity(ui, theme, texts, shape.opacity, asked);
-    if let Some(text) = &shape.text
-        && let Some(style) = text.content.first_style()
-    {
-        bar_separator(ui, theme);
-        let face = text_family(ui.ctx(), theme, style);
-        let font =
-            egui::Button::new(RichText::new(&style.font).font(egui::FontId::new(13.0, face)))
-                .truncate();
-        if ui
-            .add_sized(Vec2::new(120.0, 26.0), font)
-            .on_hover_text(plain(texts, "fonts.title"))
-            .clicked()
-        {
-            asked.font_panel = Some(true);
-        }
-        let words = text.content.plain_text();
-        text_style_row(ui, theme, texts, (style, &words), asked);
-        bar_separator(ui, theme);
-        text_align_row(ui, theme, texts, text.align, asked);
-    }
+    turn_menu(ui, theme, texts, asked);
 }
 
-/// Several elements in the context bar (S127-03): how many; turn and flip;
-/// align, distribute and order; opacity.
+/// Turn 90° either way and flip, in one menu of the context bar, so the bar
+/// stays short (owner request).
+fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
+    let image = crate::icons::image(
+        ui.ctx(),
+        Icon::RotateRight,
+        crate::icons::Weight::Regular,
+        px(theme.tokens.size.icon.sm),
+        theme.c("text"),
+    );
+    ui.menu_image_button(image, |ui| {
+        widgets::menu_style(ui, theme);
+        ui.set_min_width(200.0);
+        for (icon, key, turn) in [
+            (Icon::RotateLeft, "editor.rotate_left", -90.0),
+            (Icon::RotateRight, "editor.rotate_right", 90.0),
+        ] {
+            if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+                asked.turn = Some(turn);
+                ui.close();
+            }
+        }
+        for (icon, key, axis, keys) in [
+            (
+                Icon::FlipHorizontal,
+                "editor.flip_horizontal",
+                Axis::Horizontal,
+                FLIP_H,
+            ),
+            (
+                Icon::FlipVertical,
+                "editor.flip_vertical",
+                Axis::Vertical,
+                FLIP_V,
+            ),
+        ] {
+            let shortcut = Some(keys_text(ui.ctx(), &keys));
+            if menu_item(ui, theme, (icon, plain(texts, key)), shortcut, true) {
+                asked.flip = Some(axis);
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(plain(texts, "context.turn"));
+}
+
+/// A thin divider between the groups of the context bar, closer than the
+/// bottom bar's so the row stays short.
+fn bar_gap(ui: &mut egui::Ui, theme: &Theme) {
+    ui.add_space(2.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 18.0), egui::Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        Stroke::new(1.0, theme.c("border")),
+    );
+    ui.add_space(2.0);
+}
+
+/// Several elements in the context bar (S127-03): how many; opacity; align,
+/// distribute and order; turn and flip.
 fn bar_many(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -18134,12 +18179,12 @@ fn bar_many(
         .font(theme.font("ui-label"))
         .color(theme.c("text")),
     );
-    bar_separator(ui, theme);
-    turn_buttons(ui, theme, texts, asked);
-    bar_separator(ui, theme);
-    arrange_row(ui, theme, texts, can, asked);
-    bar_separator(ui, theme);
+    bar_gap(ui, theme);
     bar_opacity(ui, theme, texts, primary.opacity, asked);
+    bar_gap(ui, theme);
+    arrange_row(ui, theme, texts, can, asked);
+    bar_gap(ui, theme);
+    turn_menu(ui, theme, texts, asked);
 }
 
 /// Nothing selected in the context bar (S127-04): the page in view and its
@@ -18157,7 +18202,7 @@ fn bar_nothing(
             .color(theme.c("text")),
     );
     if let Some((number, w, h)) = page {
-        bar_separator(ui, theme);
+        bar_gap(ui, theme);
         ui.label(
             RichText::new(format!(
                 "{} · {w:.0} × {h:.0} px",
@@ -18170,7 +18215,7 @@ fn bar_nothing(
             .color(theme.c("text.secondary")),
         );
     }
-    bar_separator(ui, theme);
+    bar_gap(ui, theme);
     for (key, on, flip) in [
         (
             "view.rulers",
@@ -18192,7 +18237,7 @@ fn bar_nothing(
             asked.shown = Some(flip.with_margins(now.margins));
         }
     }
-    bar_separator(ui, theme);
+    bar_gap(ui, theme);
     if ui.button(plain(texts, "view.add_guides")).clicked() {
         asked.guide_card = true;
     }
@@ -18590,14 +18635,20 @@ fn text_style_row(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    (style, words): (&gafira_doc::SpanStyle, &str),
+    (style, words, compact): (&gafira_doc::SpanStyle, &str, bool),
     asked: &mut Asked,
 ) {
     let restyle = |asked: &mut Asked, style: gafira_doc::SpanStyle| {
         asked.text = Some(gafira_doc::RichText::plain(words, &style));
     };
-    ui.horizontal(|ui| {
-        ui.label(plain(texts, "inspector.font_size"));
+    let mut row = |ui: &mut egui::Ui| {
+        // In the context bar the size is named by its icon (owner request).
+        if compact {
+            bar_name(ui, theme, BarName::Icon(Icon::TextSize))
+                .on_hover_text(plain(texts, "inspector.font_size"));
+        } else {
+            ui.label(plain(texts, "inspector.font_size"));
+        }
         let mut size = style.size;
         if ui
             .add(
@@ -18678,7 +18729,14 @@ fn text_style_row(
                 },
             );
         }
-    });
+    };
+    // In the context bar its controls sit in the bar's own centred row, so
+    // they line up with the rest (owner request); in the Inspector, a row.
+    if compact {
+        row(ui);
+    } else {
+        ui.horizontal(row);
+    }
 }
 
 /// The alignment of a text (spec 070): four lines each, set as the text
@@ -18687,11 +18745,11 @@ fn text_align_row(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    now: gafira_doc::TextAlign,
+    (now, compact): (gafira_doc::TextAlign, bool),
     asked: &mut Asked,
 ) {
     use gafira_doc::TextAlign;
-    ui.horizontal(|ui| {
+    let mut row = |ui: &mut egui::Ui| {
         for (align, key) in [
             (TextAlign::Left, "inspector.text_left"),
             (TextAlign::Center, "inspector.text_center"),
@@ -18720,7 +18778,14 @@ fn text_align_row(
                 asked.text_align = Some(align);
             }
         }
-    });
+    };
+    // In the context bar its controls sit in the bar's own centred row, so
+    // they line up with the rest (owner request); in the Inspector, a row.
+    if compact {
+        row(ui);
+    } else {
+        ui.horizontal(row);
+    }
 }
 
 /// The Inspector fields of a text element (spec 070): size, bold and
@@ -18738,9 +18803,9 @@ fn text_fields(
         return;
     };
     let words = text.content.plain_text();
-    text_style_row(ui, theme, texts, (&style, &words), asked);
+    text_style_row(ui, theme, texts, (&style, &words, false), asked);
     ui.add_space(6.0);
-    text_align_row(ui, theme, texts, text.align, asked);
+    text_align_row(ui, theme, texts, (text.align, false), asked);
     ui.add_space(6.0);
     // Letter spacing and line height (FD-41).
     use crate::slider::Slider;
