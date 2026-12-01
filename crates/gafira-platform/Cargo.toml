@@ -14,6 +14,10 @@ serde.workspace = true
 serde_json.workspace = true
 # Spec 062: the names and faces of the fonts installed on the system.
 skrifa.workspace = true
+# Spec 131: the signed manifest of updates and the installers it names.
+ed25519-dalek.workspace = true
+sha2.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier"] }
 
 # Spec 078: the monitor under the pointer, to centre the splash there.
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -113,6 +113,7 @@ mod text_effects;
 mod textbox;
 mod texture_panel;
 mod transfer;
+mod updates;
 mod versions;
 mod vintage_frames;
 mod vision;
@@ -152,9 +153,24 @@ pub fn size_guides(key: &str) -> Option<gafira_doc::GuideSet> {
     design_sizes::by_key(key).map(design_sizes::DesignSize::guides)
 }
 
-/// The geometry of the shape of the Formas panel whose catalog key is `key`
-/// (`pieces.quote_cut`) and its width over its height, for designs built
-/// outside the editor, as the templates (spec 098).
+/// The line icon of the Iconos panel named `name` (Tabler) as the one
+/// shape the panel adds, and its proportions (width over height), for the
+/// generator of the templates.
+#[must_use]
+pub fn icon_geometry(name: &str) -> Option<(gafira_doc::ShapeGeometry, f64)> {
+    let icon = icon_library::library()
+        .icons
+        .iter()
+        .find(|icon| icon.name == name)?;
+    let svg = icon.svg(icon_library::Style::Line, "#000000")?;
+    let drawing = gafira_io_vector::svg_drawing_outlined(svg.as_bytes()).ok()?;
+    let shape = gafira_io_vector::as_one_shape(&drawing)?;
+    let (_, _, w, h) = shape.bounds;
+    (w > 0.0 && h > 0.0).then(|| (gafira_doc::ShapeGeometry::Path(shape.path), w / h))
+}
+
+/// The shape of the Formas panel whose key is `key` and its proportions
+/// (width over height), for the generator of the templates (spec 098).
 #[must_use]
 pub fn piece_geometry(key: &str) -> Option<(gafira_doc::ShapeGeometry, f64)> {
     shapes::Piece::ALL

@@ -1996,6 +1996,7 @@ checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
 name = "gafira"
 version = "1.2.0"
 dependencies = [
+ "blake3",
  "ed25519-dalek",
  "eframe",
  "gafira-assets",
@@ -2013,6 +2014,7 @@ dependencies = [
  "gafira-photos",
  "gafira-platform",
  "gafira-ports",
+ "gafira-raster",
  "gafira-render",
  "gafira-render-cpu",
  "gafira-theme",
@@ -2352,12 +2354,15 @@ dependencies = [
 name = "gafira-platform"
 version = "1.2.0"
 dependencies = [
+ "ed25519-dalek",
  "gafira-doc",
  "gafira-ports",
  "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "sha2",
  "skrifa 0.44.0",
+ "ureq",
  "x11rb",
 ]
 

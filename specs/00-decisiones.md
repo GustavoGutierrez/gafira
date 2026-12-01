@@ -56,7 +56,7 @@ Aviso: las referencias legales de este documento son lectura técnica de fuentes
 
 ## D-06 Actualizaciones (Q-06)
 
-- La app **no comprueba** versiones nuevas. El usuario descarga cada versión desde la web.
+- ~~La app **no comprueba** versiones nuevas. El usuario descarga cada versión desde la web.~~ (**sustituido por D-140** el 1 de diciembre de 2026: la app comprueba al abrir si hay una versión nueva y la instala con un manifiesto firmado.)
 - Desaparecen la feature `update-check` y la firma de manifiestos de actualización.
 - La activación de licencia es la única conexión de red de la app (ver D-01).
 
@@ -1193,3 +1193,24 @@ Fecha: 1 de diciembre de 2026.
 - **Consecuencia:**
   - **SVG y PDF:** un elemento con desenfoque o vidrio pasa a imagen, como el resto de efectos.
   - **Interpolación:** se queda en sRGB, como los degradados existentes.
+
+## D-140 La app comprueba e instala versiones nuevas con un manifiesto firmado
+
+Fecha: 1 de diciembre de 2026. Sustituye la primera regla de D-06.
+
+- **Decisión:**
+  - **Comprobación:** al abrir, Gafira lee `https://gafira.com/latest.json` y ofrece la versión nueva en una tarjeta. Se puede desactivar en Ajustes → Acerca de.
+  - **Firma:** el manifiesto va firmado con Ed25519 con una clave de versiones propia, distinta de la de paquetes. La app lleva la clave pública y rechaza todo manifiesto que no la verifique.
+  - **Descarga:** cada instalador se comprueba por tamaño y SHA-256 antes de reemplazar nada.
+  - **Instalación:** según cómo se instaló la copia (AppImage, `.deb`, instalador de Windows o app de macOS); las demás copias abren la página de descarga.
+  - **Sin token:** el manifiesto lo sirve la web y los instaladores son públicos en GitHub.
+- **Por qué:**
+  - **Avisar:** los usuarios no se enteraban de las versiones nuevas.
+  - **Seguridad:** la firma protege aunque se comprometa la web o la cuenta de GitHub, porque sin la clave privada nadie puede hacer que Gafira instale otra cosa.
+  - **Límites:** servir el manifiesto desde la web evita el límite de consultas de la API de GitHub y permite retirar una versión mala publicando otro manifiesto.
+- **Consecuencia:**
+  - **Red:** la app tiene una conexión más. No envía nada del usuario: solo un `User-Agent` genérico con la versión. Privacidad lo dice.
+  - **Publicar:** cada versión añade un paso, firmar `latest.json` con `scripts/release_manifest.py` y desplegar la web (spec 131).
+  - **Clave:** perder la clave privada obliga a publicar una versión con otra clave pública que los usuarios tendrán que instalar a mano. Se guarda con copia de seguridad fuera del repositorio.
+  - **Versiones anteriores:** las versiones hasta la 1.2.0 no comprueban nada; la primera con actualizador se instala a mano.
+

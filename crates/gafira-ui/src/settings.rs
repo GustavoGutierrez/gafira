@@ -118,7 +118,7 @@ pub(crate) fn show(
     view: &mut SettingsView,
     current: Settings,
     system: &ResolvedLocale,
-    (version, packs): (&str, &[crate::InstalledPack]),
+    (version, packs, updates): (&str, &[crate::InstalledPack], &mut crate::updates::Updates),
 ) -> Change {
     let mut change = Change::None;
     widgets::topbar(ctx, theme, "settings.topbar", |ui| {
@@ -204,7 +204,7 @@ pub(crate) fn show(
                         }
                         Section::Packages => packages(ui, theme, texts, packs, &mut view.confirm),
                         Section::About => {
-                            about(ui, theme, texts, version);
+                            about(ui, theme, texts, version, updates);
                             Change::None
                         }
                     };
@@ -775,7 +775,13 @@ fn packages(
     change
 }
 
-fn about(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, version: &str) {
+fn about(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    version: &str,
+    updates: &mut crate::updates::Updates,
+) {
     section_header(
         ui,
         theme,
@@ -805,6 +811,17 @@ fn about(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, version: &str) {
                 .color(theme.c("topbar.fg.muted")),
             );
         });
+    ui.add_space(16.0);
+    // Spec 131: the check at start and «Buscar actualizaciones».
+    card(ui, theme, |ui| {
+        ui.label(
+            RichText::new(texts.t(&gafira_doc::msg!("updates.section")))
+                .font(theme.font("ui-label"))
+                .color(theme.c("text")),
+        );
+        ui.add_space(10.0);
+        updates.settings_rows(ui, theme, texts);
+    });
     ui.add_space(16.0);
     card(ui, theme, |ui| {
         ui.label(

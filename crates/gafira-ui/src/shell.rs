@@ -82,6 +82,8 @@ pub struct UiConfig {
     pub brand: Box<dyn crate::BrandStore>,
     /// The installed asset packages (spec 097).
     pub packs: Box<dyn crate::PackStore>,
+    /// Updates of this copy (spec 131); none turns them off.
+    pub updates: Option<Arc<dyn gafira_ports::update::UpdateService>>,
 }
 
 /// Wakes egui when the engine publishes, so the window repaints.
@@ -267,6 +269,8 @@ struct Shell {
     template_store: Option<Arc<dyn crate::TemplateStore>>,
     /// The package shown before it is installed, over any screen.
     pack_dialog: Option<crate::pack_dialog::PackDialog>,
+    /// A newer version: its check, its card and its install (spec 131).
+    updates: crate::updates::Updates,
 }
 
 /// Open the main window and run until it closes (03 §7.1: minimum
@@ -375,6 +379,7 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 brand: std::rc::Rc::from(config.brand),
                 packs: Arc::from(config.packs),
                 pack_dialog: None,
+                updates: crate::updates::Updates::new(config.updates),
                 template_store: config.templates.clone(),
                 catalogue: std::rc::Rc::new(std::cell::RefCell::new(Catalogue::new(
                     config.templates,
@@ -1198,6 +1203,24 @@ impl Shell {
         }
     }
 
+    /// The update card (spec 131); «Reiniciar ahora» closes the window and
+    /// the new version starts once it has closed.
+    fn show_update(&mut self, ctx: &egui::Context, blocked: bool) {
+        let unsaved = self
+            .engine
+            .projects()
+            .sessions()
+            .iter()
+            .filter(|s| s.modified)
+            .count();
+        let ask = self
+            .updates
+            .card(ctx, &self.theme, &self.texts, (blocked, unsaved));
+        if ask == Some(crate::updates::UpdateAsk::Restart) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     fn show_settings(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let Some(view) = self.settings.as_mut() else {
             return;
@@ -1212,7 +1235,7 @@ impl Shell {
             view,
             current,
             &system,
-            (self.version, &packs),
+            (self.version, &packs, &mut self.updates),
         );
         match change {
             Change::InstallPack => self.pick_pack(ctx, frame),
@@ -1281,9 +1304,12 @@ impl eframe::App for Shell {
             self.texts.t(&gafira_doc::msg!("eyedropper.name")),
             (self.theme.c("text"), self.theme.c("selection.bg")),
         );
+        self.updates.pump(ctx);
         if self.settings.is_some() {
             self.show_settings(ctx, frame);
             self.show_pack(ctx);
+            let blocked = self.pack_dialog.is_some();
+            self.show_update(ctx, blocked);
             return;
         }
         // The tabs of the open projects, over every screen but the splash
@@ -1414,6 +1440,16 @@ impl eframe::App for Shell {
         }
         self.show_pack(ctx);
         let blocked = self.dialogs(ctx, frame);
+        // The check at start, once the splash is gone; its card waits for
+        // the other dialogs and for the recovery of unsaved work.
+        if !matches!(self.screen, Screen::Splash) {
+            self.updates.start(ctx);
+            let waiting = blocked
+                || self.pack_dialog.is_some()
+                || self.leaving.is_some()
+                || !self.recovery.is_empty();
+            self.show_update(ctx, waiting);
+        }
         self.pump_export(ctx);
         self.pump_print(ctx);
         self.pump_bulk(ctx);

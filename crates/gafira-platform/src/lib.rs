@@ -2,7 +2,8 @@
 //! system behind the ports the engine needs to run in the desktop app —
 //! files, time, project identities, processes, the system language, notices,
 //! the settings file, the recent projects (spec 025), the app's data folder
-//! «Mostrar en carpeta» (spec 039) and «Imprimir» (spec 124).
+//! «Mostrar en carpeta» (spec 039), «Imprimir» (spec 124) and updates
+//! (spec 131).
 
 #![forbid(unsafe_code)]
 
@@ -27,6 +28,7 @@ mod processes;
 mod recent;
 mod reveal;
 mod settings;
+pub mod update;
 
 pub use clock::SystemClock;
 pub use dirs::data_dir;
