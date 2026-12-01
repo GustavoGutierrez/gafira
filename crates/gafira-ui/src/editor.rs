@@ -16132,7 +16132,7 @@ fn table_of(
     }
 }
 
-/// Alejar, Acercar and the zoom menu (Ajustar, 50, 100, 200 %) of the
+/// Alejar, Acercar and the zoom menu (Ajustar, 500 % to 10 %) of the
 /// bottom bar (03 §7.3), laid out right to left; `scale_now` is the scale on
 /// display and `view` how it was chosen.
 pub(crate) fn zoom_controls(
@@ -16156,43 +16156,63 @@ pub(crate) fn zoom_controls(
         theme.c("text"),
     );
     let label = RichText::new(percent(scale_now)).font(theme.font("ui-label"));
-    let menu = ui.menu_button((label, caret), |ui| {
-        ui.set_min_width(120.0);
-        for (zoom, key, shortcut, step) in [
-            (
-                Zoom::Fit,
-                gafira_doc::msg!("zoom.fit"),
-                ZOOM_FIT,
-                ZoomAsk::Fit,
-            ),
-            (
-                Zoom::FitWidth,
-                gafira_doc::msg!("zoom.fit_width"),
-                ZOOM_WIDTH,
-                ZoomAsk::FitWidth,
-            ),
-        ] {
-            let name = texts.t(&key);
-            if ui
-                .selectable_label(view == zoom, name.clone())
-                .on_hover_text(with_keys(ui.ctx(), texts, name, shortcut))
-                .clicked()
-            {
-                ask = Some(step);
-                ui.close();
-            }
-        }
-        ui.separator();
-        for scale in zoom::PRESETS {
-            if ui
-                .selectable_label(view == Zoom::Fixed(scale), percent(scale))
-                .clicked()
-            {
-                ask = Some(ZoomAsk::To(scale));
-                ui.close();
-            }
-        }
+    // As wide as the widest scale it can show, so the bar never shifts as
+    // the number changes (owner request).
+    let widest = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(percent(8.88), theme.font("ui-label"), Color32::WHITE)
+            .size()
+            .x
     });
+    let room = Vec2::new(
+        widest + px(theme.tokens.size.icon.sm) + 20.0,
+        px(theme.tokens.size.control.sm),
+    );
+    let menu = ui
+        .allocate_ui_with_layout(
+            room,
+            Layout::centered_and_justified(egui::Direction::LeftToRight),
+            |ui| {
+                ui.menu_button((label, caret), |ui| {
+                    ui.set_min_width(120.0);
+                    for (zoom, key, shortcut, step) in [
+                        (
+                            Zoom::Fit,
+                            gafira_doc::msg!("zoom.fit"),
+                            ZOOM_FIT,
+                            ZoomAsk::Fit,
+                        ),
+                        (
+                            Zoom::FitWidth,
+                            gafira_doc::msg!("zoom.fit_width"),
+                            ZOOM_WIDTH,
+                            ZoomAsk::FitWidth,
+                        ),
+                    ] {
+                        let name = texts.t(&key);
+                        if ui
+                            .selectable_label(view == zoom, name.clone())
+                            .on_hover_text(with_keys(ui.ctx(), texts, name, shortcut))
+                            .clicked()
+                        {
+                            ask = Some(step);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    for scale in zoom::PRESETS {
+                        if ui
+                            .selectable_label(view == Zoom::Fixed(scale), percent(scale))
+                            .clicked()
+                        {
+                            ask = Some(ZoomAsk::To(scale));
+                            ui.close();
+                        }
+                    }
+                })
+            },
+        )
+        .inner;
     // Named «Zoom», with the scale on display as its value.
     let name = texts.t(&gafira_doc::msg!("zoom.menu"));
     let value = percent(scale_now);
