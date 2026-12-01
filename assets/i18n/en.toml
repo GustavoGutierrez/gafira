@@ -2916,6 +2916,8 @@ style_fine_chalk = "Fine chalk"
 style_broken_chalk = "Broken chalk"
 
 [context]
+align = "Paragraph alignment"
+spacing = "Spacing, line height and curve"
 turn = "Turn and flip"
 w = "W"
 h = "H"

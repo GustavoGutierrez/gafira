@@ -581,6 +581,8 @@ mod tests {
         "zoom.menu",
         "context.nothing",
         "context.w",
+        "context.align",
+        "context.spacing",
         "inspector.font_sizes",
         "context.turn",
         "context.h",

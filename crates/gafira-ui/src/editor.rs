@@ -2940,7 +2940,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |outer| {
@@ -3616,7 +3615,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("surface"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
@@ -13844,7 +13842,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
@@ -13988,7 +13985,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
@@ -14208,24 +14204,48 @@ impl Editor {
             let size = page.size.to_px(d.dpi()).ok()?;
             Some((number, size.width(), size.height()))
         });
+        // A light line below, the grey of the panels' borders, and the
+        // tabs' own above; no darker panel separator (owner request).
         egui::TopBottomPanel::top("editor.contextbar")
             .exact_height(px(theme.tokens.size.bottombar))
+            .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::symmetric(12, 0)),
             )
             .show(ctx, |ui| {
-                // Past the window's width it scrolls sideways, with a thin bar
-                // that says there is more.
+                let edge = ui.max_rect().expand2(Vec2::new(12.0, 0.0));
+                let line = Stroke::new(1.0, theme.c("border"));
+                // The two px between the tabs and this bar belong to no
+                // panel and showed the window's dark background: filled,
+                // with the panels' light border as the line above.
+                let gap = ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Background,
+                    egui::Id::new("editor.contextbar.gap"),
+                ));
+                gap.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(edge.left(), edge.top() - 2.0),
+                        Pos2::new(edge.right(), edge.top()),
+                    ),
+                    0.0,
+                    theme.c("bg"),
+                );
+                gap.hline(edge.x_range(), edge.top() - 1.5, line);
+                // The line below, inside the bar so it is not clipped.
+                ui.painter()
+                    .hline(edge.x_range(), edge.bottom() - 0.5, line);
+                // Compact so it fits; past a narrow window's width it scrolls
+                // sideways with no bar, never taller than itself.
                 egui::ScrollArea::horizontal()
                     .id_salt("editor.contextbar")
-                    .scroll_bar_visibility(
-                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-                    )
+                    .max_height(px(theme.tokens.size.bottombar))
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
-                        ui.set_min_height(ui.available_height());
+                        let height = ui.available_height();
+                        ui.set_min_height(height);
+                        ui.set_max_height(height);
                         ui.horizontal_centered(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             // Every button as tall as the fields: one line.
@@ -14694,7 +14714,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
@@ -14821,7 +14840,6 @@ impl Editor {
             .frame(
                 egui::Frame::NONE
                     .fill(theme.c("bg"))
-                    .stroke(Stroke::new(1.0, theme.c("border")))
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
@@ -18042,7 +18060,7 @@ fn bar_number(
         .range(range)
         .max_decimals(decimals)
         .suffix(suffix);
-    let field = ui.add_sized(Vec2::new(56.0, BAR_CONTROL), drag);
+    let field = ui.add_sized(Vec2::new(52.0, BAR_CONTROL), drag);
     match hint {
         Some(hint) => field.on_hover_text(hint).changed(),
         None => field.changed(),
@@ -18126,12 +18144,12 @@ fn bar_one(
     if let Some(text) = &shape.text
         && let Some(style) = text.content.first_style()
     {
-        let face = text_family(ui.ctx(), theme, style);
+        // The family's name in the interface's own letter: a face like a
+        // signature would make the button taller than the bar (owner request).
         let font =
-            egui::Button::new(RichText::new(&style.font).font(egui::FontId::new(13.0, face)))
-                .truncate();
+            egui::Button::new(RichText::new(&style.font).font(theme.font("ui-label"))).truncate();
         if ui
-            .add_sized(Vec2::new(112.0, BAR_CONTROL), font)
+            .add_sized(Vec2::new(100.0, BAR_CONTROL), font)
             .on_hover_text(plain(texts, "fonts.title"))
             .clicked()
         {
@@ -18141,52 +18159,65 @@ fn bar_one(
         text_style_row(ui, theme, texts, (style, &words, true), asked);
         text_align_row(ui, theme, texts, (text.align, true), asked);
         bar_gap(ui, theme);
-        // Letter spacing and line height, as in the panel (owner request).
-        let mut letters = text.letter_spacing;
-        let mut lines = text.line_height.unwrap_or(1.0);
-        let spacing = gafira_doc::TextNode::LETTER_SPACING;
-        let a = bar_number(
-            ui,
-            theme,
-            (
-                BarName::Icon(Icon::Streak),
-                Some(plain(texts, "inspector.letter_spacing")),
-            ),
-            &mut letters,
-            (spacing, ""),
-            (1.0, 0),
-        );
-        let b = bar_number(
-            ui,
-            theme,
-            (
-                BarName::Icon(Icon::LineHeight),
-                Some(plain(texts, "inspector.line_height")),
-            ),
-            &mut lines,
-            (gafira_doc::TextNode::LINE_HEIGHT, ""),
-            (0.01, 2),
-        );
-        if a || b {
-            let lines = (b || text.line_height.is_some()).then_some(lines);
-            asked.text_spacing = Some((letters, lines));
-        }
-        // «Curva», from a cup (-100) to an arch (100), as in the panel.
-        let mut curve = text.curve;
-        let max = gafira_doc::TextNode::MAX_CURVE;
-        if bar_number(
-            ui,
-            theme,
-            (
-                BarName::Icon(Icon::Curve),
-                Some(plain(texts, "inspector.curve")),
-            ),
-            &mut curve,
-            (-max..=max, ""),
-            (1.0, 0),
-        ) {
-            asked.text_curve = Some(curve);
-        }
+        // Letter spacing, line height and curve, as in the panel, in a menu
+        // so the bar stays short (owner request).
+        let spacing_button = IconButton::new(Icon::LineHeight, plain(texts, "context.spacing"))
+            .small()
+            .show(ui, theme);
+        egui::Popup::menu(&spacing_button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                ui.spacing_mut().interact_size.y = BAR_CONTROL;
+                egui::Grid::new("editor.contextbar.spacing").show(ui, |ui| {
+                    let mut letters = text.letter_spacing;
+                    let mut lines = text.line_height.unwrap_or(1.0);
+                    let spacing = gafira_doc::TextNode::LETTER_SPACING;
+                    let a = bar_number(
+                        ui,
+                        theme,
+                        (
+                            BarName::Icon(Icon::Streak),
+                            Some(plain(texts, "inspector.letter_spacing")),
+                        ),
+                        &mut letters,
+                        (spacing, ""),
+                        (1.0, 0),
+                    );
+                    ui.end_row();
+                    let b = bar_number(
+                        ui,
+                        theme,
+                        (
+                            BarName::Icon(Icon::LineHeight),
+                            Some(plain(texts, "inspector.line_height")),
+                        ),
+                        &mut lines,
+                        (gafira_doc::TextNode::LINE_HEIGHT, ""),
+                        (0.01, 2),
+                    );
+                    ui.end_row();
+                    if a || b {
+                        let lines = (b || text.line_height.is_some()).then_some(lines);
+                        asked.text_spacing = Some((letters, lines));
+                    }
+                    // «Curva», from a cup (-100) to an arch (100), as in the panel.
+                    let mut curve = text.curve;
+                    let max = gafira_doc::TextNode::MAX_CURVE;
+                    if bar_number(
+                        ui,
+                        theme,
+                        (
+                            BarName::Icon(Icon::Curve),
+                            Some(plain(texts, "inspector.curve")),
+                        ),
+                        &mut curve,
+                        (-max..=max, ""),
+                        (1.0, 0),
+                    ) {
+                        asked.text_curve = Some(curve);
+                    }
+                });
+            });
         bar_gap(ui, theme);
     }
     // «Editar imagen» of a picture, as in its panel (owner request).
@@ -18947,42 +18978,53 @@ fn text_align_row(
     asked: &mut Asked,
 ) {
     use gafira_doc::TextAlign;
-    let mut row = |ui: &mut egui::Ui| {
-        for (align, key) in [
-            (TextAlign::Left, "inspector.text_left"),
-            (TextAlign::Center, "inspector.text_center"),
-            (TextAlign::Right, "inspector.text_right"),
-            (TextAlign::Justify, "inspector.text_justify"),
-        ] {
-            let clicked = format_tile(ui, theme, now == align, plain(texts, key), |p, r, c| {
-                for (row, length) in [1.0_f32, 0.6, 1.0, 0.7].into_iter().enumerate() {
-                    let length = if align == TextAlign::Justify {
-                        1.0
-                    } else {
-                        length
-                    };
-                    let w = 16.0 * length;
-                    let y = r.top() + 10.0 + row as f32 * 4.0;
-                    let x = match align {
-                        TextAlign::Left | TextAlign::Justify => r.center().x - 8.0,
-                        TextAlign::Center => r.center().x - w / 2.0,
-                        TextAlign::Right => r.center().x + 8.0 - w,
-                    };
-                    p.line_segment([Pos2::new(x, y), Pos2::new(x + w, y)], Stroke::new(1.5, c));
-                }
-            })
-            .clicked();
-            if clicked {
+    const ALIGNS: [(TextAlign, &str); 4] = [
+        (TextAlign::Left, "inspector.text_left"),
+        (TextAlign::Center, "inspector.text_center"),
+        (TextAlign::Right, "inspector.text_right"),
+        (TextAlign::Justify, "inspector.text_justify"),
+    ];
+    let row = |ui: &mut egui::Ui| {
+        for (align, key) in ALIGNS {
+            let tile = format_tile(ui, theme, now == align, plain(texts, key), |p, r, c| {
+                align_lines(p, r, c, align);
+            });
+            if tile.clicked() {
                 asked.text_align = Some(align);
+                ui.close();
             }
         }
     };
-    // In the context bar its controls sit in the bar's own centred row, so
-    // they line up with the rest (owner request); in the Inspector, a row.
     if compact {
-        row(ui);
+        // In the context bar: the alignment in force, the four in a menu
+        // under it, so the bar stays short (owner request).
+        let hint = plain(texts, "context.align");
+        let shown = format_tile(ui, theme, false, hint, |p, r, c| align_lines(p, r, c, now));
+        egui::Popup::menu(&shown)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| ui.horizontal(row));
     } else {
         ui.horizontal(row);
+    }
+}
+
+/// Four lines in `r` set as `align` sets a paragraph.
+fn align_lines(p: &egui::Painter, r: Rect, c: Color32, align: gafira_doc::TextAlign) {
+    use gafira_doc::TextAlign;
+    for (row, length) in [1.0_f32, 0.6, 1.0, 0.7].into_iter().enumerate() {
+        let length = if align == TextAlign::Justify {
+            1.0
+        } else {
+            length
+        };
+        let w = 16.0 * length;
+        let y = r.center().y - 6.0 + row as f32 * 4.0;
+        let x = match align {
+            TextAlign::Left | TextAlign::Justify => r.center().x - 8.0,
+            TextAlign::Center => r.center().x - w / 2.0,
+            TextAlign::Right => r.center().x + 8.0 - w,
+        };
+        p.line_segment([Pos2::new(x, y), Pos2::new(x + w, y)], Stroke::new(1.5, c));
     }
 }
 
@@ -19155,7 +19197,7 @@ fn format_tile(
     hint: String,
     paint: impl FnOnce(&egui::Painter, Rect, Color32),
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(BAR_CONTROL), egui::Sense::click());
     let painter = ui.painter();
     if on || response.hovered() {
         painter.rect_filled(rect, 6.0, theme.c("surface.sunken"));

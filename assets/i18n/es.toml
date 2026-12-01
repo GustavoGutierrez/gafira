@@ -2916,6 +2916,8 @@ style_fine_chalk = "Tiza fina"
 style_broken_chalk = "Tiza quebrada"
 
 [context]
+align = "Alineación del párrafo"
+spacing = "Espaciado, interlineado y curva"
 turn = "Girar y voltear"
 w = "W"
 h = "H"
