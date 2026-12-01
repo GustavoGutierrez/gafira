@@ -14177,6 +14177,19 @@ impl Editor {
     ) {
         let can = self.can;
         let shown = self.shown;
+        let effects = selection.first().and_then(|first| {
+            let page = document?.page(first.page)?;
+            if let Some(at) = self.selected.single()
+                && matches!(
+                    page.node(at.1).map(|n| &n.kind),
+                    Some(gafira_doc::NodeKind::Text(_))
+                )
+            {
+                Some(BarEffects::Text(at))
+            } else {
+                opens_finish_panel(page, self.selected.nodes()).then_some(BarEffects::Finish)
+            }
+        });
         let page = document.and_then(|d| {
             let page = self.current_page(d)?;
             let number = d.pages().iter().position(|p| p.id == page.id)? + 1;
@@ -14207,10 +14220,10 @@ impl Editor {
                             ui.spacing_mut().interact_size.y = BAR_CONTROL;
                             match bar_mode(selection) {
                                 BarMode::One => {
-                                    bar_one(ui, theme, texts, &selection[0], can, asked)
+                                    bar_one(ui, theme, texts, (&selection[0], effects), can, asked)
                                 }
                                 BarMode::Many(_) => {
-                                    bar_many(ui, theme, texts, selection, can, asked)
+                                    bar_many(ui, theme, texts, (selection, effects), can, asked)
                                 }
                                 BarMode::Nothing => {
                                     bar_nothing(ui, theme, texts, (page, shown), asked)
@@ -17905,6 +17918,30 @@ fn card_frame(ui: &egui::Ui, theme: &Theme, rect: Rect, hovered: bool) {
     );
 }
 
+/// What «Efectos» of the context bar opens (owner request): a text's own
+/// effects, or the finishes of the shapes, lines and the rest (spec 119),
+/// as the floating selection bar does.
+#[derive(Clone, Copy)]
+enum BarEffects {
+    Text((PageId, NodeId)),
+    Finish,
+}
+
+/// «Efectos» in the context bar, when the selection takes them.
+fn bar_effects(ui: &mut egui::Ui, texts: &Texts, effects: Option<BarEffects>, asked: &mut Asked) {
+    let Some(effects) = effects else { return };
+    let key = match effects {
+        BarEffects::Text(_) => "effects.title",
+        BarEffects::Finish => "finish.title",
+    };
+    if ui.button(plain(texts, key)).clicked() {
+        match effects {
+            BarEffects::Text(at) => asked.effects_open = Some(at),
+            BarEffects::Finish => asked.finish_open = true,
+        }
+    }
+}
+
 /// The common font sizes the size field offers, in px (owner request).
 const FONT_SIZES: [f64; 20] = [
     8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0, 56.0, 64.0, 72.0,
@@ -18040,7 +18077,7 @@ fn bar_one(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    shape: &Shape,
+    (shape, effects): (&Shape, Option<BarEffects>),
     can: CanArrange,
     asked: &mut Asked,
 ) {
@@ -18061,6 +18098,19 @@ fn bar_one(
         let words = text.content.plain_text();
         text_style_row(ui, theme, texts, (style, &words, true), asked);
         text_align_row(ui, theme, texts, (text.align, true), asked);
+        bar_gap(ui, theme);
+    }
+    // «Editar imagen» of a picture, as in its panel (owner request).
+    if shape.image.is_some() && !shape.locked {
+        if ui.button(plain(texts, "image.title")).clicked() {
+            asked.image_open = Some((shape.page, shape.node));
+        }
+        if effects.is_none() {
+            bar_gap(ui, theme);
+        }
+    }
+    if effects.is_some() {
+        bar_effects(ui, texts, effects, asked);
         bar_gap(ui, theme);
     }
     bar_opacity(ui, theme, texts, shape.opacity, asked);
@@ -18118,7 +18168,8 @@ fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked)
     );
     ui.menu_image_button(image, |ui| {
         widgets::menu_style(ui, theme);
-        ui.set_min_width(200.0);
+        // As wide as its entries need, no wider (owner request).
+        ui.set_max_width(190.0);
         for (icon, key, turn) in [
             (Icon::RotateLeft, "editor.rotate_left", -90.0),
             (Icon::RotateRight, "editor.rotate_right", 90.0),
@@ -18172,7 +18223,7 @@ fn bar_many(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    shapes: &[Shape],
+    (shapes, effects): (&[Shape], Option<BarEffects>),
     can: CanArrange,
     asked: &mut Asked,
 ) {
@@ -18186,6 +18237,10 @@ fn bar_many(
         .color(theme.c("text")),
     );
     bar_gap(ui, theme);
+    if effects.is_some() {
+        bar_effects(ui, texts, effects, asked);
+        bar_gap(ui, theme);
+    }
     bar_opacity(ui, theme, texts, primary.opacity, asked);
     bar_gap(ui, theme);
     arrange_row(ui, theme, texts, can, asked);
