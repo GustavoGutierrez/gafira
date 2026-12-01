@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+A pen to draw vector paths, gradients placed by hand on the canvas, blur and liquid glass, and gems: an effect that cuts any shape as a stone and a brush that paints with them.
+
+### Added
+
+- Pen (spec 128): «Pluma» (P) in the Formas panel draws paths of straight and curved segments; «Curva suave» rounds them as you click, a double click or Esc ends the path, a click on the first point closes it. «Dibujo libre» (N) turns a hand-drawn line into a smooth path. The pen cursor is a black nib; V or the arrow button goes back to selecting.
+- Edit the points of a path: move points and handles, add and remove points, make a point a corner or smooth, open the path at a point, reverse it, continue a line from its end, and set a point's X and Y.
+- Stroke style in the context bar, with dropdowns that draw each option: width, solid, dashed, dotted or dash-dot (with dashes fitted to the length), caps, joins, a mark at each end (arrows, circles, squares, diamonds…) and their size, and a button to swap the ends.
+- Gradients placed by hand (spec 129): «Ajustar degradado» shows the gradient on the element; drag its ends or the radii of a radial one, slide its stops, click on the line to add a stop and set its colour and opacity in a bar beside it. The context bar reverses, turns 90°, makes it circular, resets it and removes a stop; «Desvanecer» fades a colour to clear.
+- Blur in «Efectos»: uniform, linear and radial progressive, motion, spin and zoom; edges extended or cut to the shape, invert, sharp zone, least blur and fade; the sharp and soft zones move on the canvas with «Ajustar desenfoque».
+- Liquid glass in «Efectos»: a shape bends, frosts and tints what is under it, photos included, with a rounded bevel, colour dispersion, reflections and light on its edge. Presets «Cristal claro», «Vidrio esmerilado», «Vidrio tintado», «Gota de agua» and «Vidrio ahumado»; distortion, frost, edge light, tint, edge width and light direction.
+- Gems (spec 130): «Efectos» → «Relieve» → «Gema brillante» and «Gema tallada» cut any shape as a polished stone of its own colour, with flat facets lit by the relief's light.
+- «Gemas» brush in Dibujo: drag to lay a row of gems, click to place one. Round, oval, square, hearts, stars, drops, diamonds or mixed; one colour or nine gem colours; brilliant or step cut; size and spacing. Each gem is cut once and reused, and a stroke becomes one image, so long strokes stay light.
+
+### Changed
+
+- The «Girar y voltear» menu is as wide as its longest entry, one line each.
+- Effect cards keep their labels on two lines so long names do not shift the grid.
+
+### Fixed
+
+- Stroke outlines of long paths are built about a hundred times faster.
+
 ## [1.1.0] - 2026-11-30
 
 PDFs that come in as editable designs, a context bar with the common actions of the selection, and a zoom that is easier to drive.
