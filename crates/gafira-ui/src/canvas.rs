@@ -3185,6 +3185,15 @@ pub(crate) fn curved_height(text: &TextNode, width: f64, height: f64) -> Option<
     })
 }
 
+/// Where the ink of a text drawn from its outline starts, down from the
+/// top of its box, in page px; `None` when it draws nothing.
+pub(crate) fn outline_top(text: &TextNode, width: f64, height: f64) -> Option<f64> {
+    use kurbo::Shape as _;
+    let (path, _, _) = gafira_render::text_outline(text, (width, height), text_fonts())?;
+    let top = path.bounding_box().y0;
+    top.is_finite().then_some(top)
+}
+
 /// The texture of a text drawn from its outline (curved, spaced or with a
 /// gradient) at `zoom` and the box it covers:
 /// its own box grown the same on every side until the letters fit, so it
