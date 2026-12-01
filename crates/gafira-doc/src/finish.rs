@@ -30,6 +30,178 @@ pub struct FinishStack {
     /// «Contorno de personas» (spec 125), on photos only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub people: Option<crate::PeopleOutline>,
+    /// «Desenfoque» (spec 129).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blur: Option<BlurFinish>,
+    /// «Vidrio líquido» (spec 129): the element shows what is under it,
+    /// bent at its edge, softened and tinted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glass: Option<GlassFinish>,
+}
+
+/// How a blur spreads over the element (spec 129).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlurKind {
+    /// The same everywhere.
+    #[default]
+    Uniform,
+    /// Sharp at `from`, soft at `to`, along the line between them.
+    Linear,
+    /// Sharp inside the ellipse of `center`, `radii` and `angle_deg`, soft
+    /// at its edge and beyond.
+    Radial,
+    /// Smeared along `angle_deg`, `amount` px long.
+    Motion,
+    /// Turned around `center`, `amount` degrees.
+    Spin,
+    /// Pulled toward or out of `center`, `amount` percent.
+    Zoom,
+}
+
+/// Where a blur may reach (spec 129).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlurEdge {
+    /// Past the silhouette, over what is around it.
+    #[default]
+    Extend,
+    /// Cut to the silhouette.
+    Clip,
+}
+
+/// «Desenfoque» (spec 129). Points are in the element's unit box (0,0 its
+/// top left, 1,1 its bottom right); radii are shares of its width and
+/// height.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BlurFinish {
+    pub kind: BlurKind,
+    /// The strength: a radius in px for the gaussian kinds and «Movimiento»
+    /// (0–200), degrees for «Giro» (0–90), percent for «Zoom» (0–100).
+    pub amount: f64,
+    /// Where «Progresivo lineal» is sharp, and where it is soft.
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    /// The centre of «Progresivo radial», «Giro» and «Zoom».
+    pub center: [f64; 2],
+    /// The radii of «Progresivo radial»; shares of the box, 0–4.
+    pub radii: [f64; 2],
+    /// The turn of the ellipse, or the direction of «Movimiento», degrees.
+    pub angle_deg: f64,
+    /// Soft where it was sharp, and sharp where it was soft.
+    pub invert: bool,
+    pub edge: BlurEdge,
+    /// How much of the ellipse of «Progresivo radial» stays sharp, from its
+    /// centre: 0–0.95 of its radius.
+    pub inner: f64,
+    /// The blur the sharp zone of a progressive blur keeps, a radius in px,
+    /// 0–200; never more than `amount`.
+    pub base: f64,
+    /// How much the element fades where a progressive blur is strongest:
+    /// 0 not at all, 1 to nothing.
+    pub fade: f64,
+}
+
+impl Default for BlurFinish {
+    fn default() -> Self {
+        Self {
+            kind: BlurKind::Uniform,
+            amount: 12.0,
+            from: [0.5, 0.2],
+            to: [0.5, 0.8],
+            center: [0.5, 0.5],
+            radii: [0.35, 0.35],
+            angle_deg: 0.0,
+            invert: false,
+            edge: BlurEdge::Extend,
+            inner: 0.5,
+            base: 0.0,
+            fade: 0.0,
+        }
+    }
+}
+
+impl BlurFinish {
+    /// The largest strength of each kind.
+    #[must_use]
+    pub fn max_amount(kind: BlurKind) -> f64 {
+        match kind {
+            BlurKind::Spin => 90.0,
+            BlurKind::Zoom => 100.0,
+            _ => 200.0,
+        }
+    }
+
+    fn problem(&self) -> Option<FinishProblem> {
+        let point = (-1.0, 2.0);
+        checked(
+            &[
+                (self.amount, (0.0, Self::max_amount(self.kind))),
+                (self.from[0], point),
+                (self.from[1], point),
+                (self.to[0], point),
+                (self.to[1], point),
+                (self.center[0], point),
+                (self.center[1], point),
+                (self.radii[0], (0.0, 4.0)),
+                (self.radii[1], (0.0, 4.0)),
+                (self.angle_deg, SIGNED_TURN),
+                (self.inner, (0.0, 0.95)),
+                (self.base, (0.0, 200.0)),
+                (self.fade, UNIT),
+            ],
+            &[],
+        )
+    }
+}
+
+/// «Vidrio líquido» (spec 129): the element becomes a pane that bends what
+/// is under it at its edge, softens it, tints it and catches a light.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlassFinish {
+    /// How far the edge bends what is under it, in px. 0–100.
+    pub distortion: f64,
+    /// How much what is under it is softened, a blur radius in px. 0–60.
+    pub frost: f64,
+    /// How wide the bent edge is, in px. 1–200.
+    pub edge_width: f64,
+    /// How bright the edge catches the light. 0–1.
+    pub edge_light: f64,
+    /// The direction of the light, degrees clockwise from the right.
+    pub light_angle_deg: f64,
+    /// A colour over what is seen through it; its alpha is how much.
+    pub tint: Color,
+}
+
+impl Default for GlassFinish {
+    fn default() -> Self {
+        Self {
+            distortion: 44.0,
+            frost: 3.0,
+            edge_width: 40.0,
+            edge_light: 0.8,
+            light_angle_deg: 225.0,
+            tint: Color::Srgb(Rgba::new(1.0, 1.0, 1.0, 0.12)),
+        }
+    }
+}
+
+impl GlassFinish {
+    fn problem(&self) -> Option<FinishProblem> {
+        checked(
+            &[
+                (self.distortion, (0.0, 100.0)),
+                (self.frost, (0.0, 60.0)),
+                (self.edge_width, (1.0, 200.0)),
+                (self.edge_light, UNIT),
+                (self.light_angle_deg, SIGNED_TURN),
+                (f64::from(self.tint.alpha()), UNIT),
+            ],
+            &[Some(self.tint)],
+        )
+    }
 }
 
 /// «Contorno»: a line, or its ornaments, along the silhouette of the
@@ -313,6 +485,10 @@ pub enum ReliefKind {
     Noise,
     TexturedRelief,
     SpotHighlight,
+    /// A polished stone of the element's colour, cut as a brilliant.
+    Gem,
+    /// The same, in a step cut: bands down to a flat table.
+    GemStep,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +555,8 @@ impl ReliefFinish {
             GradientLight => (0.0, 0.0, 0.5, 0.0, P::Linear),
             TexturedRelief => (32.0, 30.0, 0.85, 0.15, P::Rounded),
             SpotHighlight => (24.0, 24.0, 1.0, 0.1, P::Rounded),
+            // A gem has no width or depth: its cut follows the shape.
+            Gem | GemStep => (0.0, 0.0, 1.0, 0.0, P::Linear),
         };
         Self {
             kind,
@@ -1297,6 +1475,8 @@ impl FinishStack {
             && self.shadow.is_none()
             && self.outline.is_none()
             && self.people.is_none()
+            && self.blur.is_none()
+            && self.glass.is_none()
     }
 
     /// Whether a finish changes the surface (relief, texture or artistic):
@@ -1388,6 +1568,8 @@ impl FinishStack {
             self.shadow.as_ref().and_then(ShadowFinish::problem),
             self.outline.as_ref().and_then(OutlineFinish::problem),
             self.people.as_ref().and_then(crate::PeopleOutline::problem),
+            self.blur.as_ref().and_then(BlurFinish::problem),
+            self.glass.as_ref().and_then(GlassFinish::problem),
         ];
         problems.into_iter().flatten().next()
     }

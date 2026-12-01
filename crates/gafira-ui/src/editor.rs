@@ -45,6 +45,18 @@ use crate::versions::Versions;
 use crate::widgets::{self, IconButton, Surface};
 use crate::zoom::{self, Zoom, ZoomAsk};
 
+#[path = "freehand_tool.rs"]
+mod freehand_tool;
+#[path = "gradient_tool.rs"]
+mod gradient_tool;
+use gradient_tool::{GradientAsk, GradientEdit};
+#[path = "pen_tool.rs"]
+mod pen_tool;
+#[path = "stroke_bar.rs"]
+mod stroke_bar;
+use freehand_tool::{Freehand, FreehandPrefs};
+use pen_tool::{PenAsk, PenTool, PointEdit};
+
 /// The tabs of the rail, in the order of 03 §2.3, with their icons.
 /// The tabs of the rail (owner request): Elementos first, the one open
 /// when a design opens; Marca (spec 093) and Plantillas (spec 091) last.
@@ -432,6 +444,23 @@ pub(crate) struct Editor {
     lupa: bool,
     lupa_from: Option<Pos2>,
     lupa_ask: Option<LupaAsk>,
+    /// «Pluma» in hand, with its draft (spec 128).
+    pen: Option<PenTool>,
+    /// The points of a path shape being edited (spec 128).
+    points: Option<PointEdit>,
+    /// «Curva suave»: the pen runs the path smoothly through each click.
+    pen_smooth: bool,
+    /// «Dibujo libre» in hand, with the stroke being drawn (spec 128).
+    freehand: Option<Freehand>,
+    /// How «Dibujo libre» smooths and closes, kept while it is down.
+    freehand_prefs: FreehandPrefs,
+    /// The gradient of an element adjusted on the canvas (spec 129).
+    gradient_edit: Option<GradientEdit>,
+    /// A gradient change to apply after the frame.
+    gradient_ask: Option<GradientAsk>,
+    /// What the pen or a point change asks of the document, applied after
+    /// the frame.
+    pen_ask: Option<PenAsk>,
     /// The presentation on the whole screen, while it is open (spec 101).
     presenting: Option<crate::present::Presenting>,
     /// The pictures of 3D models, drawn on a worker (spec 100, D-130).
@@ -750,6 +779,14 @@ impl Default for Editor {
             lupa: false,
             lupa_from: None,
             lupa_ask: None,
+            pen: None,
+            points: None,
+            pen_smooth: false,
+            freehand: None,
+            freehand_prefs: FreehandPrefs::default(),
+            gradient_edit: None,
+            gradient_ask: None,
+            pen_ask: None,
             presenting: None,
             model3d_studio: std::cell::RefCell::default(),
             model3d_session: None,
@@ -882,6 +919,8 @@ struct Asked {
     about: bool,
     /// A freehand stroke to add to its page (spec 079).
     draw_stroke: Option<(PageId, gafira_edit::NodeSpec)>,
+    /// A stroke of the gem brush, as one picture, and its page.
+    gem_stroke: Option<(PageId, crate::gems::Picture)>,
     /// Strokes the eraser went over, to remove in one step (spec 079).
     erase: Option<(PageId, Vec<NodeId>)>,
     home: bool,
@@ -994,6 +1033,18 @@ struct Asked {
     go_to_page: Option<PageId>,
     /// «Lupa» on or off: its button or Z.
     lupa_toggle: bool,
+    /// «Pluma» in hand or down: its button or P (spec 128).
+    pen_toggle: bool,
+    /// «Editar puntos» of the selected path shape (spec 128).
+    points_edit: bool,
+    /// Back to selecting: V or the arrow of the pen's bar (spec 128).
+    select_tool: bool,
+    /// «Dibujo libre» in hand or down: its button or N (spec 128).
+    freehand_toggle: bool,
+    /// «Ajustar degradado» of the selected element (spec 129).
+    gradient_adjust: bool,
+    /// «Ajustar desenfoque»: the sharp and soft zones of its blur.
+    blur_adjust: bool,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -1325,6 +1376,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         text: None,
         image: None,
         locked: crate::layers::locked(page, node),
+        zoned_blur: false,
         inner: None,
         line: None,
 
@@ -1938,6 +1990,56 @@ impl Editor {
                 });
             }
         }
+        // «Pluma» and «Editar puntos» take Enter, Backspace and Esc first
+        // (spec 128); P takes the pen in hand or puts it down.
+        {
+            let pages = document.as_deref().map(Document::pages).unwrap_or_default();
+            self.pen_keys(ctx, texts, pages);
+            // Adjusting a gradient: Supr takes the chosen stop away, Enter or
+            // Esc leave (spec 129).
+            if self.gradient_edit.is_some() && !ctx.wants_keyboard_input() {
+                let (remove, leave) = ctx.input_mut(|i| {
+                    (
+                        i.consume_key(Modifiers::NONE, Key::Delete)
+                            || i.consume_key(Modifiers::NONE, Key::Backspace),
+                        i.consume_key(Modifiers::NONE, Key::Escape)
+                            || i.consume_key(Modifiers::NONE, Key::Enter),
+                    )
+                });
+                if remove {
+                    self.gradient_remove_stop(pages);
+                }
+                if leave {
+                    self.gradient_edit = None;
+                }
+            }
+        }
+        // P takes the pen; V, the usual key of the selection tool, puts it
+        // down and leaves point editing. Only bare: Shift+V flips.
+        if !ctx.wants_keyboard_input() {
+            let drawing = self.pen.is_some() || self.points.is_some() || self.freehand.is_some();
+            let (pen, select, freehand, leave) = ctx.input_mut(|i| {
+                let bare = i.modifiers.is_none();
+                (
+                    bare && i.consume_shortcut(&PEN),
+                    bare && drawing && i.consume_shortcut(&SELECT_TOOL),
+                    bare && i.consume_shortcut(&FREEHAND),
+                    self.freehand.is_some() && i.consume_key(Modifiers::NONE, Key::Escape),
+                )
+            });
+            if pen {
+                asked.pen_toggle = true;
+            }
+            if freehand {
+                asked.freehand_toggle = true;
+            }
+            if leave {
+                asked.select_tool = true;
+            }
+            if select {
+                asked.select_tool = true;
+            }
+        }
         // «Lupa»: Z turns it on or off, Esc leaves it (not while writing).
         if !ctx.wants_keyboard_input() {
             ctx.input_mut(|i| {
@@ -2316,6 +2418,36 @@ impl Editor {
                 .map(|c| cell_id(c.node, c.from))
         };
         let before = field(&self.cells);
+        // «Pluma» in hand or down, «Lupa» puts it down, and «Editar puntos»
+        // (spec 128); here, where the pen can name what it finishes.
+        if asked.pen_toggle
+            || (asked.lupa_toggle && !self.lupa && self.pen.is_some())
+            || (asked.select_tool && self.pen.is_some())
+        {
+            self.toggle_pen(texts);
+        }
+        if asked.select_tool {
+            self.points = None;
+            self.freehand = None;
+        }
+        if asked.freehand_toggle {
+            self.toggle_freehand(texts);
+        }
+        if asked.gradient_adjust {
+            self.gradient_start(false);
+        }
+        if asked.blur_adjust {
+            self.gradient_start(true);
+        }
+        if asked.select_tool || asked.pen_toggle || asked.freehand_toggle || asked.points_edit {
+            self.gradient_edit = None;
+        }
+        if asked.points_edit
+            && let Some((page, node)) = self.selected.single()
+        {
+            self.pen = None;
+            self.points = Some(PointEdit::new(page, node));
+        }
         let go = self.apply(engine, &document, &asked, theme, window);
         // The keyboard goes to the cell being written, and leaves the one
         // before, in this very frame: no letter typed next is lost.
@@ -3103,6 +3235,55 @@ impl Editor {
                         if back {
                             self.piece_section.set(None);
                         }
+                    } else if category == Category::Shapes {
+                        if elements::header(ui, theme, texts, category) {
+                            go = Some(Move::Back);
+                        }
+                        // The drawing tools in a row under the title, which
+                        // the list below does not scroll away (spec 128).
+                        ui.horizontal(|ui| {
+                            for (icon, key, hint, keys, on, toggle) in [
+                                (
+                                    Icon::Pen,
+                                    "pen.tool",
+                                    "pen.tool_hint",
+                                    PEN,
+                                    self.pen.is_some(),
+                                    0,
+                                ),
+                                (
+                                    Icon::PencilLine,
+                                    "freehand.tool",
+                                    "freehand.tool_hint",
+                                    FREEHAND,
+                                    self.freehand.is_some(),
+                                    1,
+                                ),
+                            ] {
+                                let tip = with_keys(ui.ctx(), texts, plain(texts, hint), keys);
+                                let tool = widgets::IconButton::new(icon, plain(texts, key))
+                                    .tooltip(tip)
+                                    .active(on)
+                                    .show(ui, theme);
+                                let label = ui.add(
+                                    egui::Label::new(
+                                        RichText::new(plain(texts, key))
+                                            .font(theme.font("ui-label"))
+                                            .color(theme.c("text")),
+                                    )
+                                    .sense(egui::Sense::click()),
+                                );
+                                if tool.clicked() || label.clicked() {
+                                    if toggle == 0 {
+                                        asked.pen_toggle = true;
+                                    } else {
+                                        asked.freehand_toggle = true;
+                                    }
+                                }
+                                ui.add_space(8.0);
+                            }
+                        });
+                        ui.add_space(10.0);
                     } else if elements::header(ui, theme, texts, category) {
                         go = Some(Move::Back);
                     }
@@ -4148,6 +4329,23 @@ impl Editor {
                     asked.set_finish = Some((page, stacks));
                 }
             }
+            // Spec 129: a blur, or glass in the fill's place.
+            crate::finish_panel::Ask::Blur(blur) => {
+                let stacks = crate::finish_panel::with_change(&targets, false, |s| {
+                    s.blur = Some(blur.clone());
+                });
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::Glass(glass) => {
+                let stacks = crate::finish_panel::with_change(&targets, true, |s| {
+                    s.glass = Some(glass.clone());
+                });
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
             crate::finish_panel::Ask::People(people) => {
                 let stacks: Vec<(NodeId, gafira_doc::FinishStack)> = targets
                     .iter()
@@ -5060,6 +5258,38 @@ impl Editor {
         (images, ready)
     }
 
+    /// The pixels a preview of glass needs (spec 129): its own and those of
+    /// everything under it on the page, photos, the photos of frames and
+    /// the page's background image, so glass over a picture shows it.
+    fn images_under(
+        &self,
+        page: &Page,
+        node: &gafira_doc::Node,
+    ) -> (gafira_ports::export::ImagePixels, usize) {
+        let (mut images, mut ready) = self.finish_images(node);
+        let mut extra: Vec<gafira_doc::AssetRef> = Vec::new();
+        if let Some(gafira_doc::PageBackground::Image { asset, .. }) = &page.background {
+            extra.push(*asset);
+        }
+        for other in page.nodes.values() {
+            if other.base.id == node.base.id {
+                continue;
+            }
+            if let gafira_doc::NodeKind::Frame(frame) = &other.kind
+                && let Some(content) = frame.content
+            {
+                extra.push(content.asset);
+            }
+            let (more, count) = self.finish_images(other);
+            ready += count;
+            images.extend(more);
+        }
+        let more = self.pixels_of(extra.into_iter());
+        ready += more.len() * 2;
+        images.extend(more);
+        (images, ready)
+    }
+
     /// The images of the materials already decoded, for the previews of
     /// «Textura» (D-134).
     fn material_pixels(&self) -> gafira_ports::export::ImagePixels {
@@ -5122,8 +5352,23 @@ impl Editor {
             return false;
         }
         let scale = zoom * ctx.pixels_per_point();
-        let (images, ready) = self.finish_images(node);
-        let key = crate::finished::key(node, scale, ready);
+        // Glass depends on where it is and on what is under it (spec 129),
+        // pictures included.
+        let page_doc = document.page(shape.page);
+        let (images, ready) = match page_doc.filter(|_| crate::finished::sees_under(node)) {
+            Some(on) => self.images_under(on, node),
+            None => self.finish_images(node),
+        };
+        let key = match page_doc.filter(|_| crate::finished::sees_under(node)) {
+            Some(on) => {
+                crate::finished::key(node, scale, ready)
+                    ^ crate::finished::under_key(on, shape.node).rotate_left(1)
+                    ^ format!("{:?}", node.base.placement)
+                        .bytes()
+                        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)))
+            }
+            None => crate::finished::key(node, scale, ready),
+        };
         let cached = self
             .path_textures
             .borrow()
@@ -5148,15 +5393,28 @@ impl Editor {
             }
         };
         let cover = crate::finished::cover(node, scale);
-        let region =
-            crate::finished::region([0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]], scale);
         let s = f64::from(scale);
-        let placed = Placement::new(
-            cover[0],
-            cover[1],
-            f64::from(region.width()) / s,
-            f64::from(region.height()) / s,
-        );
+        // Glass is rendered in place, its texture on whole device px.
+        let placed = if crate::finished::sees_under(node) {
+            let region = crate::finished::region(cover, scale);
+            Placement::new(
+                f64::from(region.x0) / s,
+                f64::from(region.y0) / s,
+                f64::from(region.width()) / s,
+                f64::from(region.height()) / s,
+            )
+        } else {
+            let region = crate::finished::region(
+                [0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]],
+                scale,
+            );
+            Placement::new(
+                cover[0],
+                cover[1],
+                f64::from(region.width()) / s,
+                f64::from(region.height()) / s,
+            )
+        };
         clip.add(canvas::image_mesh(
             texture,
             rotation::to_screen(page, zoom, &placed),
@@ -5243,6 +5501,7 @@ impl Editor {
                     text: None,
                     image: None,
                     locked: false,
+                    zoned_blur: false,
                     inner: None,
                     line: None,
                     frame: None,
@@ -8238,6 +8497,12 @@ impl Editor {
                                 if self.model3d_session.as_ref().is_some_and(|s| s.node == shape.node) {
                                     continue;
                                 }
+                                // Editing its points draws its own path,
+                                // points and handles, without the box
+                                // (spec 128).
+                                if self.points.as_ref().is_some_and(|p| p.node == shape.node) {
+                                    continue;
+                                }
                                 let at = canvas::on_screen(page, zoom, &shape.placement);
                                 let turn = rotation::to_screen(page, zoom, &shape.placement);
                                 let upright = rotation::upright(&shape.placement);
@@ -8672,6 +8937,10 @@ impl Editor {
                         if self.drag.is_none()
                             && !self.image_edit.as_ref().is_some_and(|e| e.is_cropping())
                             && self.editing.is_none()
+                            && self.points.is_none()
+                            && self.pen.is_none()
+                            && self.freehand.is_none()
+                            && self.gradient_edit.is_none()
                             && self.cropping.is_none()
                             && let Some(page_id) = self.selected.page()
                             && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == page_id)
@@ -8785,6 +9054,8 @@ impl Editor {
                             && self.drag.is_none()
                             && !self.right_in_drag
                             && self.drawing_tool().is_none()
+                            && !self.pen_on()
+                            && self.freehand.is_none()
                             && let (Some((page, node)), Some(at)) = (picked, pointer)
                         {
                             if !self.selected.contains(page, node) {
@@ -8820,7 +9091,48 @@ impl Editor {
                                 .or_else(|| (mine.len() == 1).then(|| mine[0].node));
                             self.painting = false;
                         }
-                        if self.painting && self.drawing_tool().is_none() {
+                        // Editing points takes a press on the path's points,
+                        // handles and segments; elsewhere editing ends and
+                        // the press selects as usual (spec 128).
+                        let points_took = self.points.is_some()
+                            && self.points_input(
+                                ui,
+                                painter,
+                                &response,
+                                (pages, &page_rects, zoom),
+                                theme,
+                            );
+                        // So does adjusting a gradient (spec 129).
+                        let gradient_took = !points_took
+                            && self.gradient_edit.is_some()
+                            && self.gradient_input(
+                                ui,
+                                painter,
+                                &response,
+                                (pages, &page_rects, zoom),
+                                (theme, texts),
+                            );
+                        if points_took || gradient_took {
+                            // The points or the gradient took it.
+                        } else if self.pen_on() {
+                            // «Pluma» in hand: the pointer draws a path.
+                            self.pen_input(
+                                ui,
+                                painter,
+                                &response,
+                                (&page_rects, zoom),
+                                (theme, texts),
+                            );
+                        } else if self.freehand.is_some() {
+                            // «Dibujo libre»: the pointer draws a stroke.
+                            self.freehand_input(
+                                ui,
+                                painter,
+                                &response,
+                                (&page_rects, zoom),
+                                (theme, texts),
+                            );
+                        } else if self.painting && self.drawing_tool().is_none() {
                             // The format painter: the next click pastes on
                             // the element under it; on nothing, it stops.
                             if response.hovered() {
@@ -9606,6 +9918,38 @@ impl Editor {
             self.lupa = !self.lupa;
             self.lupa_from = None;
         }
+        // A gradient adjusted on the canvas (spec 129).
+        self.apply_gradient(engine);
+        // A finished pen path lands selected; a point change is one step.
+        match self.pen_ask.take() {
+            Some(PenAsk::Insert(page, spec)) => {
+                if let Some(on) = document.as_ref().and_then(|d| d.page(page)) {
+                    let next = document.as_ref().map(|d| NodeId::new(d.next_id()));
+                    let command = InsertNodes::new(page, None, on.roots.len(), vec![*spec]);
+                    match engine.edit().execute(Box::new(command)) {
+                        Ok(_) => {
+                            if let Some(next) = next {
+                                self.selected = Selection::one(page, next);
+                            }
+                            self.active = Some(page);
+                        }
+                        Err(error) => eprintln!("pen: {error}"),
+                    }
+                }
+            }
+            Some(PenAsk::Reshape(page, node, placement, geometry)) => {
+                let command = SetProperty::new(
+                    page,
+                    vec![node],
+                    Property::Reshape(placement, geometry),
+                    None,
+                );
+                if let Err(error) = engine.edit().execute(Box::new(command)) {
+                    eprintln!("points: {error}");
+                }
+            }
+            None => {}
+        }
         if let Some((file, index, at)) = asked.pdf_add.clone() {
             match index {
                 Some(index) => self.add_pdf_page_file(engine, &file, index, at),
@@ -9703,6 +10047,45 @@ impl Editor {
                 eprintln!("draw: {error}");
             }
             self.active = Some(page);
+        }
+        // A stroke of gems: its picture into the project and one image
+        // element on the page, as one undo step.
+        if let Some((page, picture)) = asked.gem_stroke.clone()
+            && let Some(on) = document.as_ref().and_then(|d| d.page(page))
+        {
+            let [x, y, w, h] = picture.at;
+            match engine.ports().store.put(&mut &picture.png[..]) {
+                Ok(hash) => {
+                    let asset = gafira_doc::AssetRef::new(hash);
+                    let mut commands: Vec<Box<dyn Command>> = Vec::new();
+                    if document.as_ref().is_some_and(|d| d.asset(&asset).is_none()) {
+                        let entry = gafira_doc::AssetEntry {
+                            name: "gemas.png".to_owned(),
+                            storage: gafira_doc::AssetStorage::Embedded,
+                        };
+                        commands.push(Box::new(gafira_edit::InsertAsset::new(asset, entry)));
+                    }
+                    let spec = gafira_edit::NodeSpec::new(
+                        gafira_doc::NodeKind::Image(gafira_doc::ImageNode::new(asset)),
+                        Placement::new(x, y, w, h),
+                    );
+                    commands.push(Box::new(InsertNodes::new(
+                        page,
+                        None,
+                        on.roots.len(),
+                        vec![spec],
+                    )));
+                    let done = engine.edit().execute(Box::new(Transaction::new(
+                        MessageKey("edit.draw_gems"),
+                        commands,
+                    )));
+                    if let Err(error) = done {
+                        eprintln!("gems: {error}");
+                    }
+                    self.active = Some(page);
+                }
+                Err(error) => eprintln!("gems: {error}"),
+            }
         }
         if let Some((page, nodes)) = asked.erase.clone()
             && !nodes.is_empty()
@@ -11021,6 +11404,9 @@ impl Editor {
                     .entry(hash)
                     .or_insert_with(|| decode(engine, hash).map(Arc::new));
             }
+            // Glass shows the photos under it (spec 129): with one on the
+            // page, every photo of the page is drawn from its pixels.
+            let glass_on_page = page.nodes.values().any(|n| crate::finished::sees_under(n));
             for shape in canvas::shapes(page) {
                 // The photo of a frame is decoded once and cut out per
                 // frame (spec 066).
@@ -11049,7 +11435,7 @@ impl Editor {
                 let Some(asset) = shape.image else { continue };
                 let hash = asset.as_hash();
                 // An image with a finish is drawn from its pixels (spec 118).
-                if page.node(shape.node).is_some_and(crate::finished::drawn) {
+                if glass_on_page || page.node(shape.node).is_some_and(crate::finished::drawn) {
                     self.photos
                         .entry(hash)
                         .or_insert_with(|| decode(engine, hash).map(Arc::new));
@@ -14250,6 +14636,24 @@ impl Editor {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             // Every button as tall as the fields: one line.
                             ui.spacing_mut().interact_size.y = BAR_CONTROL;
+                            if self.pen_on() {
+                                self.pen_bar(ui, theme, texts);
+                                return;
+                            }
+                            if self.freehand.is_some() {
+                                self.freehand_bar(ui, theme, texts);
+                                return;
+                            }
+                            if self.gradient_edit.is_some() {
+                                let pages = document.map(Document::pages).unwrap_or_default();
+                                self.gradient_bar(ui, theme, texts, pages);
+                                return;
+                            }
+                            if self.points.is_some() {
+                                let pages = document.map(Document::pages).unwrap_or_default();
+                                self.points_bar(ui, theme, texts, pages);
+                                return;
+                            }
                             match bar_mode(selection) {
                                 BarMode::One => {
                                     bar_one(ui, theme, texts, (&selection[0], effects), can, asked)
@@ -15558,6 +15962,66 @@ impl Editor {
                 }
             }
             Tool::Select => {}
+            // The gem brush: the stroke lays gems, shown as it goes; let
+            // go, they become one picture.
+            Tool::Gems => {
+                let setting = state.gems;
+                let begin = response.drag_started() || response.clicked();
+                if begin
+                    && state.live.is_none()
+                    && let Some((page, _, point)) =
+                        press.or(pointer).and_then(|at| on_page(at, None))
+                {
+                    state.live = Some(Live {
+                        page,
+                        points: vec![point],
+                    });
+                    asked.select = Some(Selection::default());
+                }
+                if (response.dragged() || response.clicked())
+                    && let Some(at) = pointer
+                    && let Some(live) = state.live.as_mut()
+                    && let Some((_, _, point)) = on_page(at, Some(live.page))
+                    && live.points.last() != Some(&point)
+                {
+                    live.points.push(point);
+                }
+                if let Some(live) = &state.live
+                    && let Some((_, rect)) = page_rects.iter().find(|(id, _)| *id == live.page)
+                {
+                    for gem in crate::gems::gems(&live.points, &setting) {
+                        let at = rect.min + Vec2::new(gem.at[0] as f32, gem.at[1] as f32) * zoom;
+                        crate::gems::paint(
+                            painter,
+                            &gem,
+                            (at, gem.size as f32 * zoom),
+                            (setting.step, 1.0),
+                        );
+                    }
+                } else if response.hovered()
+                    && let Some(at) = pointer
+                {
+                    // The gem the next click lays, under the pointer.
+                    let gem = crate::gems::gems(&[[0.0, 0.0]], &setting)
+                        .into_iter()
+                        .next();
+                    if let Some(gem) = gem {
+                        crate::gems::paint(
+                            painter,
+                            &gem,
+                            (at, setting.size * zoom),
+                            (setting.step, 0.6),
+                        );
+                    }
+                }
+                let done = response.drag_stopped() || response.clicked();
+                if done && let Some(live) = state.live.take() {
+                    let laid = crate::gems::gems(&live.points, &setting);
+                    if let Some(picture) = crate::gems::picture(&laid, setting.step) {
+                        asked.gem_stroke = Some((live.page, picture));
+                    }
+                }
+            }
         }
     }
 }
@@ -16017,6 +16481,15 @@ enum LupaAsk {
 
 /// «Lupa» on or off.
 const LUPA: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Z);
+
+/// «Pluma» in hand or down (spec 128).
+const PEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::P);
+
+/// Back to selecting: the pen down, point editing left (spec 128).
+const SELECT_TOOL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::V);
+
+/// «Dibujo libre» in hand or down (spec 128).
+const FREEHAND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::N);
 
 /// The least width of a page header (spec 056): «Página N - », a little of
 /// the title and its seven buttons, whatever the zoom.
@@ -17091,6 +17564,26 @@ fn fill_field(
         });
         if let Some(gradient) = &shape.gradient {
             gradient_fields(ui, texts, gradient, asked);
+            // Placing it by hand on the canvas, and a fade of its first
+            // colour (spec 129).
+            ui.horizontal(|ui| {
+                if single
+                    && ui
+                        .button(plain(texts, "gradient_edit.adjust"))
+                        .on_hover_text(plain(texts, "gradient_edit.hint"))
+                        .clicked()
+                {
+                    asked.gradient_adjust = true;
+                }
+                if ui
+                    .button(plain(texts, "gradient_edit.fade"))
+                    .on_hover_text(plain(texts, "gradient_edit.fade_hint"))
+                    .clicked()
+                {
+                    asked.gradient =
+                        Some(Some(crate::gradient_edit::fade(gradient.stops[0].color)));
+                }
+            });
             ui.add_space(8.0);
         }
     }
@@ -17181,11 +17674,12 @@ fn apply_preset(
             asked.page_background = Some(Some(gafira_doc::PageBackground::Gradient(g)));
         }
         (Target::Outline(..), TextFill::Solid(color)) => {
-            let width = selection
-                .first()
-                .and_then(|s| s.stroke)
-                .map_or(canvas::NEW_OUTLINE_WIDTH, |stroke| stroke.width);
-            asked.stroke = Some(Some(gafira_doc::ShapeStroke::new(color, width)));
+            // A new colour keeps the width and the style (spec 128).
+            let stroke = selection.first().and_then(|s| s.stroke).map_or(
+                gafira_doc::ShapeStroke::new(color, canvas::NEW_OUTLINE_WIDTH),
+                |stroke| stroke.with(color, stroke.width),
+            );
+            asked.stroke = Some(Some(stroke));
         }
         // An outline takes no gradient: its full view shows none.
         (Target::Outline(..), TextFill::Gradient(_)) => {}
@@ -17855,6 +18349,9 @@ fn shortcut_groups() -> Vec<crate::help::Group> {
                 ("zoom.fit", ZOOM_FIT),
                 ("zoom.fit_width", ZOOM_WIDTH),
                 ("zoom.lupa", LUPA),
+                ("pen.tool", PEN),
+                ("freehand.tool", FREEHAND),
+                ("pen.select_tool", SELECT_TOOL),
                 ("view.rulers", RULERS),
                 ("view.guides", GUIDES),
                 ("view.magnet", MAGNET),
@@ -18220,6 +18717,43 @@ fn bar_one(
             });
         bar_gap(ui, theme);
     }
+    // «Editar puntos» of a path shape (spec 128).
+    if canvas::editable_path(shape) {
+        let button = IconButton::new(Icon::Curve, plain(texts, "points.edit"))
+            .small()
+            .show(ui, theme);
+        if button.clicked() {
+            asked.points_edit = true;
+        }
+        bar_gap(ui, theme);
+    }
+    // «Ajustar degradado» of a shape or text with a gradient (spec 129).
+    let has_gradient =
+        shape.gradient.is_some() || shape.text.as_ref().is_some_and(|t| t.gradient.is_some());
+    if has_gradient && !shape.locked {
+        let button = ui
+            .button(plain(texts, "gradient_edit.adjust"))
+            .on_hover_text(plain(texts, "gradient_edit.hint"));
+        if button.clicked() {
+            asked.gradient_adjust = true;
+        }
+        bar_gap(ui, theme);
+    }
+    // «Ajustar desenfoque» of a progressive blur (spec 129).
+    if shape.zoned_blur && !shape.locked {
+        if ui
+            .button(plain(texts, "gradient_edit.adjust_blur"))
+            .clicked()
+        {
+            asked.blur_adjust = true;
+        }
+        bar_gap(ui, theme);
+    }
+    // The outline's pattern, ends, corners and marks, drawn (spec 128).
+    if stroke_bar::has_stroke_bar(shape) {
+        stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
+        bar_gap(ui, theme);
+    }
     // «Editar imagen» of a picture, as in its panel (owner request).
     if shape.image.is_some() && !shape.locked {
         if ui.button(plain(texts, "image.title")).clicked() {
@@ -18298,8 +18832,35 @@ fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked)
     );
     ui.menu_image_button(image, |ui| {
         widgets::menu_style(ui, theme);
-        // As wide as its entries need, no wider (owner request).
-        ui.set_max_width(190.0);
+        // As wide as its longest entry with its shortcut, each on one line,
+        // no wider (owner request).
+        let keys = [FLIP_H, FLIP_V].map(|k| keys_text(ui.ctx(), &k));
+        let measure = |text: String, font: egui::FontId| {
+            ui.painter()
+                .layout_no_wrap(text, font, theme.c("text"))
+                .size()
+                .x
+        };
+        let button = egui::TextStyle::Button.resolve(ui.style());
+        let names = [
+            "editor.rotate_left",
+            "editor.rotate_right",
+            "editor.flip_horizontal",
+            "editor.flip_vertical",
+        ]
+        .map(|key| measure(plain(texts, key), button.clone()));
+        let pill = keys
+            .iter()
+            .map(|k| measure(format!(" {k} "), theme.font("caption")))
+            .fold(0.0, f32::max);
+        let spacing = ui.spacing();
+        let width = names.iter().copied().fold(0.0, f32::max)
+            + 16.0
+            + pill
+            + 3.0 * spacing.item_spacing.x
+            + 2.0 * spacing.button_padding.x
+            + 8.0;
+        ui.set_width(width);
         for (icon, key, turn) in [
             (Icon::RotateLeft, "editor.rotate_left", -90.0),
             (Icon::RotateRight, "editor.rotate_right", 90.0),
@@ -18746,7 +19307,7 @@ fn outline_fields(
                 .range(0.0..=gafira_doc::ShapeStroke::MAX_WIDTH)
                 .custom_formatter(|value, _| px(value));
             if ui.add(field).changed() {
-                asked.stroke = Some(Some(gafira_doc::ShapeStroke::new(stroke.color, width)));
+                asked.stroke = Some(Some(stroke.with(stroke.color, width)));
             }
         });
     }

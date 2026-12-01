@@ -487,6 +487,29 @@ fn gradient_def(out: &mut String, id: &str, gradient: &gafira_doc::Gradient, (w,
             num(cy),
             num(cx.hypot(cy))
         ),
+        // Placed by hand (spec 129): the same points in the box's px.
+        GradientKind::Axis { from, to } => write!(
+            out,
+            "<linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\">{stops}</linearGradient>",
+            num(from[0] * w),
+            num(from[1] * h),
+            num(to[0] * w),
+            num(to[1] * h)
+        ),
+        // A unit circle moved, turned and stretched onto the ellipse.
+        GradientKind::Ellipse {
+            center,
+            radii,
+            angle_deg,
+        } => write!(
+            out,
+            "<radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" cx=\"0\" cy=\"0\" r=\"1\" gradientTransform=\"translate({} {}) rotate({}) scale({} {})\">{stops}</radialGradient>",
+            num(center[0] * w),
+            num(center[1] * h),
+            num(angle_deg),
+            num((radii[0] * w).max(1e-6)),
+            num((radii[1] * h).max(1e-6))
+        ),
     };
 }
 

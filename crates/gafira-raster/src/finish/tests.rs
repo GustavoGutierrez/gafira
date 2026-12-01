@@ -168,6 +168,7 @@ fn input_of(rgba: &[f32], mask: &[f32], w: u32, h: u32) -> FinishInput<'static> 
         rgba: ImageView::new(w, h, PixelData::RgbaF32(rgba)).expect("a view"),
         mask,
         origin: (0, 0),
+        backdrop: None,
     }
 }
 

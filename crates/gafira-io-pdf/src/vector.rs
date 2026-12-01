@@ -442,6 +442,42 @@ fn gradient_paint(
             anti_alias: true,
         }
         .into(),
+        // Placed by hand (spec 129).
+        GradientKind::Axis { from, to } => LinearGradient {
+            x1: (from[0] * w) as f32,
+            y1: (from[1] * h) as f32,
+            x2: (to[0] * w) as f32,
+            y2: (to[1] * h) as f32,
+            transform: affine(transform),
+            spread_method: SpreadMethod::Pad,
+            stops,
+            anti_alias: true,
+        }
+        .into(),
+        // A unit circle moved, turned and stretched onto the ellipse.
+        GradientKind::Ellipse {
+            center,
+            radii,
+            angle_deg,
+        } => {
+            let onto = transform
+                * Affine::translate((center[0] * w, center[1] * h))
+                * Affine::rotate(angle_deg.to_radians())
+                * Affine::scale_non_uniform((radii[0] * w).max(1e-6), (radii[1] * h).max(1e-6));
+            RadialGradient {
+                fx: 0.0,
+                fy: 0.0,
+                fr: 0.0,
+                cx: 0.0,
+                cy: 0.0,
+                cr: 1.0,
+                transform: affine(onto),
+                spread_method: SpreadMethod::Pad,
+                stops,
+                anti_alias: true,
+            }
+            .into()
+        }
     }
 }
 

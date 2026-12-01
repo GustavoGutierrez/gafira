@@ -1775,7 +1775,8 @@ const SHAPE_TOLERANCE: f64 = 0.25;
 /// What a shape draws, in its own box: its fill and its outline (spec 038).
 struct DrawnShape {
     fill: Option<(BezPath, Color)>,
-    stroke: Option<(BezPath, Color, f64)>,
+    /// The areas of the outline, with its style (spec 128).
+    stroke: Option<(Vec<BezPath>, gafira_doc::ShapeStroke)>,
     /// The text inside the shape, over the fill and the outline, with the
     /// canonical string of its key (spec 055).
     text: Option<(BezPath, Color, String)>,
@@ -1817,9 +1818,8 @@ impl DrawnShape {
         let stroke = shape
             .stroke
             .filter(|stroke| stroke.width > 0.0)
-            .and_then(|stroke| {
-                stroke_path(&outline, stroke.width).map(|path| (path, stroke.color, stroke.width))
-            });
+            .map(|stroke| (crate::stroke_layers(&outline, &stroke), stroke))
+            .filter(|(layers, _)| !layers.is_empty());
         // A gradient fills the outline in the colour's place (spec 063).
         let gradient = shape
             .gradient
@@ -1863,8 +1863,22 @@ impl DrawnShape {
             // Every number of the gradient, in a canonical string.
             params.push(KeyParam::Text(format!("gradient {gradient:?}")));
         }
-        if let Some((_, color, width)) = &self.stroke {
-            params.push(KeyParam::Stroke(*color, *width));
+        if let Some((_, stroke)) = &self.stroke {
+            params.push(KeyParam::Stroke(stroke.color, stroke.width));
+            // An outline styled by spec 128; a plain one keeps its old key.
+            let plain = gafira_doc::ShapeStroke::new(stroke.color, stroke.width);
+            if *stroke != plain {
+                params.push(KeyParam::Text(format!(
+                    "stroke style {:?} {:?} {:?} {:?} {:?} {} {}",
+                    stroke.cap,
+                    stroke.join,
+                    stroke.dash,
+                    stroke.start,
+                    stroke.end,
+                    stroke.mark_size,
+                    stroke.fit_dashes
+                )));
+            }
         }
         if self.radius > 0.0 {
             params.push(KeyParam::CornerRadius(self.radius));
@@ -1895,12 +1909,11 @@ impl DrawnShape {
                 },
             });
         }
-        for (path, color) in self
+        let outline = self
             .stroke
-            .map(|(path, color, _)| (path, color))
             .into_iter()
-            .chain(self.text.map(|(path, color, _)| (path, color)))
-        {
+            .flat_map(|(layers, stroke)| layers.into_iter().map(move |path| (path, stroke.color)));
+        for (path, color) in outline.chain(self.text.map(|(path, color, _)| (path, color))) {
             out.push(RenderOp::FillPath {
                 path: Arc::new(path),
                 color,
@@ -1970,24 +1983,14 @@ fn stroke_path(outline: &BezPath, width: f64) -> Option<BezPath> {
 /// filled on its own, so their windings never cancel. Nothing for a line of
 /// width 0 or with both ends on one point.
 fn line_layers(line: &gafira_doc::LineNode, [a, b]: [kurbo::Point; 2]) -> Vec<BezPath> {
-    use gafira_doc::LineCap;
     let width = line.width;
     let length = (b - a).hypot();
     if width <= 0.0 || length <= f64::EPSILON {
         return Vec::new();
     }
     let dir = (b - a) / length;
-    let size = (width * 2.5).max(5.0);
     // How far a cap reaches back along the line from its end.
-    let reach = |cap: LineCap| match cap {
-        LineCap::None | LineCap::Arrow | LineCap::Bar => 0.0,
-        LineCap::Circle
-        | LineCap::CircleFilled
-        | LineCap::Diamond
-        | LineCap::DiamondFilled
-        | LineCap::Square
-        | LineCap::SquareFilled => size,
-    };
+    let reach = |cap| crate::stroke_style::mark_reach(cap, width);
     let (ra, rb) = (reach(line.start.cap), reach(line.end.cap));
     let mut out = Vec::new();
     let stroke = |path: &BezPath| stroke_path(path, width);
@@ -2006,66 +2009,7 @@ fn line_layers(line: &gafira_doc::LineNode, [a, b]: [kurbo::Point; 2]) -> Vec<Be
         }
     }
     for (at, cap, out_dir) in [(a, line.start.cap, -dir), (b, line.end.cap, dir)] {
-        let normal = kurbo::Vec2::new(-out_dir.y, out_dir.x);
-        match cap {
-            LineCap::None => {}
-            LineCap::Arrow => {
-                let back = at - out_dir * size * 1.6;
-                let mut arrow = BezPath::new();
-                arrow.move_to(back + normal * size);
-                arrow.line_to(at);
-                arrow.line_to(back - normal * size);
-                out.extend(stroke(&arrow));
-            }
-            LineCap::Circle | LineCap::CircleFilled => {
-                let centre = at - out_dir * size;
-                let circle = kurbo::Circle::new(centre, size).to_path(SHAPE_TOLERANCE);
-                if cap == LineCap::CircleFilled {
-                    out.push(circle.clone());
-                }
-                out.extend(stroke(&circle));
-            }
-            LineCap::Bar => {
-                let mut bar = BezPath::new();
-                bar.move_to(at + normal * size);
-                bar.line_to(at - normal * size);
-                out.extend(stroke(&bar));
-            }
-            LineCap::Diamond | LineCap::DiamondFilled => {
-                let centre = at - out_dir * size;
-                let mut diamond = BezPath::new();
-                diamond.move_to(at);
-                diamond.line_to(centre + normal * size);
-                diamond.line_to(centre - out_dir * size);
-                diamond.line_to(centre - normal * size);
-                diamond.close_path();
-                if cap == LineCap::DiamondFilled {
-                    out.push(diamond.clone());
-                }
-                out.extend(stroke(&diamond));
-            }
-            LineCap::Square | LineCap::SquareFilled => {
-                let centre = at - out_dir * size;
-                let half = size * 0.8;
-                let mut square = BezPath::new();
-                for (i, (u, v)) in [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let p = centre + out_dir * (half * u) + normal * (half * v);
-                    if i == 0 {
-                        square.move_to(p);
-                    } else {
-                        square.line_to(p);
-                    }
-                }
-                square.close_path();
-                if cap == LineCap::SquareFilled {
-                    out.push(square.clone());
-                }
-                out.extend(stroke(&square));
-            }
-        }
+        out.extend(crate::stroke_style::mark_layers(cap, at, out_dir, width));
     }
     out
 }

@@ -54,6 +54,8 @@ pub enum NodeField {
     StrokeAlpha,
     /// The width of a shape outline.
     StrokeWidth,
+    /// The size of the end marks of a shape outline (spec 128).
+    StrokeMarkSize,
     /// The corner radius of a shape.
     CornerRadius,
     /// The font size of a text span (spec 027).
@@ -87,6 +89,7 @@ impl fmt::Display for NodeField {
             Self::StrokeChannel => "stroke channel",
             Self::StrokeAlpha => "stroke alpha",
             Self::StrokeWidth => "stroke width",
+            Self::StrokeMarkSize => "stroke mark size",
             Self::PathCoordinate => "path coordinate",
             Self::TextCurve => "text curve",
             Self::LetterSpacing => "letter spacing",
@@ -472,6 +475,7 @@ mod tests {
             (StrokeChannel, "stroke channel"),
             (StrokeAlpha, "stroke alpha"),
             (StrokeWidth, "stroke width"),
+            (StrokeMarkSize, "stroke mark size"),
             (CornerRadius, "corner radius"),
             (FontSize, "font size"),
             (TextColorChannel, "text color channel"),

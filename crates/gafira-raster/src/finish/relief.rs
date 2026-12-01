@@ -120,6 +120,9 @@ pub(super) fn relieve(
             | ReliefKind::Blur
             | ReliefKind::GradientLight
             | ReliefKind::Sphere
+            // A gem measures its own depth.
+            | ReliefKind::Gem
+            | ReliefKind::GemStep
     );
     let d = if measured {
         signed_distance(layer.mask, w, h)
@@ -151,6 +154,22 @@ pub(super) fn relieve(
                     px[c] = lerp(base[c], paint[c], band) * px[3];
                 }
             }
+        }
+        // A gem: the element's own colour, cut in facets.
+        ReliefKind::Gem | ReliefKind::GemStep => {
+            let cut = if relief.kind == ReliefKind::Gem {
+                super::gem::GemCut::Brilliant
+            } else {
+                super::gem::GemCut::Step
+            };
+            out = super::gem::cut(
+                layer.rgba,
+                layer.mask,
+                (w, h),
+                cut,
+                (relief.light_azimuth_deg, intensity),
+                layer.seed,
+            );
         }
         ReliefKind::SoftEdge => {
             for i in 0..w * h {

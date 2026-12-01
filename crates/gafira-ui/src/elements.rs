@@ -370,7 +370,20 @@ fn cards<T: Copy>(
 /// The title of a category with the arrow «Volver a Elementos» on its left
 /// (S64-04); whether the arrow was clicked.
 pub(crate) fn header(ui: &mut Ui, theme: &Theme, texts: &Texts, category: Category) -> bool {
-    let back = ui
+    header_with_tool(ui, theme, texts, category, None).0
+}
+
+/// The title of a category with a tool button on its right, outside the
+/// scrolled list (spec 128: «Pluma» on «Formas»): `(icon, tooltip,
+/// active)`. Returns whether back and the tool were clicked.
+pub(crate) fn header_with_tool(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &Texts,
+    category: Category,
+    tool: Option<(Icon, String, bool)>,
+) -> (bool, bool) {
+    let clicks = ui
         .horizontal(|ui| {
             let back = crate::widgets::IconButton::new(Icon::Back, plain(texts, "elements.back"))
                 .small()
@@ -380,11 +393,21 @@ pub(crate) fn header(ui: &mut Ui, theme: &Theme, texts: &Texts, category: Catego
                 theme,
                 plain(texts, category.key()),
             ));
-            back.clicked()
+            let tool = tool.is_some_and(|(icon, tip, active)| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    crate::widgets::IconButton::new(icon, tip)
+                        .small()
+                        .active(active)
+                        .show(ui, theme)
+                        .clicked()
+                })
+                .inner
+            });
+            (back.clicked(), tool)
         })
         .inner;
     ui.add_space(12.0);
-    back
+    clicks
 }
 
 /// The view of a category that has no library yet (S64-04).

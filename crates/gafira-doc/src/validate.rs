@@ -337,6 +337,10 @@ fn stroke_width(v: f64) -> bool {
     (0.0..=crate::ShapeStroke::MAX_WIDTH).contains(&v)
 }
 
+fn mark_size(v: f64) -> bool {
+    crate::ShapeStroke::MARK_SIZE.contains(&v)
+}
+
 fn path_coordinate(v: f64) -> bool {
     (crate::ShapePath::MIN_COORDINATE..=crate::ShapePath::MAX_COORDINATE).contains(&v)
 }
@@ -406,6 +410,7 @@ fn numbers(node: &Node) -> Vec<(NodeField, f64, Rule)> {
             }
             out.push((NodeField::StrokeAlpha, f64::from(a), unit_interval));
             out.push((NodeField::StrokeWidth, stroke.width, stroke_width));
+            out.push((NodeField::StrokeMarkSize, stroke.mark_size, mark_size));
         }
         out.push((NodeField::CornerRadius, shape.corner_radius, non_negative));
         if let crate::ShapeGeometry::Path(path) = &shape.geometry {

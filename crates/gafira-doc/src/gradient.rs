@@ -14,6 +14,18 @@ pub enum GradientKind {
     Linear { angle_deg: f64 },
     /// From the centre of the box to its farthest corner.
     Radial,
+    /// Along an axis placed by hand (spec 129): from the point `from` to
+    /// the point `to`, both in the unit box of the element (0,0 its top
+    /// left, 1,1 its bottom right). Past the ends the end colours hold.
+    Axis { from: [f64; 2], to: [f64; 2] },
+    /// An ellipse placed by hand (spec 129): its centre in the unit box,
+    /// its radii as fractions of the box's width and height, turned by
+    /// `angle_deg` clockwise in the element's px.
+    Ellipse {
+        center: [f64; 2],
+        radii: [f64; 2],
+        angle_deg: f64,
+    },
 }
 
 /// A colour of a gradient and where it sits, 0 the start, 1 the end.
@@ -64,12 +76,23 @@ impl Gradient {
                 return Some(GradientProblem::NotFinite);
             }
         }
-        match self.kind {
-            GradientKind::Linear { angle_deg } if !angle_deg.is_finite() => {
-                Some(GradientProblem::NotFinite)
+        let finite = |v: &[f64]| v.iter().all(|x| x.is_finite());
+        let ok = match self.kind {
+            GradientKind::Linear { angle_deg } => angle_deg.is_finite(),
+            GradientKind::Radial => true,
+            GradientKind::Axis { from, to } => finite(&from) && finite(&to),
+            GradientKind::Ellipse {
+                center,
+                radii,
+                angle_deg,
+            } => {
+                finite(&center)
+                    && finite(&radii)
+                    && angle_deg.is_finite()
+                    && radii.iter().all(|r| *r >= 0.0)
             }
-            _ => None,
-        }
+        };
+        (!ok).then_some(GradientProblem::NotFinite)
     }
 
     /// Where `(x, y)` of a `w` × `h` box falls along the gradient, 0 to 1.
@@ -94,6 +117,33 @@ impl Gradient {
                     0.0
                 } else {
                     dx.hypot(dy) / radius
+                }
+            }
+            GradientKind::Axis { from, to } => {
+                let (ax, ay) = (from[0] * w, from[1] * h);
+                let (bx, by) = (to[0] * w, to[1] * h);
+                let (ux, uy) = (bx - ax, by - ay);
+                let length2 = ux * ux + uy * uy;
+                if length2 <= 1e-12 {
+                    1.0
+                } else {
+                    ((x - ax) * ux + (y - ay) * uy) / length2
+                }
+            }
+            GradientKind::Ellipse {
+                center,
+                radii,
+                angle_deg,
+            } => {
+                let (rx, ry) = (radii[0] * w, radii[1] * h);
+                if rx <= 1e-12 || ry <= 1e-12 {
+                    1.0
+                } else {
+                    let (px, py) = (x - center[0] * w, y - center[1] * h);
+                    // Back through the turn, then the radii.
+                    let (sin, cos) = angle_deg.to_radians().sin_cos();
+                    let (u, v) = (px * cos + py * sin, -px * sin + py * cos);
+                    (u / rx).hypot(v / ry)
                 }
             }
         };

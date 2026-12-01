@@ -91,6 +91,25 @@ impl Layers {
         }
     }
 
+    /// The innermost open layer and what is already drawn under it: the
+    /// layer it will be laid on, or the tile's pixels (spec 129: glass sees
+    /// what is under it). `None` when no layer is open.
+    pub(crate) fn target_and_under<'a>(
+        &'a mut self,
+        tile: &'a mut [f32],
+    ) -> Option<(&'a mut [f32], &'a [f32])> {
+        let depth = self.open.len();
+        if depth == 0 {
+            return None;
+        }
+        let (parents, innermost) = self.open.split_at_mut(depth - 1);
+        let under = match parents.last() {
+            Some(parent) => parent.as_slice(),
+            None => &tile[..],
+        };
+        Some((innermost[0].as_mut_slice(), under))
+    }
+
     /// Opens a layer with a transparent buffer of `pixels` premultiplied values.
     pub(crate) fn push(&mut self, pixels: usize) {
         let mut buffer = self.pool.pop().unwrap_or_default();

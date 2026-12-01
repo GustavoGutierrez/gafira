@@ -62,6 +62,16 @@ pub(crate) enum Icon {
     Group,
     /// «Desagrupar» in the context bar (spec 127).
     Ungroup,
+    /// «Pluma», on the title of Formas (spec 128).
+    Pen,
+    /// The pointer of «Pluma» on the canvas (spec 128).
+    PenNib,
+    /// Back to selecting, in the bar of the pen (spec 128).
+    Cursor,
+    /// «Intercambiar puntas» of an outline (spec 128).
+    ArrowsLeftRight,
+    /// «Dibujo libre» on «Formas», and its pointer (spec 128).
+    PencilLine,
     Expand,
     RotateLeft,
     RotateRight,
@@ -171,7 +181,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 106] = [
+    pub(crate) const ALL: [Self; 111] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -196,6 +206,11 @@ impl Icon {
         Self::Curve,
         Self::Group,
         Self::Ungroup,
+        Self::Pen,
+        Self::PenNib,
+        Self::Cursor,
+        Self::ArrowsLeftRight,
+        Self::PencilLine,
         Self::Expand,
         Self::RotateLeft,
         Self::RotateRight,
@@ -307,6 +322,11 @@ impl Icon {
             Self::Curve => "bezier-curve",
             Self::Group => "group",
             Self::Ungroup => "ungroup",
+            Self::Pen => "pen-nib",
+            Self::PenNib => "pen-cursor",
+            Self::Cursor => "cursor",
+            Self::ArrowsLeftRight => "arrows-left-right",
+            Self::PencilLine => "pencil-simple-line",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",
@@ -419,7 +439,7 @@ impl Icon {
     fn is_own(self) -> bool {
         matches!(
             self,
-            Self::Move | Self::Package | Self::Group | Self::Ungroup
+            Self::Move | Self::Package | Self::Group | Self::Ungroup | Self::PenNib
         )
     }
 

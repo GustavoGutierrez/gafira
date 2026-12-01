@@ -26,15 +26,21 @@ pub(crate) enum Section {
     Artistic,
     /// «Contorno» (spec 123).
     Outline,
+    /// «Desenfoque» (spec 129).
+    Blur,
+    /// «Vidrio líquido» (spec 129).
+    Glass,
 }
 
 impl Section {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Relief,
         Self::Texture,
         Self::Shadow,
         Self::Artistic,
         Self::Outline,
+        Self::Blur,
+        Self::Glass,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -44,6 +50,8 @@ impl Section {
             Self::Shadow => "finish.shadow",
             Self::Artistic => "finish.artistic",
             Self::Outline => "finish.outline",
+            Self::Blur => "finish.blur",
+            Self::Glass => "finish.glass",
         }
     }
 
@@ -54,13 +62,19 @@ impl Section {
             Self::Shadow => stack.shadow.is_some(),
             Self::Artistic => stack.artistic.is_some(),
             Self::Outline => stack.outline.is_some(),
+            Self::Blur => stack.blur.is_some(),
+            Self::Glass => stack.glass.is_some(),
         }
     }
 
     /// Relief and texture change the fill, which a light replaces (spec
-    /// 065): they do not apply to a shape with a light.
+    /// 065): they do not apply to a shape with a light; nor does glass,
+    /// which takes the fill's place (spec 129).
     fn blocked_by_light(self) -> bool {
-        matches!(self, Self::Relief | Self::Texture | Self::Artistic)
+        matches!(
+            self,
+            Self::Relief | Self::Texture | Self::Artistic | Self::Glass
+        )
     }
 }
 
@@ -125,6 +139,10 @@ pub(crate) enum Ask {
     Outline(gafira_doc::OutlineFinish),
     /// The people outline of a photo, or none (spec 125).
     People(Option<gafira_doc::PeopleOutline>),
+    /// The blur of the selection (spec 129).
+    Blur(gafira_doc::BlurFinish),
+    /// The glass of the selection (spec 129).
+    Glass(gafira_doc::GlassFinish),
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks
@@ -173,8 +191,36 @@ pub(crate) fn edited(stack: &FinishStack, section: Section, on: bool) -> FinishS
                 .get_or_insert_with(gafira_doc::OutlineFinish::default);
         }
         (Section::Outline, false) => out.outline = None,
+        (Section::Blur, true) => {
+            out.blur.get_or_insert_with(gafira_doc::BlurFinish::default);
+        }
+        (Section::Blur, false) => out.blur = None,
+        (Section::Glass, true) => {
+            out.glass
+                .get_or_insert_with(gafira_doc::GlassFinish::default);
+        }
+        (Section::Glass, false) => out.glass = None,
     }
     out
+}
+
+/// The stack each of `targets` gets with `change` made to it, for the
+/// elements that take finishes and, when `surface`, not a shape with a
+/// light; an element that would not change is left out (spec 129).
+pub(crate) fn with_change(
+    targets: &[(NodeId, &Node)],
+    surface: bool,
+    change: impl Fn(&mut FinishStack),
+) -> Vec<(NodeId, FinishStack)> {
+    targets
+        .iter()
+        .filter(|(_, node)| takes_finish(&node.kind) && !(surface && has_light(&node.kind)))
+        .filter_map(|(id, node)| {
+            let mut next = node.base.finish.clone();
+            change(&mut next);
+            (next != node.base.finish).then_some((*id, next))
+        })
+        .collect()
 }
 
 /// The stack each of `targets` gets from `ask`: only the elements that take
@@ -466,12 +512,14 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 5] = [
+pub(crate) const SHOWN: [Section; 7] = [
     Section::Relief,
     Section::Texture,
     Section::Outline,
     Section::Artistic,
     Section::Shadow,
+    Section::Blur,
+    Section::Glass,
 ];
 
 /// The title of the panel on `open`: «Acabados» or the finish.
@@ -662,6 +710,23 @@ pub(crate) fn home(
                     ask = Some(shadow_ask(chosen));
                 }
             }
+            Section::Blur => {
+                let now = takers.first().and_then(|n| n.base.finish.blur.as_ref());
+                let kinds = (&crate::soften_panel::BLUR_HOME[..], false);
+                if let Some(chosen) =
+                    crate::soften_panel::blur_tiles(ui, (theme, texts), kinds, now, preview)
+                {
+                    ask = Some(chosen.map_or(Ask::Set(Section::Blur, false), Ask::Blur));
+                }
+            }
+            Section::Glass => {
+                let now = takers.first().and_then(|n| n.base.finish.glass.as_ref());
+                if let Some(chosen) =
+                    crate::soften_panel::glass_tiles(ui, (theme, texts), false, now, preview)
+                {
+                    ask = Some(chosen.map_or(Ask::Set(Section::Glass, false), Ask::Glass));
+                }
+            }
         }
     }
     ask
@@ -836,6 +901,39 @@ fn page(
                     crate::shadow_panel::settings(ui, (theme, texts), shadow, element)
                 {
                     ask = Some(Ask::Shadow(next));
+                }
+            }
+        }
+        Section::Blur => {
+            let now = takers.first().and_then(|n| n.base.finish.blur.as_ref());
+            let all: Vec<gafira_doc::BlurKind> =
+                crate::soften_panel::BLURS.iter().map(|(k, _)| *k).collect();
+            if let Some(chosen) =
+                crate::soften_panel::blur_tiles(ui, (theme, texts), (&all, true), now, preview)
+            {
+                ask = Some(chosen.map_or(Ask::Set(Section::Blur, false), Ask::Blur));
+            }
+            if let Some(blur) = now {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) = crate::soften_panel::blur_settings(ui, (theme, texts), blur) {
+                    ask = Some(Ask::Blur(next));
+                }
+            }
+        }
+        Section::Glass => {
+            let now = takers.first().and_then(|n| n.base.finish.glass.as_ref());
+            if let Some(chosen) =
+                crate::soften_panel::glass_tiles(ui, (theme, texts), true, now, preview)
+            {
+                ask = Some(chosen.map_or(Ask::Set(Section::Glass, false), Ask::Glass));
+            }
+            if let Some(glass) = now {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                let advanced = &mut panel_state.advanced;
+                if let Some(next) =
+                    crate::soften_panel::glass_settings(ui, (theme, texts), advanced, glass)
+                {
+                    ask = Some(Ask::Glass(next));
                 }
             }
         }

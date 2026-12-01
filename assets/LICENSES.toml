@@ -554,6 +554,58 @@ version = "2.1.1"
 source_file = "assets/fill/magnifying-glass-plus-fill.svg"
 
 [[asset]]
+path = "assets/icons/phosphor/regular/cursor.svg"
+hash = "b2cf40965926b3a5913c1237ef5482221853c75d87173f3f71f50ffd625b41d9"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/cursor.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/cursor.svg"
+
+[[asset]]
+path = "assets/icons/phosphor/regular/pen-nib.svg"
+hash = "622ef60ab44d3ee5275ae3c6e322ac9d19edc39d819cfd19adf279bf2cf2bb6c"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/pen-nib.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/pen-nib.svg"
+
+[[asset]]
+path = "assets/icons/phosphor/regular/arrows-left-right.svg"
+hash = "2033e9ce00c7f78ee35a7034b82a4805e9eccba08d0676a899dea9b1c261c92d"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/arrows-left-right.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/arrows-left-right.svg"
+
+[[asset]]
+path = "assets/icons/phosphor/regular/pencil-simple-line.svg"
+hash = "36e917b2fb3fa22f507cb2e03817536b772a82b50fcb01fb86c17a04f009613e"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/pencil-simple-line.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/pencil-simple-line.svg"
+
+[[asset]]
 path = "assets/icons/phosphor/regular/angle.svg"
 hash = "bb20f35ddd56d11f6da7ee66b7f8de05e7f409e0b598e4de9f9fb1746c58bbb4"
 license = "MIT"
@@ -4552,6 +4604,15 @@ origin = "Drawn by the owner for «Desagrupar» of the context bar; moved to the
 "exige atribución" = "false"
 modificado = "true"
 
+
+[[asset]]
+path = "assets/icons/gafira/pen-cursor.svg"
+hash = "7bc2a74e0e659e3d254edf0dc92dc73db8fa3111dd51beac6957840162a83c7f"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (drawn by the owner, spec 128)"
+origin = "Drawn by the owner as the pointer of «Pluma» on the canvas; moved to the 256-unit icon grid with a 20-unit margin and its contours turned for the non-zero fill (holes unchanged); the shape is unchanged."
+"exige atribución" = "false"
+modificado = "true"
 [[asset]]
 path = "assets/icons/tabler/tabler.json.gz"
 hash = "1cc1766c2f12f7760d9de8f6038a1664ce1d171f7f49cfb91f2a9cd88b032fe6"
