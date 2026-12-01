@@ -87,6 +87,9 @@ fn full() -> FinishStack {
         }),
         // On a shape: the people outline is for photos (spec 125).
         people: None,
+        // Spec 129.
+        blur: Some(gafira_doc::BlurFinish::default()),
+        glass: Some(gafira_doc::GlassFinish::default()),
     }
 }
 

@@ -62,6 +62,9 @@ pub(crate) struct Shape {
     /// Locked itself or below a locked group (D-91): drawn, but a click or
     /// a marquee goes through it.
     pub(crate) locked: bool,
+    /// Its blur is a progressive one, whose zones move on the canvas
+    /// (spec 129).
+    pub(crate) zoned_blur: bool,
 }
 
 /// The visible shapes of `page`, back to front: roots in order, each node
@@ -119,6 +122,12 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                 text,
                 image,
                 locked,
+                zoned_blur: node
+                    .base
+                    .finish
+                    .blur
+                    .as_ref()
+                    .is_some_and(|b| b.kind != gafira_doc::BlurKind::Uniform),
                 inner: inner_text,
                 line: match &node.kind {
                     NodeKind::Line(line) => {
@@ -317,14 +326,58 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
                     && ry > 0.0
                     && ((local.x - rx) / rx).powi(2) + ((local.y - ry) / ry).powi(2) <= 1.0
             }
-            // A path takes what its non-zero interior covers (S54-04).
+            // A path takes what its non-zero interior covers (S54-04). One
+            // with an outline and no fill is hollow: it takes a click on
+            // its outline, within half its width or 5 screen px (spec 128).
             ShapeGeometry::Path(path) => {
                 use kurbo::Shape as _;
-                crate::shapes::bez(path, w, h).contains(kurbo::Point::new(local.x, local.y))
+                let outline = crate::shapes::bez(path, w, h);
+                let at = kurbo::Point::new(local.x, local.y);
+                match shape.stroke.filter(|s| s.width > 0.0) {
+                    Some(stroke) if hollow(shape) => {
+                        let reach = (stroke.width / 2.0).max(5.0 / f64::from(zoom));
+                        near_outline(&outline, at, reach)
+                    }
+                    _ => outline.contains(at),
+                }
             }
         };
         inside.then_some(shape.node)
     })
+}
+
+/// Whether the points of `shape` can be edited (spec 128): an unlocked
+/// path shape, not a frame, a photo, a light, text or a group.
+pub(crate) fn editable_path(shape: &Shape) -> bool {
+    matches!(shape.geometry, ShapeGeometry::Path(_))
+        && !shape.locked
+        && !shape.group
+        && shape.frame.is_none()
+        && shape.image.is_none()
+        && shape.effect.is_none()
+        && shape.text.is_none()
+        && shape.line.is_none()
+        && shape.qr.is_none()
+        && shape.table.is_none()
+        && shape.chart.is_none()
+}
+
+/// Whether `shape` is a plain path with nothing inside its outline: no
+/// fill, gradient, light, photo, frame or text (spec 128).
+fn hollow(shape: &Shape) -> bool {
+    shape.fill.is_none()
+        && shape.gradient.is_none()
+        && shape.effect.is_none()
+        && shape.image.is_none()
+        && shape.frame.is_none()
+        && shape.inner.is_none()
+}
+
+/// Whether `at` lies within `reach` of the outline `path` (same px).
+fn near_outline(path: &kurbo::BezPath, at: kurbo::Point, reach: f64) -> bool {
+    use kurbo::ParamCurveNearest as _;
+    path.segments()
+        .any(|seg| seg.nearest(at, 1e-3).distance_sq <= reach * reach)
 }
 
 /// The shapes whose screen box touches `marquee`, back to front (spec 040).
@@ -1301,13 +1354,27 @@ const PATH_TEXTURE_MAX: f64 = 2048.0;
 /// the anti-aliased edge is cut. It turns and flips about the same centre.
 pub(crate) fn path_cover(shape: &Shape, zoom: f32) -> Placement {
     let stroke = shape.stroke.filter(|stroke| stroke.width > 0.0);
-    let margin = stroke.map_or(0.0, |stroke| stroke.width / 2.0) + 1.0 / f64::from(zoom);
+    let margin = stroke.map_or(0.0, stroke_reach) + 1.0 / f64::from(zoom);
     let mut covered = shape.placement;
     covered.x -= margin;
     covered.y -= margin;
     covered.w += 2.0 * margin;
     covered.h += 2.0 * margin;
     covered
+}
+
+/// How far an outline reaches past the path it follows: half its width,
+/// all of it with round or square ends, and the size of its end marks
+/// (spec 128).
+fn stroke_reach(stroke: gafira_doc::ShapeStroke) -> f64 {
+    use gafira_doc::{LineCap, StrokeCap};
+    if stroke.start != LineCap::None || stroke.end != LineCap::None {
+        (stroke.width * 2.5).max(5.0) * 1.5 * stroke.mark_size.clamp(0.25, 4.0) + stroke.width
+    } else if stroke.cap == StrokeCap::Butt {
+        stroke.width / 2.0
+    } else {
+        stroke.width
+    }
 }
 
 /// What the canvas draws for a path shape (spec 054): its fill and outline
@@ -1331,35 +1398,9 @@ pub(crate) fn path_image(shape: &Shape, zoom: f32) -> Option<(egui::ColorImage, 
     let side = |v: f64| (v * scale).round().max(1.0) as u32;
     let (pw, ph) = (side(covered.w), side(covered.h));
     let mut pixmap = tiny_skia::Pixmap::new(pw, ph)?;
-    let mut builder = tiny_skia::PathBuilder::new();
-    let at = |p: kurbo::Point| {
-        (
-            ((p.x + margin) * scale) as f32,
-            ((p.y + margin) * scale) as f32,
-        )
-    };
-    for el in outline_of(shape).elements() {
-        match *el {
-            kurbo::PathEl::MoveTo(p) => {
-                let (x, y) = at(p);
-                builder.move_to(x, y);
-            }
-            kurbo::PathEl::LineTo(p) => {
-                let (x, y) = at(p);
-                builder.line_to(x, y);
-            }
-            kurbo::PathEl::QuadTo(c, p) => {
-                let ((cx, cy), (x, y)) = (at(c), at(p));
-                builder.quad_to(cx, cy, x, y);
-            }
-            kurbo::PathEl::CurveTo(c1, c2, p) => {
-                let ((ax, ay), (bx, by), (x, y)) = (at(c1), at(c2), at(p));
-                builder.cubic_to(ax, ay, bx, by, x, y);
-            }
-            kurbo::PathEl::ClosePath => builder.close(),
-        }
-    }
-    let outline = builder.finish()?;
+    let at = kurbo::Affine::scale(scale) * kurbo::Affine::translate((margin, margin));
+    let local = outline_of(shape);
+    let outline = skia_path(&(at * &local))?;
     let paint = |color: Color32| {
         let mut paint = tiny_skia::Paint::default();
         paint.set_color_rgba8(color.r(), color.g(), color.b(), color.a());
@@ -1391,20 +1432,19 @@ pub(crate) fn path_image(shape: &Shape, zoom: f32) -> Option<(egui::ColorImage, 
         );
     }
     if let Some(stroke) = stroke {
-        // Centred on the edge with mitred corners, as the render draws it.
-        let style = tiny_skia::Stroke {
-            width: (stroke.width * scale) as f32,
-            line_join: tiny_skia::LineJoin::Miter,
-            line_cap: tiny_skia::LineCap::Butt,
-            ..tiny_skia::Stroke::default()
-        };
-        pixmap.stroke_path(
-            &outline,
-            &paint(screen_color(stroke.color)),
-            &style,
-            tiny_skia::Transform::identity(),
-            None,
-        );
+        // The same areas as the render (spec 128): body, dashes and marks.
+        let color = paint(screen_color(stroke.color));
+        for layer in gafira_render::stroke_layers(&local, &stroke) {
+            if let Some(area) = skia_path(&(at * layer)) {
+                pixmap.fill_path(
+                    &area,
+                    &color,
+                    tiny_skia::FillRule::Winding,
+                    tiny_skia::Transform::identity(),
+                    None,
+                );
+            }
+        }
     }
     let image =
         egui::ColorImage::from_rgba_premultiplied([pw as usize, ph as usize], pixmap.data());
@@ -1733,6 +1773,39 @@ pub(crate) fn gradient_shader(
                 stops,
                 tiny_skia::SpreadMode::Pad,
                 tiny_skia::Transform::identity(),
+            )
+        }
+        // Placed by hand (spec 129): the same points in the texture.
+        gafira_doc::GradientKind::Axis { from, to } => tiny_skia::LinearGradient::new(
+            at(from[0] * w, from[1] * h),
+            at(to[0] * w, to[1] * h),
+            stops,
+            tiny_skia::SpreadMode::Pad,
+            tiny_skia::Transform::identity(),
+        ),
+        // A unit circle moved, turned and stretched onto the ellipse.
+        gafira_doc::GradientKind::Ellipse {
+            center,
+            radii,
+            angle_deg,
+        } => {
+            let onto = kurbo::Affine::scale(scale)
+                * kurbo::Affine::translate((margin + center[0] * w, margin + center[1] * h))
+                * kurbo::Affine::rotate(angle_deg.to_radians())
+                * kurbo::Affine::scale_non_uniform(
+                    (radii[0] * w).max(1e-6),
+                    (radii[1] * h).max(1e-6),
+                );
+            let [a, b, c, d, e, f] = onto.as_coeffs().map(|v| v as f32);
+            let origin = tiny_skia::Point::from_xy(0.0, 0.0);
+            tiny_skia::RadialGradient::new(
+                origin,
+                0.0,
+                origin,
+                1.0,
+                stops,
+                tiny_skia::SpreadMode::Pad,
+                tiny_skia::Transform::from_row(a, b, c, d, e, f),
             )
         }
     }
@@ -2456,6 +2529,7 @@ mod s41_tests {
             text: None,
             image: None,
             locked: false,
+            zoned_blur: false,
             inner: None,
             line: None,
             frame: None,
@@ -2570,6 +2644,58 @@ mod s41_tests {
     }
 
     // right, inside the rounded corners only.
+    /// The canvas texture of an axis and an ellipse gives the colours the
+    /// document works out at the same points (spec 129).
+    #[test]
+    fn s129_01_the_canvas_draws_placed_gradients_as_the_document() {
+        use gafira_doc::{Gradient, GradientKind, GradientStop};
+        let stops = vec![
+            GradientStop {
+                offset: 0.0,
+                color: Color::Srgb(Rgba::new(1.0, 0.0, 0.0, 1.0)),
+            },
+            GradientStop {
+                offset: 1.0,
+                color: Color::Srgb(Rgba::new(0.0, 0.0, 1.0, 1.0)),
+            },
+        ];
+        let (w, h) = (200.0, 100.0);
+        for kind in [
+            GradientKind::Axis {
+                from: [0.2, 0.3],
+                to: [0.8, 0.7],
+            },
+            GradientKind::Ellipse {
+                center: [0.4, 0.5],
+                radii: [0.3, 0.4],
+                angle_deg: 30.0,
+            },
+        ] {
+            let gradient = Gradient {
+                kind,
+                stops: stops.clone(),
+            };
+            let shader = gradient_shader(&gradient, (w, h), (0.0, 1.0)).expect("a shader");
+            let mut pixmap = tiny_skia::Pixmap::new(200, 100).expect("pixmap");
+            pixmap.fill_rect(
+                tiny_skia::Rect::from_xywh(0.0, 0.0, 200.0, 100.0).expect("rect"),
+                &tiny_skia::Paint {
+                    shader,
+                    ..tiny_skia::Paint::default()
+                },
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            for (x, y) in [(10, 10), (60, 40), (100, 50), (130, 70), (190, 90)] {
+                let want = gradient.color_at(f64::from(x) + 0.5, f64::from(y) + 0.5, w, h);
+                let got = pixmap.pixel(x, y).expect("in the pixmap").demultiply();
+                let diff = (f32::from(got.red()) / 255.0 - want.r).abs()
+                    + (f32::from(got.blue()) / 255.0 - want.b).abs();
+                assert!(diff < 0.04, "{kind:?} at ({x}, {y}): {got:?} vs {want:?}");
+            }
+        }
+    }
+
     #[test]
     fn s63_03_a_gradient_shape_draws_from_a_texture() {
         use gafira_doc::{Gradient, GradientKind, GradientStop};

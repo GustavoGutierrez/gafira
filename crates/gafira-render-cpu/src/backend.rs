@@ -456,7 +456,14 @@ fn render_tile(
                 )?;
             }
             RenderOp::ApplyFinish { spec } => {
-                crate::finish::run(spec, layers.target(&mut pixels), size, drawn)?;
+                // Glass reads what is drawn under the element (spec 129).
+                if spec.stack.glass.is_some()
+                    && let Some((target, under)) = layers.target_and_under(&mut pixels)
+                {
+                    crate::finish::run_over(spec, target, Some(under), size, drawn)?;
+                } else {
+                    crate::finish::run(spec, layers.target(&mut pixels), size, drawn)?;
+                }
             }
             RenderOp::ApplyTransition {
                 transition,

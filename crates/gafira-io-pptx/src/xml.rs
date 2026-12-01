@@ -821,6 +821,26 @@ fn grad_fill(gradient: &Gradient, opacity: f32) -> String {
             (angle_deg.rem_euclid(360.0) * 60_000.0).round() as i64
         ),
         GradientKind::Radial => "<a:path path=\"circle\"><a:fillToRect l=\"50000\" t=\"50000\" r=\"50000\" b=\"50000\"/></a:path>".to_owned(),
+        // An axis keeps its direction; its ends spread to the box.
+        GradientKind::Axis { from, to } => {
+            let angle = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
+            format!(
+                "<a:lin ang=\"{}\" scaled=\"0\"/>",
+                (angle.rem_euclid(360.0) * 60_000.0).round() as i64
+            )
+        }
+        // An ellipse keeps its centre; its radii follow the box.
+        GradientKind::Ellipse { center, .. } => {
+            let (l, t) = (
+                (center[0].clamp(0.0, 1.0) * 100_000.0).round() as i64,
+                (center[1].clamp(0.0, 1.0) * 100_000.0).round() as i64,
+            );
+            format!(
+                "<a:path path=\"circle\"><a:fillToRect l=\"{l}\" t=\"{t}\" r=\"{}\" b=\"{}\"/></a:path>",
+                100_000 - l,
+                100_000 - t
+            )
+        }
     };
     format!("<a:gradFill rotWithShape=\"1\"><a:gsLst>{stops}</a:gsLst>{shade}</a:gradFill>")
 }

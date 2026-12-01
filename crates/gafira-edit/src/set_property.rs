@@ -32,6 +32,9 @@ pub enum Property {
     Finish(Box<FinishStack>),
     Fill(Option<Color>),
     Geometry(ShapeGeometry),
+    /// The box and the geometry of a shape together (spec 128): editing a
+    /// point of a path moves both, as one change.
+    Reshape(Placement, ShapeGeometry),
     /// The outline of a shape; `None` removes it (spec 038).
     Stroke(Option<ShapeStroke>),
     /// The corner radius of a shape, in px (spec 038).
@@ -111,6 +114,7 @@ impl Property {
             Self::Finish(_) => "set_property.finish",
             Self::Fill(_) => "set_property.fill",
             Self::Geometry(_) => "set_property.geometry",
+            Self::Reshape(..) => "set_property.reshape",
             Self::Stroke(_) => "set_property.stroke",
             Self::CornerRadius(_) => "set_property.corner_radius",
             Self::ShapeText(_) => "set_property.shape_text",
@@ -159,6 +163,30 @@ impl Property {
                     && p.skew > -90.0
                     && p.skew < 90.0,
             ),
+            Self::Reshape(p, geometry) => (
+                "reshape",
+                [p.x, p.y, p.w, p.h, p.rotation_deg, p.skew]
+                    .iter()
+                    .all(|v| v.is_finite())
+                    && p.w >= 0.0
+                    && p.h >= 0.0
+                    && p.skew > -90.0
+                    && p.skew < 90.0
+                    && match geometry {
+                        ShapeGeometry::Path(path) => {
+                            matches!(
+                                path.commands.first(),
+                                Some(gafira_doc::PathCommand::MoveTo(_))
+                            ) && path.commands.len() <= gafira_doc::ShapePath::MAX_COMMANDS
+                                && path.coordinates().all(|v| {
+                                    (gafira_doc::ShapePath::MIN_COORDINATE
+                                        ..=gafira_doc::ShapePath::MAX_COORDINATE)
+                                        .contains(&v)
+                                })
+                        }
+                        ShapeGeometry::Rect | ShapeGeometry::Ellipse => true,
+                    },
+            ),
             Self::Opacity(o) => ("opacity", unit(f64::from(*o))),
             Self::Finish(stack) => ("finish", stack.value_problem().is_none()),
             Self::Fill(Some(c)) => ("fill", c.is_finite() && unit(f64::from(c.alpha()))),
@@ -166,7 +194,8 @@ impl Property {
                 "stroke",
                 stroke.color.is_finite()
                     && unit(f64::from(stroke.color.alpha()))
-                    && (0.0..=ShapeStroke::MAX_WIDTH).contains(&stroke.width),
+                    && (0.0..=ShapeStroke::MAX_WIDTH).contains(&stroke.width)
+                    && ShapeStroke::MARK_SIZE.contains(&stroke.mark_size),
             ),
             Self::CornerRadius(r) => ("corner_radius", r.is_finite() && *r >= 0.0),
             Self::TextContent(text) => ("text_content", spans_valid(text)),
@@ -239,6 +268,9 @@ impl Property {
             (Self::Locked(_), _) => Self::Locked(base.locked),
             (Self::Fill(_), NodeKind::Shape(s)) => Self::Fill(s.fill),
             (Self::Geometry(_), NodeKind::Shape(s)) => Self::Geometry(s.geometry.clone()),
+            (Self::Reshape(..), NodeKind::Shape(s)) => {
+                Self::Reshape(base.placement, s.geometry.clone())
+            }
             (Self::Stroke(_), NodeKind::Shape(s)) => Self::Stroke(s.stroke),
             (Self::CornerRadius(_), NodeKind::Shape(s)) => Self::CornerRadius(s.corner_radius),
             (Self::TextContent(_), NodeKind::Text(t)) => Self::TextContent(t.content.clone()),
@@ -285,6 +317,10 @@ impl Property {
             (Self::Locked(v), _) => base.locked = *v,
             (Self::Fill(v), NodeKind::Shape(s)) => s.fill = *v,
             (Self::Geometry(v), NodeKind::Shape(s)) => s.geometry = v.clone(),
+            (Self::Reshape(placement, geometry), NodeKind::Shape(s)) => {
+                base.placement = *placement;
+                s.geometry = geometry.clone();
+            }
             (Self::Stroke(v), NodeKind::Shape(s)) => s.stroke = *v,
             (Self::CornerRadius(v), NodeKind::Shape(s)) => s.corner_radius = *v,
             (Self::TextContent(v), NodeKind::Text(t)) => t.content.clone_from(v),

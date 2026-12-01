@@ -22,6 +22,7 @@ mod people;
 mod planner;
 mod pool;
 mod scope;
+mod stroke_style;
 mod text_effects;
 
 pub use budget::{FRAME, FrameBudget, GRAPH_READY, MARGIN, Stage, VISIBLE_DONE};
@@ -41,4 +42,5 @@ pub use planner::{
 };
 pub use pool::{InlinePool, WorkerPool};
 pub use scope::{PageScope, ScopeError};
+pub use stroke_style::stroke_layers;
 pub use text_effects::{TextPiece, pieces_bounds};

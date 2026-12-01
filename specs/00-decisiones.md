@@ -1171,3 +1171,25 @@ Fecha: 30 de noviembre de 2026.
 - **Decisión** (titular): el zoom del lienzo va de 10 % a 500 %; «Alejar», «Acercar», la rueda, el deslizador, «Ajustar» y «Ajustar al ancho» no salen de ese rango. Sustituye el 5-3200 % de 03 §7.3.
 - **Por qué**: más lejos las páginas son demasiado pequeñas para usarse y las cabeceras de página no caben; más cerca no aporta nada al diseño.
 - **Consecuencia**: la cabecera de cada página tiene un ancho mínimo y se centra sobre la página (spec 056); el título se recorta con «…».
+
+## D-138 Los trazados de la Pluma son formas y el contorno gana estilo
+
+Fecha: 1 de diciembre de 2026.
+
+- **Decisión**: un trazado de la Pluma es un `ShapeNode` de trazado (spec 054), sin tipo de nodo nuevo. `ShapeStroke` gana extremos, esquinas, patrón y puntas de inicio y fin, que solo se escriben cuando no valen su valor por omisión. Los guiones se miden por longitud de arco y lo dibuja todo una sola función, `gafira_render::stroke_layers`.
+- **Por qué**: así cualquier forma, prediseñada o dibujada, se selecciona, se rellena y se perfila igual. Los archivos anteriores conservan sus bytes y su dibujo (ADR 0006), y el lienzo y las exportaciones no pueden diferir.
+- **Consecuencia**: las puntas de las líneas (spec 058) y las del contorno comparten el dibujo. Un trazado sin relleno se elige solo por su contorno (S128-05). La regla de relleno sigue siendo la no nula.
+
+## D-139 El vidrio lee lo ya dibujado debajo y los degradados se colocan en la caja unidad
+
+Fecha: 1 de diciembre de 2026.
+
+- **Decisión:**
+  - **Degradados:** un degradado colocado a mano guarda su eje o su elipse en la caja unidad del elemento (`Axis`, `Ellipse`). Los tipos de la spec 063 se conservan y pasan a los nuevos con el mismo aspecto al editarlos.
+  - **Desenfoque y vidrio:** son efectos de la pila (spec 117).
+  - **Lectura del fondo:** el vidrio lee la capa sobre la que se compone el elemento, o la tesela, y el resultado se compone por cobertura.
+  - **Lienzo:** dibuja el vidrio en su sitio con los elementos de debajo.
+- **Por qué:** así la caja sigue al elemento al moverlo, girarlo o escalarlo, y un archivo anterior no cambia. El vidrio sin fondo duplicado es `mix(fondo, vidrio, cobertura)`, lo mismo en el lienzo y en cualquier exportación.
+- **Consecuencia:**
+  - **SVG y PDF:** un elemento con desenfoque o vidrio pasa a imagen, como el resto de efectos.
+  - **Interpolación:** se queda en sRGB, como los degradados existentes.

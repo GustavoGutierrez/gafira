@@ -2,7 +2,7 @@
 //! (spec 067: an SVG brought in as vector shapes is a group).
 
 use gafira_color::{Color, ColorSpaceId};
-use gafira_doc::{NodeId, NodeKind, Page, ShapeStroke};
+use gafira_doc::{NodeId, NodeKind, Page};
 use gafira_edit::Property;
 
 /// A colour as 8-bit sRGB, to tell two colours apart.
@@ -78,10 +78,7 @@ pub(crate) fn recolor(
         if let Some(stroke) = shape.stroke
             && same(stroke.color, old)
         {
-            out.push((
-                id,
-                Property::Stroke(Some(ShapeStroke::new(new, stroke.width))),
-            ));
+            out.push((id, Property::Stroke(Some(stroke.with(new, stroke.width)))));
         }
     }
     out
@@ -113,7 +110,7 @@ mod tests {
         let base = |id| ElementBase::new(NodeId::new(id), Placement::new(0.0, 0.0, 10.0, 10.0));
         let mut a = ShapeNode::new(ShapeGeometry::Rect);
         a.fill = Some(rgb(1.0, 0.0, 0.0));
-        a.stroke = Some(ShapeStroke::new(rgb(0.0, 0.0, 1.0), 2.0));
+        a.stroke = Some(gafira_doc::ShapeStroke::new(rgb(0.0, 0.0, 1.0), 2.0));
         let mut b = ShapeNode::new(ShapeGeometry::Ellipse);
         b.fill = Some(rgb(1.0, 0.0, 0.0));
         let mut group = Node::new(base(2), NodeKind::Group(GroupNode::default()));

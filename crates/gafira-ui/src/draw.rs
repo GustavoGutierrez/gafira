@@ -587,6 +587,8 @@ pub(crate) enum Tool {
     Brush(usize),
     /// Remove whole strokes.
     Eraser,
+    /// Lay gems along the stroke (the gem brush).
+    Gems,
 }
 
 /// A brush as the person left it: colour, width, opacity and style.
@@ -623,6 +625,8 @@ pub(crate) struct DrawState {
     pub(crate) settings: Vec<Setting>,
     pub(crate) live: Option<Live>,
     pub(crate) erasing: Option<(PageId, Vec<NodeId>)>,
+    /// How the gem brush is set.
+    pub(crate) gems: crate::gems::GemSetting,
 }
 
 impl Default for DrawState {
@@ -632,6 +636,7 @@ impl Default for DrawState {
             settings: BRUSHES.iter().map(Setting::of).collect(),
             live: None,
             erasing: None,
+            gems: crate::gems::GemSetting::default(),
         }
     }
 }
@@ -757,7 +762,7 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
             let side = ((ui.available_width() - gap * (columns - 1.0)) / columns).floor();
             let tools: Vec<Tool> = std::iter::once(Tool::Select)
                 .chain((0..BRUSHES.len()).map(Tool::Brush))
-                .chain([Tool::Eraser])
+                .chain([Tool::Gems, Tool::Eraser])
                 .collect();
             for row in tools.chunks(columns as usize) {
                 ui.horizontal(|ui| {
@@ -769,6 +774,10 @@ pub(crate) fn panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, state: &mut
                     }
                 });
                 ui.add_space(gap);
+            }
+            if state.tool == Tool::Gems {
+                gem_settings(ui, theme, texts, &mut state.gems);
+                return;
             }
             let Tool::Brush(index) = state.tool else {
                 return;
@@ -932,6 +941,38 @@ fn brush_card(
             paint_icon(ui, art, "select");
             t(texts, "draw.select")
         }
+        // Three gems of the brush, as it is set.
+        Tool::Gems => {
+            let size = art.height().min(art.width() / 2.4);
+            for (k, colour) in [0usize, 4, 6].into_iter().enumerate() {
+                let shape = match state.gems.shape {
+                    crate::gems::GemShape::Mixed => [
+                        crate::gems::GemShape::Round,
+                        crate::gems::GemShape::Heart,
+                        crate::gems::GemShape::Star,
+                    ][k],
+                    one => one,
+                };
+                let gem = crate::gems::Gem {
+                    at: [0.0, 0.0],
+                    size: 1.0,
+                    turn: 0.0,
+                    shape,
+                    colour: match state.gems.colour {
+                        Some(c) => {
+                            (u32::from(c.r()) << 16) | (u32::from(c.g()) << 8) | u32::from(c.b())
+                        }
+                        None => crate::gems::PALETTE[colour],
+                    },
+                };
+                let at = Pos2::new(
+                    art.center().x + (k as f32 - 1.0) * size * 0.72,
+                    art.center().y,
+                );
+                crate::gems::paint(ui.painter(), &gem, (at, size), (state.gems.step, 1.0));
+            }
+            t(texts, "draw.brush.gems")
+        }
         Tool::Eraser => {
             paint_icon(ui, art, "eraser");
             t(texts, "draw.eraser")
@@ -958,6 +999,7 @@ fn brush_card(
         Tool::Select => "draw.select_hint",
         Tool::Eraser => "draw.eraser_hint",
         Tool::Brush(_) => "draw.brush_hint",
+        Tool::Gems => "draw.gems_hint",
     };
     response
         .on_hover_text(format!("{name}\n{}", t(texts, hint)))
@@ -1165,8 +1207,153 @@ pub(crate) fn paint_cursor(ctx: &egui::Context, at: Pos2, tool: Tool, state: &Dr
                 );
             }
         }
-        Tool::Select => {}
+        // The gem brush shows what it lays, in the editor.
+        Tool::Select | Tool::Gems => {}
     }
+}
+
+/// The settings of the gem brush: its shapes, each drawn as a gem, one
+/// colour or all of them, its cut, size and spacing.
+fn gem_settings(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    setting: &mut crate::gems::GemSetting,
+) {
+    use crate::gems::{self, GemShape};
+    ui.add_space(8.0);
+    heading(ui, theme, texts, "draw.gem.shape");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+        for shape in GemShape::ALL {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+            let on = setting.shape == shape;
+            let fill = if on {
+                theme.c("selection.bg")
+            } else if response.hovered() {
+                theme.c("secondary.bg")
+            } else {
+                theme.c("surface")
+            };
+            ui.painter().rect_filled(rect, 8.0, fill);
+            let ring = if on {
+                Stroke::new(1.5, theme.c("accent"))
+            } else {
+                Stroke::new(1.0, theme.c("border"))
+            };
+            ui.painter()
+                .rect_stroke(rect, 8.0, ring, egui::StrokeKind::Inside);
+            // «Variadas»: three small ones; the others, the gem itself.
+            let shown: &[(GemShape, Vec2, f32)] = if shape == GemShape::Mixed {
+                &[
+                    (GemShape::Round, Vec2::new(-8.0, -6.0), 18.0),
+                    (GemShape::Heart, Vec2::new(8.0, -4.0), 18.0),
+                    (GemShape::Star, Vec2::new(0.0, 9.0), 18.0),
+                ]
+            } else {
+                &[(shape, Vec2::ZERO, 32.0)]
+            };
+            for (k, (one, offset, size)) in shown.iter().enumerate() {
+                let gem = gems::Gem {
+                    at: [0.0, 0.0],
+                    size: 1.0,
+                    turn: 0.0,
+                    shape: *one,
+                    colour: gems::PALETTE[[6, 1, 2][k % 3]],
+                };
+                gems::paint(
+                    ui.painter(),
+                    &gem,
+                    (rect.center() + *offset, *size),
+                    (setting.step, 1.0),
+                );
+            }
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            let response = response.on_hover_text(t(texts, shape.key()));
+            if response.clicked() {
+                setting.shape = shape;
+            }
+        }
+    });
+    ui.add_space(10.0);
+    heading(ui, theme, texts, "draw.colour");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+        // «Variados» first: every colour of the bag.
+        if ui
+            .selectable_label(setting.colour.is_none(), t(texts, "draw.gem.colours_mixed"))
+            .clicked()
+        {
+            setting.colour = None;
+        }
+        for c in gems::PALETTE {
+            let colour = Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            let on = setting.colour == Some(colour);
+            ui.painter().circle_filled(rect.center(), 11.0, colour);
+            let ring = if on {
+                Stroke::new(2.0, theme.c("accent"))
+            } else {
+                Stroke::new(1.0, theme.c("border"))
+            };
+            ui.painter()
+                .circle_stroke(rect.center(), if on { 12.0 } else { 11.0 }, ring);
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() {
+                setting.colour = Some(colour);
+            }
+        }
+        let mut custom = setting
+            .colour
+            .unwrap_or(Color32::from_rgb(0x1F, 0x6F, 0xE0));
+        if crate::eyedropper::color_edit_opaque(ui, &mut custom)
+            .on_hover_text(t(texts, "draw.custom_colour"))
+            .changed()
+        {
+            setting.colour = Some(custom);
+        }
+    });
+    ui.add_space(10.0);
+    heading(ui, theme, texts, "draw.gem.cut");
+    ui.horizontal(|ui| {
+        for (step, key) in [
+            (false, "draw.gem.cut_brilliant"),
+            (true, "draw.gem.cut_step"),
+        ] {
+            if ui
+                .selectable_label(setting.step == step, t(texts, key))
+                .clicked()
+            {
+                setting.step = step;
+            }
+        }
+    });
+    ui.add_space(10.0);
+    let (lo, hi) = gems::SIZES;
+    number_row(
+        ui,
+        theme,
+        texts,
+        "draw.size",
+        &mut setting.size,
+        lo..=hi,
+        1.0,
+    );
+    let mut percent = (setting.spacing * 100.0).round();
+    number_row(
+        ui,
+        theme,
+        texts,
+        "draw.gem.spacing",
+        &mut percent,
+        40.0..=300.0,
+        5.0,
+    );
+    setting.spacing = percent / 100.0;
 }
 
 #[cfg(test)]

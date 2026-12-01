@@ -106,22 +106,129 @@ impl PathCommand {
 
 /// The outline drawn along the edge of a shape, centred on it (spec 038,
 /// FD-17): half of the width falls inside the box and half outside.
+///
+/// Spec 128 adds how its ends and corners are shaped, its dash pattern and
+/// the marks at the ends of an open path. Each is written only when it is
+/// not the default, so an outline saved before spec 128 keeps its bytes and
+/// draws as it did: butt ends, mitred corners, solid, no marks.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShapeStroke {
     /// The colour of the outline.
     pub color: Color,
     /// The width, in document px, `0..=MAX_WIDTH`; 0 draws nothing.
     pub width: f64,
+    /// How the ends of an open path and of every dash are shaped.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub cap: StrokeCap,
+    /// How the corners are shaped.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub join: StrokeJoin,
+    /// The dash pattern, its lengths relative to the width.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dash: StrokeDash,
+    /// The mark at the start of an open path; a closed one draws none.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub start: crate::LineCap,
+    /// The mark at the end of an open path; a closed one draws none.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub end: crate::LineCap,
+    /// How large both marks are, as a multiple of their own size, in
+    /// [`ShapeStroke::MARK_SIZE`].
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub mark_size: f64,
+    /// Whether the dashes stretch or shrink a little (up to a fifth) so
+    /// each subpath ends on a whole dash.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub fit_dashes: bool,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+/// Whether `value` is exactly 1, the size marks are drawn at.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one(value: &f64) -> bool {
+    value.to_bits() == 1.0_f64.to_bits()
+}
+
+/// Whether `value` is its type's default, so it is not written.
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl ShapeStroke {
     /// The widest outline a document holds, in px.
     pub const MAX_WIDTH: f64 = 1000.0;
 
-    /// An outline of `color` and `width`.
+    /// The range of [`ShapeStroke::mark_size`].
+    pub const MARK_SIZE: std::ops::RangeInclusive<f64> = 0.25..=4.0;
+
+    /// A solid outline of `color` and `width`, with butt ends, mitred
+    /// corners and no marks.
     pub const fn new(color: Color, width: f64) -> Self {
-        Self { color, width }
+        Self {
+            color,
+            width,
+            cap: StrokeCap::Butt,
+            join: StrokeJoin::Miter,
+            dash: StrokeDash::Solid,
+            start: crate::LineCap::None,
+            end: crate::LineCap::None,
+            mark_size: 1.0,
+            fit_dashes: false,
+        }
     }
+
+    /// This outline in `color` and `width`, its style kept.
+    #[must_use]
+    pub const fn with(self, color: Color, width: f64) -> Self {
+        Self {
+            color,
+            width,
+            ..self
+        }
+    }
+}
+
+/// How the ends of an open outline and of its dashes are shaped (spec 128).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeCap {
+    /// Cut square at the end point.
+    #[default]
+    Butt,
+    /// A half circle past the end point.
+    Round,
+    /// A half square past the end point.
+    Square,
+}
+
+/// How the corners of an outline are shaped (spec 128).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeJoin {
+    /// A sharp point, cut to a bevel past four widths.
+    #[default]
+    Miter,
+    /// A round corner.
+    Round,
+    /// A corner cut straight.
+    Bevel,
+}
+
+/// The dash pattern of an outline (spec 128), relative to its width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrokeDash {
+    #[default]
+    Solid,
+    /// Dashes four widths long with two-width gaps.
+    Dashed,
+    /// Round dots as wide as the outline, one per two widths.
+    Dotted,
+    /// A dash four widths long and a dot, with two-width gaps.
+    DashDot,
 }
 
 /// Where the lines of a shape's text sit in its box, top to bottom.

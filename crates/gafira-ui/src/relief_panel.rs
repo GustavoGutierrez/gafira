@@ -54,7 +54,7 @@ impl Family {
                 Noise,
                 TexturedRelief,
             ],
-            Self::Solid => &[Sphere, Block, Bulged, Glass],
+            Self::Solid => &[Sphere, Block, Bulged, Glass, Gem, GemStep],
             Self::Motion => &[Trail, Zoom, Backlight, Blur],
             Self::Light => &[GradientLight, SpotHighlight],
         }
@@ -92,6 +92,8 @@ fn kind_key(kind: ReliefKind) -> &'static str {
         Noise => "finish.kind_noise",
         TexturedRelief => "finish.kind_textured",
         SpotHighlight => "finish.kind_spot",
+        Gem => "finish.kind_gem",
+        GemStep => "finish.kind_gem_step",
     }
 }
 
@@ -120,7 +122,16 @@ pub(crate) fn inverts(kind: ReliefKind) -> bool {
     use ReliefKind::*;
     !matches!(
         kind,
-        Edge | SoftEdge | Sphere | Block | Trail | Zoom | Backlight | Blur | GradientLight
+        Edge | SoftEdge
+            | Sphere
+            | Block
+            | Trail
+            | Zoom
+            | Backlight
+            | Blur
+            | GradientLight
+            | Gem
+            | GemStep
     )
 }
 
@@ -487,7 +498,7 @@ mod tests {
             .iter()
             .flat_map(|f| f.kinds().iter().copied())
             .collect();
-        assert_eq!(all.len(), 20);
+        assert_eq!(all.len(), 22);
         for kind in &all {
             assert!(Family::of(*kind).kinds().contains(kind));
         }

@@ -56,6 +56,23 @@ fn property() -> impl Strategy<Value = Property> {
         prop_oneof![Just(ShapeGeometry::Rect), Just(ShapeGeometry::Ellipse)]
             .prop_map(Property::Geometry),
         finish().prop_map(|stack| Property::Finish(Box::new(stack))),
+        // A path's box and points together (spec 128), and a path out of
+        // the unit box's range, which the command must refuse.
+        (
+            placement(),
+            0.0..=1.0_f64,
+            prop_oneof![Just(1.0_f64), Just(9.0)]
+        )
+            .prop_map(|(at, y, far)| {
+                use gafira_doc::{PathCommand, ShapePath};
+                let path = ShapePath {
+                    commands: vec![
+                        PathCommand::MoveTo([0.0, y]),
+                        PathCommand::CubicTo([0.3, 0.0], [0.6, 1.0], [far, 1.0 - y]),
+                    ],
+                };
+                Property::Reshape(at, ShapeGeometry::Path(path))
+            }),
     ]
 }
 

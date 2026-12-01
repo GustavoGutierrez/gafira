@@ -504,7 +504,14 @@ pub(crate) fn picture_tile(
     job.wrap.max_rows = 2;
     job.halign = egui::Align::Center;
     let galley = ui.painter().layout_job(job);
-    let room = galley.size().y.max(14.0) + 6.0;
+    // Room for two rows always, so a name on one row and one on two keep
+    // their pictures level in a row of tiles (owner request).
+    let row = ui
+        .painter()
+        .layout_no_wrap("Ag".to_owned(), theme.font("caption"), theme.c("text"))
+        .size()
+        .y;
+    let room = (2.0 * row).max(galley.size().y).max(14.0) + 6.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(side, side + room), Sense::click());
     let square = Rect::from_min_size(rect.min, Vec2::splat(side));
     let painter = ui.painter();
