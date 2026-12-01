@@ -2174,6 +2174,7 @@ dependencies = [
 name = "gafira-io-image"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "gafira-color",
  "gafira-doc",
  "gafira-geom",
@@ -2478,6 +2479,7 @@ name = "gafira-testkit"
 version = "1.0.0"
 dependencies = [
  "assert_no_alloc",
+ "flate2",
  "gafira-color",
  "gafira-doc",
  "gafira-edit",
