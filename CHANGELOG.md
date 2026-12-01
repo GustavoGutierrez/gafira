@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
+Gafira now tells you when a new version is out and installs it for you, and the template catalogue gets fifty-six new and redesigned designs with real photos and illustrations.
+
+### Added
+
+- Updates (spec 131): when it opens, Gafira reads a signed manifest from gafira.com and, if a newer version is out, offers it in a card with «Actualizar ahora», «Novedades», «Ahora no» and «Omitir esta versión». The installer is downloaded with its progress, checked against its size and SHA-256, and put in place according to how Gafira was installed (AppImage, .deb, Windows setup or macOS app); «Reiniciar ahora» closes Gafira and opens the new version. A copy that cannot update itself opens the download page. Settings → About can turn the check off and look for updates by hand. Nothing about the person is sent.
+- Résumés (spec 132): eight new A4 designs (executive, chef, developer, accountant, designer, psychologist, financial adviser, marketing) with a real photo in a replaceable frame, locked grounds, icons and Gafira's fonts.
+- Thirty-six new templates (spec 133): four Facebook posts, four LinkedIn posts, four YouTube thumbnails, four A4 flyers (grill, pizzeria, florist, café), four email headers, four web banners and twelve business cards, with photos and illustrations of the Gafira packages.
+
+### Changed
+
+- The twelve square Instagram posts are redesigned with photos, illustrations and icons (spec 134).
+- The four previous résumés and the five previous business cards are replaced by the new ones.
+
+### Fixed
+
+- Editing a text box keeps its letter spacing, line height and place: the words no longer jump, shift sideways or get cut when you start writing, and the box grows with the text as you type.
+- While a text box is being written, a click on another text box below it selects that box.
+
 ## [1.2.0] - 2026-12-01
 
 A pen to draw vector paths, gradients placed by hand on the canvas, blur and liquid glass, and gems: an effect that cuts any shape as a stone and a brush that paints with them.
