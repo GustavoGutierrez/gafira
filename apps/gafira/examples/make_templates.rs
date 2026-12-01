@@ -122,10 +122,182 @@ struct Page {
     roots: Vec<u64>,
 }
 
-/// The document while it is built: the ids so far and its pages.
+/// The document while it is built: the ids so far, its pages and the
+/// photos it embeds (their hash in hexadecimal and their name).
 struct Doc {
     next: u64,
     pages: Vec<Value>,
+    assets: Vec<(String, String)>,
+}
+
+/// The pictures the templates carry (specs 132 and 133): photos of people
+/// and places generated with AI, and a few illustrations of the Gafira
+/// packages, each with its name, its bytes (WebP) and its size in px.
+const PHOTOS: &[(&str, &[u8], (u32, u32))] = &[
+    (
+        "avocado-toast",
+        include_bytes!("../../../assets/template-art/avocado-toast.webp"),
+        (640, 545),
+    ),
+    (
+        "gift-bags",
+        include_bytes!("../../../assets/template-art/gift-bags.webp"),
+        (629, 640),
+    ),
+    (
+        "administrador",
+        include_bytes!("../../../assets/template-photos/administrador.webp"),
+        (600, 750),
+    ),
+    (
+        "asesora",
+        include_bytes!("../../../assets/template-photos/asesora.webp"),
+        (600, 750),
+    ),
+    (
+        "chef",
+        include_bytes!("../../../assets/template-photos/chef.webp"),
+        (600, 750),
+    ),
+    (
+        "contador",
+        include_bytes!("../../../assets/template-photos/contador.webp"),
+        (600, 750),
+    ),
+    (
+        "desarrollador",
+        include_bytes!("../../../assets/template-photos/desarrollador.webp"),
+        (600, 750),
+    ),
+    (
+        "disenadora",
+        include_bytes!("../../../assets/template-photos/disenadora.webp"),
+        (600, 750),
+    ),
+    (
+        "marketing",
+        include_bytes!("../../../assets/template-photos/marketing.webp"),
+        (600, 750),
+    ),
+    (
+        "psicologa",
+        include_bytes!("../../../assets/template-photos/psicologa.webp"),
+        (600, 750),
+    ),
+    (
+        "burger",
+        include_bytes!("../../../assets/template-art/burger.webp"),
+        (640, 526),
+    ),
+    (
+        "chef-man",
+        include_bytes!("../../../assets/template-art/chef-man.webp"),
+        (640, 640),
+    ),
+    (
+        "coffee",
+        include_bytes!("../../../assets/template-art/coffee.webp"),
+        (640, 618),
+    ),
+    (
+        "couple",
+        include_bytes!("../../../assets/template-art/couple.webp"),
+        (960, 720),
+    ),
+    (
+        "english-rose",
+        include_bytes!("../../../assets/template-art/english-rose.webp"),
+        (640, 640),
+    ),
+    (
+        "eucalyptus",
+        include_bytes!("../../../assets/template-art/eucalyptus.webp"),
+        (353, 640),
+    ),
+    (
+        "fitness",
+        include_bytes!("../../../assets/template-art/fitness.webp"),
+        (640, 634),
+    ),
+    (
+        "friends",
+        include_bytes!("../../../assets/template-art/friends.webp"),
+        (960, 720),
+    ),
+    (
+        "graduation",
+        include_bytes!("../../../assets/template-art/graduation.webp"),
+        (640, 578),
+    ),
+    (
+        "it-man",
+        include_bytes!("../../../assets/template-art/it-man.webp"),
+        (600, 750),
+    ),
+    (
+        "orchids",
+        include_bytes!("../../../assets/template-art/orchids.webp"),
+        (546, 640),
+    ),
+    (
+        "peony",
+        include_bytes!("../../../assets/template-art/peony.webp"),
+        (640, 603),
+    ),
+    (
+        "pizza-slices",
+        include_bytes!("../../../assets/template-art/pizza-slices.webp"),
+        (640, 529),
+    ),
+    (
+        "pizza",
+        include_bytes!("../../../assets/template-art/pizza.webp"),
+        (640, 556),
+    ),
+    (
+        "roast-chicken",
+        include_bytes!("../../../assets/template-art/roast-chicken.webp"),
+        (640, 512),
+    ),
+    (
+        "rocket",
+        include_bytes!("../../../assets/template-art/rocket.webp"),
+        (638, 640),
+    ),
+    (
+        "rose",
+        include_bytes!("../../../assets/template-art/rose.webp"),
+        (572, 640),
+    ),
+    (
+        "sage-man",
+        include_bytes!("../../../assets/template-art/sage-man.webp"),
+        (640, 640),
+    ),
+    (
+        "sunflower",
+        include_bytes!("../../../assets/template-art/sunflower.webp"),
+        (579, 640),
+    ),
+    (
+        "travel-globe",
+        include_bytes!("../../../assets/template-art/travel-globe.webp"),
+        (640, 628),
+    ),
+    (
+        "travelers",
+        include_bytes!("../../../assets/template-art/travelers.webp"),
+        (960, 640),
+    ),
+];
+
+/// The bytes and the size of the picture `name` of [`PHOTOS`].
+fn photo_of(name: &str) -> (&'static [u8], (u32, u32)) {
+    PHOTOS
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, bytes, size)| (*bytes, *size))
+        .unwrap_or_else(|| panic!("{name} is not a picture of PHOTOS"))
 }
 
 impl Doc {
@@ -133,7 +305,70 @@ impl Doc {
         Self {
             next: 1,
             pages: Vec::new(),
+            assets: Vec::new(),
         }
+    }
+
+    /// The picture `name` of [`PHOTOS`] among the document's assets: its
+    /// hash in hexadecimal and its size.
+    fn embed(&mut self, name: &str) -> (String, (u32, u32)) {
+        let (bytes, size) = photo_of(name);
+        let hash = blake3::hash(bytes).to_hex().to_string();
+        if !self.assets.iter().any(|(h, _)| *h == hash) {
+            self.assets.push((hash.clone(), format!("{name}.webp")));
+        }
+        (hash, size)
+    }
+
+    /// The picture `name` of [`PHOTOS`] as an image element `w` wide from
+    /// `(x, y)`, as tall as its proportions ask: an illustration to move,
+    /// resize or replace.
+    fn image(&mut self, page: &mut Page, (x, y, w): (f64, f64, f64), name: &str) {
+        let (hash, (pw, ph)) = self.embed(name);
+        let h = w * f64::from(ph) / f64::from(pw);
+        let kind = json!({ "type": "image", "asset": hash });
+        self.add(page, name, (x, y, w, h), kind, 1.0);
+    }
+
+    /// Locks the element added last: a ground or an ornament that a click
+    /// must not move (spec 132).
+    fn lock_last(page: &mut Page) {
+        if let Some(node) = page.nodes.last_mut() {
+            node["base"]["locked"] = json!(true);
+        }
+    }
+
+    /// The line icon of the Iconos panel named `name`, `h` high from
+    /// `(x, y)` and as wide as its proportions ask.
+    fn icon(&mut self, page: &mut Page, (x, y, h): (f64, f64, f64), name: &str, fill: &str) {
+        let (geometry, aspect) = gafira_ui::icon_geometry(name).expect("an icon of the panel");
+        let geometry = serde_json::to_value(geometry).expect("geometry as JSON");
+        let kind = json!({ "type": "shape", "geometry": geometry, "fill": rgb(fill) });
+        self.add(page, name, (x, y, h * aspect, h), kind, 1.0);
+    }
+
+    /// A frame of `clip` (a geometry of the document) holding the photo
+    /// `photo` of [`PHOTOS`], moved by `offset` (a share of the box): a
+    /// photo dropped on it replaces it and keeps the design.
+    fn photo(
+        &mut self,
+        page: &mut Page,
+        at: (f64, f64, f64, f64),
+        (clip, radius): (Value, f64),
+        photo: &str,
+        offset: (f64, f64),
+    ) {
+        let (hash, (w, h)) = self.embed(photo);
+        let kind = json!({
+            "type": "frame",
+            "clip_shape": clip,
+            "corner_radius": radius,
+            "content": { "asset": hash, "natural": [w, h] },
+            "fit": "fill",
+            "content_offset": [offset.0, offset.1],
+            "content_scale": 1.0
+        });
+        self.add(page, "Foto", at, kind, 1.0);
     }
 
     /// A page of `w` × `h` in `unit` («px», «mm», «in»), filled by `draw`.
@@ -367,7 +602,11 @@ impl Doc {
             "dpi": 96,
             "pages": self.pages,
             "sequences": [],
-            "assets": {}
+            "assets": self
+                .assets
+                .iter()
+                .map(|(hash, name)| (hash.clone(), json!({ "name": name, "storage": "embedded" })))
+                .collect::<serde_json::Map<String, Value>>()
         });
         Document::from_json(value.to_string().as_bytes()).expect("a valid template")
     }
@@ -380,6 +619,21 @@ fn solid(hex: &str) -> Value {
 fn pattern(kind: &str, color: &str, back: &str) -> Value {
     json!({ "pattern": { "kind": kind, "color": rgb(color), "back": rgb(back) } })
 }
+
+#[path = "templates/cards.rs"]
+mod cards;
+#[path = "templates/flyers.rs"]
+mod flyers;
+#[path = "templates/instagram.rs"]
+mod instagram;
+#[path = "templates/kit.rs"]
+mod kit;
+#[path = "templates/resumes.rs"]
+mod resumes;
+#[path = "templates/social.rs"]
+mod social;
+#[path = "templates/web.rs"]
+mod web;
 
 // ------------------------------------------------------------------ designs
 
@@ -427,47 +681,6 @@ const CORAL_LIGHT: &str = "#FF7E6C";
 const MINT_DARK: &str = "#17695A";
 const MINT_PALE: &str = "#E3F5F1";
 const MINT_TINT: &str = "#CFEFE8";
-
-fn cafe(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page((1080.0, 1080.0, "px"), solid(CANVAS), |d, p| {
-        d.ellipse(p, (620.0, -180.0, 640.0, 640.0), MINT_TINT, 1.0);
-        d.ellipse(p, (-160.0, 760.0, 480.0, 480.0), CORAL, 0.35);
-        d.rect(p, (90.0, 90.0, 900.0, 900.0), "#FFFFFF", 36.0);
-        d.ellipse(p, (430.0, 150.0, 220.0, 220.0), INK, 1.0);
-        d.ellipse(p, (470.0, 190.0, 140.0, 140.0), CORAL, 1.0);
-        d.text(
-            p,
-            (140.0, 400.0, 800.0),
-            l.pick("Café de barrio", "Corner Coffee"),
-            font("Pacifico", 96.0, INK).center(),
-        );
-        d.text(
-            p,
-            (140.0, 600.0, 800.0),
-            l.pick("NUEVA CARTA DE OTOÑO", "NEW AUTUMN MENU"),
-            font("Montserrat", 38.0, INK).bold().center().spaced(6.0),
-        );
-        d.rect(p, (390.0, 670.0, 300.0, 4.0), CORAL, 2.0);
-        d.text(
-            p,
-            (140.0, 700.0, 800.0),
-            l.pick(
-                "Lattes de especias, pan de calabaza\ny pastelería recién horneada.",
-                "Spiced lattes, pumpkin bread\nand freshly baked pastries.",
-            ),
-            font("Lato", 30.0, SLATE).center().line(1.4),
-        );
-        d.rect(p, (360.0, 860.0, 360.0, 80.0), INK, 40.0);
-        d.text(
-            p,
-            (360.0, 880.0, 360.0),
-            l.pick("Visítanos hoy", "Visit us today"),
-            font("Montserrat", 30.0, WHITE).bold().center(),
-        );
-    });
-    d.document()
-}
 
 fn sale(l: Lang) -> Document {
     let mut d = Doc::new();
@@ -883,69 +1096,6 @@ fn birthday(l: Lang) -> Document {
     d.document()
 }
 
-fn business_card(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page((85.0, 55.0, "mm"), solid(WHITE), |d, p| {
-        let (w, h) = (p.w, p.h);
-        d.rect(p, (0.0, 0.0, w * 0.36, h), INK, 0.0);
-        d.ellipse(p, (w * 0.08, h * 0.28, w * 0.2, w * 0.2), CORAL, 1.0);
-        d.text(
-            p,
-            (w * 0.08, h * 0.35, w * 0.2),
-            "AG",
-            font("Manrope", 22.0, INK).bold().center(),
-        );
-        d.text(
-            p,
-            (w * 0.42, h * 0.2, w * 0.55),
-            "Ana García",
-            font("Manrope", 22.0, INK).bold(),
-        );
-        d.text(
-            p,
-            (w * 0.42, h * 0.36, w * 0.55),
-            l.pick("Diseñadora gráfica", "Graphic designer"),
-            font("Inter", 11.0, MINT_DARK),
-        );
-        d.text(
-            p,
-            (w * 0.42, h * 0.56, w * 0.55),
-            "+34 600 000 000\nana@estudio.com\nestudio.com",
-            font("Inter", 10.0, SLATE).line(1.5),
-        );
-    });
-    d.document()
-}
-
-fn resume(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page((210.0, 297.0, "mm"), solid(WHITE), |d, p| {
-        let (w, h) = (p.w, p.h);
-        d.rect(p, (0.0, 0.0, w * 0.34, h), MIST, 0.0);
-        circle_photo(d, p, (w * 0.07, 60.0, w * 0.2, w * 0.2), MINT_TINT);
-        d.text(p, (w * 0.04, 60.0 + w * 0.2 + 30.0, w * 0.26), l.pick("CONTACTO", "CONTACT"), font("Montserrat", 14.0, INK).bold().spaced(3.0));
-        d.text(p, (w * 0.04, 60.0 + w * 0.2 + 60.0, w * 0.26), "+34 600 000 000\nnombre@correo.com\nMadrid", font("Inter", 12.0, SLATE).line(1.6));
-        d.text(p, (w * 0.04, 60.0 + w * 0.2 + 170.0, w * 0.26), l.pick("HABILIDADES", "SKILLS"), font("Montserrat", 14.0, INK).bold().spaced(3.0));
-        d.text(p, (w * 0.04, 60.0 + w * 0.2 + 200.0, w * 0.26), l.pick("Diseño de marca\nIlustración\nTipografía\nFotografía", "Branding\nIllustration\nTypography\nPhotography"), font("Inter", 12.0, SLATE).line(1.6));
-        d.text(p, (w * 0.4, 70.0, w * 0.56), "Laura Méndez", font("Manrope", 40.0, INK).bold());
-        d.text(p, (w * 0.4, 125.0, w * 0.56), l.pick("Diseñadora de producto", "Product designer"), font("Inter", 16.0, MINT_DARK));
-        d.rect(p, (w * 0.4, 165.0, 60.0, 4.0), CORAL, 2.0);
-        let sections = [
-            (l.pick("PERFIL", "PROFILE"), l.pick("Diseño experiencias claras y útiles. Ocho años creando productos digitales con equipos pequeños.", "I design clear, useful experiences. Eight years making digital products with small teams.")),
-            (l.pick("EXPERIENCIA", "EXPERIENCE"), l.pick("Estudio Norte · 2021 – hoy\nLidera el diseño de dos aplicaciones.\n\nAgencia Sur · 2017 – 2021\nIdentidades y campañas para 30 marcas.", "North Studio · 2021 – now\nLeads the design of two apps.\n\nSouth Agency · 2017 – 2021\nIdentities and campaigns for 30 brands.")),
-            (l.pick("FORMACIÓN", "EDUCATION"), l.pick("Grado en Diseño · Universidad de las Artes", "BA in Design · University of the Arts")),
-        ];
-        let mut y = 210.0;
-        for (title, body) in sections {
-            d.text(p, (w * 0.4, y, w * 0.56), title, font("Montserrat", 14.0, INK).bold().spaced(3.0));
-            d.text(p, (w * 0.4, y + 30.0, w * 0.54), body, font("Inter", 13.0, SLATE).line(1.55));
-            y += 60.0 + body.lines().count() as f64 * 21.0 + 40.0;
-        }
-        let _ = h;
-    });
-    d.document()
-}
-
 fn newsletter(l: Lang) -> Document {
     let mut d = Doc::new();
     d.page((600.0, 200.0, "px"), solid(MINT_PALE), |d, p| {
@@ -1050,36 +1200,6 @@ fn certificate(l: Lang) -> Document {
         );
         d.ellipse(p, (w / 2.0 - 45.0, h * 0.77, 90.0, 90.0), MINT_DARK, 1.0);
         d.star(p, (w / 2.0 - 25.0, h * 0.77 + 20.0, 50.0, 50.0), CANVAS);
-    });
-    d.document()
-}
-
-fn tips_carousel(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page((1080.0, 1080.0, "px"), solid(INK), |d, p| {
-        d.rect(p, (60.0, 60.0, 960.0, 960.0), INK_LIGHT, 40.0);
-        d.ellipse(p, (720.0, 120.0, 220.0, 220.0), CORAL, 1.0);
-        d.text(
-            p,
-            (720.0, 170.0, 220.0),
-            "3",
-            font("Manrope", 110.0, INK).bold().center(),
-        );
-        d.text(
-            p,
-            (130.0, 380.0, 820.0),
-            l.pick(
-                "consejos para\ncolores que\nfuncionan",
-                "tips for\ncolours that\nwork",
-            ),
-            font("Manrope", 92.0, WHITE).bold().line(1.05),
-        );
-        d.text(
-            p,
-            (130.0, 820.0, 820.0),
-            l.pick("Desliza →", "Swipe →"),
-            font("Inter", 36.0, MINT),
-        );
     });
     d.document()
 }
@@ -3309,513 +3429,7 @@ fn baby_shower(l: Lang) -> Document {
 
 // ------------------------------------------- Instagram posts (square)
 
-const SQUARE: (f64, f64, &str) = (1080.0, 1080.0, "px");
-
-fn tip_of_the_day(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(CANVAS), |d, p| {
-        d.rect(p, (0.0, 0.0, 1080.0, 260.0), INK, 0.0);
-        d.text(
-            p,
-            (80.0, 80.0, 920.0),
-            l.pick("CONSEJO DEL DÍA", "TIP OF THE DAY"),
-            font("Montserrat", 52.0, WHITE).bold().spaced(8.0),
-        );
-        d.text(
-            p,
-            (80.0, 330.0, 300.0),
-            "#07",
-            font("Archivo Black", 150.0, CORAL),
-        );
-        d.text(
-            p,
-            (80.0, 560.0, 920.0),
-            l.pick(
-                "Deja respirar tu diseño:\nel espacio vacío también comunica.",
-                "Let your design breathe:\nempty space speaks too.",
-            ),
-            font("Poppins", 52.0, INK).bold().line(1.1),
-        );
-        d.rect(p, (80.0, 900.0, 160.0, 10.0), CORAL, 5.0);
-        d.text(
-            p,
-            (600.0, 960.0, 400.0),
-            "@tumarca",
-            font("Inter", 28.0, SLATE).right(),
-        );
-    });
-    d.document()
-}
-
-fn before_after(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(MIST), |d, p| {
-        d.text(
-            p,
-            (60.0, 60.0, 960.0),
-            l.pick("ANTES Y DESPUÉS", "BEFORE AND AFTER"),
-            font("Bebas Neue", 96.0, INK).center().spaced(6.0),
-        );
-        photo(d, p, (60.0, 230.0, 470.0, 700.0), MINT_TINT);
-        photo(d, p, (550.0, 230.0, 470.0, 700.0), CORAL_LIGHT);
-        d.rect(p, (90.0, 860.0, 160.0, 50.0), INK, 25.0);
-        d.text(
-            p,
-            (90.0, 870.0, 160.0),
-            l.pick("ANTES", "BEFORE"),
-            font("Montserrat", 22.0, WHITE).bold().center(),
-        );
-        d.rect(p, (830.0, 860.0, 160.0, 50.0), CORAL, 25.0);
-        d.text(
-            p,
-            (830.0, 870.0, 160.0),
-            l.pick("DESPUÉS", "AFTER"),
-            font("Montserrat", 22.0, WHITE).bold().center(),
-        );
-        d.text(
-            p,
-            (60.0, 980.0, 960.0),
-            "@tumarca",
-            font("Inter", 26.0, SLATE).center(),
-        );
-    });
-    d.document()
-}
-
-fn new_product(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(MINT_TINT), |d, p| {
-        d.ellipse(p, (-120.0, -120.0, 420.0, 420.0), MINT, 0.6);
-        d.ring(p, (270.0, 150.0, 540.0, 540.0), INK, 4.0);
-        circle_photo(d, p, (290.0, 170.0, 500.0, 500.0), MINT);
-        d.text(
-            p,
-            (60.0, 740.0, 960.0),
-            l.pick("NUEVO", "NEW"),
-            font("Montserrat", 34.0, MINT_DARK)
-                .bold()
-                .center()
-                .spaced(10.0),
-        );
-        d.text(
-            p,
-            (60.0, 790.0, 960.0),
-            l.pick("Velas de soja", "Soy candles"),
-            font("DM Serif Display", 90.0, INK).center(),
-        );
-        d.burst(p, (820.0, 120.0, 200.0, 200.0), CORAL, 14, 0.4);
-        d.text(
-            p,
-            (820.0, 190.0, 200.0),
-            "12 €",
-            font("Archivo Black", 40.0, WHITE).center(),
-        );
-    });
-    d.document()
-}
-
-fn bold_quote(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(CORAL), |d, p| {
-        // The quotes are a shape of the panel, not a letter (spec 098).
-        d.piece(p, (72.0, 130.0, 106.0), "pieces.quote_cut", INK);
-        d.text(
-            p,
-            (90.0, 340.0, 900.0),
-            l.pick(
-                "HECHO\nES MEJOR\nQUE PERFECTO",
-                "DONE\nIS BETTER\nTHAN PERFECT",
-            ),
-            font("Archivo Black", 110.0, WHITE).line(0.85),
-        );
-        d.rect(p, (90.0, 880.0, 120.0, 8.0), INK, 4.0);
-        d.text(
-            p,
-            (90.0, 910.0, 900.0),
-            "@tumarca",
-            font("Inter", 30.0, INK).bold(),
-        );
-    });
-    d.document()
-}
-
-fn live_event(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(INK), |d, p| {
-        d.ring(p, (620.0, -160.0, 640.0, 640.0), MINT, 6.0);
-        d.ring(p, (700.0, -80.0, 480.0, 480.0), CORAL, 6.0);
-        d.rect(p, (80.0, 100.0, 220.0, 70.0), CORAL, 35.0);
-        d.text(
-            p,
-            (80.0, 116.0, 220.0),
-            l.pick("EN VIVO", "LIVE"),
-            font("Montserrat", 30.0, WHITE).bold().center().spaced(4.0),
-        );
-        d.text(
-            p,
-            (80.0, 260.0, 920.0),
-            l.pick(
-                "Charla:\ncómo empezar\ntu marca",
-                "Talk:\nhow to start\nyour brand",
-            ),
-            font("Poppins", 92.0, WHITE).bold().line(1.0),
-        );
-        let blocks = [
-            (l.pick("JUEVES", "THURSDAY"), "18"),
-            (l.pick("HORA", "TIME"), "19:00"),
-        ];
-        for (i, (label, value)) in blocks.iter().enumerate() {
-            let x = 80.0 + i as f64 * 330.0;
-            d.rect(p, (x, 780.0, 300.0, 200.0), INK_LIGHT, 24.0);
-            d.text(
-                p,
-                (x, 800.0, 300.0),
-                label,
-                font("Montserrat", 26.0, MINT).bold().center().spaced(4.0),
-            );
-            d.text(
-                p,
-                (x, 850.0, 300.0),
-                value,
-                font("Archivo Black", 80.0, WHITE).center(),
-            );
-        }
-    });
-    d.document()
-}
-
-fn recipe(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(CANVAS), |d, p| {
-        photo(d, p, (0.0, 0.0, 1080.0, 520.0), CORAL_LIGHT);
-        d.rect(p, (80.0, 430.0, 920.0, 580.0), WHITE, 32.0);
-        d.text(
-            p,
-            (130.0, 470.0, 820.0),
-            l.pick("Tostadas de aguacate", "Avocado toast"),
-            font("DM Serif Display", 66.0, INK),
-        );
-        d.text(
-            p,
-            (130.0, 580.0, 820.0),
-            l.pick("10 MIN  ·  2 PERSONAS", "10 MIN  ·  SERVES 2"),
-            font("Montserrat", 24.0, MINT_DARK).bold().spaced(4.0),
-        );
-        let items = [
-            l.pick("2 rebanadas de pan", "2 slices of bread"),
-            l.pick("1 aguacate maduro", "1 ripe avocado"),
-            l.pick("Limón, sal y pimienta", "Lemon, salt and pepper"),
-            l.pick("Semillas al gusto", "Seeds to taste"),
-        ];
-        for (i, item) in items.iter().enumerate() {
-            let y = 660.0 + i as f64 * 74.0;
-            d.ellipse(p, (130.0, y + 8.0, 20.0, 20.0), CORAL, 1.0);
-            d.text(p, (170.0, y, 780.0), item, font("Inter", 34.0, INK));
-        }
-    });
-    d.document()
-}
-
-fn flash_sale(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(MINT), |d, p| {
-        d.burst(p, (190.0, 150.0, 700.0, 700.0), CORAL, 20, 0.42);
-        d.text(
-            p,
-            (190.0, 300.0, 700.0),
-            l.pick("SOLO HOY", "TODAY ONLY"),
-            font("Montserrat", 40.0, WHITE).bold().center().spaced(6.0),
-        );
-        d.text(
-            p,
-            (190.0, 370.0, 700.0),
-            "-40%",
-            font("Archivo Black", 170.0, WHITE).center(),
-        );
-        d.text(
-            p,
-            (190.0, 600.0, 700.0),
-            l.pick("en toda la tienda", "on everything"),
-            font("Montserrat", 36.0, WHITE).center(),
-        );
-        d.text(
-            p,
-            (60.0, 930.0, 960.0),
-            l.pick("Usa el código  FLASH40", "Use code  FLASH40"),
-            font("Montserrat", 34.0, INK).bold().center().spaced(2.0),
-        );
-    });
-    d.document()
-}
-
-fn testimonial(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(MINT_PALE), |d, p| {
-        d.rect(p, (80.0, 160.0, 920.0, 760.0), WHITE, 40.0);
-        circle_photo(d, p, (430.0, 90.0, 220.0, 220.0), MINT_TINT);
-        for i in 0..5 {
-            d.star(p, (360.0 + f64::from(i) * 76.0, 350.0, 60.0, 60.0), CORAL);
-        }
-        d.text(
-            p,
-            (150.0, 460.0, 780.0),
-            l.pick(
-                "«Me encantó el resultado. Rápido, cercano y con mucho gusto por el detalle.»",
-                "\"I loved the result. Fast, friendly and with real care for detail.\"",
-            ),
-            font("DM Serif Display", 48.0, INK).center().line(1.2),
-        );
-        d.text(
-            p,
-            (150.0, 800.0, 780.0),
-            l.pick("María Torres · Clienta", "María Torres · Client"),
-            font("Montserrat", 28.0, SLATE).bold().center(),
-        );
-    });
-    d.document()
-}
-
-fn opening_hours(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(INK), |d, p| {
-        d.text(
-            p,
-            (80.0, 90.0, 920.0),
-            l.pick("HORARIO", "OPENING HOURS"),
-            font("Bebas Neue", 130.0, CANVAS).spaced(6.0),
-        );
-        let rows = [
-            (
-                l.pick("Lunes a viernes", "Monday to Friday"),
-                "9:00 – 20:00",
-            ),
-            (l.pick("Sábado", "Saturday"), "10:00 – 14:00"),
-            (l.pick("Domingo", "Sunday"), l.pick("Cerrado", "Closed")),
-        ];
-        for (i, (day, hours)) in rows.iter().enumerate() {
-            let y = 340.0 + i as f64 * 170.0;
-            d.rect(p, (80.0, y + 120.0, 920.0, 2.0), INK_LIGHT, 0.0);
-            d.text(
-                p,
-                (80.0, y + 30.0, 520.0),
-                day,
-                font("Montserrat", 40.0, CANVAS),
-            );
-            d.text(
-                p,
-                (560.0, y + 30.0, 440.0),
-                hours,
-                font("Montserrat", 40.0, MINT).bold().right(),
-            );
-        }
-        d.text(
-            p,
-            (80.0, 930.0, 920.0),
-            l.pick(
-                "Calle Mayor 12 · Te esperamos",
-                "12 Main Street · See you soon",
-            ),
-            font("Inter", 28.0, MIST),
-        );
-    });
-    d.document()
-}
-
-fn podcast(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(SQUARE, solid(CORAL_LIGHT), |d, p| {
-        d.rect(p, (0.0, 700.0, 1080.0, 380.0), INK, 0.0);
-        d.ring(p, (570.0, 120.0, 460.0, 460.0), INK, 6.0);
-        circle_photo(d, p, (590.0, 140.0, 420.0, 420.0), MINT_TINT);
-        d.text(
-            p,
-            (70.0, 120.0, 520.0),
-            "PODCAST",
-            font("Montserrat", 34.0, INK).bold().spaced(8.0),
-        );
-        d.text(
-            p,
-            (70.0, 180.0, 520.0),
-            l.pick("Ideas\nque\nsuman", "Ideas\nthat\nadd up"),
-            font("Archivo Black", 100.0, INK).line(0.85),
-        );
-        d.text(
-            p,
-            (70.0, 760.0, 940.0),
-            l.pick("EPISODIO 12", "EPISODE 12"),
-            font("Montserrat", 30.0, CORAL_LIGHT).bold().spaced(6.0),
-        );
-        d.text(
-            p,
-            (70.0, 820.0, 940.0),
-            l.pick("Cómo diseñar sin complicarte", "Design without the hassle"),
-            font("Poppins", 52.0, WHITE).bold(),
-        );
-        d.text(
-            p,
-            (70.0, 940.0, 940.0),
-            l.pick(
-                "Disponible en todas las plataformas",
-                "Out now on every platform",
-            ),
-            font("Inter", 28.0, MIST),
-        );
-    });
-    d.document()
-}
-
 // ---------------------------------------------- business cards (85 × 55 mm)
-
-const BCARD: (f64, f64, &str) = (85.0, 55.0, "mm");
-const BW: f64 = 85.0 * MM;
-const BH: f64 = 55.0 * MM;
-
-fn card_minimal_line(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(BCARD, solid(CANVAS), |d, p| {
-        d.text(
-            p,
-            (24.0, 50.0, BW - 48.0),
-            "Daniela Ruiz",
-            font("Cormorant Garamond", 30.0, INK).center(),
-        );
-        d.rect(p, (BW / 2.0 - 30.0, 98.0, 60.0, 1.5), CORAL, 0.0);
-        d.text(
-            p,
-            (24.0, 110.0, BW - 48.0),
-            l.pick("ARQUITECTA", "ARCHITECT"),
-            font("Montserrat", 9.0, SLATE).center().spaced(4.0),
-        );
-        d.text(
-            p,
-            (24.0, 150.0, BW - 48.0),
-            "+34 600 000 000  ·  daniela@estudio.com",
-            font("Montserrat", 8.0, INK).center(),
-        );
-    });
-    d.page(BCARD, solid(INK), |d, p| {
-        d.ring(
-            p,
-            (BW / 2.0 - 34.0, BH / 2.0 - 34.0, 68.0, 68.0),
-            CORAL,
-            2.0,
-        );
-        d.text(
-            p,
-            (BW / 2.0 - 34.0, BH / 2.0 - 17.0, 68.0),
-            "DR",
-            font("Cormorant Garamond", 26.0, CANVAS).center(),
-        );
-    });
-    d.document()
-}
-
-fn card_split(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(BCARD, solid(WHITE), |d, p| {
-        d.rect(p, (0.0, 0.0, BW, 60.0), CORAL, 0.0);
-        d.text(
-            p,
-            (20.0, 18.0, BW - 40.0),
-            l.pick("PANADERÍA LA ESPIGA", "THE WHEAT BAKERY"),
-            font("Montserrat", 12.0, WHITE).bold().spaced(3.0),
-        );
-        d.text(
-            p,
-            (20.0, 82.0, BW - 40.0),
-            "Tomás Herrera",
-            font("Poppins", 20.0, INK).bold(),
-        );
-        d.text(
-            p,
-            (20.0, 112.0, BW - 40.0),
-            l.pick("Maestro panadero", "Master baker"),
-            font("Poppins", 10.0, CORAL),
-        );
-        d.text(
-            p,
-            (20.0, 145.0, BW - 40.0),
-            "+34 600 000 000\nhola@laespiga.com",
-            font("Inter", 9.0, SLATE).line(1.5),
-        );
-    });
-    d.page(BCARD, pattern("dots", CORAL_LIGHT, CORAL), |d, p| {
-        d.rect(
-            p,
-            (BW / 2.0 - 90.0, BH / 2.0 - 30.0, 180.0, 60.0),
-            WHITE,
-            30.0,
-        );
-        d.text(
-            p,
-            (BW / 2.0 - 90.0, BH / 2.0 - 12.0, 180.0),
-            l.pick("La Espiga", "The Wheat"),
-            font("Pacifico", 18.0, CORAL).center(),
-        );
-    });
-    d.document()
-}
-
-fn card_photo(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(BCARD, solid(MINT_PALE), |d, p| {
-        circle_photo(d, p, (22.0, BH / 2.0 - 50.0, 100.0, 100.0), MINT_TINT);
-        d.text(
-            p,
-            (140.0, 50.0, BW - 160.0),
-            "Lucía Romero",
-            font("Manrope", 17.0, INK).bold(),
-        );
-        d.text(
-            p,
-            (140.0, 76.0, BW - 160.0),
-            l.pick("Fotógrafa de bodas", "Wedding photographer"),
-            font("Inter", 9.0, MINT_DARK),
-        );
-        d.rect(p, (140.0, 102.0, 40.0, 2.0), MINT_DARK, 0.0);
-        d.text(
-            p,
-            (140.0, 114.0, BW - 160.0),
-            "+34 600 000 000\nlucia@foto.com\n@luciafoto",
-            font("Inter", 8.5, SLATE).line(1.5),
-        );
-    });
-    d.document()
-}
-
-fn card_bold(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(BCARD, solid(INK), |d, p| {
-        d.burst(p, (BW - 110.0, -40.0, 160.0, 160.0), MINT, 12, 0.35);
-        d.text(
-            p,
-            (20.0, 40.0, BW - 40.0),
-            l.pick("ESTUDIO\nNÓMADA", "NOMAD\nSTUDIO"),
-            font("Archivo Black", 26.0, WHITE).line(0.85),
-        );
-        d.text(
-            p,
-            (20.0, 125.0, BW - 40.0),
-            l.pick("Diseño y desarrollo web", "Web design and development"),
-            font("Inter", 9.0, MINT),
-        );
-        d.text(
-            p,
-            (20.0, 160.0, BW - 40.0),
-            "nomada.studio  ·  +34 600 000 000",
-            font("Inter", 8.0, MIST),
-        );
-    });
-    d.page(BCARD, solid(MINT), |d, p| {
-        d.text(
-            p,
-            (20.0, BH / 2.0 - 20.0, BW - 40.0),
-            "N.",
-            font("Archivo Black", 40.0, INK).center(),
-        );
-    });
-    d.document()
-}
 
 // ---------------------------------------- certificates (A4 horizontal)
 
@@ -4056,206 +3670,6 @@ const A4V: (f64, f64, &str) = (210.0, 297.0, "mm");
 const VW: f64 = 210.0 * MM;
 const VH: f64 = 297.0 * MM;
 
-/// The sections of a résumé, in `l`.
-fn resume_sections(l: Lang) -> [(&'static str, &'static str); 3] {
-    [
-        (l.pick("PERFIL", "PROFILE"), l.pick("Profesional organizada y curiosa, con seis años de experiencia en equipos de producto.", "An organised, curious professional with six years of experience in product teams.")),
-        (l.pick("EXPERIENCIA", "EXPERIENCE"), l.pick("Empresa Uno · 2022 – hoy\nCoordina proyectos y equipos.\n\nEmpresa Dos · 2019 – 2022\nAnalista de datos.", "Company One · 2022 – now\nRuns projects and teams.\n\nCompany Two · 2019 – 2022\nData analyst.")),
-        (l.pick("FORMACIÓN", "EDUCATION"), l.pick("Máster en Gestión · Universidad Central", "MSc in Management · Central University")),
-    ]
-}
-
-fn resume_header(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4V, solid(WHITE), |d, p| {
-        d.rect(p, (0.0, 0.0, VW, 230.0), INK, 0.0);
-        circle_photo(d, p, (60.0, 50.0, 130.0, 130.0), INK_LIGHT);
-        d.text(
-            p,
-            (220.0, 70.0, VW - 260.0),
-            "Andrea Molina",
-            font("Poppins", 40.0, WHITE).bold(),
-        );
-        d.text(
-            p,
-            (220.0, 130.0, VW - 260.0),
-            l.pick("Gerente de proyectos", "Project manager"),
-            font("Poppins", 17.0, CORAL),
-        );
-        d.text(
-            p,
-            (220.0, 165.0, VW - 260.0),
-            "+34 600 000 000  ·  andrea@correo.com  ·  Madrid",
-            font("Inter", 11.0, MIST),
-        );
-        let mut y = 280.0;
-        for (title, body) in resume_sections(l) {
-            d.text(
-                p,
-                (60.0, y, VW - 120.0),
-                title,
-                font("Poppins", 15.0, CORAL).bold().spaced(3.0),
-            );
-            d.rect(p, (60.0, y + 28.0, VW - 120.0, 1.0), BORDER, 0.0);
-            d.text(
-                p,
-                (60.0, y + 44.0, VW - 120.0),
-                body,
-                font("Inter", 13.0, SLATE).line(1.6),
-            );
-            y += 90.0 + body.lines().count() as f64 * 22.0;
-        }
-        d.text(
-            p,
-            (60.0, y, VW - 120.0),
-            l.pick("HABILIDADES", "SKILLS"),
-            font("Poppins", 15.0, CORAL).bold().spaced(3.0),
-        );
-        for (i, skill) in [
-            l.pick("Liderazgo", "Leadership"),
-            l.pick("Planificación", "Planning"),
-            "Excel",
-            l.pick("Comunicación", "Communication"),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let x = 60.0 + i as f64 * 165.0;
-            d.rect(p, (x, y + 40.0, 150.0, 34.0), MINT_TINT, 17.0);
-            d.text(
-                p,
-                (x, y + 48.0, 150.0),
-                skill,
-                font("Inter", 12.0, INK).center(),
-            );
-        }
-    });
-    d.document()
-}
-
-fn resume_two_columns(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4V, solid(WHITE), |d, p| {
-        d.rect(p, (VW - 260.0, 0.0, 260.0, VH), MINT_PALE, 0.0);
-        d.text(
-            p,
-            (50.0, 70.0, VW - 340.0),
-            "Pablo\nIglesias",
-            font("DM Serif Display", 52.0, INK).line(0.95),
-        );
-        d.text(
-            p,
-            (50.0, 220.0, VW - 340.0),
-            l.pick("Desarrollador de software", "Software developer"),
-            font("Inter", 15.0, MINT_DARK).bold(),
-        );
-        let mut y = 290.0;
-        for (title, body) in resume_sections(l) {
-            d.text(
-                p,
-                (50.0, y, VW - 340.0),
-                title,
-                font("Inter", 13.0, INK).bold().spaced(3.0),
-            );
-            d.text(
-                p,
-                (50.0, y + 30.0, VW - 340.0),
-                body,
-                font("Inter", 12.5, SLATE).line(1.6),
-            );
-            y += 80.0 + body.lines().count() as f64 * 22.0;
-        }
-        let x = VW - 230.0;
-        rounded_photo(d, p, (x, 60.0, 200.0, 220.0), MINT_TINT, 16.0);
-        d.text(
-            p,
-            (x, 320.0, 200.0),
-            l.pick("CONTACTO", "CONTACT"),
-            font("Inter", 13.0, INK).bold().spaced(3.0),
-        );
-        d.text(
-            p,
-            (x, 350.0, 200.0),
-            "+34 600 000 000\npablo@correo.com\ngithub.com/pablo",
-            font("Inter", 11.5, SLATE).line(1.7),
-        );
-        d.text(
-            p,
-            (x, 470.0, 200.0),
-            l.pick("IDIOMAS", "LANGUAGES"),
-            font("Inter", 13.0, INK).bold().spaced(3.0),
-        );
-        d.text(
-            p,
-            (x, 500.0, 200.0),
-            l.pick(
-                "Español · nativo\nInglés · avanzado",
-                "Spanish · native\nEnglish · fluent",
-            ),
-            font("Inter", 11.5, SLATE).line(1.7),
-        );
-        d.text(
-            p,
-            (x, 600.0, 200.0),
-            l.pick("HERRAMIENTAS", "TOOLS"),
-            font("Inter", 13.0, INK).bold().spaced(3.0),
-        );
-        for (i, (tool, level)) in [("Rust", 0.9), ("TypeScript", 0.8), ("SQL", 0.7)]
-            .iter()
-            .enumerate()
-        {
-            let y = 640.0 + i as f64 * 50.0;
-            d.text(p, (x, y, 200.0), tool, font("Inter", 11.5, SLATE));
-            d.rect(p, (x, y + 22.0, 190.0, 6.0), BORDER, 3.0);
-            d.rect(p, (x, y + 22.0, 190.0 * level, 6.0), MINT_DARK, 3.0);
-        }
-    });
-    d.document()
-}
-
-fn resume_elegant(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4V, solid(CANVAS), |d, p| {
-        d.text(
-            p,
-            (60.0, 70.0, VW - 120.0),
-            "ELENA  CASTRO",
-            font("Cormorant Garamond", 46.0, INK).center().spaced(8.0),
-        );
-        d.text(
-            p,
-            (60.0, 140.0, VW - 120.0),
-            l.pick("ABOGADA", "LAWYER"),
-            font("Montserrat", 13.0, CORAL).center().spaced(10.0),
-        );
-        d.rect(p, (60.0, 180.0, VW - 120.0, 1.0), INK, 0.0);
-        d.text(
-            p,
-            (60.0, 192.0, VW - 120.0),
-            "+34 600 000 000   ·   elena@despacho.com   ·   Sevilla",
-            font("Montserrat", 11.0, SLATE).center(),
-        );
-        d.rect(p, (60.0, 222.0, VW - 120.0, 1.0), INK, 0.0);
-        let mut y = 270.0;
-        for (title, body) in resume_sections(l) {
-            d.text(
-                p,
-                (60.0, y, 180.0),
-                title,
-                font("Cormorant Garamond", 18.0, INK).bold().spaced(2.0),
-            );
-            d.text(
-                p,
-                (250.0, y + 2.0, VW - 310.0),
-                body,
-                font("Montserrat", 12.0, SLATE).line(1.6),
-            );
-            y += 70.0 + body.lines().count() as f64 * 22.0;
-        }
-    });
-    d.document()
-}
-
 // ------------------------------------------------- flyers (A4 vertical)
 
 fn flyer_yoga(l: Lang) -> Document {
@@ -4453,7 +3867,7 @@ const DESIGNS: &[Design] = &[
         style: "warm",
         color: INK,
         tags: &["café", "coffee", "comida", "food"],
-        draw: cafe,
+        draw: instagram::ig_cafe,
     },
     Design {
         folder: "social",
@@ -4464,7 +3878,7 @@ const DESIGNS: &[Design] = &[
         style: "bold",
         color: INK,
         tags: &["consejos", "tips", "carrusel", "carousel"],
-        draw: tips_carousel,
+        draw: instagram::ig_tips_carousel,
     },
     Design {
         folder: "social",
@@ -4574,17 +3988,6 @@ const DESIGNS: &[Design] = &[
     },
     Design {
         folder: "print",
-        file: "business-card",
-        names: ("Tarjeta de presentación", "Business card"),
-        kind: "size.business_card",
-        page_format: "print",
-        style: "minimal",
-        color: INK,
-        tags: &["tarjeta", "card", "contacto", "contact"],
-        draw: business_card,
-    },
-    Design {
-        folder: "print",
         file: "certificate",
         names: (
             "Certificado de reconocimiento",
@@ -4596,17 +3999,6 @@ const DESIGNS: &[Design] = &[
         color: MINT_DARK,
         tags: &["certificado", "certificate", "diploma"],
         draw: certificate,
-    },
-    Design {
-        folder: "documents",
-        file: "resume",
-        names: ("Hoja de vida", "Resume"),
-        kind: "size.resume",
-        page_format: "print",
-        style: "minimal",
-        color: MINT,
-        tags: &["cv", "currículum", "resume", "trabajo"],
-        draw: resume,
     },
     Design {
         folder: "web",
@@ -5122,7 +4514,7 @@ const DESIGNS: &[Design] = &[
         style: "bold",
         color: CORAL,
         tags: &["consejo", "tip", "educación", "instagram", "post"],
-        draw: tip_of_the_day,
+        draw: instagram::ig_tip_of_the_day,
     },
     Design {
         folder: "social",
@@ -5142,7 +4534,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: before_after,
+        draw: instagram::ig_before_after,
     },
     Design {
         folder: "social",
@@ -5161,7 +4553,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: new_product,
+        draw: instagram::ig_new_product,
     },
     Design {
         folder: "social",
@@ -5179,7 +4571,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: bold_quote,
+        draw: instagram::ig_bold_quote,
     },
     Design {
         folder: "social",
@@ -5198,7 +4590,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: live_event,
+        draw: instagram::ig_live_event,
     },
     Design {
         folder: "social",
@@ -5217,7 +4609,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: recipe,
+        draw: instagram::ig_recipe,
     },
     Design {
         folder: "social",
@@ -5235,7 +4627,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: flash_sale,
+        draw: instagram::ig_flash_sale,
     },
     Design {
         folder: "social",
@@ -5253,7 +4645,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: testimonial,
+        draw: instagram::ig_testimonial,
     },
     Design {
         folder: "social",
@@ -5264,7 +4656,7 @@ const DESIGNS: &[Design] = &[
         style: "classic",
         color: CORAL,
         tags: &["horario", "hours", "tienda", "negocio", "instagram", "post"],
-        draw: opening_hours,
+        draw: instagram::ig_opening_hours,
     },
     Design {
         folder: "social",
@@ -5282,51 +4674,7 @@ const DESIGNS: &[Design] = &[
             "instagram",
             "post",
         ],
-        draw: podcast,
-    },
-    Design {
-        folder: "print",
-        file: "card-minimal-line",
-        names: ("Tarjeta minimalista", "Minimal card"),
-        kind: "size.business_card",
-        page_format: "print",
-        style: "minimal",
-        color: CORAL,
-        tags: &["tarjeta", "card", "contacto", "arquitectura"],
-        draw: card_minimal_line,
-    },
-    Design {
-        folder: "print",
-        file: "card-bakery",
-        names: ("Tarjeta de panadería", "Bakery card"),
-        kind: "size.business_card",
-        page_format: "print",
-        style: "playful",
-        color: CORAL,
-        tags: &["tarjeta", "card", "negocio", "panadería", "bakery"],
-        draw: card_split,
-    },
-    Design {
-        folder: "print",
-        file: "card-photographer",
-        names: ("Tarjeta con foto", "Photo card"),
-        kind: "size.business_card",
-        page_format: "print",
-        style: "minimal",
-        color: CORAL,
-        tags: &["tarjeta", "card", "foto", "photo", "fotógrafa"],
-        draw: card_photo,
-    },
-    Design {
-        folder: "print",
-        file: "card-studio",
-        names: ("Tarjeta de estudio", "Studio card"),
-        kind: "size.business_card",
-        page_format: "print",
-        style: "bold",
-        color: CORAL,
-        tags: &["tarjeta", "card", "web", "estudio", "studio"],
-        draw: card_bold,
+        draw: instagram::ig_podcast,
     },
     Design {
         folder: "print",
@@ -5382,39 +4730,6 @@ const DESIGNS: &[Design] = &[
         draw: award_gold,
     },
     Design {
-        folder: "documents",
-        file: "resume-header",
-        names: ("Currículum con encabezado", "Resume with header"),
-        kind: "size.resume",
-        page_format: "print",
-        style: "bold",
-        color: CORAL,
-        tags: &["cv", "currículum", "resume", "foto", "photo"],
-        draw: resume_header,
-    },
-    Design {
-        folder: "documents",
-        file: "resume-columns",
-        names: ("Currículum en dos columnas", "Two-column resume"),
-        kind: "size.resume",
-        page_format: "print",
-        style: "minimal",
-        color: CORAL,
-        tags: &["cv", "currículum", "resume", "desarrollador", "developer"],
-        draw: resume_two_columns,
-    },
-    Design {
-        folder: "documents",
-        file: "resume-elegant",
-        names: ("Currículum elegante", "Elegant resume"),
-        kind: "size.resume",
-        page_format: "print",
-        style: "classic",
-        color: CORAL,
-        tags: &["cv", "currículum", "resume", "abogada", "lawyer"],
-        draw: resume_elegant,
-    },
-    Design {
         folder: "print",
         file: "flyer-yoga",
         names: ("Volante de clases de yoga", "Yoga class flyer"),
@@ -5458,13 +4773,704 @@ const DESIGNS: &[Design] = &[
         tags: &["volante", "flyer", "menú", "menu", "restaurante", "comida"],
         draw: flyer_restaurant,
     },
+    Design {
+        folder: "documents",
+        file: "cv-executive",
+        names: ("CV ejecutivo", "Executive CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "classic",
+        color: "#1F2D4D",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "administrador",
+            "gerente",
+            "manager",
+            "ejecutivo",
+            "executive",
+        ],
+        draw: resumes::cv_executive,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-chef",
+        names: ("CV de chef", "Chef CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "warm",
+        color: "#C8553D",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "chef",
+            "cocina",
+            "cocinera",
+            "gastronomía",
+            "cook",
+            "kitchen",
+        ],
+        draw: resumes::cv_chef,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-developer",
+        names: ("CV de programador", "Developer CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "bold",
+        color: "#14B8A6",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "desarrollador",
+            "programador",
+            "developer",
+            "software",
+            "tecnología",
+        ],
+        draw: resumes::cv_developer,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-accountant",
+        names: ("CV de contador", "Accountant CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "classic",
+        color: "#1C3F94",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "contador",
+            "contabilidad",
+            "auditor",
+            "accountant",
+            "finanzas",
+        ],
+        draw: resumes::cv_accountant,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-designer",
+        names: ("CV de diseñadora", "Designer CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "playful",
+        color: "#E8789A",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "diseñadora",
+            "diseño gráfico",
+            "designer",
+            "creativa",
+            "rosa",
+        ],
+        draw: resumes::cv_designer,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-psychologist",
+        names: ("CV de psicóloga", "Psychologist CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "warm",
+        color: "#E07A2F",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "psicóloga",
+            "psicología",
+            "coach",
+            "psychologist",
+            "salud",
+        ],
+        draw: resumes::cv_psychologist,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-adviser",
+        names: ("CV de asesora", "Adviser CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "minimal",
+        color: "#D99A2B",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "asesora",
+            "finanzas",
+            "banca",
+            "adviser",
+            "financial",
+        ],
+        draw: resumes::cv_adviser,
+    },
+    Design {
+        folder: "documents",
+        file: "cv-marketing",
+        names: ("CV de marketing", "Marketing CV"),
+        kind: "size.resume",
+        page_format: "print",
+        style: "bold",
+        color: "#F2A541",
+        tags: &[
+            "cv",
+            "currículum",
+            "hoja de vida",
+            "resume",
+            "foto",
+            "marketing",
+            "mercadeo",
+            "publicidad",
+            "contenidos",
+            "redes",
+        ],
+        draw: resumes::cv_marketing,
+    },
+    Design {
+        folder: "social",
+        file: "fb-pizza-night",
+        names: ("Jueves de pizza", "Pizza Thursday"),
+        kind: "size.fb_post",
+        page_format: "social",
+        style: "bold",
+        color: "#D7352B",
+        tags: &[
+            "pizza",
+            "pizzería",
+            "pizzeria",
+            "promoción",
+            "2x1",
+            "restaurante",
+            "comida",
+        ],
+        draw: social::fb_pizza_night,
+    },
+    Design {
+        folder: "social",
+        file: "fb-caribbean-trip",
+        names: ("Viaje al Caribe", "Caribbean trip"),
+        kind: "size.fb_post",
+        page_format: "social",
+        style: "classic",
+        color: "#0E9AA7",
+        tags: &["viaje", "travel", "turismo", "agencia", "playa", "caribe"],
+        draw: social::fb_caribbean_trip,
+    },
+    Design {
+        folder: "social",
+        file: "fb-ai-workshop",
+        names: ("Taller de IA", "AI workshop"),
+        kind: "size.fb_post",
+        page_format: "social",
+        style: "bold",
+        color: "#2EC4B6",
+        tags: &["taller", "workshop", "curso", "evento", "tecnología", "ia"],
+        draw: social::fb_ai_workshop,
+    },
+    Design {
+        folder: "social",
+        file: "fb-mothers-day",
+        names: ("Flores para mamá", "Flowers for Mum"),
+        kind: "size.fb_post",
+        page_format: "social",
+        style: "playful",
+        color: "#A4133C",
+        tags: &[
+            "flores",
+            "floristería",
+            "día de la madre",
+            "mother",
+            "promoción",
+        ],
+        draw: social::fb_mothers_day,
+    },
+    Design {
+        folder: "social",
+        file: "li-hiring",
+        names: ("Estamos contratando", "We are hiring"),
+        kind: "size.li_post",
+        page_format: "social",
+        style: "bold",
+        color: "#13C4A3",
+        tags: &[
+            "empleo",
+            "contratando",
+            "hiring",
+            "vacantes",
+            "trabajo",
+            "linkedin",
+        ],
+        draw: social::li_hiring,
+    },
+    Design {
+        folder: "social",
+        file: "li-year-in-numbers",
+        names: ("Año en cifras", "Year in numbers"),
+        kind: "size.li_post",
+        page_format: "social",
+        style: "minimal",
+        color: "#5B21B6",
+        tags: &["cifras", "resultados", "logros", "empresa", "linkedin"],
+        draw: social::li_year_in_numbers,
+    },
+    Design {
+        folder: "social",
+        file: "li-advice-quote",
+        names: ("Consejo profesional", "Professional advice"),
+        kind: "size.li_post",
+        page_format: "social",
+        style: "classic",
+        color: "#E76F51",
+        tags: &["frase", "consejo", "quote", "finanzas", "linkedin"],
+        draw: social::li_advice_quote,
+    },
+    Design {
+        folder: "social",
+        file: "li-summit-speaker",
+        names: ("Ponente de cumbre", "Summit speaker"),
+        kind: "size.li_post",
+        page_format: "social",
+        style: "bold",
+        color: "#F59E0B",
+        tags: &["conferencia", "evento", "ponente", "speaker", "linkedin"],
+        draw: social::li_summit_speaker,
+    },
+    Design {
+        folder: "video",
+        file: "yt-roast-chicken",
+        names: ("Receta de pollo asado", "Roast chicken recipe"),
+        kind: "size.yt_thumb",
+        page_format: "video_horizontal",
+        style: "bold",
+        color: "#FFB703",
+        tags: &["youtube", "miniatura", "receta", "cocina", "pollo"],
+        draw: social::yt_roast_chicken,
+    },
+    Design {
+        folder: "video",
+        file: "yt-colombia-vlog",
+        names: ("Vlog de viaje", "Travel vlog"),
+        kind: "size.yt_thumb",
+        page_format: "video_horizontal",
+        style: "bold",
+        color: "#FFD60A",
+        tags: &["youtube", "miniatura", "vlog", "viaje", "colombia"],
+        draw: social::yt_colombia_vlog,
+    },
+    Design {
+        folder: "video",
+        file: "yt-excel-tutorial",
+        names: ("Tutorial de Excel", "Excel tutorial"),
+        kind: "size.yt_thumb",
+        page_format: "video_horizontal",
+        style: "bold",
+        color: "#B7F171",
+        tags: &["youtube", "miniatura", "tutorial", "excel", "curso"],
+        draw: social::yt_excel_tutorial,
+    },
+    Design {
+        folder: "video",
+        file: "yt-workout",
+        names: ("Rutina de ejercicio", "Workout routine"),
+        kind: "size.yt_thumb",
+        page_format: "video_horizontal",
+        style: "bold",
+        color: "#39FF88",
+        tags: &["youtube", "miniatura", "fitness", "ejercicio", "rutina"],
+        draw: social::yt_workout,
+    },
+    Design {
+        folder: "print",
+        file: "flyer-grill",
+        names: ("Volante de asadero", "Grill flyer"),
+        kind: "size.flyer_a4",
+        page_format: "print",
+        style: "bold",
+        color: "#FFD166",
+        tags: &[
+            "volante",
+            "flyer",
+            "pollo",
+            "asadero",
+            "comida",
+            "restaurante",
+            "menú",
+        ],
+        draw: flyers::flyer_grill,
+    },
+    Design {
+        folder: "print",
+        file: "flyer-pizzeria",
+        names: ("Volante de pizzería", "Pizzeria flyer"),
+        kind: "size.flyer_a4",
+        page_format: "print",
+        style: "classic",
+        color: "#B5341F",
+        tags: &[
+            "volante",
+            "flyer",
+            "pizza",
+            "pizzería",
+            "menú",
+            "restaurante",
+        ],
+        draw: flyers::flyer_pizzeria,
+    },
+    Design {
+        folder: "print",
+        file: "flyer-florist",
+        names: ("Volante de floristería", "Florist flyer"),
+        kind: "size.flyer_a4",
+        page_format: "print",
+        style: "classic",
+        color: "#7D2E46",
+        tags: &[
+            "volante",
+            "flyer",
+            "flores",
+            "floristería",
+            "rosas",
+            "eventos",
+        ],
+        draw: flyers::flyer_florist,
+    },
+    Design {
+        folder: "print",
+        file: "flyer-cafe",
+        names: ("Volante de cafetería", "Café flyer"),
+        kind: "size.flyer_a4",
+        page_format: "print",
+        style: "warm",
+        color: "#C98B4B",
+        tags: &["volante", "flyer", "café", "cafetería", "menú", "panadería"],
+        draw: flyers::flyer_cafe,
+    },
+    Design {
+        folder: "web",
+        file: "mail-coffee-news",
+        names: ("Boletín de cafetería", "Café newsletter"),
+        kind: "size.email_header",
+        page_format: "custom",
+        style: "warm",
+        color: "#C98B4B",
+        tags: &["correo", "email", "boletín", "newsletter", "café"],
+        draw: web::mail_coffee_news,
+    },
+    Design {
+        folder: "web",
+        file: "mail-year-end-sale",
+        names: ("Rebajas de fin de año", "Year-end sale"),
+        kind: "size.email_header",
+        page_format: "custom",
+        style: "bold",
+        color: "#E63946",
+        tags: &[
+            "correo",
+            "email",
+            "rebajas",
+            "descuento",
+            "sale",
+            "promoción",
+        ],
+        draw: web::mail_year_end_sale,
+    },
+    Design {
+        folder: "web",
+        file: "mail-graduation",
+        names: ("Invitación de grado", "Graduation invitation"),
+        kind: "size.email_header",
+        page_format: "custom",
+        style: "classic",
+        color: "#E9C46A",
+        tags: &[
+            "correo",
+            "email",
+            "grado",
+            "graduación",
+            "invitación",
+            "evento",
+        ],
+        draw: web::mail_graduation,
+    },
+    Design {
+        folder: "web",
+        file: "mail-welcome",
+        names: ("Bienvenida", "Welcome"),
+        kind: "size.email_header",
+        page_format: "custom",
+        style: "minimal",
+        color: "#16796F",
+        tags: &["correo", "email", "bienvenida", "welcome", "comunidad"],
+        draw: web::mail_welcome,
+    },
+    Design {
+        folder: "web",
+        file: "banner-caribbean",
+        names: ("Banner de viajes", "Travel banner"),
+        kind: "size.web_banner",
+        page_format: "custom",
+        style: "classic",
+        color: "#0E7C86",
+        tags: &["banner", "web", "viaje", "travel", "turismo", "caribe"],
+        draw: web::banner_caribbean,
+    },
+    Design {
+        folder: "web",
+        file: "banner-delivery",
+        names: ("Banner de domicilios", "Delivery banner"),
+        kind: "size.web_banner",
+        page_format: "custom",
+        style: "bold",
+        color: "#FFC93C",
+        tags: &["banner", "web", "domicilios", "comida", "pizza", "delivery"],
+        draw: web::banner_delivery,
+    },
+    Design {
+        folder: "web",
+        file: "banner-florist",
+        names: ("Banner de floristería", "Florist banner"),
+        kind: "size.web_banner",
+        page_format: "custom",
+        style: "playful",
+        color: "#A4133C",
+        tags: &["banner", "web", "flores", "floristería", "tienda"],
+        draw: web::banner_florist,
+    },
+    Design {
+        folder: "web",
+        file: "banner-course",
+        names: ("Banner de curso", "Course banner"),
+        kind: "size.web_banner",
+        page_format: "custom",
+        style: "bold",
+        color: "#FCA311",
+        tags: &["banner", "web", "curso", "marketing", "educación"],
+        draw: web::banner_course,
+    },
+    Design {
+        folder: "print",
+        file: "card-monogram",
+        names: ("Tarjeta con monograma", "Monogram card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "bold",
+        color: "#2EC4B6",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "presentación",
+            "asesora",
+            "monograma",
+        ],
+        draw: cards::card_monogram,
+    },
+    Design {
+        folder: "print",
+        file: "card-architect",
+        names: ("Tarjeta de arquitecto", "Architect card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "bold",
+        color: "#F2B134",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "presentación",
+            "arquitecto",
+            "architect",
+        ],
+        draw: cards::card_architect,
+    },
+    Design {
+        folder: "print",
+        file: "card-barber",
+        names: ("Tarjeta de barbería", "Barbershop card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "classic",
+        color: "#C9A55C",
+        tags: &["tarjeta", "business card", "barbería", "barber", "negocio"],
+        draw: cards::card_barber,
+    },
+    Design {
+        folder: "print",
+        file: "card-realtor",
+        names: ("Tarjeta inmobiliaria", "Real estate card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "classic",
+        color: "#C0392B",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "inmobiliaria",
+            "real estate",
+            "casas",
+        ],
+        draw: cards::card_realtor,
+    },
+    Design {
+        folder: "print",
+        file: "card-construction",
+        names: ("Tarjeta de constructora", "Construction card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "bold",
+        color: "#F4C430",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "constructora",
+            "construction",
+            "obra",
+        ],
+        draw: cards::card_construction,
+    },
+    Design {
+        folder: "print",
+        file: "card-circuit",
+        names: ("Tarjeta de tecnología", "Tech card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "bold",
+        color: "#6FD3FF",
+        tags: &["tarjeta", "business card", "tecnología", "tech", "soporte"],
+        draw: cards::card_circuit,
+    },
+    Design {
+        folder: "print",
+        file: "card-skincare",
+        names: ("Tarjeta de cosmética", "Skincare card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "minimal",
+        color: "#C9758C",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "belleza",
+            "skincare",
+            "spa",
+            "mármol",
+        ],
+        draw: cards::card_skincare,
+    },
+    Design {
+        folder: "print",
+        file: "card-marketing",
+        names: ("Tarjeta de marketing", "Marketing card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "minimal",
+        color: "#3D8BFD",
+        tags: &["tarjeta", "business card", "marketing", "asesor"],
+        draw: cards::card_marketing,
+    },
+    Design {
+        folder: "print",
+        file: "card-brush",
+        names: ("Tarjeta artística", "Artistic card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "playful",
+        color: "#5B6CF0",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "ilustradora",
+            "artista",
+            "creativa",
+        ],
+        draw: cards::card_brush,
+    },
+    Design {
+        folder: "print",
+        file: "card-executive",
+        names: ("Tarjeta ejecutiva", "Executive card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "bold",
+        color: "#FFC300",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "ejecutivo",
+            "director",
+            "empresa",
+        ],
+        draw: cards::card_executive,
+    },
+    Design {
+        folder: "print",
+        file: "card-framed-monogram",
+        names: ("Tarjeta elegante", "Elegant card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "minimal",
+        color: "#2E2E2E",
+        tags: &[
+            "tarjeta",
+            "business card",
+            "elegante",
+            "imagen",
+            "monograma",
+        ],
+        draw: cards::card_framed_monogram,
+    },
+    Design {
+        folder: "print",
+        file: "card-portrait",
+        names: ("Tarjeta con foto", "Photo card"),
+        kind: "size.business_card",
+        page_format: "print",
+        style: "classic",
+        color: "#1B1F5E",
+        tags: &["tarjeta", "business card", "foto", "photo", "marketing"],
+        draw: cards::card_portrait,
+    },
 ];
 
 // --------------------------------------------------------------- rendering
 
-/// An empty store: the templates embed no asset, but the writer asks one.
+/// The store the writer reads the embedded photos from (spec 132).
 #[derive(Default)]
 struct MemoryStore(Mutex<BTreeMap<ContentHash, Vec<u8>>>);
+
+impl MemoryStore {
+    /// A store holding every photo of [`PHOTOS`].
+    fn with_photos() -> Self {
+        let store = Self::default();
+        for (_, bytes, _) in PHOTOS {
+            let hash = ContentHash(*blake3::hash(bytes).as_bytes());
+            store.0.lock().expect("a lock").insert(hash, bytes.to_vec());
+        }
+        store
+    }
+}
 
 impl ContentStore for MemoryStore {
     fn put(&self, src: &mut dyn io::Read) -> Result<ContentHash, StoreError> {
@@ -5506,6 +5512,26 @@ fn renderers() -> GraphPageRenderers {
     )
 }
 
+/// The photos the frames of `document` hold, decoded as an export decodes
+/// them (spec 132).
+fn photo_pixels(document: &Document) -> gafira_ports::export::ImagePixels {
+    let mut images = BTreeMap::new();
+    for asset in document.assets().keys() {
+        let bytes = PHOTOS
+            .iter()
+            .map(|(_, bytes, _)| *bytes)
+            .find(|bytes| blake3::hash(bytes).as_bytes() == &asset.as_hash().0)
+            .expect("an embedded photo of PHOTOS");
+        let decoded = gafira_ports::export::ImageDecoder::decode(
+            &gafira_io_image::RasterDecoder::new(),
+            bytes,
+        )
+        .expect("the photo decodes");
+        images.insert(*asset, Arc::new(decoded));
+    }
+    images
+}
+
 /// The thumbnail of the first page, as a save makes it (spec 033).
 fn thumbnail(document: &Document, pages: &GraphPageRenderers) -> Thumbnail {
     let page = document.pages().first().expect("a page");
@@ -5519,14 +5545,43 @@ fn thumbnail(document: &Document, pages: &GraphPageRenderers) -> Thumbnail {
         region: IRect::new(0, 0, side(px.width()), side(px.height())),
         transparent: false,
     };
+    let images = photo_pixels(document);
     let image = pages
-        .for_document(document, BTreeMap::new())
+        .for_document(document, images)
         .render(&request, &CancelToken::new())
         .expect("the page draws");
     Thumbnail {
         page: page.id,
         image,
     }
+}
+
+/// The first page of `document` at its size, as a PNG at `path`.
+fn page_png(document: &Document, pages: &GraphPageRenderers, path: &Path) {
+    let page = document.pages().first().expect("a page");
+    let px = page.size.to_px(document.dpi()).expect("a size");
+    let (w, h) = (px.width().round() as i32, px.height().round() as i32);
+    let images = photo_pixels(document);
+    let request = PageRenderRequest {
+        page: page.id,
+        time: Flicks::default(),
+        scale: 1.0,
+        region: IRect::new(0, 0, w, h),
+        transparent: false,
+    };
+    let image = pages
+        .for_document(document, images)
+        .render(&request, &CancelToken::new())
+        .expect("the page draws");
+    let rgba = gafira_raster::straight_srgb8(&image).expect("8-bit pixels");
+    image::save_buffer(
+        path,
+        &rgba,
+        image.width(),
+        image.height(),
+        image::ExtendedColorType::Rgba8,
+    )
+    .expect("the preview is written");
 }
 
 // ------------------------------------------------------------- palettes
@@ -5572,21 +5627,6 @@ impl Palette {
     }
 }
 
-const COFFEE: Palette = Palette {
-    ink: "#3B2A20",
-    ink_light: "#5A4032",
-    slate: "#6E5A4C",
-    accent: "#C0703A",
-    accent_light: "#D9935F",
-    accent_soft: "#F0D2B8",
-    second: "#A3B18A",
-    second_dark: "#5B6B45",
-    second_pale: "#EEF0E4",
-    second_tint: "#E2C9A8",
-    paper: "#F6EEE3",
-    mist: "#EDE3D6",
-    border: "#CDBBA7",
-};
 const BERRY: Palette = Palette {
     ink: "#4A1530",
     ink_light: "#6B2346",
@@ -5697,16 +5737,15 @@ const CRIMSON: Palette = Palette {
 /// colours.
 fn palette_of(file: &str) -> Option<&'static Palette> {
     Some(match file {
-        "corner-coffee" => &COFFEE,
         "beauty-centre" | "plant-nursery" | "sticky-note" | "skincare-routine" | "thirty" => {
             &FOREST
         }
-        "tips-carousel" | "live-workshop" | "creative-brief" | "final-project"
-        | "marketing-agency" | "creative-routine" | "star-party" => &VIOLET,
+        "live-workshop" | "creative-brief" | "final-project" | "marketing-agency"
+        | "creative-routine" | "star-party" => &VIOLET,
         "summer-sale" | "tricks-thumbnail" | "jazz-night" | "marketing-plan"
         | "stationery-shop" | "month-in-numbers" | "big-birthday" => &SUNSET,
-        "quote-of-the-day" | "business-card" | "certificate" | "resume" | "brand-manual"
-        | "portfolio" | "interior-studio" | "launch-promo" | "wedding" => &MONO,
+        "quote-of-the-day" | "certificate" | "brand-manual" | "portfolio" | "interior-studio"
+        | "launch-promo" | "wedding" => &MONO,
         "we-are-hiring" | "newsletter" | "store-banner" | "web-design" | "travel-agency"
         | "small-habits" | "julieta-25" | "baby-shower" => &OCEAN,
         "birthday-invitation"
@@ -5716,27 +5755,10 @@ fn palette_of(file: &str) -> Option<&'static Palette> {
         | "oval-party"
         | "girls-night" => &BERRY,
         "new-collection" | "striped-party" | "turning-21" => &CRIMSON,
-        "tip-of-the-day" => &OCEAN,
-        "before-after" => &MONO,
-        "new-product" => &FOREST,
-        "bold-quote" => &SUNSET,
-        "live-event" => &VIOLET,
-        "recipe" => &COFFEE,
-        "flash-sale" => &BERRY,
-        "testimonial" => &OCEAN,
-        "opening-hours" => &CRIMSON,
-        "podcast" => &SUNSET,
-        "card-minimal-line" => &MONO,
-        "card-bakery" => &SUNSET,
-        "card-photographer" => &OCEAN,
-        "card-studio" => &VIOLET,
         "diploma-classic" => &MONO,
         "certificate-participation" => &FOREST,
         "kids-diploma" => &SUNSET,
         "award" => &MONO,
-        "resume-header" => &OCEAN,
-        "resume-columns" => &FOREST,
-        "resume-elegant" => &MONO,
         "flyer-yoga" => &FOREST,
         "flyer-real-estate" => &OCEAN,
         "flyer-workshop" => &SUNSET,
@@ -5872,8 +5894,12 @@ fn main() {
         "run from the repository root"
     );
     let pages = renderers();
-    let store = MemoryStore::default();
-    for design in DESIGNS {
+    let store = MemoryStore::with_photos();
+    // `TEMPLATE_ONLY=cv-` writes only the designs whose file starts so, and
+    // `TEMPLATE_PREVIEW=<folder>` also draws their first page there as PNG.
+    let only = std::env::var("TEMPLATE_ONLY").unwrap_or_default();
+    let preview = std::env::var_os("TEMPLATE_PREVIEW").map(std::path::PathBuf::from);
+    for design in DESIGNS.iter().filter(|d| d.file.starts_with(only.as_str())) {
         for (lang, code, name, other) in [
             (Lang::Es, "es", design.names.0, design.names.1),
             (Lang::En, "en", design.names.1, design.names.0),
@@ -5902,6 +5928,10 @@ fn main() {
                     .to_owned(),
             };
             let thumb = thumbnail(&document, &pages);
+            if let Some(folder) = &preview {
+                let path = folder.join(format!("{}.{code}.png", design.file));
+                page_png(&document, &pages, &path);
+            }
             let dir = root.join(design.folder);
             std::fs::create_dir_all(&dir).expect("the folder");
             let path = dir.join(format!("{}.{code}.gaf", design.file));
