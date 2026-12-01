@@ -3875,6 +3875,23 @@ impl Editor {
                         // Room for the scroll bar, beside the fields.
                         ui.set_max_width(ui.available_width() - 14.0);
                         if let Some(text) = &shape.text {
+                            // Its colour and gradients first, at the top of
+                            // the panel (owner request).
+                            if let Some(style) = text.content.first_style().cloned() {
+                                let design = document
+                                    .and_then(|d| d.page(shape.page))
+                                    .map(design_colors)
+                                    .unwrap_or_default();
+                                let target = crate::presets::Target::Text(shape.page, shape.node);
+                                text_color_fields(
+                                    ui,
+                                    theme,
+                                    texts,
+                                    (text, &style, &design, target),
+                                    asked,
+                                );
+                                ui.add_space(16.0);
+                            }
                             if !shape.locked {
                                 if crate::text_effects::button(ui, theme, texts) {
                                     asked.effects_open = Some((shape.page, shape.node));
@@ -3882,12 +3899,7 @@ impl Editor {
                                 ui.add_space(12.0);
                             }
                             font_button(ui, theme, texts, text.content.first_style(), asked);
-                            let design = document
-                                .and_then(|d| d.page(shape.page))
-                                .map(design_colors)
-                                .unwrap_or_default();
-                            let target = crate::presets::Target::Text(shape.page, shape.node);
-                            text_fields(ui, theme, texts, (text, &design, target), asked);
+                            text_fields(ui, theme, texts, text, asked);
                             ui.add_space(16.0);
                         }
                         // A light shows its own settings instead of the fill,
@@ -18959,14 +18971,14 @@ fn text_align_row(
 }
 
 /// The Inspector fields of a text element (spec 070): size, bold and
-/// italic, alignment, letter spacing, line height and its colour, from the
-/// picker, the colours of the design, the solid presets or the gradient
-/// presets. One style per element for now (spec 027).
+/// italic, alignment, letter spacing, line height and curve; its colour is
+/// at the top of the panel (owner request). One style per element for now
+/// (spec 027).
 fn text_fields(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    (text, design, target): (&gafira_doc::TextNode, &DesignColors, crate::presets::Target),
+    text: &gafira_doc::TextNode,
     asked: &mut Asked,
 ) {
     let Some(style) = text.content.first_style().cloned() else {
@@ -19010,8 +19022,6 @@ fn text_fields(
     {
         asked.text_curve = Some(curve);
     }
-    ui.add_space(12.0);
-    text_color_fields(ui, theme, texts, (text, &style, design, target), asked);
 }
 
 /// The colours a design already uses (spec 070): the solid colours and the
