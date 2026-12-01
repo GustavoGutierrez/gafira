@@ -41,11 +41,13 @@ impl StartFormat {
 
 /// The zoom that fits a page of `page` px inside `area` px leaving `margin`
 /// px around it, capped at 100 % (a small page is not blown up) and never
-/// under 5 % (03 §7.3, zoom 5-3200 %).
+/// under 10 % (D-137, zoom 10-500 %).
 pub(crate) fn fit_zoom(page: (f32, f32), area: (f32, f32), margin: f32) -> f32 {
     let room_w = (area.0 - 2.0 * margin).max(1.0);
     let room_h = (area.1 - 2.0 * margin).max(1.0);
-    (room_w / page.0).min(room_h / page.1).clamp(0.05, 1.0)
+    (room_w / page.0)
+        .min(room_h / page.1)
+        .clamp(crate::zoom::MIN, 1.0)
 }
 
 /// The zoom at which a page `page` px wide fills the width of `area` less
@@ -91,10 +93,11 @@ mod tests {
     }
 
     #[test]
-    fn s17_04_zoom_stays_between_5_and_100_percent() {
+    fn s17_04_zoom_stays_between_10_and_100_percent() {
         assert_eq!(fit_zoom((100.0, 100.0), (4000.0, 4000.0), 0.0), 1.0);
-        assert_eq!(fit_zoom((100_000.0, 100_000.0), (100.0, 100.0), 0.0), 0.05);
-        assert_eq!(fit_zoom((100.0, 100.0), (10.0, 10.0), 40.0), 0.05);
+        // D-137: never under 10 %.
+        assert_eq!(fit_zoom((100_000.0, 100_000.0), (100.0, 100.0), 0.0), 0.1);
+        assert_eq!(fit_zoom((100.0, 100.0), (10.0, 10.0), 40.0), 0.1);
         // «Ajustar al ancho»: the width less the margins, past 100 % too.
         assert_eq!(fit_width(500.0, 1080.0, 40.0), 2.0);
     }

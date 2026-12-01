@@ -86,6 +86,8 @@ pub(crate) struct View {
     /// The file whose «···» menu is open; it stays open until an option or
     /// a click elsewhere.
     pub(crate) menu: Option<(PathBuf, bool)>,
+    /// The PDF whose pages show, to add one or all (S126-12).
+    pub(crate) pages: Option<PathBuf>,
 }
 
 /// A date of `seconds` since the Unix epoch as day/month/year (UTC).

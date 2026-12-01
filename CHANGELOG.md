@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
+PDFs that come in as editable designs, a context bar with the common actions of the selection, and a zoom that is easier to drive.
+
+### Added
+
+- Import a PDF as an editable design (spec 126): «Importar archivo…», dropping it or adding it from Biblioteca brings each page as text boxes (with their font, size, colour, bold, alignment, line height and letter spacing), shapes and lines, photos (cut to what is shown, with their transparency) and its background colour, each its own element. A PDF of one page goes on the page in view, selected; one of several pages comes in as new pages; both in one undo step. A font Gafira lacks is set in the closest family of the library, by kind and by the width of its letters, and a note names it; a font of symbols comes in as shapes. Only «Importar forma» still makes a frame of a PDF.
+- Biblioteca shows how many pages a PDF has, turns its pages under the pointer, and opens a grid of its pages to add one or «Aplicar N páginas».
+- Context bar under the project tabs (spec 127): for a text its font, size (with common sizes), bold, italic, alignment, letter spacing, line height and curve; «Editar imagen» and «Efectos»; opacity; group or ungroup; align, distribute and order; X, Y, W, H, the turn and a menu to turn and flip. With nothing selected, the page and its size, rulers, guides, magnet and «Agregar guías…».
+- Zoom tool «Lupa» in the bottom bar (Z): a click zooms in at the point, Alt + click or a right click zooms out, a drag frames an area that then fills the view.
+- A click on «n de N» in the bottom bar opens a field to go to a page.
+- Ajustes → Paquetes shows how many packages are installed and how much room they take, and takes a package dropped on it.
+
+### Changed
+
+- The canvas zoom goes from 10 % to 500 % (D-137), and its menu offers 500, 400, 300, 200, 125, 100, 75, 50, 25 and 10 %; the zoom menu and the zoom slider keep their size, and the slider shows a hand.
+- Propiedades no longer holds position and size, turn, opacity, align and order (they are in the context bar); a text's colour and gradients are at the top. Side panels keep only their inner edge.
+- Page headers keep a least width when zoomed far out: their buttons never run over the title, which is cut short.
+- «Exportar» and «Versiones» in the top bar have room around them and a clear hover; «Modelos…» of Editar imagen looks like a button.
+
+### Fixed
+
+- A PNG export compresses with one backend in every build (CAL-11).
+
 ## [1.0.0] - 2026-11-30
 
 Decorated outlines around the people of a photo, paper and vintage kawaii frames that take photos, and frames and collages that stay one element.

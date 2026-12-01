@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.93"
 license = "GPL-3.0-or-later"
@@ -92,10 +92,12 @@ tobj = { version = "4", default-features = false }
 tract-onnx = { version = "0.23", default-features = false }
 tract-linalg = { version = "0.23", default-features = false, features = ["multithread-mm"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "std", "webgpu", "api-22"] }
-# Its `deflate` would switch flate2 to zlib-rs in the whole workspace, and with
-# it the bytes of every PNG (CAL-11): the Rust backend, as before.
 zip = { version = "9", default-features = false, features = ["deflate-flate2", "deflate-zopfli"] }
-flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# Spec 126: hayro-interpret always turns on flate2's zlib-rs (through
+# hayro-syntax's `unsafe` feature), so the app compresses with it; every crate
+# that writes PNGs takes it too, so a test of one crate and the app give the
+# same bytes (CAL-11).
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend", "zlib-rs"] }
 egui_extras = { version = "0.33", default-features = false, features = ["svg", "image"] }
 # WebP: spec 087, with `image-webp`, already in the tree.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -114,6 +116,9 @@ winresource = { version = "0.1.34", default-features = false }
 resvg = { version = "0.45", default-features = false }
 # Reads the exported PDF back in the gafira-io-pdf tests.
 hayro-syntax = { version = "0.9", default-features = false, features = ["std"] }
+# Spec 126: interprets PDF pages (text runs, paths, images) to import them as editable elements.
+# Apache-2.0 OR MIT; its new transitive crates (hayro-font, hayro-cmap, moxcms) are MIT/Apache/BSD-3.
+hayro-interpret = { version = "0.9", default-features = true }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

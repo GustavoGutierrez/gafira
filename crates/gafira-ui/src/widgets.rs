@@ -73,8 +73,98 @@ pub(crate) fn secondary(ui: &mut Ui, theme: &Theme, text: String) -> Response {
     ui.add(button)
 }
 
+/// A quiet button for a side action («Modelos…»): no fill, a thin border,
+/// and a soft fill under the pointer, so it reads as a button but stands
+/// below the main and secondary ones (owner request).
+pub(crate) fn quiet(ui: &mut Ui, theme: &Theme, text: String) -> Response {
+    let border = Stroke::new(1.0, theme.c("border"));
+    ui.scope(|ui| {
+        let widgets = &mut ui.visuals_mut().widgets;
+        for (state, fill) in [
+            (&mut widgets.inactive, egui::Color32::TRANSPARENT),
+            (&mut widgets.hovered, theme.c("surface.sunken")),
+            (&mut widgets.active, theme.c("surface.sunken")),
+        ] {
+            state.weak_bg_fill = fill;
+            state.bg_fill = fill;
+            state.bg_stroke = border;
+            state.expansion = 0.0;
+        }
+        let button = Button::new(
+            RichText::new(text)
+                .font(theme.font("ui-label"))
+                .color(theme.c("text")),
+        )
+        .corner_radius(theme.radius_md())
+        .min_size(Vec2::new(0.0, px(theme.tokens.size.control.md)));
+        ui.add(button)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 /// The coral button with an icon before its label («Exportar», 03 §2.2).
 pub(crate) fn primary_icon(ui: &mut Ui, theme: &Theme, icon: Icon, text: String) -> Response {
+    primary_icon_tall(ui, theme, icon, text, px(theme.tokens.size.control.lg))
+}
+
+/// [`primary_icon`] for the graphite top bar («Exportar», owner request):
+/// at the medium control height, so it has the same room above and below
+/// as the other controls there, and clearly lighter under the pointer
+/// (the panel hover token is too close to coral on the dark bar).
+pub(crate) fn topbar_primary_icon(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    text: String,
+) -> Response {
+    let base = theme.c("primary.bg");
+    let fills = (
+        base,
+        base.lerp_to_gamma(egui::Color32::WHITE, 0.28),
+        theme.c("primary.bg.pressed"),
+    );
+    ui.scope(|ui| {
+        states(ui, fills);
+        let color = theme.c("primary.fg");
+        let image = icons::image(ui.ctx(), icon, Weight::Regular, icon_size(theme), color);
+        let button = Button::image_and_text(
+            image,
+            RichText::new(text)
+                .font(theme.font("ui-label"))
+                .color(color),
+        )
+        .corner_radius(theme.radius_md())
+        .min_size(Vec2::new(0.0, px(theme.tokens.size.control.md)));
+        ui.add(button)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
+/// The fill of a button at rest, under the pointer and pressed, without an
+/// outline or the hover growth.
+fn states(ui: &mut Ui, (rest, hover, pressed): (egui::Color32, egui::Color32, egui::Color32)) {
+    let widgets = &mut ui.visuals_mut().widgets;
+    for (state, fill) in [
+        (&mut widgets.inactive, rest),
+        (&mut widgets.hovered, hover),
+        (&mut widgets.active, pressed),
+    ] {
+        state.weak_bg_fill = fill;
+        state.bg_fill = fill;
+        state.bg_stroke = egui::Stroke::NONE;
+        state.expansion = 0.0;
+    }
+}
+
+fn primary_icon_tall(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Icon,
+    text: String,
+    height: f32,
+) -> Response {
     let color = theme.c("primary.fg");
     let image = icons::image(ui.ctx(), icon, Weight::Regular, icon_size(theme), color);
     let button = Button::image_and_text(
@@ -85,24 +175,31 @@ pub(crate) fn primary_icon(ui: &mut Ui, theme: &Theme, icon: Icon, text: String)
     )
     .fill(theme.c("primary.bg"))
     .corner_radius(theme.radius_md())
-    .min_size(Vec2::new(0.0, px(theme.tokens.size.control.lg)));
+    .min_size(Vec2::new(0.0, height));
     ui.add(button)
 }
 
 /// A flat button with an icon and a label on the graphite top bar
 /// («Versiones», 03 §7.3).
 pub(crate) fn on_topbar_icon(ui: &mut Ui, theme: &Theme, icon: Icon, text: String) -> Response {
-    let color = theme.c("topbar.fg");
-    let image = icons::image(ui.ctx(), icon, Weight::Regular, icon_size(theme), color);
-    let button = Button::image_and_text(
-        image,
-        RichText::new(text)
-            .font(theme.font("ui-label"))
-            .color(theme.c("topbar.fg.muted")),
-    )
-    .frame(false)
-    .min_size(Vec2::new(0.0, px(theme.tokens.size.control.md)));
-    ui.add(button)
+    // Under the pointer it takes the hover of the top bar, like its menus
+    // (owner request).
+    let hover = theme.c("topbar.hover");
+    ui.scope(|ui| {
+        states(ui, (egui::Color32::TRANSPARENT, hover, hover));
+        let color = theme.c("topbar.fg");
+        let image = icons::image(ui.ctx(), icon, Weight::Regular, icon_size(theme), color);
+        let button = Button::image_and_text(
+            image,
+            RichText::new(text)
+                .font(theme.font("ui-label"))
+                .color(theme.c("topbar.fg.muted")),
+        )
+        .corner_radius(theme.radius_md())
+        .min_size(Vec2::new(0.0, px(theme.tokens.size.control.md)));
+        ui.add(button)
+    })
+    .inner
 }
 
 /// The icon of a «Botón de icono» (03 §8.1: 20 px).

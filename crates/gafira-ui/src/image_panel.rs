@@ -1003,7 +1003,9 @@ impl Editing {
             let color = theme.c("error.fg");
             let text = RichText::new(with.t(note)).font(theme.font("body-sm"));
             widgets::note(ui, Icon::Warning, text, color);
-            if note == "image.no_model" && ui.button(with.t("vision.models")).clicked() {
+            if note == "image.no_model"
+                && crate::widgets::quiet(ui, theme, with.t("vision.models")).clicked()
+            {
                 asks.vision = Some(Ask::Models);
             }
         }
@@ -1625,7 +1627,7 @@ impl Editing {
             asks.vision = Some(Ask::Install(model.id));
         }
         ui.add_space(6.0);
-        if ui.button(with.t("vision.models")).clicked() {
+        if crate::widgets::quiet(ui, theme, with.t("vision.models")).clicked() {
             asks.vision = Some(Ask::Models);
         }
         vision::progress(ui, theme, with.texts, with.studio);

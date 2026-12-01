@@ -14,6 +14,8 @@ gafira-color.workspace = true
 gafira-raster.workspace = true
 gafira-time.workspace = true
 png.workspace = true
+# The same deflate as the app (zlib-rs, spec 126), so PNG bytes agree (CAL-11).
+flate2.workspace = true
 # Spec 032, ARQ-66: decoding the PNG and JPEG assets an export draws.
 image.workspace = true
 # Spec 039, FD-55: the lossless WebP export; already in the tree (spec 033).

@@ -9,6 +9,10 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use crate::style::Theme;
 use crate::text::Texts;
 
+/// Where a slider leaves the cursor that must win over the canvas's in this
+/// frame (the hand of the zoom of the bottom bar).
+pub(crate) const CURSOR_OVERRIDE: &str = "gafira.slider.cursor";
+
 /// The colours along a track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Track {
@@ -258,10 +262,28 @@ impl<'a> Slider<'a> {
                 });
             });
         }
-        let (height, knob_r) = if compact { (18.0, 6.0) } else { (22.0, 8.0) };
+        let (height, knob_r) = (22.0, 8.0);
         let wide = width.unwrap_or_else(|| ui.available_width()).max(40.0);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(wide, height), Sense::click_and_drag());
+        // The compact one (the zoom of the bottom bar) shows a hand that
+        // grabs it, and holds it while it is dragged (owner request).
+        // The canvas sets its cursor after the bars are drawn: the hand is
+        // left for the editor to set last in the frame.
+        if compact {
+            let hand = if response.dragged() {
+                Some(egui::CursorIcon::Grabbing)
+            } else if response.hovered() {
+                Some(egui::CursorIcon::Grab)
+            } else {
+                None
+            };
+            if let Some(hand) = hand {
+                ui.ctx().set_cursor_icon(hand);
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(egui::Id::new(CURSOR_OVERRIDE), hand));
+            }
+        }
         // The knob stays whole inside.
         let room = rect.shrink2(Vec2::new(knob_r + 1.0, 0.0));
         // Where the knob is during a drag, unrounded, so small moves add up.
@@ -310,7 +332,7 @@ impl<'a> Slider<'a> {
             }
         }
         let x_of = |v: f64| room.left() + room.width() * place(v) as f32;
-        let thick = if compact { 4.0 } else { 5.0 };
+        let thick = if compact { 6.0 } else { 5.0 };
         let line = Rect::from_center_size(rect.center(), Vec2::new(room.width(), thick));
         let painter = ui.painter();
         let colors = track.colors();
@@ -397,10 +419,10 @@ mod tests {
 
     #[test]
     fn s98_06_a_logarithmic_track_gives_each_doubling_the_same_length() {
-        // The zoom, 5 % to 3200 %.
-        let range = (0.05, 32.0);
-        let a = share_of(0.1, range, true) - share_of(0.05, range, true);
-        let b = share_of(16.0, range, true) - share_of(8.0, range, true);
+        // The zoom, 10 % to 500 % (D-137).
+        let range = (0.1, 5.0);
+        let a = share_of(0.2, range, true) - share_of(0.1, range, true);
+        let b = share_of(4.0, range, true) - share_of(2.0, range, true);
         assert!((a - b).abs() < 1e-9);
         assert!((value_at(share_of(1.0, range, true), range, true, 0.0) - 1.0).abs() < 1e-9);
         assert_eq!(share_of(0.0, range, true), 0.0);

@@ -18,6 +18,7 @@ No alcance: el zoom de los botones, el menú y los atajos (siguen centrados como
 | --- | --- | --- |
 | S59-01 | Factor. | El zoom nuevo es el actual por el factor del gesto, dentro de 5–3200 %. |
 | S59-02 | Centrado en el puntero. | El punto de página que estaba bajo el puntero queda a menos de 1 px de él tras corregir el desplazamiento. |
+| S59-03 | Lupa (titular, 2026-11-30). | Un botón de lupa en la barra inferior, o Z, la activa y desactiva; Esc la deja. Activa, el cursor es una lupa (con «−» mientras se pulsa Alt) y el lienzo no selecciona: un clic acerca un paso con el punto bajo el puntero, Alt + clic o clic derecho aleja un paso, y arrastrar encuadra una zona que pasa a llenar la vista, centrada, entre 10 % y 500 % (D-137) (`lupa_clicks_drags_and_centres`). |
 
 ## TDD
 
