@@ -46,6 +46,8 @@ pub(crate) enum Icon {
     Delete,
     ZoomOut,
     ZoomIn,
+    /// «Lupa», the zoom tool of the bottom bar.
+    ZoomTool,
     Expand,
     RotateLeft,
     RotateRight,
@@ -155,7 +157,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 98] = [
+    pub(crate) const ALL: [Self; 99] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -172,6 +174,7 @@ impl Icon {
         Self::Delete,
         Self::ZoomOut,
         Self::ZoomIn,
+        Self::ZoomTool,
         Self::Expand,
         Self::RotateLeft,
         Self::RotateRight,
@@ -275,6 +278,7 @@ impl Icon {
             Self::Delete => "trash",
             Self::ZoomOut => "minus",
             Self::ZoomIn => "plus",
+            Self::ZoomTool => "magnifying-glass-plus",
             Self::Expand => "caret-down",
             Self::RotateLeft => "arrow-counter-clockwise",
             Self::RotateRight => "arrow-clockwise",
@@ -366,6 +370,7 @@ impl Icon {
         matches!(
             self,
             Self::Templates
+                | Self::ZoomTool
                 | Self::Pieces
                 | Self::Text
                 | Self::Identity

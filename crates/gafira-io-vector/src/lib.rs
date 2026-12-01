@@ -9,6 +9,15 @@
 
 #![forbid(unsafe_code)]
 
+mod pdf_page;
+mod pdf_text;
+mod pdf_thumb;
+
+pub use pdf_page::{
+    MissingFont, PdfImage, PdfInfo, PdfItem, PdfPage, PdfText, char_width, pdf_info, pdf_page,
+};
+pub use pdf_thumb::pdf_thumbnail;
+
 use gafira_doc::{PathCommand, ShapePath};
 use kurbo::{Affine, BezPath, ParamCurveNearest, PathEl, Point, Shape};
 

@@ -79,7 +79,9 @@ pub(crate) fn snap_box(field: &Field<'_>, moving: Rect) -> Snap {
         guides_visible: field.guides,
         grid: &field.page.grid,
         active: true,
-        zoom: field.zoom.clamp(0.05, 32.0),
+        zoom: field
+            .zoom
+            .clamp(f64::from(crate::zoom::MIN), f64::from(crate::zoom::MAX)),
         threshold: THRESHOLD_PX,
         dpi: field.dpi,
     };

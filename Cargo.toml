@@ -114,6 +114,9 @@ winresource = { version = "0.1.34", default-features = false }
 resvg = { version = "0.45", default-features = false }
 # Reads the exported PDF back in the gafira-io-pdf tests.
 hayro-syntax = { version = "0.9", default-features = false, features = ["std"] }
+# Spec 126: interprets PDF pages (text runs, paths, images) to import them as editable elements.
+# Apache-2.0 OR MIT; its new transitive crates (hayro-font, hayro-cmap, moxcms) are MIT/Apache/BSD-3.
+hayro-interpret = { version = "0.9", default-features = true }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

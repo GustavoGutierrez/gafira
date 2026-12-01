@@ -1,21 +1,21 @@
-//! The zoom of the canvas (spec 037, 03 §7.3 and §9.2): 5 % to 3200 %,
+//! The zoom of the canvas (spec 037, 03 §7.3 and §9.2): 10 % to 500 % (D-137),
 //! «Ajustar» to fit the first page, fixed steps for the buttons and the
 //! shortcuts, and a smooth factor for Ctrl + wheel.
 
 use egui::Key;
 
-/// 5 % (03 §7.3).
-pub(crate) const MIN: f32 = 0.05;
-/// 3200 % (03 §7.3).
-pub(crate) const MAX: f32 = 32.0;
+/// 10 % (D-137; 03 §7.3 had 5 %): further out the pages are too small to use.
+pub(crate) const MIN: f32 = 0.1;
+/// 500 % (D-137; 03 §7.3 had 3200 %).
+pub(crate) const MAX: f32 = 5.0;
 
-/// The fixed choices of the zoom menu after «Ajustar» (03 §7.3).
-pub(crate) const PRESETS: [f32; 3] = [0.5, 1.0, 2.0];
+/// The fixed choices of the zoom menu after «Ajustar», largest first
+/// (03 §7.3, D-137).
+pub(crate) const PRESETS: [f32; 10] = [5.0, 4.0, 3.0, 2.0, 1.25, 1.0, 0.75, 0.5, 0.25, 0.1];
 
 /// The stops of «Acercar» and «Alejar».
-const STEPS: [f32; 19] = [
-    0.05, 0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0,
-    24.0, 32.0,
+const STEPS: [f32; 13] = [
+    0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0,
 ];
 
 /// How the canvas zoom is chosen.
@@ -139,6 +139,36 @@ pub(crate) fn page_origin(
     egui::Vec2::new(content_w / 2.0 - size.x * zoom / 2.0, top + above)
 }
 
+/// «Lupa»: the scale a click asks for, a step in, or out with Alt (or a
+/// right click).
+pub(crate) fn lupa_click(now: f32, out: bool) -> f32 {
+    if out { step_out(now) } else { step_in(now) }
+}
+
+/// «Lupa»: the scale at which a rectangle dragged `size` px on screen fills
+/// the `view`, or `None` when it is too small to be a drag (a click).
+pub(crate) fn lupa_drag(now: f32, size: egui::Vec2, view: egui::Vec2) -> Option<f32> {
+    /// Less than this on either side is a click that slipped.
+    const LEAST: f32 = 6.0;
+    if size.x < LEAST || size.y < LEAST || view.x <= 0.0 || view.y <= 0.0 {
+        return None;
+    }
+    // A little room around what was framed.
+    let fill = (view.x / size.x).min(view.y / size.y) * 0.95;
+    Some(clamp(now * fill))
+}
+
+/// The scroll offset that puts `point` (page px) of a page whose origin in
+/// the content is `origin` at the middle of a `view`, at scale `next`.
+pub(crate) fn centred(
+    origin: egui::Vec2,
+    point: egui::Vec2,
+    next: f32,
+    view: egui::Vec2,
+) -> egui::Vec2 {
+    (origin + point * next - view / 2.0).max(egui::Vec2::ZERO)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +211,54 @@ mod tests {
         assert_eq!(by_factor(MIN, 0.5), MIN);
     }
 
+    // D-137: the menu offers 500 % down to 10 %, largest first, every one
+    // within the limits.
+    // «Lupa»: a click steps in, Alt steps out; a drag fills the view with
+    // what it framed, within the limits; a tiny drag is a click; the framed
+    // point ends in the middle of the view.
+    #[test]
+    fn lupa_clicks_drags_and_centres() {
+        assert_eq!(lupa_click(1.0, false), 1.25);
+        assert_eq!(lupa_click(1.0, true), 0.75);
+        assert_eq!(lupa_click(MAX, false), MAX);
+        assert_eq!(lupa_click(MIN, true), MIN);
+        let view = egui::Vec2::new(1000.0, 600.0);
+        let got = lupa_drag(1.0, egui::Vec2::new(400.0, 200.0), view).expect("a drag");
+        assert!((got - 2.375).abs() < 1e-4, "{got}");
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(20.0, 20.0), view), Some(MAX));
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(4.0, 3.0), view), None);
+        assert_eq!(lupa_drag(1.0, egui::Vec2::new(400.0, 0.0), view), None);
+        let offset = centred(
+            egui::Vec2::new(48.0, 48.0),
+            egui::Vec2::new(100.0, 50.0),
+            2.0,
+            view,
+        );
+        assert_eq!(
+            offset,
+            egui::Vec2::new(48.0 + 200.0 - 500.0, 48.0 + 100.0 - 300.0).max(egui::Vec2::ZERO)
+        );
+        let far = centred(
+            egui::Vec2::new(48.0, 900.0),
+            egui::Vec2::new(800.0, 400.0),
+            2.0,
+            view,
+        );
+        assert_eq!(
+            far,
+            egui::Vec2::new(48.0 + 1600.0 - 500.0, 900.0 + 800.0 - 300.0)
+        );
+    }
+
+    #[test]
+    fn s37_06_the_menu_choices() {
+        assert_eq!(
+            PRESETS,
+            [5.0, 4.0, 3.0, 2.0, 1.25, 1.0, 0.75, 0.5, 0.25, 0.1]
+        );
+        assert!(PRESETS.iter().all(|p| (MIN..=MAX).contains(p)));
+    }
+
     #[test]
     fn s37_06_steps_go_to_the_next_stop_and_stop_at_the_limits() {
         assert_eq!(step_in(1.0), 1.25);
@@ -197,12 +275,13 @@ mod tests {
     }
 
     #[test]
-    fn s37_06_every_scale_stays_within_5_and_3200_percent() {
+    fn s37_06_every_scale_stays_within_10_and_500_percent() {
         for value in [
             -1.0,
             0.0,
             0.01,
             0.05,
+            0.1,
             1.0,
             32.0,
             99.0,
@@ -221,6 +300,16 @@ mod tests {
         assert_eq!(clamp(f32::NAN), 1.0);
         assert_eq!(by_factor(1.0, 1.0e6), MAX);
         assert_eq!(by_factor(1.0, 1.0e-6), MIN);
+        // D-137: never under 10 %, whichever way it is asked.
+        assert_eq!(MIN, 0.1);
+        assert_eq!(clamp(0.05), 0.1);
+        assert_eq!(step_out(0.25), 0.1);
+        assert_eq!(step_out(0.1), 0.1);
+        // D-137: never over 500 %.
+        assert_eq!(MAX, 5.0);
+        assert_eq!(clamp(32.0), 5.0);
+        assert_eq!(step_in(4.0), 5.0);
+        assert_eq!(step_in(5.0), 5.0);
         assert!(by_factor(1.0, 1.1) > 1.0 && by_factor(1.0, 0.9) < 1.0);
     }
 

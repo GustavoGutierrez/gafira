@@ -528,6 +528,32 @@ version = "2.1.1"
 source_file = "assets/regular/layout.svg"
 
 [[asset]]
+path = "assets/icons/phosphor/regular/magnifying-glass-plus.svg"
+hash = "9e4fac549b4ee329e65beb471c5cc654c09f6465e5b7b8b488a9cf54add60214"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/magnifying-glass-plus.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/magnifying-glass-plus.svg"
+
+[[asset]]
+path = "assets/icons/phosphor/fill/magnifying-glass-plus-fill.svg"
+hash = "66da3baf359f829f22c35751a091bc2edd526b8994993302c25a1ec6db57f235"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/fill/magnifying-glass-plus-fill.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/fill/magnifying-glass-plus-fill.svg"
+
+[[asset]]
 path = "assets/icons/phosphor/regular/minus.svg"
 hash = "5d6fd5b44b552e8c016b4969213e92bd8079b40b1383941dd31eac574f8fadb4"
 license = "MIT"

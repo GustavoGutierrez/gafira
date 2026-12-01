@@ -360,6 +360,11 @@ pub(crate) struct Editor {
     /// The time of the last frame, for [`Editor::brand_note`].
     brand_clock: f64,
     library_previews: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Preview>>,
+    /// The pictures of the pages of PDFs in Biblioteca, by file and page
+    /// (S126-12), and how many pages each has.
+    pdf_previews:
+        std::cell::RefCell<std::collections::HashMap<(std::path::PathBuf, usize), PagePicture>>,
+    pdf_counts: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, PdfSizes>>,
     /// The decoded pixels of the photos of frames, by content hash, cut
     /// out by each frame's shape into a texture (spec 066).
     photos: std::collections::HashMap<gafira_doc::ContentHash, Option<Arc<egui::ColorImage>>>,
@@ -419,6 +424,14 @@ pub(crate) struct Editor {
     grid: Option<crate::page_grid::Grid>,
     /// Scroll the canvas to this page in the next frame (spec 102, leaving the grid).
     scroll_to: Option<PageId>,
+    /// What is typed in «Ir a la página» of the bottom bar while it is
+    /// open, and whether it has had the focus yet (S56-08).
+    page_jump: Option<(String, bool)>,
+    /// «Lupa» (the zoom tool) is on; where a drag of it started; and the
+    /// zoom it asked for, applied by the canvas in the next frame.
+    lupa: bool,
+    lupa_from: Option<Pos2>,
+    lupa_ask: Option<LupaAsk>,
     /// The presentation on the whole screen, while it is open (spec 101).
     presenting: Option<crate::present::Presenting>,
     /// The pictures of 3D models, drawn on a worker (spec 100, D-130).
@@ -708,6 +721,8 @@ impl Default for Editor {
             brand_note: None,
             brand_clock: 0.0,
             library_previews: std::cell::RefCell::default(),
+            pdf_previews: std::cell::RefCell::default(),
+            pdf_counts: std::cell::RefCell::default(),
             drag: None,
             marquee: None,
             versions: Versions::default(),
@@ -731,6 +746,10 @@ impl Default for Editor {
             icon_panel: std::cell::RefCell::default(),
             grid: None,
             scroll_to: None,
+            page_jump: None,
+            lupa: false,
+            lupa_from: None,
+            lupa_ask: None,
             presenting: None,
             model3d_studio: std::cell::RefCell::default(),
             model3d_session: None,
@@ -967,6 +986,14 @@ struct Asked {
     /// A file of Biblioteca added: in the middle of the page, or dropped
     /// at a screen point (spec 068).
     library_add: Option<(std::path::PathBuf, bool, Option<Pos2>)>,
+    /// A PDF of Biblioteca added (spec 126): one page (in the middle of the
+    /// page, or dropped at a screen point) or, with no page, all of them.
+    pdf_add: Option<(std::path::PathBuf, Option<usize>, Option<Pos2>)>,
+    /// «Ir a la página» of the bottom bar (S56-08): show that page and make
+    /// it the active one.
+    go_to_page: Option<PageId>,
+    /// «Lupa» on or off: its button or Z.
+    lupa_toggle: bool,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -1689,6 +1716,7 @@ impl Editor {
         self.path_textures.borrow_mut().clear();
         self.curved_covers.borrow_mut().clear();
         self.library_previews.borrow_mut().clear();
+        self.pdf_previews.borrow_mut().clear();
         self.pairing_samples.borrow_mut().clear();
         self.drag = None;
     }
@@ -1909,6 +1937,16 @@ impl Editor {
                     }
                 });
             }
+        }
+        // «Lupa»: Z turns it on or off, Esc leaves it (not while writing).
+        if !ctx.wants_keyboard_input() {
+            ctx.input_mut(|i| {
+                if i.consume_shortcut(&LUPA)
+                    || (self.lupa && i.consume_key(Modifiers::NONE, Key::Escape))
+                {
+                    asked.lupa_toggle = true;
+                }
+            });
         }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
@@ -2202,6 +2240,12 @@ impl Editor {
             &mut asked,
         );
         self.canvas(ctx, engine, theme, texts, document.as_deref(), &mut asked);
+        // The hand on the zoom slider wins over the canvas's cursor.
+        if let Some(hand) = ctx.data_mut(|d| {
+            d.remove_temp::<egui::CursorIcon>(egui::Id::new(crate::slider::CURSOR_OVERRIDE))
+        }) {
+            ctx.set_cursor_icon(hand);
+        }
         if let Some(edit) = &mut self.image_edit
             && let Some(image) = edit.take_step()
         {
@@ -2672,7 +2716,7 @@ impl Editor {
             };
             ui.label(RichText::new(text).font(theme.font("caption")).color(color));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                asked.export |= widgets::primary_icon(
+                asked.export |= widgets::topbar_primary_icon(
                     ui,
                     theme,
                     Icon::Export,
@@ -2741,16 +2785,70 @@ impl Editor {
                             .as_deref()
                             .and_then(|d| self.current_page(d))
                             .map(|page| page.id);
-                        ui.label(label(texts.t(&gafira_doc::msg!(
-                            "editor.page_of",
-                            current = Count(page_number(&ids, current) as u64),
-                            total = Count(ids.len() as u64)
-                        ))));
+                        let number = page_number(&ids, current);
+                        // A click on «n de N» opens a field to go to a page
+                        // (S56-08): the current number is its hint; Enter goes
+                        // to the page typed, anything else stays.
+                        if let Some((typed, focused)) = self.page_jump.as_mut() {
+                            ui.label(label(texts.t(&gafira_doc::msg!(
+                                "editor.page_total",
+                                total = Count(ids.len() as u64)
+                            ))));
+                            let field = ui.add(
+                                egui::TextEdit::singleline(typed)
+                                    .desired_width(32.0)
+                                    .char_limit(5)
+                                    .horizontal_align(Align::Center)
+                                    .hint_text(number.to_string()),
+                            );
+                            if !*focused {
+                                field.request_focus();
+                                *focused = true;
+                            } else if field.lost_focus() {
+                                let entered = ui.input(|i| i.key_pressed(Key::Enter));
+                                if entered && let Some(index) = page_target(typed, ids.len()) {
+                                    asked.go_to_page = Some(ids[index]);
+                                }
+                                self.page_jump = None;
+                            }
+                        } else {
+                            let shown = ui
+                                .add(
+                                    egui::Label::new(label(texts.t(&gafira_doc::msg!(
+                                        "editor.page_of",
+                                        current = Count(number as u64),
+                                        total = Count(ids.len() as u64)
+                                    ))))
+                                    .sense(egui::Sense::click()),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(plain(texts, "editor.go_to_page"));
+                            if shown.clicked() && ids.len() > 1 {
+                                self.page_jump = Some((String::new(), false));
+                            }
+                        }
                         ui.add_space(8.0);
                         ui.label(label(texts.t(&gafira_doc::msg!("bottom.pages"))));
                         bar_separator(ui, theme);
                         asked.zoom =
                             zoom_controls(ui, theme, texts, (self.zoom, self.view)).or(asked.zoom);
+                        // «Lupa» (owner request): on, a click zooms in,
+                        // Alt + click out, a drag frames an area.
+                        let name = plain(texts, "zoom.lupa");
+                        let tooltip = format!(
+                            "{}\n{}",
+                            with_keys(ui.ctx(), texts, name.clone(), LUPA),
+                            plain(texts, "zoom.lupa_hint")
+                        );
+                        if IconButton::new(Icon::ZoomTool, name)
+                            .tooltip(tooltip)
+                            .active(self.lupa)
+                            .small()
+                            .show(ui, theme)
+                            .clicked()
+                        {
+                            asked.lupa_toggle = true;
+                        }
                         bar_separator(ui, theme);
                         // Imán on or off (03 §2.6, FD-06, spec 044).
                         let name = plain(texts, "view.magnet");
@@ -6146,126 +6244,129 @@ impl Editor {
         (page, index, count): (&Page, usize, usize),
         asked: &mut Asked,
     ) {
+        // The buttons take the right first; the number and the title get
+        // what is left, the title cut short with «…» (spec 056).
         let mut row = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect)
-                .layout(Layout::left_to_right(Align::Center)),
+                .layout(Layout::right_to_left(Align::Center)),
         );
         let ui = &mut row;
-        let font = theme.font("ui-label");
-        let number = if page.hidden {
-            plain(texts, "editor.page_hidden")
-        } else {
-            texts.t(&gafira_doc::msg!(
-                "editor.page",
-                number = Count(index as u64 + 1)
-            ))
+        let button = |ui: &mut egui::Ui, icon, key: &'static str, enabled: bool| {
+            ui.add_enabled_ui(enabled, |ui| {
+                IconButton::new(icon, plain(texts, key))
+                    .small()
+                    .show(ui, theme)
+            })
+            .inner
+            .clicked()
         };
-        ui.label(
-            RichText::new(number)
-                .font(font.clone())
-                .color(theme.c("text")),
-        );
-        ui.label(
-            RichText::new(" - ")
-                .font(font.clone())
-                .color(theme.c("text.secondary")),
-        );
-        let renaming = self
-            .renaming_page
-            .as_mut()
-            .filter(|(id, _, _)| *id == page.id);
-        if let Some((_, words, focused)) = renaming {
-            let field = ui.add(
-                egui::TextEdit::singleline(words)
-                    .font(font.clone())
-                    .desired_width(220.0)
-                    .hint_text(plain(texts, "editor.page_title_hint")),
-            );
-            if !*focused {
-                field.request_focus();
-                *focused = true;
-            } else if field.lost_focus() {
-                // Enter or a click elsewhere keeps it; Esc does not.
-                if !ui.input(|i| i.key_pressed(Key::Escape)) && words.trim() != page.name {
-                    asked.page_action = Some(PageAction::Rename(page.id, words.clone()));
-                }
-                self.renaming_page = None;
-            }
-        } else {
-            let empty = page.name.is_empty();
-            let (words, color) = if empty {
-                (
-                    plain(texts, "editor.page_title_hint"),
-                    theme.c("text.secondary"),
-                )
-            } else {
-                (page.name.clone(), theme.c("text"))
-            };
-            let title = ui
-                .add(
-                    egui::Label::new(RichText::new(words).font(font).color(color))
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_cursor(egui::CursorIcon::Text);
-            if empty {
-                // A dotted line under the hint, like a field to fill.
-                let y = title.rect.bottom() + 1.0;
-                ui.painter().extend(egui::Shape::dashed_line(
-                    &[
-                        Pos2::new(title.rect.left(), y),
-                        Pos2::new(title.rect.right(), y),
-                    ],
-                    Stroke::new(1.0, theme.c("text.secondary")),
-                    3.0,
-                    2.0,
-                ));
-            }
-            if title.clicked() {
-                self.renaming_page = Some((page.id, page.name.clone(), false));
-            }
+        let id = page.id;
+        if button(ui, Icon::PageAdd, "page.add", true) {
+            asked.page_action = Some(PageAction::AddAfter(id));
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let button = |ui: &mut egui::Ui, icon, key: &'static str, enabled: bool| {
-                ui.add_enabled_ui(enabled, |ui| {
-                    IconButton::new(icon, plain(texts, key))
-                        .small()
-                        .show(ui, theme)
-                })
-                .inner
-                .clicked()
-            };
-            let id = page.id;
-            if button(ui, Icon::PageAdd, "page.add", true) {
-                asked.page_action = Some(PageAction::AddAfter(id));
-            }
-            if button(ui, Icon::Delete, "page.delete", count > 1) {
-                asked.page_action = Some(PageAction::Delete(id));
-            }
-            if button(ui, Icon::PageCopy, "page.duplicate", true) {
-                asked.page_action = Some(PageAction::Duplicate(id));
-            }
-            let (icon, key) = if page.locked {
-                (Icon::Locked, "page.unlock")
+        if button(ui, Icon::Delete, "page.delete", count > 1) {
+            asked.page_action = Some(PageAction::Delete(id));
+        }
+        if button(ui, Icon::PageCopy, "page.duplicate", true) {
+            asked.page_action = Some(PageAction::Duplicate(id));
+        }
+        let (icon, key) = if page.locked {
+            (Icon::Locked, "page.unlock")
+        } else {
+            (Icon::Unlocked, "page.lock")
+        };
+        if button(ui, icon, key, true) {
+            asked.page_action = Some(PageAction::Lock(id, !page.locked));
+        }
+        let (icon, key) = if page.hidden {
+            (Icon::Hidden, "page.show")
+        } else {
+            (Icon::Visible, "page.hide")
+        };
+        if button(ui, icon, key, true) {
+            asked.page_action = Some(PageAction::Hide(id, !page.hidden));
+        }
+        if button(ui, Icon::Expand, "page.down", index + 1 < count) {
+            asked.page_action = Some(PageAction::Move(id, 1));
+        }
+        if button(ui, Icon::PageUp, "page.up", index > 0) {
+            asked.page_action = Some(PageAction::Move(id, -1));
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let font = theme.font("ui-label");
+            let number = if page.hidden {
+                plain(texts, "editor.page_hidden")
             } else {
-                (Icon::Unlocked, "page.lock")
+                texts.t(&gafira_doc::msg!(
+                    "editor.page",
+                    number = Count(index as u64 + 1)
+                ))
             };
-            if button(ui, icon, key, true) {
-                asked.page_action = Some(PageAction::Lock(id, !page.locked));
-            }
-            let (icon, key) = if page.hidden {
-                (Icon::Hidden, "page.show")
+            ui.label(
+                RichText::new(number)
+                    .font(font.clone())
+                    .color(theme.c("text")),
+            );
+            ui.label(
+                RichText::new(" - ")
+                    .font(font.clone())
+                    .color(theme.c("text.secondary")),
+            );
+            let renaming = self
+                .renaming_page
+                .as_mut()
+                .filter(|(id, _, _)| *id == page.id);
+            if let Some((_, words, focused)) = renaming {
+                let field = ui.add(
+                    egui::TextEdit::singleline(words)
+                        .font(font.clone())
+                        .desired_width(ui.available_width().clamp(40.0, 220.0))
+                        .hint_text(plain(texts, "editor.page_title_hint")),
+                );
+                if !*focused {
+                    field.request_focus();
+                    *focused = true;
+                } else if field.lost_focus() {
+                    // Enter or a click elsewhere keeps it; Esc does not.
+                    if !ui.input(|i| i.key_pressed(Key::Escape)) && words.trim() != page.name {
+                        asked.page_action = Some(PageAction::Rename(page.id, words.clone()));
+                    }
+                    self.renaming_page = None;
+                }
             } else {
-                (Icon::Visible, "page.hide")
-            };
-            if button(ui, icon, key, true) {
-                asked.page_action = Some(PageAction::Hide(id, !page.hidden));
-            }
-            if button(ui, Icon::Expand, "page.down", index + 1 < count) {
-                asked.page_action = Some(PageAction::Move(id, 1));
-            }
-            if button(ui, Icon::PageUp, "page.up", index > 0) {
-                asked.page_action = Some(PageAction::Move(id, -1));
+                let empty = page.name.is_empty();
+                let (words, color) = if empty {
+                    (
+                        plain(texts, "editor.page_title_hint"),
+                        theme.c("text.secondary"),
+                    )
+                } else {
+                    (page.name.clone(), theme.c("text"))
+                };
+                let title = ui
+                    .add(
+                        egui::Label::new(RichText::new(words).font(font).color(color))
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::Text);
+                if empty {
+                    // A dotted line under the hint, like a field to fill.
+                    let y = title.rect.bottom() + 1.0;
+                    ui.painter().extend(egui::Shape::dashed_line(
+                        &[
+                            Pos2::new(title.rect.left(), y),
+                            Pos2::new(title.rect.right(), y),
+                        ],
+                        Stroke::new(1.0, theme.c("text.secondary")),
+                        3.0,
+                        2.0,
+                    ));
+                }
+                if title.clicked() {
+                    self.renaming_page = Some((page.id, page.name.clone(), false));
+                }
             }
         });
     }
@@ -7217,6 +7318,34 @@ impl Editor {
                     }
                     self.view = Zoom::Fixed(next);
                 }
+                // What «Lupa» asked for in the last frame.
+                if let Some(ask) = self.lupa_ask.take() {
+                    let (next, at) = match ask {
+                        LupaAsk::At(next, at) => (next, at),
+                        LupaAsk::Frame(next, framed) => (next, framed.center()),
+                    };
+                    let ids: Vec<PageId> = document
+                        .map(|d| d.pages().iter().map(|p| p.id).collect())
+                        .unwrap_or_default();
+                    if let Some(page) = ruler::page_at(&self.page_rects, at.y)
+                        && let Some((_, rect)) = self.page_rects.iter().find(|(id, _)| *id == page)
+                        && let Some(index) = ids.iter().position(|id| *id == page)
+                    {
+                        let point = (at - rect.min) / self.zoom;
+                        let origin = zoom::page_origin(
+                            &sizes,
+                            index,
+                            next,
+                            area.size(),
+                            (CANVAS_MARGIN, PAGE_GAP),
+                        );
+                        anchored = Some(match ask {
+                            LupaAsk::At(..) => (origin + point * next - (at - area.min)).max(Vec2::ZERO),
+                            LupaAsk::Frame(..) => zoom::centred(origin, point, next, area.size()),
+                        });
+                    }
+                    self.view = Zoom::Fixed(next);
+                }
                 let Some(first) = sizes.first().copied() else {
                     return;
                 };
@@ -7265,10 +7394,20 @@ impl Editor {
                         scroll = scroll.scroll_offset(offset);
                     }
                     scroll.show(ui, |ui| {
+                        // With «Lupa» on the canvas only follows the pointer:
+                        // its clicks and drags zoom instead of selecting.
+                        let sense = if self.lupa {
+                            egui::Sense::hover()
+                        } else {
+                            egui::Sense::click_and_drag()
+                        };
                         let (rect, response) = ui.allocate_exact_size(
                             Vec2::new(width.max(area.width()), height.max(area.height())),
-                            egui::Sense::click_and_drag(),
+                            sense,
                         );
+                        if self.lupa {
+                            self.lupa_input(ui, rect, theme);
+                        }
                         let painter = &ui.painter().clone();
                         let pages = document.map(Document::pages).unwrap_or_default();
                         // A drag starts only once the pointer has moved a few
@@ -7352,9 +7491,14 @@ impl Editor {
                             }
                             // The header over the page (spec 056).
                             if let Some(page_doc) = pages.get(index) {
+                                // Never narrower than its number, a bit of
+                                // title and its buttons, centred over a
+                                // small page, so nothing overlaps when
+                                // zoomed far out.
+                                let wide = page.width().max(PAGE_HEADER_MIN_W);
                                 let header = Rect::from_min_max(
-                                    Pos2::new(page.min.x, page.min.y - 36.0),
-                                    Pos2::new(page.max.x, page.min.y - 4.0),
+                                    Pos2::new(page.center().x - wide / 2.0, page.min.y - 36.0),
+                                    Pos2::new(page.center().x + wide / 2.0, page.min.y - 4.0),
                                 );
                                 self.page_header(
                                     ui,
@@ -7366,9 +7510,10 @@ impl Editor {
                                 );
                                 // «Añadir página» under the last page.
                                 if index + 1 == pages.len() {
+                                    let wide = page.width().max(220.0);
                                     let bar = Rect::from_min_size(
-                                        Pos2::new(page.min.x, page.max.y + 16.0),
-                                        Vec2::new(page.width().max(220.0), 40.0),
+                                        Pos2::new(page.center().x - wide / 2.0, page.max.y + 16.0),
+                                        Vec2::new(wide, 40.0),
                                     );
                                     add_page_bar(ui, theme, texts, bar, page_doc.id, asked);
                                 }
@@ -9443,6 +9588,19 @@ impl Editor {
         if let Some(id) = asked.pack_uninstall.clone() {
             self.uninstall_pack(&id);
         }
+        if let Some(page) = asked.go_to_page {
+            self.go_to_page(page);
+        }
+        if asked.lupa_toggle {
+            self.lupa = !self.lupa;
+            self.lupa_from = None;
+        }
+        if let Some((file, index, at)) = asked.pdf_add.clone() {
+            match index {
+                Some(index) => self.add_pdf_page_file(engine, &file, index, at),
+                None => self.add_pdf_pages_file(engine, &file),
+            }
+        }
         if let Some((file, design, at)) = asked.library_add.clone() {
             // An SVG of Biblioteca comes in the way it came in before: no
             // question (spec 068).
@@ -11099,12 +11257,10 @@ impl Editor {
                 self.open_sheet(engine, path, crate::sheets::Purpose::Table, at);
                 continue;
             }
-            // A PDF makes a custom frame of its outline (S66-10).
-            if is_vector_path(path) {
-                if let Some(outline) = vector_outline(path) {
-                    self.remember(path, true);
-                    self.place_custom_frame(engine, outline, at.map(|at| at + Vec2::splat(step)));
-                }
+            // A PDF comes in as an editable design (spec 126); only «Importar
+            // forma» makes a frame of its outline (S66-10).
+            if crate::pdf_import::is_pdf(path) {
+                self.place_pdf(engine, path, at.map(|at| at + Vec2::splat(step)));
                 continue;
             }
             let Some(natural) = crate::files::dimensions(path) else {
@@ -11335,6 +11491,236 @@ impl Editor {
         }
     }
 
+    /// A PDF as an editable design (spec 126): one page goes on the page
+    /// in view (S126-10), more pages come in as new pages (S126-11).
+    fn place_pdf(&mut self, engine: &mut Gafira, path: &std::path::Path, at: Option<Pos2>) {
+        let count = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| gafira_io_vector::pdf_info(&bytes).ok())
+            .map(|info| info.pages.len());
+        let Some(count) = count else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        self.remember(path, true);
+        if count == 1 {
+            self.add_pdf_page_file(engine, path, 0, at);
+        } else {
+            self.add_pdf_pages_file(engine, path);
+        }
+    }
+
+    /// Page `index` of a PDF as Gafira elements, its pictures kept in the
+    /// project (S126-08); what it could not bring is said in a note.
+    fn read_pdf_page(
+        &mut self,
+        engine: &mut Gafira,
+        bytes: &[u8],
+        index: usize,
+        notes: &mut (std::collections::BTreeSet<String>, bool),
+    ) -> Option<(gafira_io_vector::PdfPage, Vec<Option<gafira_doc::AssetRef>>)> {
+        let families = crate::pdf_import::families();
+        let names: Vec<&str> = families.iter().map(String::as_str).collect();
+        let page = gafira_io_vector::pdf_page(bytes, index, &names, &crate::pdf_import::similar)
+            .map_err(|error| eprintln!("pdf page {index}: {error}"))
+            .ok()?;
+        let images = page
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                gafira_io_vector::PdfItem::Image(image) => Some(image),
+                _ => None,
+            })
+            .enumerate()
+            .map(|(n, image)| {
+                let png = crate::pdf_import::png(image)?;
+                engine
+                    .assets()
+                    .import_bytes(&format!("pdf-{}-{n}.png", index + 1), &png)
+                    .map_err(|error| eprintln!("pdf image: {error}"))
+                    .ok()
+            })
+            .collect();
+        notes.0.extend(page.missing_fonts.iter().cloned());
+        notes.1 |= page.truncated;
+        Some((page, images))
+    }
+
+    /// The note after a PDF came in: the fonts it uses that Gafira has not
+    /// (S126-05), or that a page had too many elements (S126-09).
+    fn pdf_note(&mut self, (missing, truncated): (std::collections::BTreeSet<String>, bool)) {
+        let note = if !missing.is_empty() {
+            let fonts = missing.into_iter().collect::<Vec<_>>().join(", ");
+            Some(gafira_doc::msg!(
+                "library.pdf_missing_fonts",
+                fonts = Text(fonts)
+            ))
+        } else if truncated {
+            Some(gafira_doc::msg!(
+                "library.pdf_truncated",
+                count = Count(gafira_io_vector::MAX_SHAPES as u64)
+            ))
+        } else {
+            None
+        };
+        if let Some(note) = note {
+            self.brand_note = Some((note, self.brand_clock));
+        }
+    }
+
+    /// S126-10: page `index` of the PDF at `path` on the page in view (or
+    /// the one under `at`), fitted and centred, its elements selected, in
+    /// one undo step; its background becomes the page's.
+    fn add_pdf_page_file(
+        &mut self,
+        engine: &mut Gafira,
+        path: &std::path::Path,
+        index: usize,
+        at: Option<Pos2>,
+    ) {
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let mut notes = Default::default();
+        let Some((read, images)) = self.read_pdf_page(engine, &bytes, index, &mut notes) else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let dropped = at.and_then(|at| canvas::drop_point(&self.page_rects, self.zoom, at));
+        let page = match dropped {
+            Some((page, _)) => page,
+            None => match self.current_page(&document) {
+                Some(page) => page.id,
+                None => return,
+            },
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        let target = (size.width(), size.height());
+        let (k, mut origin) = crate::pdf_import::fit(read.size, target);
+        if let Some((_, point)) = dropped {
+            origin = (
+                point.0 - read.size.0 * k / 2.0,
+                point.1 - read.size.1 * k / 2.0,
+            );
+        }
+        let specs = crate::pdf_import::specs(&read, k, origin, &images);
+        let mut commands: Vec<Box<dyn Command>> = Vec::new();
+        let added = specs.len() as u64;
+        if !specs.is_empty() {
+            commands.push(Box::new(InsertNodes::new(
+                page,
+                None,
+                on.roots.len(),
+                specs,
+            )));
+        }
+        if let Some(background) = crate::pdf_import::background(&read) {
+            commands.push(Box::new(SetProperty::page(
+                page,
+                Property::PageBackground(Some(background)),
+                None,
+            )));
+        }
+        if commands.is_empty() {
+            return;
+        }
+        let first = document.next_id();
+        let step = Transaction::new(MessageKey("edit.insert_nodes"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => {
+                self.selected = Selection::of(page, (first..first + added).map(NodeId::new));
+                self.active = Some(page);
+                self.pdf_note(notes);
+            }
+            Err(error) => eprintln!("pdf: {error}"),
+        }
+    }
+
+    /// S126-11: every page of the PDF at `path` as a new page after the one
+    /// in view, with its size, background and elements, in one undo step.
+    fn add_pdf_pages_file(&mut self, engine: &mut Gafira, path: &std::path::Path) {
+        use gafira_geom::{Length, Unit};
+        let Ok(bytes) = std::fs::read(path) else {
+            return;
+        };
+        let Ok(info) = gafira_io_vector::pdf_info(&bytes) else {
+            self.brand_note = Some((gafira_doc::msg!("library.pdf_unreadable"), self.brand_clock));
+            return;
+        };
+        let mut notes = Default::default();
+        // The pictures go into the project first, so the ids below are the
+        // ones the commands will take.
+        let pages: Vec<_> = (0..info.pages.len())
+            .filter_map(|index| self.read_pdf_page(engine, &bytes, index, &mut notes))
+            .collect();
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let at = self
+            .current_page(&document)
+            .and_then(|page| document.pages().iter().position(|p| p.id == page.id))
+            .map_or(document.pages().len(), |i| i + 1);
+        let guides = document
+            .pages()
+            .first()
+            .map(|page| page.guides.clone())
+            .filter(|guides| !guides.0.is_empty());
+        let mut next = document.next_id();
+        let mut first = None;
+        let mut commands: Vec<Box<dyn Command>> = Vec::new();
+        for (n, (read, images)) in pages.iter().enumerate() {
+            let size = gafira_doc::PageSize {
+                width: Length::new(read.size.0, Unit::Px),
+                height: Length::new(read.size.1, Unit::Px),
+            };
+            // A new page takes the next id, its nodes the ones after it.
+            let id = PageId::new(next);
+            next += 1;
+            first.get_or_insert(id);
+            commands.push(Box::new(InsertPage::new(at + n, String::new(), size)));
+            if let Some(guides) = &guides {
+                commands.push(Box::new(SetProperty::page(
+                    id,
+                    Property::Guides(guides.clone()),
+                    None,
+                )));
+            }
+            let specs = crate::pdf_import::specs(read, 1.0, (0.0, 0.0), images);
+            if !specs.is_empty() {
+                next += specs.len() as u64;
+                commands.push(Box::new(InsertNodes::new(id, None, 0, specs)));
+            }
+            if let Some(background) = crate::pdf_import::background(read) {
+                commands.push(Box::new(SetProperty::page(
+                    id,
+                    Property::PageBackground(Some(background)),
+                    None,
+                )));
+            }
+        }
+        let Some(first) = first else {
+            return;
+        };
+        let step = Transaction::new(MessageKey("edit.insert_page"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => {
+                self.selected = Selection::default();
+                self.scope = None;
+                self.active = Some(first);
+                self.pdf_note(notes);
+            }
+            Err(error) => eprintln!("pdf pages: {error}"),
+        }
+    }
+
     /// Biblioteca remembers `file` as just imported (spec 068).
     fn remember(&self, file: &std::path::Path, design: bool) {
         if self.quiet.get() {
@@ -11371,6 +11757,11 @@ impl Editor {
         let info = self.library_view.borrow().0.info.clone();
         if let Some(entry) = info {
             self.library_info(ui, theme, texts, &entry, asked);
+            return;
+        }
+        let pages = self.library_view.borrow().0.pages.clone();
+        if let Some(file) = pages {
+            self.library_pdf_pages(ui, theme, texts, &file, asked);
             return;
         }
         let width = ui.available_width();
@@ -11528,8 +11919,28 @@ impl Editor {
         } else {
             None
         };
+        // A PDF shows its first page, and its pages one after another under
+        // the pointer, with «1 de N» (S126-12).
+        let pdf = crate::pdf_import::is_pdf(file);
+        let pages = if pdf {
+            self.pdf_pages(file).map_or(0, |p| p.len())
+        } else {
+            0
+        };
+        let page_shown = if pages > 1 && ui.rect_contains_pointer(rect) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(250));
+            (ui.input(|i| i.time) as usize) % pages
+        } else {
+            0
+        };
         let preview = if model {
             None
+        } else if pdf {
+            self.pdf_preview(ui.ctx(), file, page_shown, 256.0).zip(
+                self.pdf_pages(file)
+                    .and_then(|p| p.get(page_shown).copied()),
+            )
         } else {
             self.library_preview(ui.ctx(), file, design)
         };
@@ -11604,6 +12015,20 @@ impl Editor {
                         theme.c("text.secondary"),
                     );
                 }
+            }
+            if pages > 1 {
+                let badge = texts.t(&gafira_doc::msg!(
+                    "library.page_of",
+                    page = Count(page_shown as u64 + 1),
+                    count = Count(pages as u64)
+                ));
+                let galley = painter.layout_no_wrap(badge, theme.font("caption"), Color32::WHITE);
+                let at = Rect::from_min_size(
+                    picture.right_bottom() - galley.size() - Vec2::new(18.0, 12.0),
+                    galley.size() + Vec2::new(12.0, 6.0),
+                );
+                painter.rect_filled(at, 8.0, Color32::from_black_alpha(170));
+                painter.galley(at.min + Vec2::new(6.0, 3.0), galley, Color32::WHITE);
             }
         }
         let hovered = ui.rect_contains_pointer(rect);
@@ -11707,7 +12132,12 @@ impl Editor {
         // A click adds it; the second click of a double click does not add
         // it again (spec 068).
         if response.clicked() && !response.double_clicked() {
-            asked.library_add = Some((entry.path.clone(), design, None));
+            if pages > 1 {
+                // A PDF of several pages shows them, to add one or all (S126-12).
+                self.library_view.borrow_mut().0.pages = Some(entry.path.clone());
+            } else {
+                asked.library_add = Some((entry.path.clone(), design, None));
+            }
         }
         let at = ui.input(|i| i.pointer.latest_pos());
         if response.dragged()
@@ -11747,13 +12177,179 @@ impl Editor {
             && let Some(at) = at
             && canvas::drop_point(&self.page_rects, self.zoom, at).is_some()
         {
-            asked.library_add = Some((entry.path.clone(), design, Some(at)));
+            if pdf {
+                asked.pdf_add = Some((entry.path.clone(), Some(page_shown), Some(at)));
+            } else {
+                asked.library_add = Some((entry.path.clone(), design, Some(at)));
+            }
         }
         let name = file
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
         response.on_hover_text(name);
+    }
+
+    /// The size of each page of the PDF at `file`, read once (S126-12).
+    fn pdf_pages(&self, file: &std::path::Path) -> Option<Vec<(f64, f64)>> {
+        self.pdf_counts
+            .borrow_mut()
+            .entry(file.to_path_buf())
+            .or_insert_with(|| {
+                let bytes = std::fs::read(file).ok()?;
+                gafira_io_vector::pdf_info(&bytes)
+                    .ok()
+                    .map(|info| info.pages)
+            })
+            .clone()
+    }
+
+    /// A picture of page `index` of the PDF at `file`, its longest side
+    /// `side` px, made once (S126-12).
+    fn pdf_preview(
+        &self,
+        ctx: &egui::Context,
+        file: &std::path::Path,
+        index: usize,
+        side: f32,
+    ) -> Option<egui::TextureHandle> {
+        self.pdf_previews
+            .borrow_mut()
+            .entry((file.to_path_buf(), index))
+            .or_insert_with(|| {
+                let bytes = std::fs::read(file).ok()?;
+                let (rgba, w, h) = gafira_io_vector::pdf_thumbnail(&bytes, index, side).ok()?;
+                let image =
+                    egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                Some(ctx.load_texture(
+                    format!("library:{}#{index}", file.display()),
+                    image,
+                    egui::TextureOptions::LINEAR,
+                ))
+            })
+            .clone()
+    }
+
+    /// The pages of a PDF of Biblioteca (S126-12): its name with a way back,
+    /// «Aplicar N páginas», and every page; a click adds that page to the
+    /// page in view, a drag carries it to a page.
+    fn library_pdf_pages(
+        &self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        texts: &Texts,
+        file: &std::path::Path,
+        asked: &mut Asked,
+    ) {
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        ui.horizontal(|ui| {
+            let back = IconButton::new(Icon::Back, plain(texts, "library.back"))
+                .small()
+                .show(ui, theme);
+            if back.clicked() {
+                self.library_view.borrow_mut().0.pages = None;
+            }
+            ui.label(
+                RichText::new(&name)
+                    .font(theme.font("ui-label"))
+                    .color(theme.c("text")),
+            );
+        });
+        ui.add_space(12.0);
+        let sizes = self.pdf_pages(file).unwrap_or_default();
+        let width = ui.available_width();
+        let apply = ui.add_sized(
+            [width, 36.0],
+            egui::Button::new(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "library.apply_pages",
+                    count = Count(sizes.len() as u64)
+                )))
+                .color(theme.c("primary.fg")),
+            )
+            .fill(theme.c("primary.bg")),
+        );
+        if apply.clicked() {
+            asked.pdf_add = Some((file.to_path_buf(), None, None));
+        }
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(plain(texts, "library.pages_hint"))
+                .font(theme.font("body-sm"))
+                .color(theme.c("text.muted")),
+        );
+        ui.add_space(12.0);
+        const COLUMNS: usize = 3;
+        let gap = 8.0;
+        let column = (ui.available_width() - gap * (COLUMNS as f32 - 1.0)) / COLUMNS as f32;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let indexed: Vec<(usize, (f64, f64))> = sizes.iter().copied().enumerate().collect();
+            for row in indexed.chunks(COLUMNS) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                    for &(index, (w, h)) in row {
+                        let tall = if w > 0.0 { (h / w) as f32 } else { 1.4 };
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(column, column * tall.clamp(0.4, 2.0)),
+                            egui::Sense::click_and_drag(),
+                        );
+                        let painter = ui.painter();
+                        painter.rect_filled(rect, theme.radius_md(), theme.c("surface.sunken"));
+                        if let Some(texture) = self.pdf_preview(ui.ctx(), file, index, 256.0) {
+                            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                            painter.image(texture.id(), rect, uv, Color32::WHITE);
+                        }
+                        if response.hovered() {
+                            painter.rect_stroke(
+                                rect,
+                                theme.radius_md(),
+                                Stroke::new(2.0, theme.c("primary.bg")),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        if response.clicked() {
+                            asked.pdf_add = Some((file.to_path_buf(), Some(index), None));
+                        }
+                        let at = ui.input(|i| i.pointer.latest_pos());
+                        if response.dragged()
+                            && let Some(at) = at
+                            && let Some(texture) = self.pdf_preview(ui.ctx(), file, index, 256.0)
+                        {
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            let ghost = ui.ctx().layer_painter(egui::LayerId::new(
+                                egui::Order::Tooltip,
+                                egui::Id::new("editor.library_ghost"),
+                            ));
+                            let tex = texture.size_vec2();
+                            let k = 96.0 / tex.x.max(tex.y);
+                            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                            ghost.image(
+                                texture.id(),
+                                Rect::from_center_size(at, tex * k),
+                                uv,
+                                Color32::WHITE.gamma_multiply(0.7),
+                            );
+                        }
+                        if response.drag_stopped()
+                            && let Some(at) = at
+                            && canvas::drop_point(&self.page_rects, self.zoom, at).is_some()
+                        {
+                            asked.pdf_add = Some((file.to_path_buf(), Some(index), Some(at)));
+                        }
+                        response.on_hover_text(texts.t(&gafira_doc::msg!(
+                            "library.page_of",
+                            page = Count(index as u64 + 1),
+                            count = Count(sizes.len() as u64)
+                        )));
+                    }
+                });
+                ui.add_space(gap);
+            }
+        });
     }
 
     /// «Más información» (spec 068): the file's name with a way back, its
@@ -13503,6 +14099,79 @@ impl Editor {
         }
     }
 
+    /// «Lupa» on the canvas: a click zooms in a step at the point, Alt + click
+    /// or a right click out; a drag frames a rectangle that then fills the
+    /// view. The cursor is a magnifier, with a minus while Alt is held.
+    fn lupa_input(&mut self, ui: &mut egui::Ui, rect: Rect, theme: &Theme) {
+        let response = ui.interact(
+            rect,
+            egui::Id::new("editor.lupa"),
+            egui::Sense::click_and_drag(),
+        );
+        let out = ui.input(|i| i.modifiers.alt);
+        let cursor = if out {
+            egui::CursorIcon::ZoomOut
+        } else {
+            egui::CursorIcon::ZoomIn
+        };
+        if response.hovered() || response.dragged() {
+            ui.ctx().set_cursor_icon(cursor);
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(egui::Id::new(crate::slider::CURSOR_OVERRIDE), cursor));
+        }
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        if response.drag_started() {
+            self.lupa_from = ui.input(|i| i.pointer.press_origin());
+        }
+        if response.dragged()
+            && let (Some(from), Some(to)) = (self.lupa_from, pointer)
+        {
+            let framed = Rect::from_two_pos(from, to);
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("editor.lupa.frame"),
+            ));
+            let ink = theme.c("canvas.selection");
+            painter.rect_filled(framed, 2.0, ink.gamma_multiply(0.12));
+            painter.rect_stroke(framed, 2.0, Stroke::new(1.5, ink), egui::StrokeKind::Inside);
+        }
+        if response.drag_stopped()
+            && let (Some(from), Some(to)) = (self.lupa_from.take(), pointer)
+        {
+            let framed = Rect::from_two_pos(from, to);
+            self.lupa_ask = Some(
+                match zoom::lupa_drag(
+                    self.zoom,
+                    framed.size(),
+                    rect.size().min(ui.clip_rect().size()),
+                ) {
+                    Some(next) => LupaAsk::Frame(next, framed),
+                    None => LupaAsk::At(zoom::lupa_click(self.zoom, out), to),
+                },
+            );
+        } else if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.lupa_ask = Some(LupaAsk::At(zoom::lupa_click(self.zoom, out), at));
+        } else if response.secondary_clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.lupa_ask = Some(LupaAsk::At(zoom::lupa_click(self.zoom, true), at));
+        }
+        if self.lupa_ask.is_some() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// S56-08: `page` scrolled into view and made the active one, nothing
+    /// selected, outside any group.
+    fn go_to_page(&mut self, page: PageId) {
+        self.scroll_to = Some(page);
+        self.active = Some(page);
+        self.selected = Selection::default();
+        self.scope = None;
+    }
+
     /// Opens or closes the grid; closing it shows the page chosen last (spec 102).
     fn toggle_grid(&mut self) {
         match self.grid.take() {
@@ -15236,6 +15905,28 @@ fn current_page_id(
 /// could not be read (spec 068).
 type Preview = Option<(egui::TextureHandle, (f64, f64))>;
 
+/// What «Lupa» asked the canvas for: a scale with the screen point that
+/// stays under the pointer (a click), or a scale with the screen rectangle
+/// framed, which ends in the middle of the view (a drag).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LupaAsk {
+    At(f32, Pos2),
+    Frame(f32, Rect),
+}
+
+/// «Lupa» on or off.
+const LUPA: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Z);
+
+/// The least width of a page header (spec 056): «Página N - », a little of
+/// the title and its seven buttons, whatever the zoom.
+const PAGE_HEADER_MIN_W: f32 = 340.0;
+
+/// The picture of a page of a PDF of Biblioteca (S126-12).
+type PagePicture = Option<egui::TextureHandle>;
+
+/// The size of each page of a PDF of Biblioteca, `None` when unreadable.
+type PdfSizes = Option<Vec<(f64, f64)>>;
+
 /// Whether `path` names a vector file whose outline makes a frame (spec
 /// 066, S66-10): SVG or PDF.
 fn is_vector_path(path: &std::path::Path) -> bool {
@@ -15441,7 +16132,7 @@ fn table_of(
     }
 }
 
-/// Alejar, Acercar and the zoom menu (Ajustar, 50, 100, 200 %) of the
+/// Alejar, Acercar and the zoom menu (Ajustar, 500 % to 10 %) of the
 /// bottom bar (03 §7.3), laid out right to left; `scale_now` is the scale on
 /// display and `view` how it was chosen.
 pub(crate) fn zoom_controls(
@@ -15465,42 +16156,63 @@ pub(crate) fn zoom_controls(
         theme.c("text"),
     );
     let label = RichText::new(percent(scale_now)).font(theme.font("ui-label"));
-    let menu = ui.menu_button((label, caret), |ui| {
-        ui.set_min_width(120.0);
-        for (zoom, key, shortcut, step) in [
-            (
-                Zoom::Fit,
-                gafira_doc::msg!("zoom.fit"),
-                ZOOM_FIT,
-                ZoomAsk::Fit,
-            ),
-            (
-                Zoom::FitWidth,
-                gafira_doc::msg!("zoom.fit_width"),
-                ZOOM_WIDTH,
-                ZoomAsk::FitWidth,
-            ),
-        ] {
-            let name = texts.t(&key);
-            if ui
-                .selectable_label(view == zoom, name.clone())
-                .on_hover_text(with_keys(ui.ctx(), texts, name, shortcut))
-                .clicked()
-            {
-                ask = Some(step);
-                ui.close();
-            }
-        }
-        for scale in zoom::PRESETS {
-            if ui
-                .selectable_label(view == Zoom::Fixed(scale), percent(scale))
-                .clicked()
-            {
-                ask = Some(ZoomAsk::To(scale));
-                ui.close();
-            }
-        }
+    // As wide as the widest scale it can show, so the bar never shifts as
+    // the number changes (owner request).
+    let widest = ui.fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(percent(8.88), theme.font("ui-label"), Color32::WHITE)
+            .size()
+            .x
     });
+    let room = Vec2::new(
+        widest + px(theme.tokens.size.icon.sm) + 20.0,
+        px(theme.tokens.size.control.sm),
+    );
+    let menu = ui
+        .allocate_ui_with_layout(
+            room,
+            Layout::centered_and_justified(egui::Direction::LeftToRight),
+            |ui| {
+                ui.menu_button((label, caret), |ui| {
+                    ui.set_min_width(120.0);
+                    for (zoom, key, shortcut, step) in [
+                        (
+                            Zoom::Fit,
+                            gafira_doc::msg!("zoom.fit"),
+                            ZOOM_FIT,
+                            ZoomAsk::Fit,
+                        ),
+                        (
+                            Zoom::FitWidth,
+                            gafira_doc::msg!("zoom.fit_width"),
+                            ZOOM_WIDTH,
+                            ZoomAsk::FitWidth,
+                        ),
+                    ] {
+                        let name = texts.t(&key);
+                        if ui
+                            .selectable_label(view == zoom, name.clone())
+                            .on_hover_text(with_keys(ui.ctx(), texts, name, shortcut))
+                            .clicked()
+                        {
+                            ask = Some(step);
+                            ui.close();
+                        }
+                    }
+                    ui.separator();
+                    for scale in zoom::PRESETS {
+                        if ui
+                            .selectable_label(view == Zoom::Fixed(scale), percent(scale))
+                            .clicked()
+                        {
+                            ask = Some(ZoomAsk::To(scale));
+                            ui.close();
+                        }
+                    }
+                })
+            },
+        )
+        .inner;
     // Named «Zoom», with the scale on display as its value.
     let name = texts.t(&gafira_doc::msg!("zoom.menu"));
     let value = percent(scale_now);
@@ -15524,18 +16236,18 @@ pub(crate) fn zoom_controls(
         ),
     ] {
         if step == ZoomAsk::Out {
-            // 5 to 3200 %, logarithmic, so each doubling is as long.
+            // 10 to 500 % (D-137), logarithmic, so each doubling is as long.
             let mut value = f64::from(scale_now);
             let range = (f64::from(zoom::MIN), f64::from(zoom::MAX));
             let changed = crate::slider::Slider::new(name.clone(), &mut value, range)
                 .rest(1.0)
                 .step(0.0, 2)
                 .logarithmic()
-                .width(120.0)
+                .width(132.0)
                 .compact()
                 .show(ui, theme);
             if changed {
-                // Within 0.05 to 32: the cast loses nothing seen.
+                // Within 0.1 to 5 (D-137): the cast loses nothing seen.
                 ask = Some(ZoomAsk::To(value as f32));
             }
         }
@@ -16180,6 +16892,13 @@ fn document_fonts(document: &Document) -> Vec<String> {
 
 /// The number «n de N» shows (S49-05): the place of `current` among
 /// `pages`, from 1; 1 when it is not one of them, 0 with no page.
+/// The page «Ir a la página» goes to: the number typed, if it names one of
+/// the `count` pages (S56-08); anything else stays where it is.
+fn page_target(typed: &str, count: usize) -> Option<usize> {
+    let number: usize = typed.trim().parse().ok()?;
+    (1..=count).contains(&number).then(|| number - 1)
+}
+
 fn page_number(pages: &[PageId], current: Option<PageId>) -> usize {
     if pages.is_empty() {
         return 0;
@@ -17173,6 +17892,7 @@ fn shortcut_groups() -> Vec<crate::help::Group> {
                 ("zoom.out", ZOOM_OUT),
                 ("zoom.fit", ZOOM_FIT),
                 ("zoom.fit_width", ZOOM_WIDTH),
+                ("zoom.lupa", LUPA),
                 ("view.rulers", RULERS),
                 ("view.guides", GUIDES),
                 ("view.magnet", MAGNET),
@@ -20885,6 +21605,155 @@ pub(crate) mod tests {
         library.record(&png, false);
         std::fs::remove_file(&png).expect("deleted");
         assert!(library.existing().is_empty(), "a deleted file is not shown");
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    /// A PDF whose pages are `(width, height, content)` in points.
+    fn pdf_file(path: &std::path::Path, pages: &[(u32, u32, &str)]) {
+        let kids: Vec<String> = (0..pages.len())
+            .map(|i| format!("{} 0 R", 3 + i * 2))
+            .collect();
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {} >>",
+                kids.join(" "),
+                pages.len()
+            ),
+        ];
+        for (index, (w, h, content)) in pages.iter().enumerate() {
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {} 0 R >>",
+                4 + index * 2
+            ));
+            objects.push(format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ));
+        }
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{body}\nendobj\n", index + 1).bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+        for offset in offsets {
+            out.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .bytes(),
+        );
+        std::fs::write(path, out).expect("a pdf");
+    }
+
+    // S126-10, S126-11, S126-12: a PDF of one page comes in on the page in
+    // view as separate elements, selected, in one undo step, its background
+    // the page's; one of several pages adds them all as new pages, in one
+    // undo step; both are remembered as designs.
+    #[test]
+    fn s126_10_pdf_pages_come_in_editable() {
+        use crate::LibraryStore as _;
+        let dir = std::env::temp_dir().join(format!("gafira-ui-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let one = dir.join("una.pdf");
+        pdf_file(
+            &one,
+            &[(
+                300,
+                300,
+                "1 1 0 rg 0 0 300 300 re f 0 0 1 rg 30 30 60 30 re f 1 0 0 rg 150 150 40 40 re f",
+            )],
+        );
+        let many = dir.join("varias.pdf");
+        pdf_file(
+            &many,
+            &[
+                (300, 300, "0 0 1 rg 10 10 50 50 re f"),
+                (600, 300, "0 1 0 rg 10 10 50 50 re f"),
+            ],
+        );
+        let store = Arc::new(gafira_assets::FsStore::new(dir.join("store")));
+        let mut engine = engine_with(Arc::new(Nothing), store);
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let library = std::rc::Rc::new(MemoryLibrary::default());
+        editor.library = Some(library.clone());
+        let roots = |engine: &mut Gafira| {
+            engine.edit().document().expect("doc").pages()[0]
+                .roots
+                .len()
+        };
+        let pages = |engine: &mut Gafira| engine.edit().document().expect("doc").pages().len();
+        let before = roots(&mut engine);
+        editor.place_images(&mut engine, std::slice::from_ref(&one), None);
+        assert_eq!(
+            roots(&mut engine),
+            before + 2,
+            "two shapes, the yellow fill is the background"
+        );
+        assert_eq!(editor.selected.len(), 2, "what came in is selected");
+        let document = engine.edit().document().expect("doc");
+        assert!(matches!(
+            document.pages()[0].background,
+            Some(gafira_doc::PageBackground::Solid(_))
+        ));
+        engine.edit().undo().expect("undo");
+        assert_eq!(roots(&mut engine), before, "one undo step");
+        assert!(
+            engine.edit().document().expect("doc").pages()[0]
+                .background
+                .is_none()
+        );
+
+        let count = pages(&mut engine);
+        editor.place_images(&mut engine, std::slice::from_ref(&many), None);
+        assert_eq!(pages(&mut engine), count + 2, "every page is a new page");
+        let document = engine.edit().document().expect("doc");
+        let added = &document.pages()[1..3];
+        assert_eq!(
+            added.iter().map(|p| p.roots.len()).collect::<Vec<_>>(),
+            [1, 1]
+        );
+        let size = added[1].size.to_px(document.dpi()).expect("px");
+        assert!((size.width() - 800.0).abs() < 0.5 && (size.height() - 400.0).abs() < 0.5);
+        assert_eq!(
+            editor.active,
+            Some(added[0].id),
+            "the first new page is in view"
+        );
+        engine.edit().undo().expect("undo");
+        assert_eq!(pages(&mut engine), count, "one undo step");
+        // From Biblioteca: a page of the list, then all.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pdf_add: Some((many.clone(), Some(1), None)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(roots(&mut engine), before + 1, "page 2 on the page in view");
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pdf_add: Some((many.clone(), None, None)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(pages(&mut engine), count + 2);
+        let remembered: Vec<_> = library
+            .existing()
+            .into_iter()
+            .map(|e| (e.path, e.design))
+            .collect();
+        assert_eq!(remembered, [(many.clone(), true), (one.clone(), true)]);
         std::fs::remove_dir_all(dir).expect("clean up");
     }
 
@@ -25287,6 +26156,41 @@ pub(crate) mod tests {
             Some(two)
         );
         assert_eq!(current_page_id(&[], None, Some(two)), None);
+    }
+
+    // S56-08: going to a page shows it and makes it the active one, with
+    // nothing selected.
+    #[test]
+    fn s56_08_going_to_a_page_activates_it() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let first = engine.edit().document().expect("doc").pages()[0].id;
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                go_to_page: Some(first),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(editor.active, Some(first));
+        assert_eq!(editor.scroll_to, Some(first));
+        assert!(editor.selected.is_empty());
+    }
+
+    // S56-08: the number typed in the page field takes you to that page,
+    // counted from 1; an empty, wrong or out of range one changes nothing.
+    #[test]
+    fn s56_08_page_target() {
+        assert_eq!(page_target("2", 3), Some(1));
+        assert_eq!(page_target(" 3 ", 3), Some(2));
+        assert_eq!(page_target("1", 1), Some(0));
+        assert_eq!(page_target("4", 3), None);
+        assert_eq!(page_target("0", 3), None);
+        assert_eq!(page_target("", 3), None);
+        assert_eq!(page_target("dos", 3), None);
+        assert_eq!(page_target("-1", 3), None);
     }
 
     // S49-05: «n de N» counts from the page of the selection.

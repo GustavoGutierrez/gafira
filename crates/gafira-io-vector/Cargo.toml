@@ -15,6 +15,10 @@ kurbo.workspace = true
 # OR MIT); both were already in the tree.
 resvg.workspace = true
 hayro-syntax.workspace = true
+# Spec 126: editable PDF import (text, shapes and images of each page).
+hayro-interpret.workspace = true
+# Spec 126: the class and width of a PDF font, to pick a similar family.
+skrifa.workspace = true
 
 [lints]
 workspace = true

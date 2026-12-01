@@ -39,10 +39,13 @@ pub(crate) fn problem_line(texts: &Texts, problem: &PackProblem) -> String {
 /// A size in bytes as KB or MB.
 pub(crate) fn size_text(bytes: u64) -> String {
     let kb = bytes as f64 / 1024.0;
+    let mb = kb / 1024.0;
     if kb < 1024.0 {
         format!("{kb:.0} KB")
+    } else if mb < 1024.0 {
+        format!("{mb:.1} MB")
     } else {
-        format!("{:.1} MB", kb / 1024.0)
+        format!("{:.2} GB", mb / 1024.0)
     }
 }
 
