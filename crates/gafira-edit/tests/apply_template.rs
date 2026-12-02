@@ -147,3 +147,41 @@ fn s91_10_a_missing_page_or_no_template_page_is_refused() {
     assert!(matches!(empty, Err(CommandError::InvalidValue(_))));
     assert_eq!(**history.document(), document(), "nothing changed");
 }
+
+// Spec 136: a template saved with a theme brings it. The page takes the
+// theme of the template's first page and its linked background, and each
+// page that follows the theme of its own; a template without a theme
+// leaves none, since the content it was for is gone.
+#[test]
+fn s136_19_a_template_brings_its_theme() {
+    use gafira_doc::{ColorRole, PageTheme};
+    let color = |r: f32| Color::Srgb(Rgba::new(r, 0.0, 0.0, 1.0));
+    let theme = |id: &str| PageTheme {
+        id: id.to_owned(),
+        version: 1,
+        variant: None,
+        colors: [(ColorRole::Canvas, color(0.5))].into_iter().collect(),
+        fonts: Default::default(),
+    };
+    let mut pages = template();
+    pages[0].theme = Some(theme("first"));
+    pages[0].ground_link = Some(color(1.0));
+    pages[1].theme = Some(theme("second"));
+    let mut history = History::new(document()).expect("a history");
+    history
+        .execute(Box::new(ApplyTemplate::new(P1, pages)), Duration::ZERO)
+        .expect("it applies");
+    let doc = history.document().clone();
+    let page = doc.page(P1).expect("page 1");
+    assert_eq!(page.theme, Some(theme("first")));
+    assert_eq!(page.ground_link, Some(color(1.0)));
+    assert_eq!(doc.pages()[1].theme, Some(theme("second")));
+    // A template without a theme over a page that had one.
+    history
+        .execute(Box::new(ApplyTemplate::new(P1, template())), Duration::ZERO)
+        .expect("it applies");
+    let page = history.document().page(P1).expect("page 1").clone();
+    assert_eq!((page.theme, page.ground_link), (None, None));
+    history.undo().expect("an undo");
+    assert_eq!(**history.document(), *doc);
+}

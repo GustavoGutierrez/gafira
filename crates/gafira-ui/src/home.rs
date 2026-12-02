@@ -43,6 +43,20 @@ const SHORTCUTS: [Category; 8] = [
     Category::Custom,
 ];
 
+/// The sizes a design starts from with one click, over the shortcuts:
+/// the ones asked for most, in the order people look for them.
+const QUICK_SIZES: [&str; 9] = [
+    "size.ig_square",
+    "size.ig_portrait",
+    "size.ig_story",
+    "size.fb_post",
+    "size.yt_thumb",
+    "size.pres_16_9",
+    "size.a4_v",
+    "size.letter_v",
+    "size.business_card",
+];
+
 /// The state of Inicio and Plantillas.
 pub(crate) struct Home {
     tab: Tab,
@@ -470,6 +484,26 @@ impl Home {
     /// The shortcuts: Plantillas, each category of «Crear un diseño», Abrir.
     fn shortcuts(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts) -> Option<Go> {
         let mut go = None;
+        // The sizes used most: a click starts the design at once.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 14.0);
+            let count = QUICK_SIZES.len() as f32;
+            let row = count * SHORTCUT_WIDTH + (count - 1.0) * 10.0;
+            let room = ui.available_width();
+            if row < room {
+                ui.add_space((room - row) / 2.0 - 10.0);
+            }
+            for size in QUICK_SIZES
+                .iter()
+                .filter_map(|key| design_sizes::by_key(key))
+            {
+                if quick_size(ui, theme, texts, size).clicked() {
+                    go = Some(Go::Create(Box::new(size.page())));
+                }
+            }
+        });
+        // Room between the sizes and the ways into «Crear un diseño».
+        ui.add_space(18.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(10.0, 14.0);
             // Centred when they fit on one line.
@@ -893,6 +927,76 @@ fn shortcut(
     response
 }
 
+/// One size to start from: its picture on a soft tile, its name and its
+/// measure under it.
+fn quick_size(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    size: &'static DesignSize,
+) -> egui::Response {
+    let width = SHORTCUT_WIDTH;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 134.0), Sense::click());
+    let tile = Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + 30.0),
+        Vec2::splat(56.0),
+    );
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id, response.hovered() || response.has_focus());
+    let fill = theme
+        .c("surface")
+        .lerp_to_gamma(theme.c("secondary.bg.hover"), hover);
+    ui.painter().rect_filled(tile, 14.0, fill);
+    ui.painter().rect_stroke(
+        tile,
+        14.0,
+        Stroke::new(1.0, theme.c("border")),
+        egui::StrokeKind::Inside,
+    );
+    let art = Rect::from_center_size(tile.center(), Vec2::new(48.0, 34.8));
+    let side = (art.width() * ui.ctx().pixels_per_point()).round() as u32;
+    let key = format!("quick/{}", size.key);
+    if let Some(texture) = design_art::texture(ui.ctx(), &key, side, || {
+        design_art::card_svg(size.look, size.aspect(), size.key)
+    }) {
+        ui.painter().image(
+            texture.id(),
+            art,
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    let name = t(texts, size.key);
+    let measure = size.label(texts.locale);
+    // Each line of the name centred under the tile.
+    let mut job = egui::text::LayoutJob::simple(
+        name.clone(),
+        theme.font("caption"),
+        theme.c("text"),
+        width - 4.0,
+    );
+    job.halign = Align::Center;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let at = egui::pos2(rect.center().x, tile.bottom() + 8.0);
+    let under = at.y + galley.size().y + 2.0;
+    ui.painter().galley(at, galley, theme.c("text"));
+    ui.painter().text(
+        egui::pos2(rect.center().x, under),
+        egui::Align2::CENTER_TOP,
+        &measure,
+        theme.font("caption"),
+        theme.c("text.muted"),
+    );
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{name}, {measure}"))
+    });
+    response
+}
+
 /// The cards of «Explorar por tipo»: the kind's name and its picture on a
 /// soft tile; the one clicked.
 fn kind_cards(
@@ -1022,4 +1126,20 @@ fn template_card(
         .with_clip_rect(clip)
         .galley(clip.min, galley, theme.c("text"));
     response.on_hover_text(template.name.clone()).clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The sizes of the welcome screen are sizes of the catalogue, each
+    // once.
+    #[test]
+    fn the_quick_sizes_are_of_the_catalogue() {
+        let mut seen = std::collections::BTreeSet::new();
+        for key in QUICK_SIZES {
+            assert!(design_sizes::by_key(key).is_some(), "{key}");
+            assert!(seen.insert(key), "{key} twice");
+        }
+    }
 }

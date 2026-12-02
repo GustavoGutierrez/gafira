@@ -638,7 +638,7 @@ pub(super) fn cv_designer(l: Lang) -> Document {
         ornament(d, p, (-34.0, -30.0, 120.0), "pieces.flower8", ROSE_SOFT);
         ornament(d, p, (W - 112.0, 26.0, 84.0), "pieces.flower6", ROSE_SOFT);
         ornament(d, p, (W - 92.0, H - 120.0, 120.0), "pieces.flower8", BLUSH);
-        d.photo(p, (px + 26.0, 64.0, pw - 52.0, pw - 52.0), round_clip(), "disenadora", (0.0, 0.0));
+        d.photo(p, (px + 26.0, 64.0, pw - 52.0, pw - 52.0), round_clip(), "disenadora", (0.0, 0.125));
         Doc::outline_last(p, WHITE, 6.0);
         let title = font("Questrial", 18.0, PLUM).spaced(80.0);
         let body = font("Lato", 12.0, MAUVE).line(1.5);
@@ -1154,7 +1154,7 @@ pub(super) fn cv_marketing(l: Lang) -> Document {
         let section = |d: &mut Doc, p: &mut Page, y: f64, icon: &str, text: &str| {
             d.ellipse(p, (rx, y - 4.0, 34.0, 34.0), AMBER, 1.0);
             Doc::lock_last(p);
-            d.icon(p, (rx + 8.0, y + 4.0, 18.0), icon, WHITE);
+            d.icon_at(p, (rx + 17.0, y + 13.0, 18.0), icon, WHITE);
             d.text(p, (rx + 48.0, y + 2.0, rw - 48.0), text, font("Montserrat", 15.0, CHARCOAL).bold().spaced(140.0));
             block(d, p, (rx + 48.0, y + 30.0, rw - 48.0, 1.5), PEARL, 0.0);
         };

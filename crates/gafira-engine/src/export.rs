@@ -117,8 +117,8 @@ impl ExportService {
         let document = self
             .shared
             .lock()
-            .as_ref()
-            .map(|session| Arc::clone(session.history.document()))
+            .as_mut()
+            .map(crate::session::Session::shown)
             .ok_or(EngineError::NoSession)?;
         self.prepare_document(document, request, to)
     }
@@ -214,8 +214,8 @@ impl ExportService {
         let document = self
             .shared
             .lock()
-            .as_ref()
-            .map(|session| Arc::clone(session.history.document()))
+            .as_mut()
+            .map(crate::session::Session::shown)
             .ok_or(EngineError::NoSession)?;
         self.picture_of(&document, page, transparent, fit)
     }

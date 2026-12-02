@@ -41,6 +41,10 @@ impl DocVersion {
 pub(crate) struct Session {
     /// The document and its undo stack, with the default budget (§5.1).
     pub(crate) history: History,
+    /// The document as its themes show it (spec 136), kept for the
+    /// document it was made from: the canvas and the export read this
+    /// one, a save writes the document itself.
+    pub(crate) shown: Option<(Arc<gafira_doc::Document>, Arc<gafira_doc::Document>)>,
     /// The file `open` read and `save` writes; `None` after `new`.
     pub(crate) path: Option<PathBuf>,
     /// Set when the file's schema is newer: edits run, `save` refuses (ARQ-55).
@@ -134,5 +138,20 @@ impl Shared {
         self.bus
             .publish(EngineEvent::DocumentChanged { version, dirty });
         version
+    }
+}
+
+impl Session {
+    /// The open document as the themes of its pages show it.
+    pub(crate) fn shown(&mut self) -> Arc<gafira_doc::Document> {
+        let stored = self.history.document();
+        if let Some((from, shown)) = &self.shown
+            && Arc::ptr_eq(from, stored)
+        {
+            return Arc::clone(shown);
+        }
+        let shown = stored.themed();
+        self.shown = Some((Arc::clone(stored), Arc::clone(&shown)));
+        shown
     }
 }

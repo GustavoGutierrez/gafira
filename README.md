@@ -23,7 +23,7 @@
 
 Gafira is a local-first graphic design app for everyone and for content creators, written in Rust (egui). Pick a template, make it yours and share it. It runs on Windows, macOS and Linux, in Spanish and English. It is free and open source software under the GPL, version 3 or later.
 
-Current version: `1.3.0` (see `CHANGELOG.md`).
+Current version: `1.4.0` (see `CHANGELOG.md`).
 
 Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). Its source is in `website/`.
 
@@ -35,7 +35,7 @@ Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). I
 
 ## What it does
 
-- **Start:** Home with search, recent designs and 75 templates per language (social media, presentations, prints, invitations, documents, web and email), or a design at your own size.
+- **Start:** Home with search, recent designs and 124 templates per language (social media, presentations, prints, invitations, documents, web and email), or a design at your own size.
 - **Design:** 265 shapes in 20 sections (lines, polygons, stars, arrows, diagrams, speech bubbles, clouds, quotes, grunge brush strokes, splatters and claw marks), lines that connect to shapes, text with 56 bundled font families (signatures and blackletter included) and 43 artistic font pairings, styles on chosen words (bold, italic, size, colour, gradient), curved text, text inside shapes and text effects, spell checking in Spanish and English while you write, freehand drawing with 16 brushes, frames (torn paper and vintage kawaii pages and cameras among them) and photo collage, tables (Excel and CSV import), charts and QR codes.
 - **Colour:** one colour field everywhere, with an eyedropper and loupe, solid colours and gradients, design colours and preset palettes; page backgrounds with colour, gradient, pattern or image.
 - **Icons:** about 5,100 Tabler icons (line and filled) by category, with search, added as vector shapes.
@@ -46,7 +46,7 @@ Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). I
 - **Pen and freehand:** draw lines and shapes point by point (P), by hand with a smooth curve (Smooth curve mode) or freehand (N), fitted to a few editable curves: click for corners, drag for curves, click the first point to close; edit the points and handles of any path afterwards. Outlines take dashes, dots, round or square ends, round or bevelled corners and arrowheads or circles at each end, chosen from drawn samples in the context bar.
 - **Import PDF:** a PDF comes in as an editable design: text boxes with their fonts, sizes and colours, shapes, lines and photos, each its own element; a PDF of several pages shows its pages in Biblioteca, to add one to the canvas or all as new pages. A font Gafira lacks is replaced by the closest one of its library.
 - **3D objects:** import `.glb` and `.obj` models and place them like any element; double-click to rotate, move, scale and orbit them with on-canvas gizmos, quick views and lighting presets, then apply. They are drawn on the CPU, saved inside the `.gaf` and exported as the view their camera sees.
-- **Work:** several projects open at once in tabs (reorder, right-click, Ctrl+Tab); resize several selected elements together from the box around them, and drop a copy with a right click while dragging; resize the whole design to any catalogue or custom size with its content fitted, in place or in a copy; side panels that fold away and Ctrl+. for the canvas alone; «Ayuda» with every shortcut.
+- **Work:** several projects open at once in tabs (reorder, right-click, Ctrl+Tab); resize several selected elements together from the box around them, and drop a copy with a right click while dragging; resize the whole design to any catalogue or custom size, in place or in a copy, with its composition adapted to the new proportions, scaled as one piece or left as it is, and a preview of the result; fit the page to the selection; themes that change the colours and fonts of a page or a design by role, from a catalogue of palettes and font sets or from a brand kit; side panels that fold away and Ctrl+. for the canvas alone; «Ayuda» with every shortcut.
 - **Effects:** one «Efectos» panel for shapes, texts, images and lines: twenty reliefs with a light you turn on the canvas, textures and eleven bundled materials with a perspective you set by hand, an artistic effect with twelve mediums (pencil, watercolour, ink, engraving…), sixteen kinds of shadow and nine named styles, and thirteen kinds of outline (double, dashed, wavy, zigzag, shapes, sticker, neon…) that follow the real silhouette, also of a cut-out photo, and stay vectors in PDF and SVG.
 - **Light effects:** fourteen customisable lights, from lens flare and bokeh to moonlight, spotlight, aurora, comet trail, light leak and a ring of light.
 - **Organise:** Layers with drag and drop, lock and hide; guides, column and row layouts of guides, page margins, snapping, rulers, align and distribute; versions inside the `.gaf` file and crash recovery.

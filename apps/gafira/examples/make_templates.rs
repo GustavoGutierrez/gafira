@@ -275,6 +275,81 @@ const PHOTOS: &[(&str, &[u8], (u32, u32))] = &[
         (640, 640),
     ),
     (
+        "seal-blue-laurel",
+        include_bytes!("../../../assets/template-art/seal-blue-laurel.webp"),
+        (479, 574),
+    ),
+    (
+        "seal-blue-ribbon",
+        include_bytes!("../../../assets/template-art/seal-blue-ribbon.webp"),
+        (473, 581),
+    ),
+    (
+        "seal-blue-rosette",
+        include_bytes!("../../../assets/template-art/seal-blue-rosette.webp"),
+        (586, 589),
+    ),
+    (
+        "seal-green-laurel",
+        include_bytes!("../../../assets/template-art/seal-green-laurel.webp"),
+        (486, 584),
+    ),
+    (
+        "seal-green-ribbon",
+        include_bytes!("../../../assets/template-art/seal-green-ribbon.webp"),
+        (486, 592),
+    ),
+    (
+        "seal-green-rosette",
+        include_bytes!("../../../assets/template-art/seal-green-rosette.webp"),
+        (591, 592),
+    ),
+    (
+        "seal-navy-gold-laurel",
+        include_bytes!("../../../assets/template-art/seal-navy-gold-laurel.webp"),
+        (477, 570),
+    ),
+    (
+        "seal-navy-gold-ribbon",
+        include_bytes!("../../../assets/template-art/seal-navy-gold-ribbon.webp"),
+        (482, 578),
+    ),
+    (
+        "seal-navy-gold-rosette",
+        include_bytes!("../../../assets/template-art/seal-navy-gold-rosette.webp"),
+        (587, 598),
+    ),
+    (
+        "seal-royal-laurel",
+        include_bytes!("../../../assets/template-art/seal-royal-laurel.webp"),
+        (484, 580),
+    ),
+    (
+        "seal-royal-ribbon",
+        include_bytes!("../../../assets/template-art/seal-royal-ribbon.webp"),
+        (479, 587),
+    ),
+    (
+        "seal-royal-rosette",
+        include_bytes!("../../../assets/template-art/seal-royal-rosette.webp"),
+        (591, 589),
+    ),
+    (
+        "seal-laurel",
+        include_bytes!("../../../assets/template-art/seal-laurel.webp"),
+        (461, 564),
+    ),
+    (
+        "seal-ribbon",
+        include_bytes!("../../../assets/template-art/seal-ribbon.webp"),
+        (457, 568),
+    ),
+    (
+        "seal-rosette",
+        include_bytes!("../../../assets/template-art/seal-rosette.webp"),
+        (572, 579),
+    ),
+    (
         "sunflower",
         include_bytes!("../../../assets/template-art/sunflower.webp"),
         (579, 640),
@@ -330,12 +405,36 @@ impl Doc {
         self.add(page, name, (x, y, w, h), kind, 1.0);
     }
 
+    /// The picture `name` of [`PHOTOS`] as an image element `h` tall, put
+    /// so that the point `anchor` of it (a share of its box) lies on
+    /// `(cx, cy)`: a medal whose disc is not the middle of its picture
+    /// still sits where the design wants its disc.
+    fn image_on(
+        &mut self,
+        page: &mut Page,
+        (cx, cy, h): (f64, f64, f64),
+        name: &str,
+        anchor: (f64, f64),
+    ) {
+        let (_, (pw, ph)) = photo_of(name);
+        let w = h * f64::from(pw) / f64::from(ph);
+        self.image(page, (cx - w * anchor.0, cy - h * anchor.1, w), name);
+    }
+
     /// Locks the element added last: a ground or an ornament that a click
     /// must not move (spec 132).
     fn lock_last(page: &mut Page) {
         if let Some(node) = page.nodes.last_mut() {
             node["base"]["locked"] = json!(true);
         }
+    }
+
+    /// The icon `name` of the panel, `h` tall and centred on `(cx, cy)`:
+    /// an icon is seldom square, so one put by its corner sits off the
+    /// middle of a disc.
+    fn icon_at(&mut self, page: &mut Page, (cx, cy, h): (f64, f64, f64), name: &str, fill: &str) {
+        let (_, aspect) = gafira_ui::icon_geometry(name).expect("an icon of the panel");
+        self.icon(page, (cx - h * aspect / 2.0, cy - h / 2.0, h), name, fill);
     }
 
     /// The line icon of the Iconos panel named `name`, `h` high from
@@ -622,6 +721,8 @@ fn pattern(kind: &str, color: &str, back: &str) -> Value {
 
 #[path = "templates/cards.rs"]
 mod cards;
+#[path = "templates/certificates.rs"]
+mod certificates;
 #[path = "templates/flyers.rs"]
 mod flyers;
 #[path = "templates/instagram.rs"]
@@ -632,6 +733,8 @@ mod kit;
 mod resumes;
 #[path = "templates/social.rs"]
 mod social;
+#[path = "templates/stories.rs"]
+mod stories;
 #[path = "templates/web.rs"]
 mod web;
 
@@ -1152,55 +1255,6 @@ fn web_banner(l: Lang) -> Document {
             );
         },
     );
-    d.document()
-}
-
-fn certificate(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page((297.0, 210.0, "mm"), solid(CANVAS), |d, p| {
-        let (w, h) = (p.w, p.h);
-        d.frame(p, (30.0, 30.0, w - 60.0, h - 60.0), MINT_DARK, 6.0, 0.0);
-        d.frame(p, (46.0, 46.0, w - 92.0, h - 92.0), MINT_DARK, 1.5, 0.0);
-        d.text(
-            p,
-            (80.0, h * 0.16, w - 160.0),
-            l.pick("CERTIFICADO", "CERTIFICATE"),
-            font("Cormorant Garamond", 72.0, INK)
-                .bold()
-                .center()
-                .spaced(10.0),
-        );
-        d.text(
-            p,
-            (80.0, h * 0.3, w - 160.0),
-            l.pick("DE RECONOCIMIENTO", "OF RECOGNITION"),
-            font("Montserrat", 20.0, MINT_DARK).center().spaced(8.0),
-        );
-        d.text(
-            p,
-            (80.0, h * 0.4, w - 160.0),
-            l.pick("Se otorga a", "Presented to"),
-            font("Montserrat", 20.0, SLATE).center(),
-        );
-        d.text(
-            p,
-            (80.0, h * 0.47, w - 160.0),
-            "Daniel Ortega",
-            font("Great Vibes", 84.0, INK).center(),
-        );
-        d.rect(p, (w * 0.3, h * 0.64, w * 0.4, 2.0), MINT_DARK, 1.0);
-        d.text(
-            p,
-            (120.0, h * 0.68, w - 240.0),
-            l.pick(
-                "Por su compromiso y su excelente trabajo durante el año.",
-                "For outstanding commitment and work throughout the year.",
-            ),
-            font("Montserrat", 18.0, SLATE).center(),
-        );
-        d.ellipse(p, (w / 2.0 - 45.0, h * 0.77, 90.0, 90.0), MINT_DARK, 1.0);
-        d.star(p, (w / 2.0 - 25.0, h * 0.77 + 20.0, 50.0, 50.0), CANVAS);
-    });
     d.document()
 }
 
@@ -3437,233 +3491,6 @@ const A4H: (f64, f64, &str) = (297.0, 210.0, "mm");
 const AW: f64 = 297.0 * MM;
 const AH: f64 = 210.0 * MM;
 
-fn diploma_classic(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4H, solid(CANVAS), |d, p| {
-        d.rect(p, (0.0, 0.0, AW, 70.0), INK, 0.0);
-        d.rect(p, (0.0, AH - 70.0, AW, 70.0), INK, 0.0);
-        d.rect(p, (0.0, 70.0, AW, 6.0), CORAL, 0.0);
-        d.rect(p, (0.0, AH - 76.0, AW, 6.0), CORAL, 0.0);
-        d.text(
-            p,
-            (80.0, 130.0, AW - 160.0),
-            l.pick("DIPLOMA", "DIPLOMA"),
-            font("Cormorant Garamond", 70.0, INK)
-                .bold()
-                .center()
-                .spaced(12.0),
-        );
-        d.text(
-            p,
-            (80.0, 240.0, AW - 160.0),
-            l.pick(
-                "Se otorga el presente diploma a",
-                "This diploma is awarded to",
-            ),
-            font("Montserrat", 18.0, SLATE).center(),
-        );
-        d.text(
-            p,
-            (80.0, 290.0, AW - 160.0),
-            "Sofía Martínez",
-            font("Great Vibes", 80.0, INK).center(),
-        );
-        d.rect(p, (AW * 0.25, 410.0, AW * 0.5, 1.5), CORAL, 0.0);
-        d.text(
-            p,
-            (140.0, 430.0, AW - 280.0),
-            l.pick(
-                "por haber completado el curso de Diseño Gráfico con excelentes resultados.",
-                "for completing the Graphic Design course with excellent results.",
-            ),
-            font("Montserrat", 16.0, SLATE).center().line(1.4),
-        );
-        for (i, (who, role)) in [
-            ("Ana López", l.pick("Directora", "Director")),
-            ("Juan Pérez", l.pick("Profesor", "Teacher")),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let x = if i == 0 { 160.0 } else { AW - 420.0 };
-            d.rect(p, (x, 600.0, 260.0, 1.5), INK, 0.0);
-            d.text(
-                p,
-                (x, 610.0, 260.0),
-                who,
-                font("Montserrat", 14.0, INK).bold().center(),
-            );
-            d.text(
-                p,
-                (x, 632.0, 260.0),
-                role,
-                font("Montserrat", 12.0, SLATE).center(),
-            );
-        }
-    });
-    d.document()
-}
-
-fn certificate_modern(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4H, solid(WHITE), |d, p| {
-        d.rect(p, (0.0, 0.0, 300.0, AH), MINT_DARK, 0.0);
-        d.polygon(
-            p,
-            (220.0, 0.0, 160.0, AH),
-            MINT_DARK,
-            &[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)],
-            1.0,
-        );
-        d.burst(p, (70.0, 300.0, 160.0, 160.0), MINT, 24, 0.42);
-        d.ellipse(p, (100.0, 330.0, 100.0, 100.0), MINT_DARK, 1.0);
-        d.star(p, (125.0, 355.0, 50.0, 50.0), WHITE);
-        d.text(
-            p,
-            (420.0, 120.0, AW - 500.0),
-            l.pick("CERTIFICADO", "CERTIFICATE"),
-            font("Montserrat", 54.0, INK).bold().spaced(6.0),
-        );
-        d.text(
-            p,
-            (420.0, 200.0, AW - 500.0),
-            l.pick("DE PARTICIPACIÓN", "OF PARTICIPATION"),
-            font("Montserrat", 20.0, MINT_DARK).bold().spaced(6.0),
-        );
-        d.text(
-            p,
-            (420.0, 290.0, AW - 500.0),
-            l.pick("Otorgado a", "Presented to"),
-            font("Montserrat", 16.0, SLATE),
-        );
-        d.text(
-            p,
-            (420.0, 320.0, AW - 500.0),
-            "Carlos Vega",
-            font("DM Serif Display", 68.0, INK),
-        );
-        d.text(
-            p,
-            (420.0, 430.0, AW - 520.0),
-            l.pick(
-                "Por su participación en el Congreso de Innovación 2026, celebrado en Madrid.",
-                "For taking part in the 2026 Innovation Congress, held in Madrid.",
-            ),
-            font("Montserrat", 15.0, SLATE).line(1.5),
-        );
-        d.rect(p, (420.0, 620.0, 240.0, 1.5), INK, 0.0);
-        d.text(
-            p,
-            (420.0, 630.0, 240.0),
-            l.pick("Firma", "Signature"),
-            font("Montserrat", 12.0, SLATE),
-        );
-        d.rect(p, (720.0, 620.0, 240.0, 1.5), INK, 0.0);
-        d.text(
-            p,
-            (720.0, 630.0, 240.0),
-            l.pick("Fecha", "Date"),
-            font("Montserrat", 12.0, SLATE),
-        );
-    });
-    d.document()
-}
-
-fn kids_diploma(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4H, solid(MINT_PALE), |d, p| {
-        for (x, y, c) in [
-            (40.0, 40.0, CORAL),
-            (AW - 120.0, 50.0, MINT),
-            (60.0, AH - 120.0, MINT),
-            (AW - 140.0, AH - 130.0, CORAL),
-        ] {
-            d.star(p, (x, y, 80.0, 80.0), c);
-        }
-        d.frame(p, (30.0, 30.0, AW - 60.0, AH - 60.0), CORAL, 6.0, 30.0);
-        d.text(
-            p,
-            (120.0, 110.0, AW - 240.0),
-            l.pick("¡Diploma al\nmejor lector!", "Best Reader\nAward!"),
-            font("Chewy", 72.0, CORAL).center().line(0.95),
-        );
-        d.text(
-            p,
-            (120.0, 330.0, AW - 240.0),
-            l.pick("Para", "For"),
-            font("Chewy", 26.0, INK).center(),
-        );
-        d.text(
-            p,
-            (120.0, 370.0, AW - 240.0),
-            "Mateo García",
-            font("Chewy", 64.0, INK).center(),
-        );
-        d.text(
-            p,
-            (160.0, 480.0, AW - 320.0),
-            l.pick(
-                "Por leer 20 libros este curso. ¡Sigue soñando con cada página!",
-                "For reading 20 books this year. Keep dreaming with every page!",
-            ),
-            font("Poppins", 18.0, SLATE).center().line(1.4),
-        );
-        d.text(
-            p,
-            (120.0, 620.0, AW - 240.0),
-            l.pick("Seño Carmen · Junio 2026", "Miss Carmen · June 2026"),
-            font("Chewy", 22.0, MINT_DARK).center(),
-        );
-    });
-    d.document()
-}
-
-fn award_gold(l: Lang) -> Document {
-    let mut d = Doc::new();
-    d.page(A4H, solid(INK), |d, p| {
-        d.frame(p, (36.0, 36.0, AW - 72.0, AH - 72.0), CORAL, 3.0, 0.0);
-        d.frame(p, (52.0, 52.0, AW - 104.0, AH - 104.0), CORAL, 1.0, 0.0);
-        d.burst(p, (AW / 2.0 - 60.0, 90.0, 120.0, 120.0), CORAL, 16, 0.35);
-        d.text(
-            p,
-            (100.0, 240.0, AW - 200.0),
-            l.pick("RECONOCIMIENTO", "AWARD OF EXCELLENCE"),
-            font("Cormorant Garamond", 54.0, CANVAS)
-                .bold()
-                .center()
-                .spaced(8.0),
-        );
-        d.text(
-            p,
-            (100.0, 330.0, AW - 200.0),
-            l.pick("A la empleada del año", "Employee of the year"),
-            font("Montserrat", 18.0, CORAL).center().spaced(4.0),
-        );
-        d.text(
-            p,
-            (100.0, 380.0, AW - 200.0),
-            "Valeria Santos",
-            font("Great Vibes", 78.0, CANVAS).center(),
-        );
-        d.text(
-            p,
-            (160.0, 500.0, AW - 320.0),
-            l.pick(
-                "Por su liderazgo, su compromiso y su manera de inspirar al equipo.",
-                "For her leadership, her commitment and the way she inspires the team.",
-            ),
-            font("Montserrat", 15.0, MIST).center().line(1.4),
-        );
-        d.text(
-            p,
-            (100.0, 640.0, AW - 200.0),
-            l.pick("Diciembre 2026", "December 2026"),
-            font("Montserrat", 14.0, CORAL).center().spaced(3.0),
-        );
-    });
-    d.document()
-}
-
 // ------------------------------------------------- resumes (A4 vertical)
 
 const A4V: (f64, f64, &str) = (210.0, 297.0, "mm");
@@ -3915,6 +3742,195 @@ const DESIGNS: &[Design] = &[
     },
     Design {
         folder: "social",
+        file: "story-good-morning",
+        names: ("Buenos días", "Good morning"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "warm",
+        color: "#A9682F",
+        tags: &[
+            "saludo",
+            "greeting",
+            "café",
+            "coffee",
+            "lunes",
+            "monday",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_good_morning,
+    },
+    Design {
+        folder: "social",
+        file: "story-travel-diary",
+        names: ("Diario de viaje", "Travel diary"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "warm",
+        color: "#1D4B57",
+        tags: &[
+            "viaje",
+            "travel",
+            "foto",
+            "photo",
+            "recuerdo",
+            "polaroid",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_travel_diary,
+    },
+    Design {
+        folder: "social",
+        file: "story-new-collection",
+        names: ("Nueva colección", "New collection"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "bold",
+        color: "#D7263D",
+        tags: &[
+            "moda",
+            "fashion",
+            "lanzamiento",
+            "launch",
+            "colección",
+            "drop",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_new_collection,
+    },
+    Design {
+        folder: "social",
+        file: "story-hello-friday",
+        names: ("Hola, viernes", "Hello, Friday"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "minimal",
+        color: "#E9C46A",
+        tags: &[
+            "saludo",
+            "greeting",
+            "viernes",
+            "friday",
+            "semana",
+            "week",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_hello_friday,
+    },
+    Design {
+        folder: "social",
+        file: "story-reminder",
+        names: ("Recordatorio", "Reminder"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "playful",
+        color: "#E0457B",
+        tags: &[
+            "recordatorio",
+            "reminder",
+            "envío",
+            "shipping",
+            "tienda",
+            "shop",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_reminder,
+    },
+    Design {
+        folder: "social",
+        file: "story-three-moments",
+        names: ("Tres momentos", "Three moments"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "classic",
+        color: "#C2603F",
+        tags: &[
+            "collage",
+            "fotos",
+            "photos",
+            "álbum",
+            "album",
+            "viaje",
+            "travel",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_three_moments,
+    },
+    Design {
+        folder: "social",
+        file: "story-todays-deals",
+        names: ("Promos de hoy", "Today's deals"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "bold",
+        color: "#FFD23F",
+        tags: &[
+            "promo",
+            "oferta",
+            "sale",
+            "descuento",
+            "discount",
+            "tienda",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_todays_deals,
+    },
+    Design {
+        folder: "social",
+        file: "story-take-your-time",
+        names: ("Tómate tu tiempo", "Take your time"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "minimal",
+        color: "#24382F",
+        tags: &[
+            "frase",
+            "quote",
+            "calma",
+            "bienestar",
+            "wellbeing",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_take_your_time,
+    },
+    Design {
+        folder: "social",
+        file: "story-new-month",
+        names: ("Mes nuevo", "New month"),
+        kind: "size.ig_story",
+        page_format: "social",
+        style: "playful",
+        color: "#E9B44C",
+        tags: &[
+            "mes",
+            "month",
+            "saludo",
+            "greeting",
+            "diciembre",
+            "december",
+            "historia",
+            "story",
+            "instagram",
+        ],
+        draw: stories::story_new_month,
+    },
+    Design {
+        folder: "social",
         file: "we-are-hiring",
         names: ("Oferta de empleo", "We're hiring"),
         kind: "size.li_post",
@@ -3998,7 +4014,7 @@ const DESIGNS: &[Design] = &[
         style: "classic",
         color: MINT_DARK,
         tags: &["certificado", "certificate", "diploma"],
-        draw: certificate,
+        draw: certificates::recognition_green,
     },
     Design {
         folder: "web",
@@ -4685,7 +4701,7 @@ const DESIGNS: &[Design] = &[
         style: "classic",
         color: CORAL,
         tags: &["diploma", "certificado", "certificate", "curso", "course"],
-        draw: diploma_classic,
+        draw: certificates::diploma_navy,
     },
     Design {
         folder: "print",
@@ -4699,7 +4715,7 @@ const DESIGNS: &[Design] = &[
         style: "minimal",
         color: CORAL,
         tags: &["certificado", "certificate", "congreso", "participación"],
-        draw: certificate_modern,
+        draw: certificates::participation_green,
     },
     Design {
         folder: "print",
@@ -4710,7 +4726,118 @@ const DESIGNS: &[Design] = &[
         style: "playful",
         color: CORAL,
         tags: &["diploma", "niños", "kids", "escuela", "school", "lectura"],
-        draw: kids_diploma,
+        draw: certificates::kids_reader,
+    },
+    Design {
+        folder: "print",
+        file: "certificate-gold-navy",
+        names: ("Certificado dorado", "Gold certificate"),
+        kind: "size.a4_h",
+        page_format: "print",
+        style: "classic",
+        color: "#C9A227",
+        tags: &[
+            "certificado",
+            "certificate",
+            "diploma",
+            "reconocimiento",
+            "recognition",
+            "dorado",
+            "gold",
+            "sello",
+            "seal",
+        ],
+        draw: certificates::gold_navy,
+    },
+    Design {
+        folder: "print",
+        file: "certificate-teal-diamonds",
+        names: ("Certificado de excelencia", "Certificate of excellence"),
+        kind: "size.a4_h",
+        page_format: "print",
+        style: "bold",
+        color: "#0E3B43",
+        tags: &[
+            "certificado",
+            "certificate",
+            "diploma",
+            "excelencia",
+            "excellence",
+            "geométrico",
+            "geometric",
+            "sello",
+            "seal",
+        ],
+        draw: certificates::teal_diamonds,
+    },
+    Design {
+        folder: "print",
+        file: "certificate-blue-record",
+        names: ("Constancia", "Certificate of completion"),
+        kind: "size.a4_h",
+        page_format: "print",
+        style: "minimal",
+        color: "#1E4FD8",
+        tags: &[
+            "certificado",
+            "certificate",
+            "diploma",
+            "constancia",
+            "curso",
+            "course",
+            "azul",
+            "blue",
+            "sello",
+            "seal",
+        ],
+        draw: certificates::blue_record,
+    },
+    Design {
+        folder: "print",
+        file: "certificate-attendance",
+        names: ("Certificado de asistencia", "Certificate of attendance"),
+        kind: "size.a4_h",
+        page_format: "print",
+        style: "bold",
+        color: "#12305A",
+        tags: &[
+            "certificado",
+            "certificate",
+            "diploma",
+            "asistencia",
+            "attendance",
+            "taller",
+            "workshop",
+            "azul",
+            "blue",
+            "sello",
+            "seal",
+        ],
+        draw: certificates::attendance,
+    },
+    Design {
+        folder: "print",
+        file: "certificate-burgundy",
+        names: (
+            "Certificado de reconocimiento clásico",
+            "Classic certificate of recognition",
+        ),
+        kind: "size.a4_h",
+        page_format: "print",
+        style: "classic",
+        color: "#6E1423",
+        tags: &[
+            "certificado",
+            "certificate",
+            "diploma",
+            "reconocimiento",
+            "recognition",
+            "vino",
+            "burgundy",
+            "sello",
+            "seal",
+        ],
+        draw: certificates::burgundy,
     },
     Design {
         folder: "print",
@@ -4727,7 +4854,7 @@ const DESIGNS: &[Design] = &[
             "empleado",
             "certificado",
         ],
-        draw: award_gold,
+        draw: certificates::award_night,
     },
     Design {
         folder: "print",
@@ -5897,6 +6024,14 @@ fn main() {
     let store = MemoryStore::with_photos();
     // `TEMPLATE_ONLY=cv-` writes only the designs whose file starts so, and
     // `TEMPLATE_PREVIEW=<folder>` also draws their first page there as PNG.
+    // `TEMPLATE_HASHES=seal-` prints the hash of each picture whose name
+    // starts so, as `assets/LICENSES.toml` records it, and writes nothing.
+    if let Ok(prefix) = std::env::var("TEMPLATE_HASHES") {
+        for (name, bytes, _) in PHOTOS.iter().filter(|(n, _, _)| n.starts_with(&prefix)) {
+            println!("{name} {}", blake3::hash(bytes).to_hex());
+        }
+        return;
+    }
     let only = std::env::var("TEMPLATE_ONLY").unwrap_or_default();
     let preview = std::env::var_os("TEMPLATE_PREVIEW").map(std::path::PathBuf::from);
     for design in DESIGNS.iter().filter(|d| d.file.starts_with(only.as_str())) {
@@ -5927,6 +6062,52 @@ fn main() {
                     .map_or(design.color, |p| p.accent)
                     .to_owned(),
             };
+            // `TEMPLATE_RESIZE=1080x1920,1920x1080` with `TEMPLATE_PREVIEW`
+            // draws the first page fitted to each of those sizes, in px,
+            // as «Redimensionar» would (spec 135), and writes no template.
+            if let (Some(folder), Ok(sizes)) = (&preview, std::env::var("TEMPLATE_RESIZE")) {
+                let mode = match std::env::var("TEMPLATE_RESIZE_MODE").as_deref() {
+                    Ok("scale") => gafira_ui::design_fit::Mode::Scale,
+                    Ok("page") => gafira_ui::design_fit::Mode::PageOnly,
+                    _ => gafira_ui::design_fit::Mode::Adapt,
+                };
+                for size in sizes.split(',') {
+                    let (w, h) = size.split_once('x').expect("WxH");
+                    let side = |v: &str| {
+                        gafira_geom::Length::new(
+                            v.parse().expect("a number"),
+                            gafira_geom::Unit::Px,
+                        )
+                    };
+                    let request = gafira_ui::design_fit::Request {
+                        size: gafira_doc::PageSize {
+                            width: side(w),
+                            height: side(h),
+                        },
+                        mode,
+                        anchor: gafira_ui::design_fit::Anchor::CENTRE,
+                    };
+                    let page = document.pages().first().expect("a page");
+                    let fitted = gafira_ui::design_fit::fit_page(page, document.dpi(), &request)
+                        .expect("the page is fitted");
+                    for notice in &fitted.notices {
+                        println!(
+                            "{} {size}: {:?} {:?}",
+                            design.file, notice.kind, notice.node
+                        );
+                    }
+                    let resized = Document::from_parts_with_assets(
+                        document.next_id(),
+                        document.dpi(),
+                        vec![Arc::new(fitted.page)],
+                        document.assets().clone(),
+                    )
+                    .expect("a document");
+                    let path = folder.join(format!("{}.{code}.{size}.png", design.file));
+                    page_png(&resized, &pages, &path);
+                }
+                continue;
+            }
             let thumb = thumbnail(&document, &pages);
             if let Some(folder) = &preview {
                 let path = folder.join(format!("{}.{code}.png", design.file));

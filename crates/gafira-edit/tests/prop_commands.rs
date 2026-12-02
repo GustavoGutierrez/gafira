@@ -10,9 +10,10 @@ use gafira_doc::{
     ShapeGeometry, ShapeNode,
 };
 use gafira_edit::{
-    Applied, ApplyTemplate, Command, CommandError, DirtySet, DuplicatePage, GestureId, InsertAsset,
-    InsertNodes, InsertPage, NodeSpec, Property, RemoveNodes, RemovePage, Reorder, ReorderPage,
-    Reparent, ResizePages, RestoreVersion, SetData, SetProperty, Transaction,
+    Applied, ApplyTemplate, AssignRoles, Command, CommandError, DirtySet, DuplicatePage, GestureId,
+    InsertAsset, InsertNodes, InsertPage, NodeSpec, Property, Relinked, RemoveNodes, RemovePage,
+    Reorder, ReorderPage, Reparent, ResizePages, RestoreVersion, SetData, SetPageThemes,
+    SetProperty, Transaction,
 };
 use gafira_geom::{Length, Unit};
 use gafira_testkit::prop_command;
@@ -646,4 +647,133 @@ fn batch(doc: &Document) -> BoxedStrategy<Batch> {
 #[test]
 fn transaction_obeys_the_command_laws() {
     prop_command(batch);
+}
+
+/// A theme with a colour for a few roles, or none (spec 136).
+fn page_theme() -> impl Strategy<Value = Option<gafira_doc::PageTheme>> {
+    prop_oneof![
+        Just(None),
+        (fill(), fill(), "[a-z]{0,6}").prop_map(|(first, second, id)| {
+            let mut theme = gafira_doc::PageTheme {
+                id,
+                version: 1,
+                ..Default::default()
+            };
+            if let Some(color) = first {
+                theme.colors.insert(gafira_doc::ColorRole::Accent1, color);
+            }
+            if let Some(color) = second {
+                theme.colors.insert(gafira_doc::ColorRole::Canvas, color);
+            }
+            Some(theme)
+        }),
+    ]
+}
+
+/// A theme for some pages of the document, now and then for one it lacks
+/// or for none, so the refusals run too.
+fn set_page_themes(doc: &Document) -> BoxedStrategy<SetPageThemes> {
+    let ids: Vec<PageId> = doc.pages().iter().map(|p| p.id).collect();
+    let most = ids.len();
+    (0..=most, page_theme(), prop::bool::weighted(0.15))
+        .prop_map(move |(n, theme, stranger)| {
+            let mut themes: Vec<_> = ids[..n].iter().map(|id| (*id, theme.clone())).collect();
+            if stranger {
+                themes.push((PageId::new(u64::MAX), theme));
+            }
+            SetPageThemes::new(themes)
+        })
+        .boxed()
+}
+
+#[test]
+fn set_page_themes_obeys_the_command_laws() {
+    prop_command(set_page_themes);
+}
+
+/// Links for some elements of the first page and for its background, now
+/// and then for an element it lacks.
+fn assign_roles(doc: &Document) -> BoxedStrategy<AssignRoles> {
+    // A design without pages gets a page it lacks: the refusal runs.
+    let first = doc.pages().first();
+    let page = first.map_or(PageId::new(u64::MAX), |page| page.id);
+    let ids: Vec<NodeId> = first
+        .map(|page| page.nodes.keys().copied().collect())
+        .unwrap_or_default();
+    let most = ids.len();
+    (
+        0..=most,
+        fill(),
+        prop::option::of(fill()),
+        prop::bool::weighted(0.15),
+    )
+        .prop_map(move |(n, at, ground, stranger)| {
+            let links = gafira_doc::ThemeLinks {
+                colors: at
+                    .map(|at| gafira_doc::ColorLink {
+                        slot: gafira_doc::PaintSlot::Fill,
+                        role: gafira_doc::ColorRole::Accent1,
+                        at,
+                    })
+                    .into_iter()
+                    .collect(),
+                font: None,
+            };
+            let mut nodes: Vec<_> = ids[..n].iter().map(|id| (*id, links.clone())).collect();
+            if stranger {
+                nodes.push((NodeId::new(u64::MAX - 1), links));
+            }
+            AssignRoles::new(page, nodes, ground)
+        })
+        .boxed()
+}
+
+#[test]
+fn assign_roles_obeys_the_command_laws() {
+    prop_command(assign_roles);
+}
+
+/// A [`Relinked`] the harness can clone: it keeps the resize it wraps.
+#[derive(Debug)]
+struct Kept {
+    resize: ResizePages,
+    relinked: Relinked,
+}
+
+impl Kept {
+    fn new(resize: ResizePages) -> Self {
+        let relinked = Relinked::new(Box::new(resize.clone()));
+        Self { resize, relinked }
+    }
+}
+
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::new(self.resize.clone())
+    }
+}
+
+impl Command for Kept {
+    fn label(&self) -> CommandLabel {
+        self.relinked.label()
+    }
+    fn apply(&mut self, doc: &mut DocMut<'_>) -> Result<Applied, CommandError> {
+        self.relinked.apply(doc)
+    }
+    fn revert(&mut self, doc: &mut DocMut<'_>) -> Result<(), CommandError> {
+        self.relinked.revert(doc)
+    }
+    fn touches(&self) -> DirtySet {
+        self.relinked.touches()
+    }
+}
+
+/// Any resize, kept with the links it brings up to date (spec 136).
+fn relinked(doc: &Document) -> BoxedStrategy<Kept> {
+    resize_pages(doc).prop_map(Kept::new).boxed()
+}
+
+#[test]
+fn relinked_obeys_the_command_laws() {
+    prop_command(relinked);
 }

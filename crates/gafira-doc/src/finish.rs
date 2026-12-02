@@ -1465,7 +1465,73 @@ impl Default for ShadowFinish {
     }
 }
 
+impl OutlineFinish {
+    /// Its lengths `factor` times as long, inside their ranges.
+    pub(crate) fn scale_lengths(&mut self, factor: f64) {
+        self.width = (self.width * factor).clamp(0.5, 100.0);
+        self.distance = (self.distance * factor).clamp(-200.0, 200.0);
+        self.gap = (self.gap * factor).clamp(0.0, 100.0);
+        self.dash = (self.dash * factor).clamp(1.0, 200.0);
+        self.amplitude = (self.amplitude * factor).clamp(0.0, 100.0);
+        self.wavelength = (self.wavelength * factor).clamp(2.0, 400.0);
+        self.size = (self.size * factor).clamp(1.0, 200.0);
+    }
+}
+
 impl FinishStack {
+    /// Every length of the finishes that is in document px `factor` times
+    /// as long, inside its range (spec 135): a design made larger or
+    /// smaller keeps its shadows, outlines, edges and blurs in proportion.
+    /// Shares of the element, angles and strengths stay.
+    pub fn scale_lengths(&mut self, factor: f64) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        if let Some(relief) = &mut self.relief {
+            relief.width = (relief.width * factor).clamp(0.0, 200.0);
+        }
+        if let Some(texture) = &mut self.texture {
+            texture.offset_x = (texture.offset_x * factor).clamp(-1000.0, 1000.0);
+            texture.offset_y = (texture.offset_y * factor).clamp(-1000.0, 1000.0);
+        }
+        if let Some(artistic) = &mut self.artistic
+            && !artistic.size_relative
+        {
+            artistic.outline_width = (artistic.outline_width * factor).clamp(0.0, 100.0);
+            artistic.wave = (artistic.wave * factor).clamp(0.0, 200.0);
+        }
+        if let Some(shadow) = &mut self.shadow {
+            shadow.blur = (shadow.blur * factor).clamp(0.0, 200.0);
+            shadow.distance = (shadow.distance * factor).clamp(0.0, 500.0);
+            shadow.spread = (shadow.spread * factor).clamp(0.0, 200.0);
+            for layer in &mut shadow.layers {
+                layer.blur = (layer.blur * factor).clamp(0.0, 200.0);
+                layer.distance = (layer.distance * factor).clamp(0.0, 500.0);
+                layer.spread = (layer.spread * factor).clamp(0.0, 200.0);
+            }
+        }
+        if let Some(outline) = &mut self.outline {
+            outline.scale_lengths(factor);
+        }
+        if let Some(people) = &mut self.people {
+            for stroke in &mut people.strokes {
+                stroke.line.scale_lengths(factor);
+                stroke.grain = (stroke.grain * factor).clamp(8.0, 800.0);
+            }
+        }
+        if let Some(blur) = &mut self.blur {
+            if !matches!(blur.kind, BlurKind::Spin | BlurKind::Zoom) {
+                blur.amount = (blur.amount * factor).clamp(0.0, 200.0);
+            }
+            blur.base = (blur.base * factor).clamp(0.0, 200.0).min(blur.amount);
+        }
+        if let Some(glass) = &mut self.glass {
+            glass.distortion = (glass.distortion * factor).clamp(0.0, 100.0);
+            glass.frost = (glass.frost * factor).clamp(0.0, 60.0);
+            glass.edge_width = (glass.edge_width * factor).clamp(1.0, 200.0);
+        }
+    }
+
     /// No finish at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -1699,5 +1765,63 @@ impl ShadowFinish {
                 &[],
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::*;
+
+    // Spec 135: the lengths of the finishes in px follow a design made
+    // larger or smaller, inside their ranges; shares and angles stay.
+    #[test]
+    fn s135_17_the_lengths_of_the_finishes_scale() {
+        let mut stack = FinishStack {
+            shadow: Some(ShadowFinish {
+                blur: 10.0,
+                distance: 8.0,
+                spread: 2.0,
+                angle_deg: 45.0,
+                opacity: 0.5,
+                ..ShadowFinish::default()
+            }),
+            outline: Some(OutlineFinish {
+                width: 4.0,
+                dash: 12.0,
+                ..OutlineFinish::default()
+            }),
+            glass: Some(GlassFinish {
+                edge_width: 40.0,
+                frost: 3.0,
+                ..GlassFinish::default()
+            }),
+            blur: Some(BlurFinish {
+                amount: 20.0,
+                ..BlurFinish::default()
+            }),
+            ..FinishStack::default()
+        };
+        let before = stack.clone();
+        stack.scale_lengths(2.0);
+        let shadow = stack.shadow.as_ref().expect("shadow");
+        assert_eq!(
+            (shadow.blur, shadow.distance, shadow.spread),
+            (20.0, 16.0, 4.0)
+        );
+        assert_eq!((shadow.angle_deg, shadow.opacity), (45.0, 0.5));
+        let outline = stack.outline.as_ref().expect("outline");
+        assert_eq!((outline.width, outline.dash), (8.0, 24.0));
+        let glass = stack.glass.as_ref().expect("glass");
+        assert_eq!((glass.edge_width, glass.frost), (80.0, 6.0));
+        assert_eq!(stack.blur.as_ref().expect("blur").amount, 40.0);
+        // Inside the ranges, whatever the factor.
+        stack.scale_lengths(1000.0);
+        assert_eq!(stack.shadow.as_ref().expect("shadow").blur, 200.0);
+        assert_eq!(stack.outline.as_ref().expect("outline").width, 100.0);
+        // A factor that is no factor changes nothing.
+        let mut same = before.clone();
+        same.scale_lengths(f64::NAN);
+        same.scale_lengths(0.0);
+        assert_eq!(same, before);
     }
 }
