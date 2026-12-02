@@ -5536,3 +5536,153 @@ license = "LicenseRef-Gafira-VariousOrnaments"
 modificado = "true"
 origin = "Illustration «cumple-boda_11_bolsas-regalo» of the Gafira package com.gafira.collections.various-ornaments, reduced to at most 640 px and encoded as WebP (quality 80) for the bundled templates (spec 133)."
 note = "The package licence forbids redistributing its illustrations outside the package; the owner, who holds its rights, authorised including this single illustration in the bundled templates on 1 December 2026. The rest of the package stays exclusive to it."
+
+[[asset]]
+path = "assets/template-art/seal-ribbon.webp"
+hash = "2948e0a0e9b210d85e924736675ae815d6a001276c089813a7cfef31ddc3e39b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three gold award seals of the picture «Insignias doradas de premiación elegantes», generated with AI by the owner: the scalloped medal with two ribbon tails, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-laurel.webp"
+hash = "380b080a06aaf3a96d8321f8359db53ec88a8fe9a7fe1e1c31c1290c338f9aa9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three gold award seals of the picture «Insignias doradas de premiación elegantes», generated with AI by the owner: the medal with laurel branches, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-rosette.webp"
+hash = "ad8f53ca7aeaf90929e4e1bd80559c1d54642c380d0d0dd995af5336a1fb00c8"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three gold award seals of the picture «Insignias doradas de premiación elegantes», generated with AI by the owner: the dotted rosette with folded ribbons, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-blue-laurel.webp"
+hash = "98c19b7bb8a3e10e84b5daf33feb5f923dddc482b9e7c94c1d7e7bc8c85ad734"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three blue award seals of a picture generated with AI by the owner: the medal with laurel branches, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-blue-ribbon.webp"
+hash = "196c3e5248591b2f0d60f0164485870768f355a6aee8fb8070bff850b090a2e8"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three blue award seals of a picture generated with AI by the owner: the scalloped medal with two ribbon tails, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-blue-rosette.webp"
+hash = "96edf5a4057eaca6c7e460b7da8dde3e1cb7774919336c17aeaacda8a8f76e3f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three blue award seals of a picture generated with AI by the owner: the dotted rosette with folded ribbons, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-green-laurel.webp"
+hash = "efb2fc37b5b89af4ad3ffe408d98da2b09895b8cd89f3e757759847a6af7560a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three green award seals of a picture generated with AI by the owner: the medal with laurel branches, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-green-ribbon.webp"
+hash = "c909d8a352fe9d4ed542d375eb2ed244eda57283b2da32942c684248750ee33c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three green award seals of a picture generated with AI by the owner: the scalloped medal with two ribbon tails, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-green-rosette.webp"
+hash = "fad4b3f4248f90b4571cb973a9d94cabd725b510634948e9db6f2778511f810f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three green award seals of a picture generated with AI by the owner: the dotted rosette with folded ribbons, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-navy-gold-laurel.webp"
+hash = "2567f1b486999f6edbfd0a6dc617cbb6d72df927fd3176eb1c1ec6ba4f741201"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three navy and gold award seals of a picture generated with AI by the owner: the medal with laurel branches, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-navy-gold-ribbon.webp"
+hash = "fbfdf8123e089221178d6c9dd4bfc52b4944d8d5b8965ea04e6d696bf47926b1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three navy and gold award seals of a picture generated with AI by the owner: the scalloped medal with two ribbon tails, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-navy-gold-rosette.webp"
+hash = "9dea5d1d1d67a122f325c20780156003a40c52f8444e13edb7cb8e63dbc06f41"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three navy and gold award seals of a picture generated with AI by the owner: the dotted rosette with folded ribbons, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-royal-laurel.webp"
+hash = "74f4d76da4a5e54f2751a2f99fa6b8da4fd237b909d9d899d71c27b3b6cbf482"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three deep blue award seals of a picture generated with AI by the owner: the medal with laurel branches, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-royal-ribbon.webp"
+hash = "b97fd7f68164480176302809c2327450b38028bc6b3d76da6ac694289aa97a8e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three deep blue award seals of a picture generated with AI by the owner: the scalloped medal with two ribbon tails, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"
+
+[[asset]]
+path = "assets/template-art/seal-royal-rosette.webp"
+hash = "8b064cf2ce0f7845a6abbc2a72ee879f3e6c1a98abcc52eb3440aabcddd1fe37"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "One of three deep blue award seals of a picture generated with AI by the owner: the dotted rosette with folded ribbons, cut out with its transparency at its own size and encoded as lossless WebP for the bundled certificates."
+tool = "ChatGPT image generation, as the owner confirmed on 2 December 2026; Pillow for the cut-out and the WebP encoding"

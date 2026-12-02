@@ -33,7 +33,7 @@ fn disc_lines(
         let cy = y + i as f64 * step;
         let r = f.size + 6.0;
         disc(d, p, (x, cy - 3.0, r, r), fill);
-        d.icon(p, (x + 3.5, cy + 0.5, r - 7.0), name, icon);
+        d.icon_at(p, (x + r / 2.0, cy - 3.0 + r / 2.0, r - 7.0), name, icon);
         d.text(p, (x + r + 6.0, cy, w - r - 6.0), text, f);
     }
 }
@@ -457,7 +457,7 @@ pub(super) fn card_executive(l: Lang) -> Document {
         );
         block(d, p, (W - 26.0, 96.0, 16.0, 70.0), YELLOW, 2.0);
         disc(d, p, (16.0, 38.0, 36.0, 36.0), YELLOW);
-        d.icon(p, (24.0, 46.0, 20.0), "building", BLACK);
+        d.icon_at(p, (34.0, 56.0, 20.0), "building", BLACK);
         d.text(
             p,
             (60.0, 38.0, 250.0),
@@ -481,7 +481,8 @@ pub(super) fn card_executive(l: Lang) -> Document {
         {
             let y = 100.0 + i as f64 * 22.0;
             d.text(p, (100.0, y, W - 140.0), text, f);
-            d.icon(p, (W - 22.0, y + 1.0, 9.0), icon, BLACK);
+            // Centred across the strip, which runs from W - 26 to W - 10.
+            d.icon_at(p, (W - 18.0, y + 5.5, 9.0), icon, BLACK);
         }
         for i in 0..4 {
             for j in 0..2 {

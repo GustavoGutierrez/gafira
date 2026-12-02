@@ -33,6 +33,10 @@ pub struct ElementBase {
     /// only when not empty.
     #[serde(default, skip_serializing_if = "FinishStack::is_empty")]
     pub finish: FinishStack,
+    /// What of the element follows the theme of its page (spec 136).
+    /// Additive to schema 1: written only when not empty.
+    #[serde(default, skip_serializing_if = "crate::ThemeLinks::is_empty")]
+    pub theme: crate::ThemeLinks,
 }
 
 fn one() -> f32 {
@@ -55,6 +59,7 @@ impl ElementBase {
             visible: true,
             locked: false,
             finish: FinishStack::default(),
+            theme: crate::ThemeLinks::default(),
         }
     }
 }

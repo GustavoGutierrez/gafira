@@ -130,7 +130,7 @@ pub(super) fn ig_tip_of_the_day(l: Lang) -> Document {
             (82.0, 852.0, 136.0, 136.0),
             round_clip(),
             "disenadora",
-            (0.0, 0.0),
+            (0.0, 0.125),
         );
         d.text(
             p,
@@ -589,7 +589,7 @@ pub(super) fn ig_podcast(l: Lang) -> Document {
             (0.0, 0.0),
         );
         disc(d, p, (890.0, 440.0, 120.0, 120.0), CREAM);
-        d.icon(p, (920.0, 470.0, 60.0), "microphone", NIGHT);
+        d.icon_at(p, (950.0, 500.0, 60.0), "microphone", NIGHT);
         d.text(
             p,
             (80.0, 110.0, 520.0),

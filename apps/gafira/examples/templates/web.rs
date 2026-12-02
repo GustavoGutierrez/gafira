@@ -127,7 +127,7 @@ pub(super) fn mail_welcome(l: Lang) -> Document {
             (30.0, 30.0, 140.0, 140.0),
             round_clip(),
             "disenadora",
-            (0.0, 0.0),
+            (0.0, 0.125),
         );
         ornament(d, p, (540.0, 20.0, 40.0), "pieces.asterisk_round", TEAL);
         d.text(

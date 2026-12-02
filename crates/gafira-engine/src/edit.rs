@@ -29,6 +29,9 @@ pub(crate) fn run(
     let at = clock.monotonic();
     let mut cell = shared.lock();
     let session = cell.as_mut().ok_or(EngineError::NoSession)?;
+    // The editor works on the document as its themes show it: a paint the
+    // edit writes back with the colour of its role still follows it.
+    let command = Box::new(gafira_edit::Relinked::new(command));
     let applied = session.history.execute(command, at)?;
     if applied == Applied::Changed {
         let dirty = session.history.newest_touches().unwrap_or_default();
@@ -124,16 +127,14 @@ impl EditService {
         })
     }
 
-    /// An immutable snapshot of the open document (02 §5.5: snapshots, never
-    /// a shared mutable document), or `None` with no session. The UI draws
+    /// An immutable snapshot of the open document as the themes of its
+    /// pages show it (02 §5.5: snapshots, never a shared mutable
+    /// document; spec 136), or `None` with no session. The UI draws
     /// from it and changes the document only through
     /// [`EditService::execute`] (spec 018).
     #[must_use]
     pub fn document(&self) -> Option<Arc<gafira_doc::Document>> {
-        self.shared
-            .lock()
-            .as_ref()
-            .map(|session| Arc::clone(session.history.document()))
+        self.shared.lock().as_mut().map(Session::shown)
     }
 }
 

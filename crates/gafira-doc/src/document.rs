@@ -127,6 +127,20 @@ impl Document {
         &self.pages
     }
 
+    /// The document as the themes of its pages show it (spec 136), for
+    /// drawing and export: the same document when no page has a theme
+    /// that changes it. What is saved is always the document itself.
+    #[must_use]
+    pub fn themed(self: &Arc<Self>) -> Arc<Self> {
+        let mut out: Option<Self> = None;
+        for (at, page) in self.pages.iter().enumerate() {
+            if let Some(shown) = page.themed() {
+                out.get_or_insert_with(|| Self::clone(self)).pages[at] = Arc::new(shown);
+            }
+        }
+        out.map_or_else(|| Arc::clone(self), Arc::new)
+    }
+
     /// The page with this id, if any.
     pub fn page(&self, id: PageId) -> Option<&Page> {
         self.pages.iter().map(Arc::as_ref).find(|p| p.id == id)
