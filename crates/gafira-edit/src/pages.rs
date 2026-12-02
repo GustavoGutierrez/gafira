@@ -391,6 +391,8 @@ struct Templated {
 /// page follows it as a new page of the same size, guides, margins and
 /// bleed. The page keeps its id,
 /// name, size, guides and margins; every node and new page gets a new id.
+/// The theme of each template page and its linked background come with
+/// its content (spec 136).
 ///
 /// The template pages come already fitted to the page; their ids are
 /// only names inside each one. The ids are allocated by `apply` and given
@@ -435,6 +437,9 @@ impl Command for ApplyTemplate {
         page.roots = roots;
         page.nodes = nodes;
         page.background.clone_from(&first.background);
+        // The theme goes with the content it was given to (spec 136).
+        page.theme.clone_from(&first.theme);
+        page.ground_link = first.ground_link;
         let new = Arc::new(page);
         let mut added = Vec::new();
         for source in rest {
@@ -451,6 +456,8 @@ impl Command for ApplyTemplate {
             page.roots = roots;
             page.nodes = nodes;
             page.background.clone_from(&source.background);
+            page.theme.clone_from(&source.theme);
+            page.ground_link = source.ground_link;
             added.push(Arc::new(page));
         }
         doc.pages_mut()[at] = Arc::clone(&new);

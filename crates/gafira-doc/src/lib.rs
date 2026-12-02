@@ -41,6 +41,7 @@ mod qr;
 mod table;
 mod text;
 mod text_effect;
+mod theme;
 pub mod timeline;
 mod validate;
 pub mod visit;
@@ -97,6 +98,10 @@ pub use text::{
     Paragraph, RichText, Span, SpanStyle, TextAlign, TextNode, TextSizing, face_key, nearest_face,
 };
 pub use text_effect::{TextEffect, TextEffectKind, TextEffectNumber};
+pub use theme::{
+    ColorLink, ColorRole, FontLink, PageTheme, PaintSlot, TextRole, ThemeLinks, set_text_family,
+    text_family,
+};
 pub use timeline::{
     AssetEntry, AssetRef, AssetStorage, AssetTable, Clip, ClipSource, Marker, PixelSize, Sequence,
     Speed, TimelineError, Track, TrackKind,

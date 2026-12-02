@@ -60,7 +60,7 @@ use pen_tool::{PenAsk, PenTool, PointEdit};
 /// The tabs of the rail, in the order of 03 §2.3, with their icons.
 /// The tabs of the rail (owner request): Elementos first, the one open
 /// when a design opens; Marca (spec 093) and Plantillas (spec 091) last.
-const TABS: [(&str, Icon); 7] = [
+const TABS: [(&str, Icon); 8] = [
     ("tab.pieces", Icon::Pieces),
     ("tab.text", Icon::Text),
     ("tab.library", Icon::Library),
@@ -68,6 +68,9 @@ const TABS: [(&str, Icon); 7] = [
     // «Crear en lote» (spec 104): a design per row of a table.
     ("tab.bulk", Icon::Stack),
     ("tab.identity", Icon::Identity),
+    // «Temas» (spec 136, owner request: in the rail, its cards in the
+    // side panel).
+    ("tab.themes", Icon::CategoryIllustrations),
     ("tab.templates", Icon::Templates),
 ];
 
@@ -483,6 +486,8 @@ pub(crate) struct Editor {
     pairings_shown: std::cell::Cell<usize>,
     /// «Redimensionar» of the top bar (spec 108).
     resize: crate::design_resize::Panel,
+    /// «Temas» (spec 136): the state of its panel.
+    themes: std::cell::RefCell<crate::theme_panel::Panel>,
     /// A copy of the design saved for «Copiar y redimensionar», for the
     /// shell to open and resize (spec 108).
     resized_copy: Option<(std::path::PathBuf, crate::design_resize::Resize)>,
@@ -797,6 +802,7 @@ impl Default for Editor {
             pairing_samples: std::cell::RefCell::default(),
             pairings_shown: std::cell::Cell::new(PAIRINGS_PAGE),
             resize: crate::design_resize::Panel::default(),
+            themes: std::cell::RefCell::default(),
             resized_copy: None,
             editing: None,
             cropping: None,
@@ -908,6 +914,13 @@ struct Asked {
     apply_template: Option<std::path::PathBuf>,
     /// «Redimensionar el diseño» or «Copiar y redimensionar» (spec 108).
     resize_design: Option<crate::design_resize::Resize>,
+    /// «Ajustar la página a la selección» (spec 135): the page and the
+    /// elements it is cut to.
+    fit_page_to: Option<(PageId, Vec<NodeId>)>,
+    /// «Temas» (spec 136): what its panel asked.
+    theme: Option<crate::theme_panel::Ask>,
+    /// The theme of a brand for the page in view, or for every page.
+    brand_theme: Option<(gafira_doc::PageTheme, bool)>,
     /// The handle on the edge of the side panel: fold it away or bring it
     /// back.
     toggle_side: bool,
@@ -1493,6 +1506,7 @@ impl Editor {
             }
             Some(PanelAsk::DropFile(path, at)) => asked.library_add = Some((path, false, Some(at))),
             Some(PanelAsk::Manage(kit)) => asked.brand = Some(kit),
+            Some(PanelAsk::Theme(theme, every)) => asked.brand_theme = Some((theme, every)),
             Some(PanelAsk::Color(code)) => {
                 let color = crate::colors::hex(code);
                 let kinds: Vec<bool> = document
@@ -1750,12 +1764,124 @@ impl Editor {
         let Some(command) = crate::design_resize::command(document, resize) else {
             return;
         };
-        match engine.edit().execute(Box::new(command)) {
-            Ok(_) => {
-                self.selected = Selection::default();
-                self.scope = None;
+        // The ids stay, so what was selected still is.
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("resize design: {error}");
+        }
+    }
+
+    /// «Temas» (spec 136): what its panel asked, on the page in view or on
+    /// every page, in one undo step.
+    ///
+    /// A card changes the table of colours and families of the pages and
+    /// reads nothing of their elements. «Asignar roles sugeridos» is the
+    /// other step: it links the elements that follow no role yet.
+    /// Gives the theme of a brand to the page in view, or to every page,
+    /// in one step: the roles each page still lacks, then the table.
+    fn apply_brand_theme(
+        &mut self,
+        engine: &mut Gafira,
+        document: &Document,
+        theme: gafira_doc::PageTheme,
+        every: bool,
+    ) {
+        let current = self.current_page(document).map(|page| page.id);
+        let mut commands: Vec<Box<dyn gafira_edit::Command>> = Vec::new();
+        let mut themes = Vec::new();
+        for page in document.pages() {
+            if !every && Some(page.id) != current {
+                continue;
             }
-            Err(error) => eprintln!("resize design: {error}"),
+            if let Ok(px) = page.size.to_px(document.dpi()) {
+                let crate::design_themes::Suggestion { nodes, ground } =
+                    crate::design_themes::pending(page, (px.width(), px.height()));
+                if !nodes.is_empty() || ground.is_some() {
+                    commands.push(Box::new(gafira_edit::AssignRoles::new(
+                        page.id,
+                        nodes,
+                        ground.map(Some),
+                    )));
+                }
+            }
+            themes.push((page.id, Some(theme.clone())));
+        }
+        if themes.is_empty() {
+            return;
+        }
+        commands.push(Box::new(gafira_edit::SetPageThemes::new(themes)));
+        let command = gafira_edit::Transaction::new(MessageKey("edit.set_theme"), commands);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("brand theme: {error}");
+        }
+    }
+
+    fn apply_theme(
+        &mut self,
+        engine: &mut Gafira,
+        document: &Document,
+        ask: crate::theme_panel::Ask,
+    ) {
+        use crate::theme_panel::Ask;
+        let current = self.current_page(document).map(|page| page.id);
+        let in_scope = |every: bool| {
+            document
+                .pages()
+                .iter()
+                .filter(move |page| every || Some(page.id) == current)
+        };
+        let command: Option<Box<dyn gafira_edit::Command>> = match ask {
+            Ask::Apply {
+                preset,
+                variant,
+                mode,
+                every,
+            } => {
+                let themes: Vec<_> = in_scope(every)
+                    .map(|page| {
+                        let theme = crate::design_themes::theme_of(
+                            preset,
+                            variant,
+                            mode,
+                            page.theme.as_ref(),
+                        );
+                        (page.id, Some(theme))
+                    })
+                    .collect();
+                (!themes.is_empty())
+                    .then(|| Box::new(gafira_edit::SetPageThemes::new(themes)) as Box<_>)
+            }
+            Ask::Clear { every } => {
+                let themes: Vec<_> = in_scope(every).map(|page| (page.id, None)).collect();
+                (!themes.is_empty())
+                    .then(|| Box::new(gafira_edit::SetPageThemes::new(themes)) as Box<_>)
+            }
+            Ask::AssignRoles { every } => {
+                let commands: Vec<Box<dyn gafira_edit::Command>> = in_scope(every)
+                    .filter_map(|page| {
+                        let px = page.size.to_px(document.dpi()).ok()?;
+                        // Only what follows no role yet: a link already
+                        // made is the person's.
+                        let crate::design_themes::Suggestion { nodes, ground } =
+                            crate::design_themes::pending(page, (px.width(), px.height()));
+                        let ground = ground.map(Some);
+                        (!nodes.is_empty() || ground.is_some()).then(|| {
+                            Box::new(gafira_edit::AssignRoles::new(page.id, nodes, ground))
+                                as Box<dyn gafira_edit::Command>
+                        })
+                    })
+                    .collect();
+                (!commands.is_empty()).then(|| {
+                    Box::new(gafira_edit::Transaction::new(
+                        MessageKey("edit.assign_roles"),
+                        commands,
+                    )) as Box<_>
+                })
+            }
+        };
+        if let Some(command) = command
+            && let Err(error) = engine.edit().execute(command)
+        {
+            eprintln!("theme: {error}");
         }
     }
 
@@ -2772,16 +2898,35 @@ impl Editor {
                 widgets::topbar_button(ui, theme, texts.t(&gafira_doc::msg!("menu.resize")), open);
             let place = document.as_deref().and_then(|document| {
                 let page = self.current_page(document)?;
-                Some((page.id, page.size, document.pages().len()))
+                Some((page, document.dpi(), document.pages().len()))
             });
-            if let Some(place) = place {
+            if let Some((page, dpi, pages)) = place {
+                let selected: Vec<NodeId> = if self.selected.page() == Some(page.id) {
+                    self.selected.nodes().to_vec()
+                } else {
+                    Vec::new()
+                };
+                let place = crate::design_resize::Place {
+                    page,
+                    dpi,
+                    pages,
+                    selected: &selected,
+                };
                 egui::Popup::menu(&button)
                     .id(popup)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
-                        if let Some(resize) = self.resize.show(ui, theme, texts, place) {
-                            asked.resize_design = Some(resize);
-                            ui.close();
+                        use crate::design_resize::Ask;
+                        match self.resize.show(ui, theme, texts, place) {
+                            Some(Ask::Resize(resize)) => {
+                                asked.resize_design = Some(resize);
+                                ui.close();
+                            }
+                            Some(Ask::FitSelection(page, nodes)) => {
+                                asked.fit_page_to = Some((page, nodes));
+                                ui.close();
+                            }
+                            None => {}
                         }
                     });
             }
@@ -3099,8 +3244,30 @@ impl Editor {
                             texts,
                             &mut self.brand_panel.borrow_mut(),
                             store.as_ref(),
+                            document.and_then(|document| {
+                                Some(crate::theme_panel::Place {
+                                    page: self.current_page(document)?,
+                                    dpi: document.dpi(),
+                                    pages: document.pages().len(),
+                                })
+                            }),
                         );
                         self.brand_ask(ask, document, asked);
+                    }
+                    return;
+                }
+                if TABS[self.rail.tab].0 == "tab.themes" {
+                    if let Some(document) = document
+                        && let Some(page) = self.current_page(document)
+                    {
+                        let place = crate::theme_panel::Place {
+                            page,
+                            dpi: document.dpi(),
+                            pages: document.pages().len(),
+                        };
+                        if let Some(ask) = self.themes.borrow_mut().show(ui, theme, texts, place) {
+                            asked.theme = Some(ask);
+                        }
                     }
                     return;
                 }
@@ -10282,6 +10449,27 @@ impl Editor {
             && let Some(document) = document
         {
             self.resize_design(engine, document, resize);
+        }
+        if let Some(ask) = asked.theme
+            && let Some(document) = document
+        {
+            self.apply_theme(engine, document, ask);
+        }
+        if let Some((theme, every)) = &asked.brand_theme
+            && let Some(document) = document
+        {
+            self.apply_brand_theme(engine, document, theme.clone(), *every);
+        }
+        if let Some((page, nodes)) = &asked.fit_page_to
+            && let Some(document) = document
+            && let Some(fitted) = document
+                .page(*page)
+                .and_then(|page| crate::design_fit::fit_to_nodes(page, document.dpi(), nodes, 0.0))
+            && let Err(error) = engine
+                .edit()
+                .execute(Box::new(gafira_edit::ResizePages::new(vec![fitted])))
+        {
+            eprintln!("fit page to selection: {error}");
         }
         // Ctrl+.: only the canvas, or the panels back (owner request).
         if asked.toggle_panels {
@@ -29152,6 +29340,8 @@ pub(crate) mod tests {
             size,
             page: Some(page),
             copy: false,
+            mode: crate::design_fit::Mode::default(),
+            anchor: crate::design_fit::Anchor::CENTRE,
         };
         ask(
             &mut engine,
@@ -29192,6 +29382,252 @@ pub(crate) mod tests {
         assert!(after.pages().iter().all(|p| p.size == size), "every page");
     }
 
+    // Spec 135, CA-13: resizing a design to the size it has is no edit;
+    // CA-11: redo gives the resized design back, exactly.
+    #[test]
+    fn s135_15_the_same_size_is_no_edit_and_redo_gives_the_same_plan() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((0, vec!["Título".to_owned(), "Cuerpo".to_owned()], None)),
+                ..Asked::default()
+            },
+        );
+        let before = engine.edit().document().expect("doc");
+        let depth = undo_depth(&mut engine);
+        let resize = |size| crate::design_resize::Resize {
+            size,
+            page: None,
+            copy: false,
+            mode: crate::design_fit::Mode::Adapt,
+            anchor: crate::design_fit::Anchor::CENTRE,
+        };
+        let same = Asked {
+            resize_design: Some(resize(before.pages()[0].size)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, same);
+        assert_eq!(undo_depth(&mut engine), depth, "nothing to undo");
+        let story = crate::design_sizes::page_size(1080.0, 1920.0, gafira_geom::Unit::Px);
+        let other = Asked {
+            resize_design: Some(resize(story)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, other);
+        let after = engine.edit().document().expect("doc");
+        assert_eq!(after.pages()[0].size, story);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        engine.edit().undo().expect("undo");
+        assert_eq!(
+            engine.edit().document().expect("doc").pages(),
+            before.pages()
+        );
+        engine.edit().redo().expect("redo");
+        assert_eq!(
+            engine.edit().document().expect("doc").pages(),
+            after.pages()
+        );
+    }
+
+    // Spec 135, RF-08, CA-09: «Ajustar la página a la selección» cuts the
+    // page to the selected elements in one undo step.
+    #[test]
+    fn s135_16_the_page_is_cut_to_the_selection_in_one_step() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((0, vec!["Título".to_owned(), "Cuerpo".to_owned()], None)),
+                ..Asked::default()
+            },
+        );
+        let before = engine.edit().document().expect("doc");
+        let page = &before.pages()[0];
+        let node = page.roots[0];
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                fit_page_to: Some((page.id, vec![node])),
+                ..Asked::default()
+            },
+        );
+        let after = engine.edit().document().expect("doc");
+        let cut = &after.pages()[0];
+        assert_ne!(cut.size, page.size);
+        let px = cut.size.to_px(after.dpi()).expect("px");
+        let placed = cut.node(node).expect("the element").base.placement;
+        assert!((placed.x).abs() < 1e-6 && (placed.y).abs() < 1e-6);
+        assert!((placed.w - px.width()).abs() < 1e-6);
+        assert!((placed.h - px.height()).abs() < 1e-6);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        engine.edit().undo().expect("undo");
+        assert_eq!(
+            engine.edit().document().expect("doc").pages(),
+            before.pages()
+        );
+    }
+
+    // §12.6: a brand goes on the design as a theme in one step: the roles
+    // it lacks and the table of the brand together, and one undo takes
+    // both back.
+    #[test]
+    fn s136_18_a_brand_themes_the_design_in_one_step() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((0, vec!["Título".to_owned(), "Cuerpo".to_owned()], None)),
+                ..Asked::default()
+            },
+        );
+        let plain = engine.edit().document().expect("doc");
+        let depth = undo_depth(&mut engine);
+        let mut kit = crate::brand::BrandKit::new("acme".to_owned(), "Acme".to_owned());
+        kit.styles[0].font = "Anton".to_owned();
+        kit.palettes.push(crate::brand::BrandPalette {
+            name: "Principal".to_owned(),
+            colors: [0x1D_4ED8, 0xF8_FAFC, 0x0F_172A]
+                .map(crate::brand::BrandColor::rgb)
+                .to_vec(),
+        });
+        let theme = crate::design_themes::brand_theme(&kit, 0, true).expect("a theme");
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                brand_theme: Some((theme, true)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one step");
+        let shown = engine.edit().document().expect("doc");
+        let title = shown.pages()[0]
+            .nodes
+            .values()
+            .find(|node| {
+                node.base.theme.font.as_ref().map(|font| font.role)
+                    == Some(gafira_doc::TextRole::Title)
+            })
+            .expect("a title");
+        assert_eq!(gafira_doc::text_family(title), Some("Anton"));
+        assert_eq!(
+            gafira_doc::PaintSlot::Text.color(title),
+            Some(crate::colors::hex(0xF8_FAFC))
+        );
+        engine.edit().undo().expect("undo");
+        let back = engine.edit().document().expect("doc");
+        assert_eq!(back.pages()[0], plain.pages()[0]);
+    }
+
+    // Spec 136, CA-01: «Asignar roles sugeridos» and a card of «Temas» are
+    // two undo steps; the card changes what the page shows and nothing of
+    // its elements; a save keeps the elements as they were.
+    #[test]
+    fn s136_13_a_card_themes_the_page_through_its_roles() {
+        use crate::theme_panel::Ask;
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_pairing: Some((0, vec!["Título".to_owned(), "Cuerpo".to_owned()], None)),
+                ..Asked::default()
+            },
+        );
+        let plain = engine.edit().document().expect("doc");
+        let depth = undo_depth(&mut engine);
+        let gala = crate::design_themes::preset("gala-de-bronce").expect("the card");
+        let card = Ask::Apply {
+            preset: gala,
+            variant: None,
+            mode: crate::design_themes::Mode::Full,
+            every: true,
+        };
+        // Without roles a card changes the table and nothing shown.
+        let apply = |engine: &mut Gafira, editor: &mut Editor, theme| {
+            ask(
+                engine,
+                editor,
+                Asked {
+                    theme: Some(theme),
+                    ..Asked::default()
+                },
+            );
+        };
+        apply(&mut engine, &mut editor, card);
+        let themed = engine.edit().document().expect("doc");
+        assert_eq!(themed.pages()[0].nodes, plain.pages()[0].nodes);
+        assert!(themed.pages()[0].theme.is_some());
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        // With them, the texts show the colour and the family of the theme.
+        apply(&mut engine, &mut editor, Ask::AssignRoles { every: true });
+        assert_eq!(undo_depth(&mut engine), depth + 2);
+        let shown = engine.edit().document().expect("doc");
+        let page = &shown.pages()[0];
+        let title = page
+            .nodes
+            .values()
+            .find(|node| {
+                node.base.theme.font.as_ref().map(|font| font.role)
+                    == Some(gafira_doc::TextRole::Title)
+            })
+            .expect("a title");
+        assert_eq!(gafira_doc::text_family(title), Some("DM Serif Display"));
+        assert_eq!(
+            gafira_doc::PaintSlot::Text.color(title),
+            Some(crate::colors::hex(0xF3_E9DA))
+        );
+        // Another card: the same step, the same elements, another look.
+        let salt = crate::design_themes::preset("brisa-de-sal").expect("the card");
+        let other = Ask::Apply {
+            preset: salt,
+            variant: None,
+            mode: crate::design_themes::Mode::Colors,
+            every: false,
+        };
+        apply(&mut engine, &mut editor, other);
+        let again = engine.edit().document().expect("doc");
+        let title = again.pages()[0].node(title.base.id).expect("the title");
+        assert_eq!(
+            gafira_doc::PaintSlot::Text.color(title),
+            Some(crate::colors::hex(0x18_3740))
+        );
+        assert_eq!(
+            gafira_doc::text_family(title),
+            Some("DM Serif Display"),
+            "«Solo colores»"
+        );
+        // The same card again is no edit.
+        let before = undo_depth(&mut engine);
+        apply(&mut engine, &mut editor, other);
+        assert_eq!(undo_depth(&mut engine), before);
+        // «Quitar tema» and undo.
+        apply(&mut engine, &mut editor, Ask::Clear { every: true });
+        let cleared = engine.edit().document().expect("doc");
+        let title = cleared.pages()[0].node(title.base.id).expect("the title");
+        let was = plain.pages()[0].node(title.base.id).expect("the title");
+        assert_eq!(title.kind, was.kind, "its own colour and family again");
+        engine.edit().undo().expect("undo");
+        assert_eq!(
+            engine.edit().document().expect("doc").pages(),
+            again.pages()
+        );
+    }
+
     // S108-07: «Copiar y redimensionar» leaves the design as it is and asks
     // the shell to open a copy of it, saved with what it holds now.
     #[test]
@@ -29204,6 +29640,8 @@ pub(crate) mod tests {
             size: crate::design_sizes::page_size(1080.0, 1920.0, gafira_geom::Unit::Px),
             page: None,
             copy: true,
+            mode: crate::design_fit::Mode::default(),
+            anchor: crate::design_fit::Anchor::CENTRE,
         };
         let go = ask(
             &mut engine,

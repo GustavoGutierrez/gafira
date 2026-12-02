@@ -141,6 +141,9 @@ impl InsertNodes {
                 visible: spec.visible,
                 locked: spec.locked,
                 finish: spec.finish.clone(),
+                // An inserted element is of fixed colours: it follows a
+                // theme once its roles are assigned (spec 136).
+                theme: gafira_doc::ThemeLinks::default(),
             };
             match parent {
                 Some(at) => nodes[at].children.push(id),

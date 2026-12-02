@@ -4,10 +4,11 @@
 
 use egui::{Align, Align2, Layout, RichText, Sense, Stroke, Vec2};
 use gafira_doc::msg::{Message, MessageKey};
-use gafira_doc::{Document, PageId, PageSize};
+use gafira_doc::{Document, Dpi, NodeId, NodeKind, Page, PageId, PageSize, ShapeGeometry};
 use gafira_geom::Unit;
 
 use crate::create::{self, Custom};
+use crate::design_fit::{self, Anchor, Fitted, Mode, Notice, NoticeKind, Request};
 use crate::design_sizes::{self, Category, DesignSize};
 use crate::icons::{self, Icon, Weight};
 use crate::style::Theme;
@@ -47,17 +48,63 @@ enum Choice {
 }
 
 /// What the panel asks for: the new size, of every page or of one, in the
-/// design or in a copy.
+/// design or in a copy, and how the content follows (spec 135).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Resize {
     pub(crate) size: PageSize,
     /// Every page when `None`; else the one page.
     pub(crate) page: Option<PageId>,
     pub(crate) copy: bool,
+    pub(crate) mode: Mode,
+    pub(crate) anchor: Anchor,
 }
+
+impl Resize {
+    fn request(&self) -> Request {
+        Request {
+            size: self.size,
+            mode: self.mode,
+            anchor: self.anchor,
+        }
+    }
+}
+
+/// What the panel asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Ask {
+    Resize(Resize),
+    /// «Ajustar la página a la selección»: the page cut to these elements.
+    FitSelection(PageId, Vec<NodeId>),
+}
+
+/// The design the panel is shown for: the page in view, how many pages
+/// there are and what is selected on that page.
+#[derive(Clone, Copy)]
+pub(crate) struct Place<'a> {
+    pub(crate) page: &'a Page,
+    pub(crate) dpi: Dpi,
+    pub(crate) pages: usize,
+    pub(crate) selected: &'a [NodeId],
+}
+
+/// The ways to treat the content, with their names and what they do.
+const MODES: [(Mode, &str, &str); 3] = [
+    (Mode::Adapt, "resize.mode_adapt", "resize.mode_adapt_hint"),
+    (Mode::Scale, "resize.mode_scale", "resize.mode_scale_hint"),
+    (Mode::PageOnly, "resize.mode_page", "resize.mode_page_hint"),
+];
+
+/// What a preview was made for: the page as it was, and the request.
+type PreviewKey = (usize, PageId, [u64; 4], Mode);
 
 /// The state of the panel while the editor is open.
 pub(crate) struct Panel {
+    /// How the content follows the page; kept while the editor is open.
+    mode: Mode,
+    anchor: Anchor,
+    /// The page in view as it would be, for the size, mode and anchor it
+    /// was made for.
+    preview: Option<(PreviewKey, Option<Fitted>)>,
     query: String,
     view: View,
     chosen: Option<Choice>,
@@ -70,6 +117,9 @@ pub(crate) struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self {
+            mode: Mode::default(),
+            anchor: Anchor::CENTRE,
+            preview: None,
             query: String::new(),
             view: View::Main,
             chosen: None,
@@ -139,8 +189,8 @@ impl Panel {
         ui: &mut egui::Ui,
         theme: &Theme,
         texts: &Texts,
-        (page, current, pages): (PageId, PageSize, usize),
-    ) -> Option<Resize> {
+        place: Place<'_>,
+    ) -> Option<Ask> {
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing.y = 6.0;
         let search = ui.add(
@@ -150,9 +200,11 @@ impl Panel {
             self.view = View::Main;
         }
         ui.add_space(6.0);
+        let mut fit_selection = false;
         egui::ScrollArea::vertical()
             .id_salt("resize.body")
-            .max_height(380.0)
+            .max_height(300.0)
+            .min_scrolled_height(220.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 if !self.query.trim().is_empty() {
@@ -160,13 +212,17 @@ impl Panel {
                     return;
                 }
                 match self.view {
-                    View::Main => self.main(ui, theme, texts, current),
+                    View::Main => fit_selection = self.main(ui, theme, texts, place),
                     View::Category(category) => self.category(ui, theme, texts, category),
                     View::Custom => self.custom_size(ui, theme, texts),
                 }
             });
         ui.separator();
-        self.footer(ui, theme, texts, (page, pages))
+        let asked = self.footer(ui, theme, texts, place);
+        if fit_selection {
+            return Some(Ask::FitSelection(place.page.id, place.selected.to_vec()));
+        }
+        asked.map(Ask::Resize)
     }
 
     /// The sizes found for the search.
@@ -182,8 +238,10 @@ impl Panel {
         self.grid(ui, theme, texts, &found);
     }
 
-    /// «Sugerencias» and «Busca por categoría».
-    fn main(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, current: PageSize) {
+    /// «Sugerencias» and «Busca por categoría»; whether «Ajustar la página
+    /// a la selección» was clicked.
+    fn main(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, place: Place<'_>) -> bool {
+        let current = place.page.size;
         title(ui, theme, &t(texts, "resize.suggestions"));
         let gap = 8.0;
         let side = ((ui.available_width() - 2.0 * gap) / 3.0).max(60.0);
@@ -226,6 +284,22 @@ impl Panel {
                 self.group = None;
             }
         }
+        // «Ajustar la página a la selección» (spec 135): the page cut to
+        // what is selected.
+        let some = !place.selected.is_empty();
+        ui.add_enabled_ui(some, |ui| {
+            row(
+                ui,
+                theme,
+                RowIcon::Icon(Icon::Crop),
+                &t(texts, "resize.fit_selection"),
+                false,
+            )
+            .on_hover_text(t(texts, "resize.fit_selection_hint"))
+            .on_disabled_hover_text(t(texts, "resize.fit_selection_none"))
+            .clicked()
+        })
+        .inner
     }
 
     /// A card of «Sugerencias»: the picture of the size, its name and size.
@@ -402,17 +476,44 @@ impl Panel {
         }
     }
 
-    /// Which pages, and the two buttons.
+    /// How the content follows, the page as it would be, which pages, and
+    /// the two buttons.
     fn footer(
         &mut self,
         ui: &mut egui::Ui,
         theme: &Theme,
         texts: &Texts,
-        (page, pages): (PageId, usize),
+        place: Place<'_>,
     ) -> Option<Resize> {
+        let target = self.target();
+        title(ui, theme, &t(texts, "resize.content"));
+        ui.horizontal(|ui| {
+            for (mode, key, hint) in MODES {
+                ui.selectable_value(
+                    &mut self.mode,
+                    mode,
+                    RichText::new(t(texts, key)).font(theme.font("ui-label")),
+                )
+                .on_hover_text(t(texts, hint));
+            }
+        });
+        if self.mode != Mode::Adapt {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(t(texts, "resize.anchor"))
+                        .font(theme.font("body-sm"))
+                        .color(theme.c("text.secondary")),
+                );
+                anchor_grid(ui, theme, texts, &mut self.anchor);
+            });
+        }
+        if let Some(size) = target {
+            self.preview(ui, theme, texts, place, size);
+        }
+        ui.add_space(2.0);
         let all = texts.t(&gafira_doc::msg!(
             "resize.all_pages",
-            count = Count(pages as u64)
+            count = Count(place.pages as u64)
         ));
         ui.horizontal(|ui| {
             ui.selectable_value(
@@ -427,7 +528,6 @@ impl Panel {
             );
         });
         ui.add_space(4.0);
-        let target = self.target();
         let mut asked = None;
         let full = Vec2::new(ui.available_width(), 36.0);
         ui.add_enabled_ui(target.is_some(), |ui| {
@@ -449,24 +549,290 @@ impl Panel {
                 .fill(theme.c("primary.bg")),
             );
             if let Some(size) = target {
-                let page = (!self.every_page).then_some(page);
-                if copy.clicked() {
+                let page = (!self.every_page).then_some(place.page.id);
+                if copy.clicked() || resize.clicked() {
                     asked = Some(Resize {
                         size,
                         page,
-                        copy: true,
-                    });
-                } else if resize.clicked() {
-                    asked = Some(Resize {
-                        size,
-                        page,
-                        copy: false,
+                        copy: copy.clicked(),
+                        mode: self.mode,
+                        anchor: self.anchor,
                     });
                 }
             }
         });
         asked
     }
+
+    /// The page in view as it is and as it would be at `size`, side by
+    /// side, and what to look at in the result (spec 135, RF-05). Nothing
+    /// of the design changes: the plan is made on a copy and kept while
+    /// the page and the request stay the same.
+    fn preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        texts: &Texts,
+        place: Place<'_>,
+        size: PageSize,
+    ) {
+        let request = Request {
+            size,
+            mode: self.mode,
+            anchor: self.anchor,
+        };
+        let key: PreviewKey = (
+            std::ptr::from_ref(place.page) as usize,
+            place.page.id,
+            [
+                size.width.value().to_bits(),
+                size.height.value().to_bits(),
+                self.anchor.x.to_bits() ^ (size.width.unit() as u64),
+                self.anchor.y.to_bits() ^ (size.height.unit() as u64),
+            ],
+            self.mode,
+        );
+        if self.preview.as_ref().is_none_or(|(k, _)| *k != key) {
+            let fitted = design_fit::fit_page(place.page, place.dpi, &request);
+            self.preview = Some((key, fitted));
+        }
+        let Some((_, Some(fitted))) = &self.preview else {
+            return;
+        };
+        let gap = 28.0;
+        let side = ((ui.available_width() - gap) / 2.0).max(60.0);
+        let slot = Vec2::new(side, 104.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (at, page) in [place.page, &fitted.page].into_iter().enumerate() {
+                if at == 1 {
+                    let (arrow, _) = ui.allocate_exact_size(Vec2::new(gap, slot.y), Sense::hover());
+                    ui.painter().text(
+                        arrow.center(),
+                        Align2::CENTER_CENTER,
+                        "→",
+                        theme.font("body"),
+                        theme.c("text.secondary"),
+                    );
+                }
+                let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
+                let caption = 16.0;
+                let art = egui::Rect::from_min_max(
+                    rect.min,
+                    egui::pos2(rect.right(), rect.bottom() - caption),
+                );
+                sketch(ui, theme, page, place.dpi, art);
+                ui.painter().text(
+                    egui::pos2(rect.center().x, rect.bottom()),
+                    Align2::CENTER_BOTTOM,
+                    size_text(page.size, place.dpi),
+                    theme.font("caption"),
+                    theme.c("text.muted"),
+                );
+            }
+        });
+        let note = |ui: &mut egui::Ui, text: String| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let tint = theme.c("text.secondary");
+                ui.add(icons::image(
+                    ui.ctx(),
+                    Icon::Warning,
+                    Weight::Regular,
+                    14.0,
+                    tint,
+                ));
+                ui.add(
+                    egui::Label::new(RichText::new(text).font(theme.font("caption")).color(tint))
+                        .wrap(),
+                );
+            });
+        };
+        if fitted.page == *place.page {
+            ui.label(
+                RichText::new(t(texts, "resize.same_size"))
+                    .font(theme.font("caption"))
+                    .color(theme.c("text.muted")),
+            );
+            return;
+        }
+        let count =
+            |kind: NoticeKind| fitted.notices.iter().filter(|n| n.kind == kind).count() as u64;
+        if count(NoticeKind::Uniform) > 0 {
+            note(ui, t(texts, "resize.notice_uniform"));
+        }
+        let outside = count(NoticeKind::Outside);
+        if outside > 0 {
+            note(
+                ui,
+                texts.t(&gafira_doc::msg!(
+                    "resize.notice_outside",
+                    count = Count(outside)
+                )),
+            );
+        }
+        let small = count(NoticeKind::SmallText);
+        if small > 0 {
+            note(
+                ui,
+                texts.t(&gafira_doc::msg!(
+                    "resize.notice_small_text",
+                    count = Count(small)
+                )),
+            );
+        }
+    }
+}
+
+/// The size of a page as «1080 × 1920 px».
+fn size_text(size: PageSize, dpi: Dpi) -> String {
+    size.to_px(dpi).map_or_else(
+        |_| String::new(),
+        |px| format!("{:.0} × {:.0} px", px.width(), px.height()),
+    )
+}
+
+/// The nine anchors as a grid of dots; a click chooses one.
+fn anchor_grid(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, anchor: &mut Anchor) {
+    let cell = 16.0;
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(cell * 3.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, 4.0, theme.c("surface.sunken"));
+    const NAMES: [[&str; 3]; 3] = [
+        ["resize.anchor_tl", "resize.anchor_t", "resize.anchor_tr"],
+        ["resize.anchor_l", "resize.anchor_c", "resize.anchor_r"],
+        ["resize.anchor_bl", "resize.anchor_b", "resize.anchor_br"],
+    ];
+    for (row, names) in NAMES.iter().enumerate() {
+        for (column, name) in names.iter().enumerate() {
+            let at = Anchor {
+                x: column as f64 / 2.0,
+                y: row as f64 / 2.0,
+            };
+            let spot = egui::Rect::from_min_size(
+                rect.min + Vec2::new(column as f32 * cell, row as f32 * cell),
+                Vec2::splat(cell),
+            );
+            let id = ui.id().with(("resize.anchor", row, column));
+            let response = ui
+                .interact(spot, id, Sense::click())
+                .on_hover_text(t(texts, name));
+            let on = *anchor == at;
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, t(texts, name))
+            });
+            let (radius, tint) = if on {
+                (4.5, theme.c("primary.bg"))
+            } else if response.hovered() {
+                (3.5, theme.c("text"))
+            } else {
+                (2.5, theme.c("text.muted"))
+            };
+            ui.painter().circle_filled(spot.center(), radius, tint);
+            if response.clicked() {
+                *anchor = at;
+            }
+        }
+    }
+}
+
+/// A small drawing of `page` inside `slot`: its paper, and every element
+/// as a patch of its colour where it sits. Enough to see where things go;
+/// not a rendering.
+fn sketch(ui: &egui::Ui, theme: &Theme, page: &Page, dpi: Dpi, slot: egui::Rect) {
+    let Ok(px) = page.size.to_px(dpi) else {
+        return;
+    };
+    let (w, h) = (px.width() as f32, px.height() as f32);
+    if !(w > 0.0 && h > 0.0) {
+        return;
+    }
+    let k = (slot.width() / w).min(slot.height() / h);
+    let paper = egui::Rect::from_center_size(slot.center(), Vec2::new(w * k, h * k));
+    let back = match &page.background {
+        Some(gafira_doc::PageBackground::Solid(color)) => crate::canvas::screen_color(*color),
+        _ => egui::Color32::WHITE,
+    };
+    ui.painter().rect_filled(paper, 0.0, back);
+    let painter = ui.painter().with_clip_rect(paper);
+    let photo = egui::Color32::from_gray(176);
+    for root in &page.roots {
+        for id in design_fit::members(page, *root) {
+            let Some(node) = page.node(id) else {
+                continue;
+            };
+            if !node.base.visible {
+                continue;
+            }
+            let p = &node.base.placement;
+            let transform = p.to_transform();
+            let on_screen = |x: f64, y: f64| {
+                let at = transform * gafira_geom::Point::new(x, y);
+                paper.min + Vec2::new(at.x as f32 * k, at.y as f32 * k)
+            };
+            let quad = vec![
+                on_screen(0.0, 0.0),
+                on_screen(p.w, 0.0),
+                on_screen(p.w, p.h),
+                on_screen(0.0, p.h),
+            ];
+            let patch =
+                |fill: egui::Color32| egui::Shape::convex_polygon(quad.clone(), fill, Stroke::NONE);
+            let round = |fill: egui::Color32| {
+                let centre = on_screen(p.w / 2.0, p.h / 2.0);
+                let radius = Vec2::new(p.w as f32 * k / 2.0, p.h as f32 * k / 2.0);
+                egui::Shape::ellipse_filled(centre, radius, fill)
+            };
+            match &node.kind {
+                NodeKind::Group(_) => {}
+                NodeKind::Shape(shape) => {
+                    let fill = shape
+                        .gradient
+                        .as_ref()
+                        .and_then(|g| g.stops.first().map(|stop| stop.color))
+                        .or(shape.fill)
+                        .or(shape.stroke.map(|stroke| stroke.color))
+                        .map_or(egui::Color32::TRANSPARENT, crate::canvas::screen_color);
+                    if shape.geometry == ShapeGeometry::Ellipse {
+                        painter.add(round(fill));
+                    } else {
+                        painter.add(patch(fill));
+                    }
+                }
+                NodeKind::Frame(frame) if frame.clip_shape == ShapeGeometry::Ellipse => {
+                    painter.add(round(photo));
+                }
+                NodeKind::Text(text) => {
+                    let ink = text
+                        .content
+                        .first_style()
+                        .map_or(egui::Color32::GRAY, |style| {
+                            crate::canvas::screen_color(style.color)
+                        });
+                    painter.add(patch(ink.gamma_multiply(0.55)));
+                }
+                NodeKind::Line(line) => {
+                    let [a, b] = line.ends(page, p);
+                    let to = |at: gafira_geom::Point| {
+                        paper.min + Vec2::new(at.x as f32 * k, at.y as f32 * k)
+                    };
+                    painter.line_segment(
+                        [to(a), to(b)],
+                        Stroke::new(1.0, crate::canvas::screen_color(line.color)),
+                    );
+                }
+                _ => {
+                    painter.add(patch(photo));
+                }
+            }
+        }
+    }
+    ui.painter().rect_stroke(
+        paper,
+        0.0,
+        Stroke::new(1.0, theme.c("border")),
+        egui::StrokeKind::Outside,
+    );
 }
 
 /// A section title of the panel.
@@ -641,24 +1007,34 @@ fn check_mark(ui: &egui::Ui, theme: &Theme, rect: egui::Rect) {
     image.paint_at(ui, egui::Rect::from_center_size(centre, Vec2::splat(12.0)));
 }
 
-/// The pages of `document` at `size`, each with its content fitted: every
-/// page, or `page` alone (S108-04, S108-06). `None` when a page cannot be
-/// measured or there is none.
+/// The pages of `document` that `resize` changes, each as it asks, with
+/// what to look at in them (S108-04, S108-06, spec 135). A page that
+/// would stay exactly as it is is left out, so resizing to the size a
+/// design has is no edit. `None` when a page cannot be measured.
 pub(crate) fn resized_pages(
     document: &Document,
-    page: Option<PageId>,
-    size: PageSize,
-) -> Option<Vec<gafira_doc::Page>> {
-    let pages: Vec<gafira_doc::Page> = document
+    resize: &Resize,
+) -> Option<(Vec<gafira_doc::Page>, Vec<Notice>)> {
+    let request = resize.request();
+    let mut pages = Vec::new();
+    let mut notices = Vec::new();
+    for page in document
         .pages()
         .iter()
-        .filter(|p| page.is_none_or(|id| p.id == id))
-        .map(|p| crate::template_fit::resized_page(p, document.dpi(), size))
-        .collect::<Option<_>>()?;
-    (!pages.is_empty()).then_some(pages)
+        .filter(|p| resize.page.is_none_or(|id| p.id == id))
+    {
+        let fitted = design_fit::fit_page(page, document.dpi(), &request)?;
+        if fitted.page != **page {
+            pages.push(fitted.page);
+            notices.extend(fitted.notices);
+        }
+    }
+    Some((pages, notices))
 }
 
-/// The edit that resizes `document` as `resize` asks, in one undo step.
+/// The edit that resizes `document` as `resize` asks, in one undo step;
+/// `None` when nothing would change or a page cannot be measured.
 pub(crate) fn command(document: &Document, resize: Resize) -> Option<gafira_edit::ResizePages> {
-    resized_pages(document, resize.page, resize.size).map(gafira_edit::ResizePages::new)
+    let (pages, _) = resized_pages(document, &resize)?;
+    (!pages.is_empty()).then(|| gafira_edit::ResizePages::new(pages))
 }

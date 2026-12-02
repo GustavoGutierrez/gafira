@@ -38,6 +38,9 @@ pub(crate) enum PanelAsk {
     Color(u32),
     /// Open Marca, on this kit if given.
     Manage(Option<String>),
+    /// Give the design the theme of the brand: on every page, or on the
+    /// one in view (spec 136).
+    Theme(gafira_doc::PageTheme, bool),
 }
 
 /// What the panel keeps between frames: the kits, read again every few
@@ -51,6 +54,8 @@ pub(crate) struct BrandPanel {
     /// «Guardar como plantilla de marca», while it is open: the kit and
     /// the name.
     pub(crate) saving: Option<(String, String)>,
+    /// Whether the theme of the brand goes on every page.
+    every_page: bool,
 }
 
 impl BrandPanel {
@@ -100,6 +105,7 @@ pub(crate) fn show(
     texts: &Texts,
     panel: &mut BrandPanel,
     store: &dyn BrandStore,
+    place: Option<crate::theme_panel::Place<'_>>,
 ) -> Option<PanelAsk> {
     panel.refresh(store, ui.input(|i| i.time));
     let mut ask = None;
@@ -159,6 +165,10 @@ pub(crate) fn show(
                 }
             });
             ui.add_space(14.0);
+            if let Some(place) = place {
+                brand_theme(ui, theme, texts, panel, &kit, place, &mut ask);
+                ui.add_space(14.0);
+            }
             // Logos.
             files(
                 ui,
@@ -206,6 +216,16 @@ pub(crate) fn show(
                         corners.se = 8;
                     }
                     ui.painter().rect_filled(cell, corners, rgb(color.rgb));
+                    if i + 1 == palette.colors.len() {
+                        // A rim a little darker than the panel, so that
+                        // a white palette still shows its shape.
+                        ui.painter().rect_stroke(
+                            strip,
+                            8.0,
+                            Stroke::new(1.0, theme.c("border.strong")),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     if response.hovered() {
                         ui.painter().rect_stroke(
                             cell.shrink(1.0),
@@ -284,6 +304,106 @@ pub(crate) fn show(
             );
         });
     ask
+}
+
+/// «Tema de la marca» (spec 136): each palette of the kit as a light and
+/// a dark theme, with the families of its text styles. A click gives it
+/// to the page in view, or to every page.
+fn brand_theme(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    panel: &mut BrandPanel,
+    kit: &BrandKit,
+    place: crate::theme_panel::Place<'_>,
+    ask: &mut Option<PanelAsk>,
+) {
+    use crate::design_themes;
+    header(ui, theme, &t(texts, "brand.theme"), None);
+    if kit.palettes.iter().all(|p| p.colors.is_empty()) {
+        note(ui, theme, &t(texts, "brand.theme_none"));
+        return;
+    }
+    note(ui, theme, &t(texts, "brand.theme_hint"));
+    if place.pages > 1 {
+        let all = texts.t(&gafira_doc::msg!(
+            "themes.all_pages",
+            count = Count(place.pages as u64)
+        ));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(
+                &mut panel.every_page,
+                false,
+                RichText::new(t(texts, "themes.this_page")).font(theme.font("ui-label")),
+            );
+            ui.selectable_value(
+                &mut panel.every_page,
+                true,
+                RichText::new(all).font(theme.font("ui-label")),
+            );
+        });
+    }
+    let gap = 8.0;
+    let width = ((ui.available_width() - 10.0 - gap) / 2.0).max(96.0);
+    let own = format!("{}{}", design_themes::BRAND, kit.id);
+    for (index, palette) in kit.palettes.iter().enumerate() {
+        if palette.colors.is_empty() {
+            continue;
+        }
+        ui.label(
+            RichText::new(&palette.name)
+                .font(theme.font("caption"))
+                .color(theme.c("text.secondary")),
+        );
+        let codes: Vec<u32> = palette.colors.iter().map(|color| color.rgb).collect();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (dark, key) in [(false, "brand.theme_light"), (true, "brand.theme_dark")] {
+                let Some(table) = design_themes::brand_table(&codes, dark) else {
+                    continue;
+                };
+                let tone = if dark { "dark" } else { "light" };
+                let is_current = place.page.theme.as_ref().is_some_and(|current| {
+                    current.id == own
+                        && current.variant.as_deref() == Some(format!("{index}:{tone}").as_str())
+                });
+                let name = t(texts, key);
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(width, 70.0), Sense::click());
+                let strip = Rect::from_min_size(rect.min, Vec2::new(width, 48.0));
+                let painter = ui.painter().with_clip_rect(rect);
+                crate::theme_panel::face(&painter, theme, strip, &table);
+                let rim = if is_current {
+                    Stroke::new(2.0, theme.c("primary.bg"))
+                } else if response.hovered() || response.has_focus() {
+                    Stroke::new(1.5, theme.c("accent"))
+                } else {
+                    Stroke::new(1.0, theme.c("border.strong"))
+                };
+                painter.rect_stroke(strip, 8.0, rim, egui::StrokeKind::Inside);
+                painter.text(
+                    egui::pos2(rect.left(), strip.bottom() + 6.0),
+                    egui::Align2::LEFT_TOP,
+                    &name,
+                    theme.font("body-sm"),
+                    theme.c("text"),
+                );
+                let label = format!("{} · {name}", palette.name);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
+                });
+                if response
+                    .on_hover_text(t(texts, "brand.theme_apply"))
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                    && let Some(made) = design_themes::brand_theme(kit, index, dark)
+                {
+                    *ask = Some(PanelAsk::Theme(made, panel.every_page));
+                }
+            }
+        });
+        ui.add_space(6.0);
+    }
 }
 
 /// No kit yet: a line and «Crear kit de marca».

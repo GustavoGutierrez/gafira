@@ -57,6 +57,14 @@ pub struct Page {
     /// Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<crate::PageBackground>,
+    /// The theme of the page (spec 136): its colours and families by
+    /// role. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<crate::PageTheme>,
+    /// The solid background follows the ground of the theme: the colour
+    /// it had when it was linked (spec 136). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_link: Option<gafira_color::Color>,
     /// Top-level node ids, back to front.
     #[serde(default)]
     pub roots: Vec<NodeId>,
@@ -102,6 +110,8 @@ impl Page {
             locked: false,
             hidden: false,
             background: None,
+            theme: None,
+            ground_link: None,
             roots: Vec::new(),
             nodes: BTreeMap::new(),
         }

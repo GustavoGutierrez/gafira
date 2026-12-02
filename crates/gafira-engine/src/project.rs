@@ -647,6 +647,7 @@ impl ProjectService {
         let clean_version = self.shared.changed(dirty);
         let replaced = cell.replace(Session {
             history,
+            shown: None,
             path,
             read_only,
             clean_version,
@@ -1076,7 +1077,10 @@ impl Writer {
             .collect();
         let images = crate::export::decode_images(document, &first, &*self.store, &*self.images)
             .unwrap_or_default();
-        let thumbnail = thumbnail::first_page(document, &*self.pages, images);
+        // The picture shows the page as its theme does (spec 136); the
+        // file holds the document itself.
+        let shown = Arc::new(document.clone()).themed();
+        let thumbnail = thumbnail::first_page(&shown, &*self.pages, images);
         let tmp = suffixed(path, &format!(".tmp-{n}"));
         let written = self
             .repository
@@ -1490,6 +1494,7 @@ mod tests {
             let clean_version = shared.changed(DirtySet::default());
             *cell = Some(Session {
                 history: gafira_edit::History::new(two_page_document()).expect("a history"),
+                shown: None,
                 path: None,
                 read_only: false,
                 clean_version,

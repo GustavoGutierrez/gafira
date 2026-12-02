@@ -785,6 +785,8 @@ mod pointing_hand_tests {
             font.size -= 1.0;
             for label in [
                 "Plantillas",
+                "Temas",
+                "Themes",
                 "Elementos",
                 "Texto",
                 "Marca",

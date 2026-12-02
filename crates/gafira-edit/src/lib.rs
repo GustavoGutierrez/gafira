@@ -22,6 +22,7 @@ mod reparent;
 mod resize_pages;
 mod restore;
 mod set_property;
+mod themes;
 mod transaction;
 
 pub use assets::InsertAsset;
@@ -38,4 +39,5 @@ pub use reparent::Reparent;
 pub use resize_pages::ResizePages;
 pub use restore::RestoreVersion;
 pub use set_property::{Property, SetProperty};
+pub use themes::{AssignRoles, Relinked, SetPageThemes};
 pub use transaction::Transaction;
