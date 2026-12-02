@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
+Resizing a design now rearranges it for the new proportions, a page takes a theme of colours and fonts in one click (from the catalogue or from a brand), and the templates grow with Instagram stories and certificates with seals.
+
+### Added
+
+- «Redimensionar» (spec 135) asks how the content follows the page: «Adaptar» keeps backgrounds and bands covering the new page and places the blocks for the new proportions, «Escalar» scales everything as one piece and «Solo página» changes the page alone, with an anchor for the last two. The panel shows the page before and after, and tells when an element ends outside the page or its letters too small.
+- «Ajustar la página a la selección» cuts the page to the selected elements.
+- «Temas» (spec 136): a tab of the rail with fifty-four palettes, six variants and eight font sets. «Asignar roles sugeridos» links the background, surfaces, accents and texts of a page to what they are for; after that, one click on a card changes its colours, its fonts or both, on the page or on the whole design, in one undo step. A theme changes what a page shows and rewrites nothing of its elements: a colour set by hand stays, and so do photos and gradients.
+- «Tema de la marca» in the Marca panel: each palette of a brand kit as a light and a dark theme with the fonts of its text styles, applied to the page or the whole design in one step.
+- The welcome screen starts a design at its most used sizes with one click (Instagram post, portrait and story, Facebook post, YouTube thumbnail, 16:9 presentation, A4, letter and business card), above the shortcuts to the categories of «Crear un diseño».
+- Nine more Instagram story templates (greetings, a travel diary, a new collection, a reminder, a photo album, the deals of the day, a quote and a new month) and five more A4 landscape certificates. The five earlier certificates and diplomas are redrawn with frames, signatures and dates, and all ten carry a seal: fifteen medals with ribbons in gold, blue, deep blue, green and navy with gold.
+- Templates: icons on a disc or a strip are centred on it (podcast episode, marketing résumé, architect, realtor and executive cards), and the round photo of the designer résumé, the welcome email and the tip of the day shows the whole head.
+
+### Fixed
+
+- Resizing a design to other proportions no longer leaves its background and bands as a centred patch with empty strips beside it.
+- Tables, frames, shadows, outlines, blurs and glass now keep their proportions when a design is resized.
+- Resizing a design to the size it already has no longer adds an undo step, and the selection is kept.
+
 ## [1.3.0] - 2026-12-01
 
 Gafira now tells you when a new version is out and installs it for you, and the template catalogue gets fifty-six new and redesigned designs with real photos and illustrations.
