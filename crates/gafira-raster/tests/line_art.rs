@@ -248,6 +248,31 @@ fn s138_05_blueprint() {
     assert!(p[2] > p[0] + 30, "blue: {p:?}");
     let white = full(&with(ImageArtMedium::Blueprint, |a| a.palette = 1), &image);
     assert!(light(&white, 5, 7) > 200.0);
+    // Every palette has a sheet of its own: dark ones and light ones.
+    let sheets: Vec<[u8; 4]> = (0..=ImageArt::LAST_PALETTE)
+        .map(|palette| {
+            let sheet = full(
+                &with(ImageArtMedium::Blueprint, |a| a.palette = palette),
+                &image,
+            );
+            at(&sheet, 5, 7)
+        })
+        .collect();
+    for (i, a) in sheets.iter().enumerate() {
+        for b in &sheets[i + 1..] {
+            let apart: i32 = (0..3)
+                .map(|c| (i32::from(a[c]) - i32::from(b[c])).abs())
+                .sum();
+            assert!(apart > 12, "{a:?} and {b:?}");
+        }
+    }
+    let luma = |p: [u8; 4]| (f64::from(p[0]) + f64::from(p[1]) + f64::from(p[2])) / 3.0;
+    for dark in [0, 2, 3, 4] {
+        assert!(luma(sheets[dark]) < 90.0, "{dark}: {:?}", sheets[dark]);
+    }
+    for clear in [1, 5, 6] {
+        assert!(luma(sheets[clear]) > 190.0, "{clear}: {:?}", sheets[clear]);
+    }
     let rows: Vec<f64> = (0..240).map(|y| mean(&blue, 0..320, y..y + 1)).collect();
     let (lo, hi) = rows
         .iter()

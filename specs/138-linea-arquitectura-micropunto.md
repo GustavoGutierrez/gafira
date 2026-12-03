@@ -102,7 +102,7 @@ Criterios comunes: alfa original, exactitud con intensidad cero, misma semilla/r
 
 | ID | Requisito | Evidencia |
 |---|---|---|
-| S138-01 | El modelo guarda los cinco medios nuevos con tres controles 0–100 y la paleta del plano (0 azul clásico, 1 blanco y negro); se validan al cargar; el tercer control de los medios del spec 137 sigue siendo Grano | `gafira-doc` `s138_01_*` |
+| S138-01 | El modelo guarda los cinco medios nuevos con tres controles 0–100 y la paleta del plano (0 azul clásico, 1 blanco y negro, 2 azul marino, 3 negro, 4 verde, 5 sepia, 6 línea azul); se validan al cargar; el tercer control de los medios del spec 137 sigue siendo Grano | `gafira-doc` `s138_01_*` |
 | S138-02 | Contrato común: intensidad 0 devuelve la entrada, alfa conservado, RGB 0 donde A=0, misma semilla misma salida, 1×1 sin fallo; un campo plano claro no dibuja líneas, curvas ni puntos (el plano, con Retícula 0) | `gafira-raster/tests/line_art.rs` `s138_02_*` |
 | S138-03 | Contornos tipo Canny (NMS, histéresis con umbral por percentil y piso) encadenados, simplificados (Douglas–Peucker) y rectificados cuando son rectos, rasterizados con cobertura | `s138_03_*` |
 | S138-04 | Tinta arquitectónica: jerarquía de grosores, rayado sólo en sombras y cielo plano sin rayado | `s138_04_*` |
@@ -138,6 +138,12 @@ Criterios comunes: alfa original, exactitud con intensidad cero, misma semilla/r
   - Segunda y tercera familia cruzadas en lo más oscuro, y relleno negro en lo más profundo.
   - «Detalle» también sube la cantidad de rayado. La separación entre líneas nunca baja de 4,5 px de pantalla.
 - **Rendimiento en fotos recargadas.** El trazado de contornos de Tinta e Ilustración técnica tarda 360–430 ms a 675×900 en una foto con mucho follaje, por encima de la meta de 350 ms; en fotos limpias, 60–80 ms.
+- **Tinta y plano redibujados** (referencias del titular, 2026-12-03):
+  - Contornos comunes: se trazan sobre la claridad con la textura alisada; quedan pocas líneas, largas y casi siempre rectas. Una línea no recta debe ser más larga para conservarse, y una corta sólo se conserva si tiene líneas largas cerca (una ventana en un muro); las sueltas entre hojas o piedras se descartan.
+  - Tinta: las rectas pasan un poco de las esquinas, como a mano; sombras con rayado vertical fino, cruzado por uno inclinado, y negro lleno en lo más profundo. La sombra cuenta por destacar de su entorno, así que una foto oscura entera no queda rayada entera.
+  - Plano: líneas de grosor parejo, las estructurales más gruesas, sin rayado.
+  - Paletas del plano (hoja, línea, retícula): azul clásico; blanco y negro; azul marino #0A1B3A, #E6F1FF, #4F74A6; negro #121416, #F2F4F5, #5C666E; verde #0E3B33, #E8F6EE, #5FA08C; sepia #EFE3CB, #4A2E18, #B89A72; línea azul #F3F5FA, #23408F, #9FB0D8.
+  - Límite: en fotos oscuras y recargadas el edificio queda poco dibujado, y el trazado tarda hasta unos 600 ms a 900×591.
 - **Pendiente:** gradiente cromático para bordes de igual claridad, relajación de Voronoi, Hough y la caché de capa para que Intensidad sólo mezcle.
 
 **Pruebas.**
