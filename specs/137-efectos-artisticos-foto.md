@@ -216,6 +216,53 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
 | S137-07 | La exportación dibuja el efecto con la misma función que el lienzo | `gafira-engine` `s137_07_*` |
 | S137-08 | Rendimiento y evaluación ciega (§5, §7) medidos y registrados | pendiente del titular |
 
-## 9. Evidencia
+## 9. Implementación y evidencia
 
-Pendiente.
+**Dónde vive.**
+
+- **Modelo:** `ImageArt` / `ImageArtMedium` en `gafira-doc` (`image_look.rs`), campo opcional `art` de `ImageLook`. Es aditivo al esquema 1 y valida rangos, finitud y versión.
+- **Color:** `Oklab` con ajuste de gamut en `gafira-color`.
+- **Núcleo:** `gafira-raster/src/look/art/`:
+  - `field.rs`: primitivas;
+  - `media.rs`: recetas;
+  - `mod.rs`: `draw_art` y `ArtFrame`.
+- **Orden en el aspecto:** `apply_look_in` aplica el efecto tras el filtro y antes de la sombra. La exportación (`gafira-ports::export::decode_image`) y el lienzo (`gafira-ui/src/looks.rs`) pasan el recorte con `ArtFrame::of_part`.
+- **Panel:** la sección «Efectos artísticos» de «Editar imagen» (`image_panel.rs`, vista `Art`) muestra una fila en el inicio y una página con Intensidad, los dos controles del medio y Grano. Cada arrastre es una sola edición, con el gesto existente de `SetProperty`.
+
+**Decisiones de calibración.**
+
+- **Depósito por densidad óptica.** El pigmento se deposita como `P·(R/P)^a`, en lugar del `mix(P,R,a)` de §3.2. En RGB lineal, la mezcla aclaraba tanto las coberturas medias que el lápiz de color salía casi gris.
+- **Escala mínima.** Los radios se miden sobre 1600 px de referencia, pero se acotan a un mínimo de 0,6–1 px. Las octavas de papel más finas que el píxel se atenúan. Las hebras del rayado nunca son más finas que 1,2 px.
+- **Grafito y lápiz.** Las líneas finas incoherentes se atenúan con la coherencia del tensor (follaje, piel).
+- **Acuarela.**
+  - El depósito del borde se mide sobre la máscara de borde ensanchada, en el lado oscuro.
+  - «Lavado» ensancha la base amplia y el desplazamiento.
+  - La densidad se acota a 1,2 para evitar motas negras.
+- **Paralelismo.** El núcleo trabaja por filas con Rayon en el pool de quien llama. El lienzo usa un pool propio de la mitad de los núcleos; la exportación usa el pool global.
+
+**Pruebas.**
+
+- `gafira-doc`: `s137_01_round_trip`, `s137_01_validation`, `s137_01_keys`.
+- `gafira-color`: `s137_02_oklab_*`.
+- `gafira-raster/tests/art.rs`:
+  - `s137_02_none_at_zero`, `s137_02_alpha_and_seed`, `s137_02_small_and_flat`, `s137_02_in_the_look`;
+  - `s137_03_media_differ`, `s137_03_colour`, `s137_03_controls`;
+  - `s137_04_scale`, `s137_04_crop_anchor`;
+  - `s137_05_step`, `s137_05_no_halo`.
+- `gafira-engine`: `s137_07_the_export_draws_the_artistic_effect`.
+- `gafira-ui`: `s137_06_art_names`.
+
+**Rendimiento medido.** Release, CPU de 20 hilos, una foto de 1152×2048 reducida:
+
+| Tamaño | Esbozo | Sombreado | Lápiz | Acuarela | Carboncillo |
+|---|---|---|---|---|---|
+| 576×1024 | 127 ms | 117 ms | 104 ms | 93 ms | 76 ms |
+| 1152×2048 | 606 ms | 594 ms | 528 ms | 423 ms | 403 ms |
+
+La meta de 350 ms a 1024 px se cumple. Falta medir 12 MP, la memoria y la caché de intensidad: hoy cambiar la intensidad recalcula el efecto completo.
+
+**Pendiente.**
+
+- S137-08: prueba del titular en la app y evaluación ciega.
+- Cancelación entre etapas: el lienzo descarta resultados viejos por clave, pero no interrumpe un cálculo en curso.
+- Revisión de libertad de operación (§6).

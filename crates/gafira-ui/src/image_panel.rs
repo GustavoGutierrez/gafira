@@ -2434,10 +2434,8 @@ mod tests {
         let texts = |lang| crate::text::Texts::new(lang);
         let mut names: Vec<&str> = ImageArtMedium::ALL.into_iter().map(art_key).collect();
         let mut ids: Vec<String> = ImageArtMedium::ALL.into_iter().map(art_id).collect();
-        for list in [&mut names] {
-            list.sort_unstable();
-            list.dedup();
-        }
+        names.sort_unstable();
+        names.dedup();
         ids.sort_unstable();
         ids.dedup();
         assert_eq!((names.len(), ids.len()), (5, 5));
