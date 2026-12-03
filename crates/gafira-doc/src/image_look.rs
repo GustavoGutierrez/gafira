@@ -250,6 +250,94 @@ impl ImageShadow {
     }
 }
 
+/// The drawing media of an artistic effect (spec 137).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageArtMedium {
+    /// Graphite, mostly lines.
+    GraphiteSketch,
+    /// Graphite with hatched shading.
+    GraphiteShaded,
+    ColoredPencil,
+    Watercolor,
+    Charcoal,
+}
+
+impl ImageArtMedium {
+    /// Every medium, in the order they are offered.
+    pub const ALL: [Self; 5] = [
+        Self::GraphiteSketch,
+        Self::GraphiteShaded,
+        Self::ColoredPencil,
+        Self::Watercolor,
+        Self::Charcoal,
+    ];
+}
+
+fn fifty() -> f64 {
+    50.0
+}
+
+fn hundred() -> f64 {
+    100.0
+}
+
+fn first_version() -> u32 {
+    ImageArt::VERSION
+}
+
+/// A photo drawn as with a medium (spec 137, S137-01). The two controls of
+/// its own mean, by medium: graphite stroke and shading; coloured pencil
+/// colour and stroke; watercolour wash and edges; charcoal contrast and
+/// smudge. All of them run from 0 to 100.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageArt {
+    pub medium: ImageArtMedium,
+    /// How much of the drawing shows over the photo.
+    #[serde(default = "hundred")]
+    pub intensity: f64,
+    #[serde(default = "fifty")]
+    pub primary: f64,
+    #[serde(default = "fifty")]
+    pub secondary: f64,
+    /// How much the paper shows through.
+    #[serde(default = "fifty")]
+    pub grain: f64,
+    /// The seed of its paper and strokes.
+    #[serde(default)]
+    pub seed: u32,
+    /// The version of the algorithm it was drawn with.
+    #[serde(default = "first_version")]
+    pub version: u32,
+}
+
+impl ImageArt {
+    /// The version of the algorithm this build draws.
+    pub const VERSION: u32 = 1;
+
+    /// `medium` as it starts.
+    #[must_use]
+    pub fn new(medium: ImageArtMedium) -> Self {
+        Self {
+            medium,
+            intensity: 100.0,
+            primary: 50.0,
+            secondary: 50.0,
+            grain: 50.0,
+            seed: 0,
+            version: Self::VERSION,
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        let share = 0.0..=100.0;
+        [self.intensity, self.primary, self.secondary, self.grain]
+            .iter()
+            .all(|v| share.contains(v))
+            && self.version >= 1
+    }
+}
+
 /// How an image is made to look (spec 085).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +350,9 @@ pub struct ImageLook {
     pub filter: Option<ImageFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ImageShadow>,
+    /// Drawn after the filter, before the shadow (spec 137).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<ImageArt>,
 }
 
 impl ImageLook {
@@ -284,6 +375,7 @@ impl ImageLook {
                 (1..=Self::MAX_FILTER).contains(&f.id.len()) && (0.0..=100.0).contains(&f.intensity)
             })
             && self.shadow.as_ref().is_none_or(ImageShadow::is_valid)
+            && self.art.as_ref().is_none_or(ImageArt::is_valid)
     }
 
     /// What the pixels of `asset`, its part `crop` with this look, are kept
