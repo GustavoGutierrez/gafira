@@ -40,8 +40,8 @@ impl Photo {
     }
 }
 
-/// Neutral paper for charcoal.
-const GREY_PAPER: [f32; 3] = [0.89, 0.89, 0.89];
+/// Light paper for charcoal.
+const CHARCOAL_PAPER: [f32; 3] = [0.91, 0.91, 0.9];
 /// White drawing paper for graphite and coloured pencil.
 const PENCIL_PAPER: [f32; 3] = [0.93, 0.93, 0.92];
 /// White watercolour paper.
@@ -128,7 +128,9 @@ fn spread(h: &Plane) -> f32 {
 /// the darks. `soft` is how gently a stroke fades at its sides.
 fn stroke(h: f32, sd: f32, tone: f32, soft: f32) -> f32 {
     let z = (h - 0.5) / sd;
-    smooth(-soft, soft, z - mix(1.7, -1.7, tone)) * smooth(0.0, 0.08, tone)
+    // The threshold runs past the fade, so full tone closes the strokes.
+    let far = 1.7 + soft;
+    smooth(-soft, soft, z - mix(far, -far, tone)) * smooth(0.0, 0.08, tone)
 }
 
 /// Graphite (§4.1): thin contours and strokes that follow the form over
@@ -350,32 +352,63 @@ fn watercolor(photo: &Photo, art: &ImageArt) -> Rgb {
     })
 }
 
-/// Charcoal (§4.4): smudged masses, broad broken strokes, matt blacks and
-/// lifted lights on grey paper.
+/// Charcoal (§4.4): velvety masses laid in broad strokes that follow the
+/// form, crossed in the darks, smudged as far as its control says, with the
+/// tooth of the paper in the half tones, heavy broken contours and the
+/// lights lifted back to the paper.
 fn charcoal(photo: &Photo, art: &ImageArt) -> Rgb {
     let base = bilateral(&photo.lab, &photo.alpha, photo.px(3.0), 0.08);
     let ls = &base.l;
-    let (paper, relief) = paper(photo, art, GREY_PAPER, &[9.0, 3.5, 1.6]);
+    let (w, h) = (photo.w(), photo.h());
+    let (paper, relief) = paper(photo, art, CHARCOAL_PAPER, &[9.0, 3.5, 1.6]);
     let contrast = share(art.primary);
     let shift = 0.16 * (0.5 - contrast);
-    let (lo, hi) = (0.22 + shift, 0.78 + shift);
-    let mass = ls.map(|l| smooth(lo, hi, 1.0 - l).powf(0.8));
+    let (lo, hi) = (0.16 + shift, 0.8 + shift);
+    // The masses follow the photo a little closer than its flat base.
+    let seen = gauss_by(&photo.lab.l, &photo.alpha, photo.px(1.2).max(0.6))
+        .zip(ls, |fine, flat| mix(flat, fine, 0.5));
+    let mass = seen.map(|l| smooth(lo, hi, 1.0 - l).powf(0.85));
     let smudge = share(art.secondary);
     let soft = gauss_by(&mass, &photo.alpha, photo.px(2.5 + 3.5 * smudge));
-    let order = flow(ls, photo.px(4.0).max(1.0), photo.anchor.unit, 0.0).sure;
-    let lines = broad_edges(ls, &photo.alpha, photo.px(2.5).max(0.8))
-        .zip(&order, |e, k| e * mix(0.35, 1.0, k));
+    let direction = flow(ls, photo.px(4.0).max(1.0), photo.anchor.unit, -0.9);
+    let broad = broad_edges(ls, &photo.alpha, photo.px(2.5).max(0.8))
+        .zip(&direction.sure, |e, k| e * mix(0.35, 1.0, k));
+    // Heavy contours with the soft side of a stick.
+    let traced = gauss(
+        &technical::pencil_lines(photo, ls, 2.6),
+        photo.px(0.9).max(0.5),
+    );
+    let deep = mass.map(|m| smooth(0.5, 0.95, m));
+    // Broad strokes: thick strands, drawn a long way.
+    let reach = photo.px(26.0).max(4.0);
+    let stop = stops(photo, &broad);
+    let one = strands(w, h, photo.anchor, seeded(art, 7), 5.0);
+    let two = strands(w, h, photo.anchor, seeded(art, 8), 4.0);
+    let h1 = hatch(&one, &direction, 0.0, reach, &stop, &|i| mass.v[i] < 0.02);
+    let h2 = hatch(&two, &direction, 0.9, reach, &stop, &|i| deep.v[i] < 0.02);
+    let (sd1, sd2) = (spread(&h1), spread(&h2));
     let broken = photo.noise(seeded(art, 6), &[5.0, 2.0]);
+    let tooth = photo.noise(seeded(art, 9), &[2.4, 1.2]);
     let g = share(art.grain);
-    let a = Plane::from_fn(photo.w(), photo.h(), |x, y| {
-        let i = y * photo.w() + x;
-        let held = mix(mass.v[i], soft.v[i], smudge);
-        // Less paper shows where the charcoal is thick.
-        let held = held * (1.0 - 0.56 * g * (1.0 - relief.v[i]) * (1.0 - 0.7 * held));
+    // How much of the tone is rubbed smooth rather than left as strokes.
+    let rubbed = mix(0.5, 0.9, smudge);
+    let a = Plane::from_fn(w, h, |x, y| {
+        let i = y * w + x;
+        let t = mix(mass.v[i], soft.v[i], smudge);
+        let s1 = stroke(h1.v[i], sd1, t, 1.5);
+        let s2 = stroke(h2.v[i], sd2, deep.v[i], 1.3);
+        let held = t * (rubbed + (1.0 - rubbed) * s1);
+        let crossed = 0.55 * (1.0 - rubbed) * deep.v[i] * s2;
+        let held = 1.0 - (1.0 - sat(held)) * (1.0 - sat(crossed));
+        // The tooth of the paper shows in the half tones, not in the
+        // thick blacks.
+        let open = 1.0 - smooth(0.55, 0.95, held);
+        let grain = (1.0 - relief.v[i]) * 1.1 + (1.0 - tooth.v[i]) * 0.9;
+        let held = held * (1.0 - sat(g * grain * open));
         let n = sat((broken.v[i] - 0.5) * 2.5 + 0.5);
-        let stroke = 0.76 * lines.v[i] * (0.45 + 0.55 * n);
-        let lifted = smooth(0.76, 0.98, ls.v[i]);
-        (1.0 - (1.0 - sat(held)) * (1.0 - sat(stroke))) * (1.0 - 0.65 * lifted)
+        let line = (1.3 * traced.v[i]).max(0.7 * broad.v[i]) * (0.4 + 0.6 * n);
+        let lifted = smooth(0.78, 0.98, ls.v[i]);
+        (1.0 - (1.0 - sat(held)) * (1.0 - sat(line))) * (1.0 - 0.75 * lifted)
     });
-    deposit(&paper.color, [0.012; 3], &a)
+    deposit(&paper.color, [0.008; 3], &a)
 }
