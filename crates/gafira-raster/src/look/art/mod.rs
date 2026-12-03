@@ -1,11 +1,13 @@
 //! Photos drawn as graphite, coloured pencil, watercolour and charcoal
-//! (spec 137). The work is done in straight linear RGB and Oklab, in `f32`;
+//! (spec 137), and as technical line art and stippling (spec 138). The work is done in straight linear RGB and Oklab, in `f32`;
 //! lengths are reference pixels of a photo 1600 pixels on its longer side,
 //! and paper and strokes are anchored to the photo, so a preview, an export
 //! and a crop of it agree.
 
 mod field;
+mod lines;
 mod media;
+mod technical;
 
 use gafira_color::Oklab;
 use gafira_doc::{ImageArt, ImageCrop};

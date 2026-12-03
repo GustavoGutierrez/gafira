@@ -8,6 +8,7 @@ use super::field::{
     Anchor, EPS, Lab, Plane, bilateral, broad_edges, edges, flow, gauss, gauss_by, gradient, hatch,
     mix, noise, planes, sat, smooth, strands,
 };
+use super::technical;
 
 /// A colour plane by plane, in linear RGB.
 pub(super) type Rgb = [Plane; 3];
@@ -21,16 +22,16 @@ pub(super) struct Photo {
 }
 
 impl Photo {
-    fn w(&self) -> usize {
+    pub fn w(&self) -> usize {
         self.alpha.w
     }
 
-    fn h(&self) -> usize {
+    pub fn h(&self) -> usize {
         self.alpha.h
     }
 
     /// `length` reference pixels in pixels.
-    fn px(&self, length: f32) -> f32 {
+    pub fn px(&self, length: f32) -> f32 {
         length * self.anchor.unit
     }
 
@@ -44,12 +45,12 @@ const GREY_PAPER: [f32; 3] = [0.89, 0.89, 0.89];
 const WARM_PAPER: [f32; 3] = [0.93, 0.9, 0.83];
 
 /// A share of a control.
-fn share(v: f64) -> f32 {
+pub(super) fn share(v: f64) -> f32 {
     // 0 to 100: the cast loses nothing that counts.
     (v / 100.0) as f32
 }
 
-fn seeded(art: &ImageArt, salt: u64) -> u64 {
+pub(super) fn seeded(art: &ImageArt, salt: u64) -> u64 {
     (u64::from(art.seed) << 8) ^ salt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
@@ -91,6 +92,11 @@ pub(super) fn draw(photo: &Photo, art: &ImageArt) -> Rgb {
         ImageArtMedium::ColoredPencil => colored_pencil(photo, art),
         ImageArtMedium::Watercolor => watercolor(photo, art),
         ImageArtMedium::Charcoal => charcoal(photo, art),
+        ImageArtMedium::ArchitecturalInk => technical::architectural_ink(photo, art),
+        ImageArtMedium::TechnicalIllustration => technical::illustration(photo, art),
+        ImageArtMedium::Blueprint => technical::blueprint(photo, art),
+        ImageArtMedium::TopographicLines => technical::topographic(photo, art),
+        ImageArtMedium::MicroStipple => technical::stipple(photo, art),
     }
 }
 

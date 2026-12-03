@@ -44,7 +44,7 @@ enum View {
     Finish(crate::finish_panel::Section),
     /// «Contorno de personas» (spec 125).
     People,
-    /// «Efectos artísticos» (spec 137).
+    /// «Estilos de dibujo» (specs 137 and 138).
     Art,
 }
 
@@ -2167,20 +2167,51 @@ fn art_key(medium: ImageArtMedium) -> &'static str {
         ImageArtMedium::ColoredPencil => "image.art_pencil",
         ImageArtMedium::Watercolor => "image.art_watercolor",
         ImageArtMedium::Charcoal => "image.art_charcoal",
+        ImageArtMedium::ArchitecturalInk => "image.art_ink",
+        ImageArtMedium::TechnicalIllustration => "image.art_technical",
+        ImageArtMedium::Blueprint => "image.art_blueprint",
+        ImageArtMedium::TopographicLines => "image.art_topographic",
+        ImageArtMedium::MicroStipple => "image.art_stipple",
     }
 }
 
-/// The names of the two controls of its own a medium has (S137-01).
-fn art_controls(medium: ImageArtMedium) -> [&'static str; 2] {
+/// The names of the controls of a medium, for its `primary`, `secondary`
+/// and `grain` (S137-01, S138-01); a blueprint has no third one.
+fn art_controls(medium: ImageArtMedium) -> [Option<&'static str>; 3] {
+    let grain = Some("image.art_grain");
     match medium {
         ImageArtMedium::GraphiteSketch | ImageArtMedium::GraphiteShaded => {
-            ["image.art_stroke", "image.art_shading"]
+            [Some("image.art_stroke"), Some("image.art_shading"), grain]
         }
-        ImageArtMedium::ColoredPencil => ["image.art_color", "image.art_stroke"],
-        ImageArtMedium::Watercolor => ["image.art_wash", "image.art_edges"],
-        ImageArtMedium::Charcoal => ["image.art_contrast", "image.art_smudge"],
+        ImageArtMedium::ColoredPencil => [Some("image.art_color"), Some("image.art_stroke"), grain],
+        ImageArtMedium::Watercolor => [Some("image.art_wash"), Some("image.art_edges"), grain],
+        ImageArtMedium::Charcoal => [Some("image.art_contrast"), Some("image.art_smudge"), grain],
+        ImageArtMedium::ArchitecturalInk => [
+            Some("image.art_weight"),
+            Some("image.art_detail"),
+            Some("image.art_hatching"),
+        ],
+        ImageArtMedium::TechnicalIllustration => [
+            Some("image.art_precision"),
+            Some("image.art_detail"),
+            Some("image.art_weight"),
+        ],
+        ImageArtMedium::Blueprint => [Some("image.art_grid"), Some("image.art_weight"), None],
+        ImageArtMedium::TopographicLines => [
+            Some("image.art_levels"),
+            Some("image.art_relief"),
+            Some("image.art_weight"),
+        ],
+        ImageArtMedium::MicroStipple => [
+            Some("image.art_dot_size"),
+            Some("image.art_density"),
+            Some("image.art_outline"),
+        ],
     }
 }
+
+/// The palettes of a blueprint, by number.
+const BLUEPRINT_PALETTES: [&str; 2] = ["image.art_palette_blue", "image.art_palette_white"];
 
 /// A row of artistic effects; `None` takes it off.
 fn art_row(
@@ -2203,14 +2234,21 @@ fn art_row(
                 none_mark(ui, with.theme, &response, side);
             }
             if response.clicked() && !on {
-                // The intensity and the grain stay; the two controls of a
-                // medium mean something else in another one.
+                // The intensity stays, and the grain between media that
+                // have one; the other controls mean something else in
+                // another medium.
                 asks.edit(image, |look| {
-                    look.art = medium.map(|medium| ImageArt {
-                        intensity: now.map_or(100.0, |a| a.intensity),
-                        grain: now.map_or(50.0, |a| a.grain),
-                        seed: now.map_or(0, |a| a.seed),
-                        ..ImageArt::new(medium)
+                    look.art = medium.map(|medium| {
+                        let fresh = ImageArt::new(medium);
+                        let grain = |m| art_controls(m)[2] == Some("image.art_grain");
+                        ImageArt {
+                            intensity: now.map_or(100.0, |a| a.intensity),
+                            grain: now
+                                .filter(|a| grain(a.medium) && grain(medium))
+                                .map_or(fresh.grain, |a| a.grain),
+                            seed: now.map_or(0, |a| a.seed),
+                            ..fresh
+                        }
                     });
                 });
             }
@@ -2218,28 +2256,12 @@ fn art_row(
     });
 }
 
-/// «Efectos artísticos» (spec 137): the controls of the one on, then all.
+/// «Estilos de dibujo» (specs 137 and 138): every medium, then the
+/// settings of the one on, as in «Sombras».
 fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
     let theme = with.theme;
     with.looks
         .want_thumbs(ui.ctx(), with.store, Set::Art, image);
-    if let Some(now) = image.look.as_ref().and_then(|look| look.art) {
-        ui.add_space(6.0);
-        let mut next = now;
-        let [first, second] = art_controls(now.medium);
-        let fields: [(&'static str, &mut f64, f64); 4] = [
-            ("image.intensity", &mut next.intensity, 100.0),
-            (first, &mut next.primary, 50.0),
-            (second, &mut next.secondary, 50.0),
-            ("image.art_grain", &mut next.grain, 50.0),
-        ];
-        for (key, value, rest) in fields {
-            slider(ui, theme, with.t(key), (value, UP, rest), Track::Plain);
-        }
-        if next != now {
-            asks.edit(image, |look| look.art = Some(next));
-        }
-    }
     ui.add_space(6.0);
     let all: Vec<Option<ImageArtMedium>> = std::iter::once(None)
         .chain(ImageArtMedium::ALL.into_iter().map(Some))
@@ -2247,6 +2269,38 @@ fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
     for row in all.chunks(3) {
         art_row(ui, with, image, row, asks);
         ui.add_space(6.0);
+    }
+    if let Some(now) = image.look.as_ref().and_then(|look| look.art) {
+        heading(ui, theme, with.t("image.art_settings"));
+        let mut next = now;
+        let [first, second, third] = art_controls(now.medium);
+        let fields: [(Option<&'static str>, &mut f64, f64); 4] = [
+            (Some("image.intensity"), &mut next.intensity, 100.0),
+            (first, &mut next.primary, 50.0),
+            (second, &mut next.secondary, 50.0),
+            (third, &mut next.grain, 50.0),
+        ];
+        if now.medium == ImageArtMedium::Blueprint {
+            ui.horizontal(|ui| {
+                ui.label(with.t("image.art_palette"));
+                for (palette, key) in (0..).zip(BLUEPRINT_PALETTES) {
+                    if ui
+                        .selectable_label(next.palette == palette, with.t(key))
+                        .clicked()
+                    {
+                        next.palette = palette;
+                    }
+                }
+            });
+        }
+        for (key, value, rest) in fields {
+            if let Some(key) = key {
+                slider(ui, theme, with.t(key), (value, UP, rest), Track::Plain);
+            }
+        }
+        if next != now {
+            asks.edit(image, |look| look.art = Some(next));
+        }
     }
 }
 
@@ -2438,11 +2492,22 @@ mod tests {
         names.dedup();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!((names.len(), ids.len()), (5, 5));
+        assert_eq!((names.len(), ids.len()), (10, 10));
         for medium in ImageArtMedium::ALL {
-            let [a, b] = art_controls(medium);
-            assert_ne!(a, b, "{medium:?}");
-            for key in [a, b, art_key(medium), "image.art", "image.art_grain"] {
+            let controls = art_controls(medium);
+            let mut own: Vec<&str> = controls.iter().flatten().copied().collect();
+            let count = own.len();
+            own.sort_unstable();
+            own.dedup();
+            assert_eq!(own.len(), count, "{medium:?}");
+            assert!(count >= 2, "{medium:?}");
+            let shared = ["image.art", "image.art_palette", "image.art_settings"];
+            for key in own
+                .into_iter()
+                .chain([art_key(medium)])
+                .chain(shared)
+                .chain(BLUEPRINT_PALETTES)
+            {
                 for lang in [
                     gafira_ports::i18n::Locale::Es,
                     gafira_ports::i18n::Locale::En,
