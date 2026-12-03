@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-03
+
+A photo can now be turned into a drawing: «Estilos de dibujo» in «Editar imagen» draws it as graphite, coloured pencil, watercolour, charcoal, architectural ink, technical illustration, a blueprint, topographic lines or stippling, and a filter can tint the drawing.
+
+### Added
+
+- «Estilos de dibujo» (specs 137 and 138), a section of «Editar imagen» with ten media, each with its own settings below the tiles:
+  - Esbozo and Sombreado: graphite with traced contours and strokes that follow the form.
+  - Lápiz de color: coloured strokes that keep the colours of the photo.
+  - Acuarela: layered washes with vivid colour, pooled edges and paper grain.
+  - Carboncillo: broad strokes, velvety blacks, smudged half tones and lifted lights.
+  - Tinta arquitectónica: a pen sketch of a building, with few straight lines that run past the corners, upright hatching in the shadows and solid black in the deepest shade.
+  - Ilustración técnica: a fine pen drawing with firm contours and ruled hatching that thickens with the shadow.
+  - Plano arquitectónico: drafted lines over a grid, in seven palettes (classic blue, black and white, navy, black, green, sepia and blue line).
+  - Curvas topográficas and Micropunto técnico.
+- The paper and the strokes are anchored to the photo, so a cropped photo keeps the same drawing, and the canvas and the export match.
+
+### Fixed
+
+- A filter applied over a drawing style now tints the drawing instead of being hidden by it.
+
 ## [1.4.0] - 2026-12-02
 
 Resizing a design now rearranges it for the new proportions, a page takes a theme of colours and fonts in one click (from the catalogue or from a brand), and the templates grow with Instagram stories and certificates with seals.
