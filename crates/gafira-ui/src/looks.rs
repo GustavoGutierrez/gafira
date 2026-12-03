@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
 use gafira_color::Color;
 use gafira_doc::{
-    AssetRef, ImageCrop, ImageFilter, ImageLook, ImageNode, ImageShadow, NodeId, ShadowKind,
+    AssetRef, ImageArt, ImageArtMedium, ImageCrop, ImageFilter, ImageLook, ImageNode, ImageShadow,
+    NodeId, ShadowKind,
 };
 use gafira_ports::store::ContentStore;
 use gafira_raster::effects::{AutoAdjust, auto_adjust};
-use gafira_raster::look::{FILTER_GROUPS, apply_look, cropped, cropped_mask, mask_of};
+use gafira_raster::look::{ArtFrame, FILTER_GROUPS, apply_look_in, cropped, cropped_mask, mask_of};
 use gafira_raster::{AlphaMask, ImageBuf, PixelBuf, dominant_colors, premultiply_u8};
 
 /// The longest side of an image while a control moves, and at rest.
@@ -85,6 +86,8 @@ enum Message {
 pub(crate) enum Set {
     Filters,
     Shadows,
+    /// The artistic effects of spec 137.
+    Art,
 }
 
 #[derive(Default)]
@@ -137,6 +140,9 @@ pub(crate) struct Looks {
     masks: BTreeMap<(AssetRef, bool), Option<TextureHandle>>,
     /// The element shown as this asset, for «Comparar».
     pub compare: Option<(NodeId, AssetRef)>,
+    /// The threads the artistic effects work on: a share of the machine,
+    /// so the editor stays responsive (spec 137).
+    pool: Option<Arc<rayon::ThreadPool>>,
 }
 
 impl Default for Looks {
@@ -157,7 +163,27 @@ impl Default for Looks {
             asked_facts: BTreeSet::new(),
             masks: BTreeMap::new(),
             compare: None,
+            pool: art_pool(),
         }
+    }
+}
+
+/// A pool of half the cores, two at least.
+fn art_pool() -> Option<Arc<rayon::ThreadPool>> {
+    let cores = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads((cores / 2).max(2))
+        .thread_name(|i| format!("gafira-art-{i}"))
+        .build()
+        .ok()
+        .map(Arc::new)
+}
+
+/// `run` on `pool` when there is one.
+fn on<T: Send>(pool: Option<&rayon::ThreadPool>, run: impl FnOnce() -> T + Send) -> T {
+    match pool {
+        Some(pool) => pool.install(run),
+        None => run(),
     }
 }
 
@@ -294,6 +320,11 @@ fn thumbnail(small: &ImageBuf) -> Option<(ImageBuf, f32)> {
     Some((made, share as f32))
 }
 
+/// The name of the thumbnail of an artistic effect.
+pub(crate) fn art_id(medium: ImageArtMedium) -> String {
+    format!("{medium:?}")
+}
+
 /// The name of the thumbnail of a shadow.
 pub(crate) fn shadow_id(kind: ShadowKind) -> String {
     format!("{kind:?}")
@@ -385,6 +416,7 @@ impl Looks {
         self.busy.insert(node);
         let image = image.clone();
         let (store, cache) = (Arc::clone(store), Arc::clone(&self.cache));
+        let pool = self.pool.clone();
         self.spawn(ctx, move || {
             let part = image.part();
             let look = image.look.as_deref().cloned().unwrap_or_default();
@@ -396,7 +428,11 @@ impl Looks {
                     (false, _) => (cropped(&source.facts.small, &part), source.small_scale),
                 };
                 let mask = |asset| Some(cropped_mask(&mask(&cache, &*store, asset)?, &part));
-                let made = apply_look(&look, &pixels, &mask, scale).ok()?;
+                let frame = ArtFrame::of_part(pixels.width(), pixels.height(), &part);
+                let made = on(pool.as_deref(), || {
+                    apply_look_in(&look, &pixels, &mask, scale, frame)
+                })
+                .ok()?;
                 Some((color_image(&made)?, Arc::new(made)))
             });
             Message::Drawn {
@@ -487,8 +523,10 @@ impl Looks {
     ) {
         let mut look = image.look.as_deref().cloned().unwrap_or_default();
         look.shadow = None;
-        if set == Set::Filters {
-            look.filter = None;
+        match set {
+            Set::Filters => look.filter = None,
+            Set::Art => look.art = None,
+            Set::Shadows => {}
         }
         let part = image.part();
         let key = look.key(image.asset, image.crop.as_deref());
@@ -499,13 +537,15 @@ impl Looks {
         thumbs.busy = true;
         let asset = image.asset;
         let (store, cache) = (Arc::clone(store), Arc::clone(&self.cache));
+        let pool = self.pool.clone();
         self.spawn(ctx, move || {
             let made = source(&cache, &*store, asset).and_then(|source| {
                 let (small, share) = thumbnail(&cropped(&source.facts.small, &part))?;
                 let mask = |asset| Some(cropped_mask(&mask(&cache, &*store, asset)?, &part));
                 let scale = share * source.small_scale;
-                let base = apply_look(&look, &small, &mask, scale).ok()?;
-                Some(thumbs_of(set, &base, scale))
+                let frame = ArtFrame::of_part(small.width(), small.height(), &part);
+                let base = apply_look_in(&look, &small, &mask, scale, frame).ok()?;
+                Some(on(pool.as_deref(), || thumbs_of(set, &base, scale, frame)))
             });
             Message::Thumbs(set, key, made.unwrap_or_default())
         });
@@ -547,9 +587,9 @@ pub(crate) fn white(alpha: &[u8], (w, h): (u32, u32), inverted: bool) -> ColorIm
     ColorImage::new([w as usize, h as usize], pixels)
 }
 
-fn thumbs_of(set: Set, base: &ImageBuf, scale: f32) -> Vec<(String, ColorImage)> {
+fn thumbs_of(set: Set, base: &ImageBuf, scale: f32, frame: ArtFrame) -> Vec<(String, ColorImage)> {
     let draw = |look: ImageLook| {
-        let made = apply_look(&look, base, &|_| None, scale).ok()?;
+        let made = apply_look_in(&look, base, &|_| None, scale, frame).ok()?;
         color_image(&made)
     };
     match set {
@@ -576,6 +616,16 @@ fn thumbs_of(set: Set, base: &ImageBuf, scale: f32) -> Vec<(String, ColorImage)>
                     ..ImageLook::default()
                 };
                 Some((shadow_id(*kind), draw(look)?))
+            })
+            .collect(),
+        Set::Art => ImageArtMedium::ALL
+            .iter()
+            .filter_map(|medium| {
+                let look = ImageLook {
+                    art: Some(ImageArt::new(*medium)),
+                    ..ImageLook::default()
+                };
+                Some((art_id(*medium), draw(look)?))
             })
             .collect(),
     }

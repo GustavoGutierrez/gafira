@@ -5,9 +5,9 @@ use std::sync::Arc;
 use gafira_color::{Color, Rgba};
 use gafira_doc::{
     AssetEntry, AssetRef, AssetStorage, AssetTable, ColorShift, ContentHash, CropShape, Document,
-    Dpi, ElementBase, Flip, ImageAdjust, ImageCrop, ImageFilter, ImageLook, ImageNode, ImageShadow,
-    ImageZone, Node, NodeId, NodeKind, Page, PageId, PageSize, Placement, ShadowKind,
-    ValidationError, ZoneKind,
+    Dpi, ElementBase, Flip, ImageAdjust, ImageArt, ImageArtMedium, ImageCrop, ImageFilter,
+    ImageLook, ImageNode, ImageShadow, ImageZone, Node, NodeId, NodeKind, Page, PageId, PageSize,
+    Placement, ShadowKind, ValidationError, ZoneKind,
 };
 use gafira_geom::{Length, Unit};
 
@@ -65,6 +65,7 @@ fn look() -> ImageLook {
             intensity: 60.0,
         }),
         shadow: Some(ImageShadow::new(ShadowKind::Drop)),
+        art: None,
     }
 }
 
@@ -303,4 +304,108 @@ fn s88_03_what_is_seen_stays() {
             assert!((a - b).abs() < 1e-9);
         }
     }
+}
+
+fn art() -> ImageArt {
+    ImageArt {
+        primary: 70.0,
+        grain: 20.0,
+        seed: 7,
+        ..ImageArt::new(ImageArtMedium::Watercolor)
+    }
+}
+
+// S137-01: an artistic effect round-trips, a file without one still loads,
+// and only what is set is written.
+#[test]
+fn s137_01_round_trip() {
+    let mut with = look();
+    with.art = Some(art());
+    let doc = document(ImageNode::new(asset(1)).looking(with)).expect("valid");
+    let json = doc.to_json().expect("json");
+    assert!(json.contains("\"watercolor\""), "{json}");
+    assert_eq!(Document::from_json(json.as_bytes()).expect("loads"), doc);
+    let without = document(ImageNode::new(asset(1)).looking(look()))
+        .expect("valid")
+        .to_json()
+        .expect("json");
+    assert!(!without.contains("\"art\""), "{without}");
+    assert_eq!(
+        Document::from_json(without.as_bytes())
+            .expect("loads")
+            .to_json()
+            .expect("json"),
+        without
+    );
+    let fresh = ImageArt::new(ImageArtMedium::GraphiteSketch);
+    assert_eq!(fresh.intensity, 100.0);
+    assert_eq!(
+        (fresh.primary, fresh.secondary, fresh.grain),
+        (50.0, 50.0, 50.0)
+    );
+    assert_eq!(fresh.version, ImageArt::VERSION);
+    let only = ImageLook {
+        art: Some(fresh),
+        ..ImageLook::default()
+    };
+    assert!(!only.is_plain());
+}
+
+// S137-01: every number of an artistic effect is checked when it loads.
+#[test]
+fn s137_01_validation() {
+    let ok = |change: &dyn Fn(&mut ImageArt)| {
+        let mut effect = art();
+        change(&mut effect);
+        let look = ImageLook {
+            art: Some(effect),
+            ..ImageLook::default()
+        };
+        document(ImageNode::new(asset(1)).looking(look)).is_ok()
+    };
+    assert!(ok(&|_| ()));
+    for v in [0.0, 100.0] {
+        assert!(ok(
+            &|a| (a.intensity, a.primary, a.secondary, a.grain) = (v, v, v, v)
+        ));
+    }
+    for wrong in [-0.5, 100.5, f64::NAN, f64::INFINITY] {
+        assert!(!ok(&|a| a.intensity = wrong), "{wrong}");
+        assert!(!ok(&|a| a.primary = wrong), "{wrong}");
+        assert!(!ok(&|a| a.secondary = wrong), "{wrong}");
+        assert!(!ok(&|a| a.grain = wrong), "{wrong}");
+    }
+    assert!(!ok(&|a| a.version = 0), "a version starts at 1");
+    let unknown = r#"{"medium":"oil","intensity":50}"#;
+    assert!(serde_json::from_str::<ImageArt>(unknown).is_err());
+    let short: ImageArt = serde_json::from_str(r#"{"medium":"charcoal"}"#).expect("defaults");
+    assert_eq!(short, ImageArt::new(ImageArtMedium::Charcoal));
+}
+
+// S137-01: each effect has pixels of its own.
+#[test]
+fn s137_01_keys() {
+    let image = ImageNode::new(asset(1));
+    let with = |change: &dyn Fn(&mut ImageArt)| {
+        let mut effect = art();
+        change(&mut effect);
+        image
+            .looking(ImageLook {
+                art: Some(effect),
+                ..ImageLook::default()
+            })
+            .shown()
+    };
+    let keys = [
+        image.shown(),
+        with(&|_| ()),
+        with(&|a| a.medium = ImageArtMedium::Charcoal),
+        with(&|a| a.intensity = 99.0),
+        with(&|a| a.seed = 8),
+        with(&|a| a.grain = 21.0),
+    ];
+    for (i, a) in keys.iter().enumerate() {
+        assert!(keys[i + 1..].iter().all(|b| a != b), "{i}");
+    }
+    assert_eq!(with(&|_| ()), with(&|_| ()));
 }

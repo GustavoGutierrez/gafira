@@ -15,7 +15,7 @@ use gafira_doc::msg::{Message, ToMessage};
 use gafira_doc::{AssetRef, Document, ImageNode, NodeId, PageId};
 use gafira_geom::IRect;
 use gafira_raster::ImageBuf;
-use gafira_raster::look::{apply_look, cropped, cropped_mask, mask_of, reduced};
+use gafira_raster::look::{ArtFrame, apply_look_in, cropped, cropped_mask, mask_of, reduced};
 use gafira_time::Flicks;
 
 use crate::format::FormatDescriptor;
@@ -279,8 +279,16 @@ pub fn decode_image(
     let (pixels, scale) = most
         .and_then(|most| reduced(&pixels, most))
         .unwrap_or((pixels, 1.0));
-    apply_look(look, &pixels, &|asset| masks.get(&asset).cloned(), scale)
-        .map_err(|error| ExportError::Render(error.into()))
+    // The paper of an artistic effect stays on the photo (spec 137).
+    let frame = ArtFrame::of_part(pixels.width(), pixels.height(), &part);
+    apply_look_in(
+        look,
+        &pixels,
+        &|asset| masks.get(&asset).cloned(),
+        scale,
+        frame,
+    )
+    .map_err(|error| ExportError::Render(error.into()))
 }
 
 #[cfg(test)]
