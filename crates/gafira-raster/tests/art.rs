@@ -4,6 +4,15 @@ use gafira_doc::{CropShape, ImageArt, ImageArtMedium, ImageCrop, ImageLook};
 use gafira_raster::look::{ArtFrame, apply_look, apply_look_in, draw_art, reduced};
 use gafira_raster::{ImageBuf, PixelBuf, PixelData, premultiply_u8};
 
+/// The media of spec 137; those of spec 138 have tests of their own.
+const MEDIA: [ImageArtMedium; 5] = [
+    ImageArtMedium::GraphiteSketch,
+    ImageArtMedium::GraphiteShaded,
+    ImageArtMedium::ColoredPencil,
+    ImageArtMedium::Watercolor,
+    ImageArtMedium::Charcoal,
+];
+
 fn buf(w: u32, h: u32, px: impl Fn(u32, u32) -> [u8; 4]) -> ImageBuf {
     let bytes = (0..w * h).flat_map(|i| px(i % w, i / w)).collect();
     ImageBuf::new(w, h, PixelBuf::Rgba8(bytes)).expect("an image")
@@ -60,7 +69,7 @@ fn far(a: &ImageBuf, b: &ImageBuf) -> f64 {
 #[test]
 fn s137_02_none_at_zero() {
     let image = scene(64, 48);
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let art = ImageArt {
             intensity: 0.0,
             ..ImageArt::new(medium)
@@ -90,7 +99,7 @@ fn s137_02_alpha_and_seed() {
             a,
         ]
     });
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let made = draw(medium, &image);
         assert_eq!((made.width(), made.height()), (240, 160));
         for (px, was) in bytes(&made)
@@ -120,7 +129,7 @@ fn s137_02_alpha_and_seed() {
 // is mostly paper, with no lines.
 #[test]
 fn s137_02_small_and_flat() {
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let one = buf(1, 1, |_, _| [120, 130, 140, 255]);
         assert_eq!(draw(medium, &one).width(), 1);
         let row = buf(7, 1, |x, _| [(x * 30) as u8, 0, 0, 255]);
@@ -135,24 +144,12 @@ fn s137_02_small_and_flat() {
 #[test]
 fn s137_03_media_differ() {
     let image = scene(120, 90);
-    let made: Vec<_> = ImageArtMedium::ALL
-        .iter()
-        .map(|m| draw(*m, &image))
-        .collect();
+    let made: Vec<_> = MEDIA.iter().map(|m| draw(*m, &image)).collect();
     for (i, a) in made.iter().enumerate() {
-        assert!(
-            far(a, &image) > 4.0,
-            "{:?} changes it",
-            ImageArtMedium::ALL[i]
-        );
+        assert!(far(a, &image) > 4.0, "{:?} changes it", MEDIA[i]);
         for (j, b) in made.iter().enumerate().skip(i + 1) {
             let d = far(a, b);
-            assert!(
-                d > 3.0,
-                "{:?} {:?} {d}",
-                ImageArtMedium::ALL[i],
-                ImageArtMedium::ALL[j]
-            );
+            assert!(d > 3.0, "{:?} {:?} {d}", MEDIA[i], MEDIA[j]);
         }
     }
 }
@@ -201,7 +198,7 @@ fn s137_03_controls() {
         }
     });
     let frame = ArtFrame::whole(240, 180);
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let base = ImageArt::new(medium);
         let made = draw_art(&base, &image, frame).expect("drawn");
         for change in [
@@ -236,7 +233,7 @@ fn s137_03_controls() {
 fn s137_04_scale() {
     let image = scene(480, 360);
     let (small, scale) = reduced(&image, 120).expect("smaller");
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let art = ImageArt::new(medium);
         let whole = draw_art(&art, &image, ArtFrame::whole(480, 360)).expect("drawn");
         let (whole_small, _) = reduced(&whole, 120).expect("smaller");
@@ -258,7 +255,7 @@ fn s137_04_crop_anchor() {
         h: 0.5,
         shape: CropShape::Rect,
     };
-    for medium in ImageArtMedium::ALL {
+    for medium in MEDIA {
         let art = ImageArt::new(medium);
         let whole = draw_art(&art, &image, ArtFrame::whole(200, 160)).expect("drawn");
         let cut = buf(100, 80, |x, y| at(&image, x + 50, y + 40));
@@ -314,8 +311,13 @@ fn s137_05_no_halo() {
             [0, 0, 0, 0]
         }
     });
+    // Every medium, a blueprint on its white palette.
     for medium in ImageArtMedium::ALL {
-        let made = draw(medium, &image);
+        let art = ImageArt {
+            palette: u32::from(medium == ImageArtMedium::Blueprint),
+            ..ImageArt::new(medium)
+        };
+        let made = draw_art(&art, &image, ArtFrame::whole(80, 80)).expect("drawn");
         let rim = (22..58)
             .map(|x| u32::from(at(&made, x, 21)[1]))
             .min()
