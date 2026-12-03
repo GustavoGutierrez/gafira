@@ -40,11 +40,12 @@ impl Photo {
     }
 }
 
-/// Neutral paper for graphite and charcoal; warm paper for colour.
+/// Neutral paper for charcoal.
 const GREY_PAPER: [f32; 3] = [0.89, 0.89, 0.89];
 /// White drawing paper for graphite and coloured pencil.
 const PENCIL_PAPER: [f32; 3] = [0.93, 0.93, 0.92];
-const WARM_PAPER: [f32; 3] = [0.93, 0.9, 0.83];
+/// White watercolour paper.
+const WATER_PAPER: [f32; 3] = [0.95, 0.95, 0.93];
 
 /// A share of a control.
 pub(super) fn share(v: f64) -> f32 {
@@ -262,8 +263,10 @@ fn colored_pencil(photo: &Photo, art: &ImageArt) -> Rgb {
     })
 }
 
-/// Watercolour (§4.3): soft washes with paper left white, pigment gathered
-/// on the dark side of the edges, and grain where there is pigment.
+/// Watercolour (§4.3): vivid, luminous washes laid in flat layers with
+/// uneven edges over white paper, the lights left as paper, pigment
+/// gathered on the dark side of the edge of each wash, and density and hue
+/// that drift inside it.
 fn watercolor(photo: &Photo, art: &ImageArt) -> Rgb {
     let fine = bilateral(&photo.lab, &photo.alpha, photo.px(4.0), 0.09);
     let flood = share(art.primary);
@@ -296,28 +299,48 @@ fn watercolor(photo: &Photo, art: &ImageArt) -> Rgb {
         a: moved(&mixed.a),
         b: moved(&mixed.b),
     };
-    let (paper, relief) = paper(photo, art, WARM_PAPER, &[8.0, 3.0, 1.2]);
-    let edge = chroma_edges(&spread, photo.anchor.unit, true).map(|m| smooth(0.012, 0.055, m));
-    let around = gauss(&spread.l, photo.px(3.0).max(0.8));
-    let inside = around.zip(&spread.l, |g, l| smooth(0.002, 0.018, g - l));
-    // The edge widened onto both sides, kept on its dark one.
-    let edge = gauss(&edge, photo.px(2.5).max(0.8)).map(|e| sat(2.0 * e));
-    let rim = gauss(&edge.zip(&inside, |e, i| e * i), photo.px(1.5).max(0.6));
+    // Layers of wash: the lightness in steps, their borders made uneven by
+    // a slow noise; fewer steps with more wash.
+    let steps = mix(8.0, 4.5, flood);
+    let wobble = photo.noise(seeded(art, 6), &[44.0, 18.0]);
+    let even = gauss(&spread.l, photo.px(2.2).max(0.8));
+    let layers = even.zip(&wobble, |l, n| {
+        let v = l * steps + 0.6 * (n - 0.5);
+        let whole = v.floor();
+        sat((whole + smooth(0.3, 0.7, v - whole)) / steps)
+    });
+    let layers = gauss(&layers, photo.px(0.7).max(0.5));
+    let (paper, relief) = paper(photo, art, WATER_PAPER, &[8.0, 3.0, 1.2]);
+    // Where a layer ends, widened onto both sides and kept on its dark one.
+    let (gx, gy) = gradient(&layers, photo.anchor.unit);
+    let border = gx.zip(&gy, |x, y| smooth(0.008, 0.05, x.hypot(y)));
+    let border = border.zip(&strong, f32::max);
+    let around = gauss(&layers, photo.px(3.0).max(0.8));
+    let inside = around.zip(&layers, |g, l| smooth(0.002, 0.018, g - l));
+    let border = gauss(&border, photo.px(2.0).max(0.8)).map(|e| sat(2.0 * e));
+    let rim = gauss(&border.zip(&inside, |e, i| e * i), photo.px(1.2).max(0.6));
+    // Slow drifts of density and of hue inside a wash.
+    let bloom = photo.noise(seeded(art, 7), &[60.0, 22.0]);
+    let warm = photo.noise(seeded(art, 8), &[90.0, 35.0]);
     let k_grain = 0.8 * share(art.grain);
-    let k_rim = share(art.secondary);
+    let k_rim = 1.4 * share(art.secondary);
     planes(w, h, |i| {
-        let (l, a, b) = (spread.l.v[i], spread.a.v[i], spread.b.v[i]);
-        let keep = smooth(0.7, 0.95, l) * (1.0 - smooth(0.015, 0.11, a.hypot(b)));
-        let cover = 0.8 * (1.0 - keep);
-        // A wash is lighter than the paint it comes from.
+        let (l, a, b) = (layers.v[i], spread.a.v[i], spread.b.v[i]);
+        let chroma = a.hypot(b);
+        let keep = smooth(0.74, 0.93, l) * (1.0 - smooth(0.02, 0.1, chroma));
+        let cover = sat(0.92 * (1.0 - keep) * (1.0 + 0.3 * (bloom.v[i] - 0.5)));
+        // A wash is lighter and purer than the paint it comes from.
+        let drift = 0.035 * (warm.v[i] - 0.5);
         let pigment = Oklab {
-            l: l + 0.18 * l * (1.0 - l),
-            a,
-            b,
+            l: l + 0.3 * l * (1.0 - l),
+            a: 1.35 * a + drift,
+            b: 1.35 * b - drift,
         }
         .into_gamut()
         .to_linear_srgb();
-        let shift = k_grain * (relief.v[i] - 0.5) * cover + k_rim * rim.v[i];
+        let shift = k_grain * (relief.v[i] - 0.5) * cover
+            + k_rim * rim.v[i]
+            + 0.35 * (bloom.v[i] - 0.5) * cover;
         [0, 1, 2].map(|c| {
             let paper = paper.color[c].v[i];
             let washed = layer(paper, pigment[c].clamp(0.0, 1.0), cover);

@@ -245,6 +245,12 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
   - Trazos que cubren el papel según el tono (umbral sobre el rayado LIC): pocos en las luces, cerrados en las sombras, con una segunda familia cruzada en los oscuros.
   - Esbozo deja las luces abiertas; Sombreado funde el tono hasta negros profundos y sigue el detalle de la foto.
   - Lápiz de color: color vivo (croma ×1,2), oscuros levantados, capa de sombra cruzada y contorno en un tono más oscuro del color local.
+- **Acuarela, segunda calibración** (referencias del titular, 2026-12-03):
+  - Papel blanco; croma ×1,35 y pigmento más claro que la foto.
+  - La claridad se agrupa en capas (8 con poco Lavado, 4,5 con mucho) cuyos límites se desplazan con un ruido lento, para que cada mancha tenga borde propio.
+  - El pigmento se acumula en el lado oscuro del límite de cada capa («Bordes»).
+  - Deriva lenta de densidad y de matiz dentro de cada lavado.
+  - No se hizo: el desvanecido irregular hacia el papel en los lados de la foto; cambia el encuadre y queda a decisión del titular.
 
 **Pruebas.**
 
