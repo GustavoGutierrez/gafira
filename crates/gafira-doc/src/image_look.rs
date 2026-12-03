@@ -250,6 +250,132 @@ impl ImageShadow {
     }
 }
 
+/// The drawing media of an artistic effect (spec 137).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageArtMedium {
+    /// Graphite, mostly lines.
+    GraphiteSketch,
+    /// Graphite with hatched shading.
+    GraphiteShaded,
+    ColoredPencil,
+    Watercolor,
+    Charcoal,
+    /// Hierarchical contours with sparse hatching in the shadows (spec 138).
+    ArchitecturalInk,
+    /// Clean product line art (spec 138).
+    TechnicalIllustration,
+    /// Light lines and a grid over blue, or dark ones over white (spec 138).
+    Blueprint,
+    /// Lights and shadows as contour lines (spec 138).
+    TopographicLines,
+    /// Shadows built from small dots (spec 138).
+    MicroStipple,
+}
+
+impl ImageArtMedium {
+    /// Every medium, in the order they are offered.
+    pub const ALL: [Self; 10] = [
+        Self::GraphiteSketch,
+        Self::GraphiteShaded,
+        Self::ColoredPencil,
+        Self::Watercolor,
+        Self::Charcoal,
+        Self::ArchitecturalInk,
+        Self::TechnicalIllustration,
+        Self::Blueprint,
+        Self::TopographicLines,
+        Self::MicroStipple,
+    ];
+}
+
+fn fifty() -> f64 {
+    50.0
+}
+
+fn hundred() -> f64 {
+    100.0
+}
+
+// Serde passes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+fn first_version() -> u32 {
+    ImageArt::VERSION
+}
+
+/// A photo drawn as with a medium (specs 137 and 138). Its three controls
+/// mean, by medium (`primary`, `secondary`, `grain`):
+///
+/// - graphite: stroke, shading, grain;
+/// - coloured pencil: colour, stroke, grain;
+/// - watercolour: wash, edges, grain;
+/// - charcoal: contrast, smudge, grain;
+/// - architectural ink: weight, detail, hatching;
+/// - technical illustration: precision, detail, weight;
+/// - blueprint: grid, weight (and its `palette`);
+/// - topographic lines: levels, relief, weight;
+/// - micro stipple: dot size, density, outline.
+///
+/// All of them run from 0 to 100.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImageArt {
+    pub medium: ImageArtMedium,
+    /// How much of the drawing shows over the photo.
+    #[serde(default = "hundred")]
+    pub intensity: f64,
+    #[serde(default = "fifty")]
+    pub primary: f64,
+    #[serde(default = "fifty")]
+    pub secondary: f64,
+    /// How much the paper shows through.
+    #[serde(default = "fifty")]
+    pub grain: f64,
+    /// The seed of its paper and strokes.
+    #[serde(default)]
+    pub seed: u32,
+    /// The colours of a blueprint: 0 classic blue, 1 black and white.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub palette: u32,
+    /// The version of the algorithm it was drawn with.
+    #[serde(default = "first_version")]
+    pub version: u32,
+}
+
+impl ImageArt {
+    /// The version of the algorithm this build draws.
+    pub const VERSION: u32 = 1;
+    /// The last palette of a blueprint.
+    pub const LAST_PALETTE: u32 = 6;
+
+    /// `medium` as it starts.
+    #[must_use]
+    pub fn new(medium: ImageArtMedium) -> Self {
+        Self {
+            medium,
+            intensity: 100.0,
+            primary: 50.0,
+            secondary: 50.0,
+            grain: 50.0,
+            seed: 0,
+            palette: 0,
+            version: Self::VERSION,
+        }
+    }
+
+    fn is_valid(&self) -> bool {
+        let share = 0.0..=100.0;
+        [self.intensity, self.primary, self.secondary, self.grain]
+            .iter()
+            .all(|v| share.contains(v))
+            && self.version >= 1
+            && self.palette <= Self::LAST_PALETTE
+    }
+}
+
 /// How an image is made to look (spec 085).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +388,9 @@ pub struct ImageLook {
     pub filter: Option<ImageFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ImageShadow>,
+    /// Drawn after the adjustments, before the filter (spec 137).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<ImageArt>,
 }
 
 impl ImageLook {
@@ -284,6 +413,7 @@ impl ImageLook {
                 (1..=Self::MAX_FILTER).contains(&f.id.len()) && (0.0..=100.0).contains(&f.intensity)
             })
             && self.shadow.as_ref().is_none_or(ImageShadow::is_valid)
+            && self.art.as_ref().is_none_or(ImageArt::is_valid)
     }
 
     /// What the pixels of `asset`, its part `crop` with this look, are kept

@@ -70,8 +70,8 @@ pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
 pub use ids::{ClipId, IdSpaceExhausted, MarkerId, NodeId, PageId, SequenceId, TrackId};
 pub use image::{ImageEdit, ImageNode};
 pub use image_look::{
-    ColorShift, CropShape, ImageAdjust, ImageCrop, ImageFilter, ImageLook, ImageShadow, ImageZone,
-    ShadowKind, ZoneKind,
+    ColorShift, CropShape, ImageAdjust, ImageArt, ImageArtMedium, ImageCrop, ImageFilter,
+    ImageLook, ImageShadow, ImageZone, ShadowKind, ZoneKind,
 };
 pub use json::LoadError;
 pub use layout::{

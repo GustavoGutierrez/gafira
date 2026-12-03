@@ -1240,6 +1240,46 @@ mod tests {
         ));
     }
 
+    // S137-07: the export draws the artistic effect of a photo with the same
+    // function as the canvas.
+    #[test]
+    fn s137_07_the_export_draws_the_artistic_effect() {
+        let store = Arc::new(MemoryStore::default());
+        let photo = stored(&store, &[7; 40]);
+        let look = ImageLook {
+            art: Some(gafira_doc::ImageArt::new(
+                gafira_doc::ImageArtMedium::Charcoal,
+            )),
+            ..ImageLook::default()
+        };
+        let (mut setup, decoder, page) = image_setup(&store, &[photo]);
+        let image = ImageNode::new(photo).looking(look.clone());
+        let shown = image.shown();
+        setup
+            .engine
+            .edit()
+            .execute(Box::new(InsertNodes::new(
+                page,
+                None,
+                0,
+                vec![NodeSpec::new(
+                    NodeKind::Image(image),
+                    Placement::new(0.0, 0.0, 4.0, 4.0),
+                )],
+            )))
+            .expect("the image goes in");
+        export(&setup, &request("fake", page)).expect("the export runs");
+        let given = setup.pages.images.lock().unwrap();
+        let [images] = &given[..] else {
+            panic!("one snapshot");
+        };
+        let plain =
+            gafira_ports::export::ImageDecoder::decode(&*decoder, &[7; 40]).expect("decodes");
+        let drawn = gafira_raster::look::apply_look(&look, &plain, &|_| None, 1.0).expect("drawn");
+        assert_ne!(drawn, plain);
+        assert_eq!(*images[&shown], drawn);
+    }
+
     // S85-07: the thumbnail of a save works out a look on a small image; the
     // export, on the whole one.
     #[test]

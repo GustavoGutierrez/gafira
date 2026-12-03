@@ -23,7 +23,7 @@
 
 Gafira es un programa de diseño gráfico local para todas las personas y creadores de contenido, escrito en Rust (egui). Elige una plantilla, personalízala y compártela. Funciona en Windows, macOS y Linux, en español e inglés. Es software libre y de código abierto bajo la GPL, versión 3 o posterior.
 
-Versión actual: `1.4.0` (ver `CHANGELOG.md`).
+Versión actual: `1.5.0` (ver `CHANGELOG.md`).
 
 Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su código está en `website/`.
 
@@ -39,7 +39,7 @@ Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su c
 - **Diseñar:** 265 formas en 20 secciones (líneas, polígonos, estrellas, flechas, diagramas, bocadillos, nubes, comillas, pinceladas grunge, salpicaduras y rasgaduras), líneas que se conectan a las formas, texto con 56 familias tipográficas incluidas (también de firma y góticas) y 43 combinaciones de fuentes artísticas, estilos en palabras elegidas (negrita, cursiva, tamaño, color y degradado), texto curvo, texto dentro de formas y efectos de texto, corrector ortográfico en español e inglés al escribir, dibujo a mano alzada con 16 pinceles, marcos (entre ellos de papel rasgado y páginas y cámaras vintage kawaii) y collage de fotos, tablas (importación de Excel y CSV), gráficos y códigos QR.
 - **Color:** un mismo campo de color en todas partes, con cuentagotas y lupa, colores sólidos y degradados, colores del diseño y paletas predefinidas; fondos de página con color, degradado, patrón o imagen.
 - **Iconos:** unos 5.100 iconos Tabler (línea y relleno) por categoría, con búsqueda, que se añaden como formas vectoriales.
-- **Imágenes:** ajustes no destructivos, filtros, sombras y recortes con formas; quitar el fondo, aumentar la resolución, el borrador mágico y contornos decorados alrededor de las personas de una foto (tiza, crayón, lana, papel rasgado, hilo…) con modelos locales (CPU o GPU); fotos e ilustraciones libres desde el panel Elementos.
+- **Imágenes:** ajustes no destructivos, filtros, estilos de dibujo (grafito, lápiz de color, acuarela, carboncillo, tinta arquitectónica, ilustración técnica, plano arquitectónico, curvas topográficas, micropunto), sombras y recortes con formas; quitar el fondo, aumentar la resolución, el borrador mágico y contornos decorados alrededor de las personas de una foto (tiza, crayón, lana, papel rasgado, hilo…) con modelos locales (CPU o GPU); fotos e ilustraciones libres desde el panel Elementos.
 - **Degradados, desenfoque y vidrio:** coloca a mano un degradado lineal o radial en el lienzo, arrastra sus extremos y paradas, añade paradas con un clic y ajusta el color y la opacidad de cada una junto a ella; desenfoca un elemento por igual, de forma progresiva de una zona nítida a una suave, o con movimiento, giro o zoom; convierte una forma en vidrio líquido que curva y difumina lo que tiene debajo.
 - **Gemas:** convierte cualquier forma en una gema tallada de su color, brillante o escalonada, y pinta con el pincel de gemas: hileras de piedras redondas, corazones, estrellas, gotas y más, de un color o variadas.
 - **Actualizaciones:** al abrirse, Gafira avisa si hay una versión nueva; con un clic la descarga, comprueba su firma y su integridad, la instala sin tocar tus proyectos y se reinicia ya actualizada. Se puede desactivar en Ajustes → Acerca de.

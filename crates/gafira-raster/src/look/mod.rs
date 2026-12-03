@@ -1,6 +1,8 @@
 //! An image made to look as its document says (spec 085): its adjustments,
-//! those of its zones, its filter and its shadow, in that order.
+//! those of its zones, its artistic effect (spec 137), its filter and its
+//! shadow, in that order.
 
+mod art;
 mod cast;
 mod crop;
 mod filters;
@@ -16,6 +18,7 @@ use crate::{
     PixelDataMut, PixelFormat,
 };
 
+pub use art::{ArtFrame, draw_art};
 pub use cast::cast;
 pub use crop::{coverage, cropped, cropped_mask};
 pub use filters::{FILTER_GROUPS, Filter, FilterGroup, filter};
@@ -33,6 +36,23 @@ pub fn apply_look(
     mask: &dyn Fn(AssetRef) -> Option<AlphaMask>,
     scale: f32,
 ) -> Result<ImageBuf, EffectError> {
+    let frame = ArtFrame::whole(image.width(), image.height());
+    apply_look_in(look, image, mask, scale, frame)
+}
+
+/// [`apply_look`] for an image that is the part of its photo `frame` says:
+/// the paper of an artistic effect stays on the photo (spec 137).
+///
+/// # Errors
+///
+/// [`EffectError`] for another format or a number out of range.
+pub fn apply_look_in(
+    look: &ImageLook,
+    image: &ImageBuf,
+    mask: &dyn Fn(AssetRef) -> Option<AlphaMask>,
+    scale: f32,
+    frame: ArtFrame,
+) -> Result<ImageBuf, EffectError> {
     let PixelBuf::Rgba8(bytes) = image.data() else {
         return Err(unsupported(image));
     };
@@ -47,6 +67,18 @@ pub fn apply_look(
         };
         let changed = adjusted(&zone.adjust, pixels.clone(), size, scale)?;
         blend(&mut pixels, &changed, size, &mask, zone.inverted);
+    }
+    // The drawing first, so a filter tints it (spec 137, S137-09).
+    if let Some(art) = &look.art {
+        let drawn = draw_art(
+            art,
+            &ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?,
+            frame,
+        )?;
+        let PixelBuf::Rgba8(bytes) = drawn.data() else {
+            return Err(unsupported(&drawn));
+        };
+        pixels = bytes.clone();
     }
     if let Some(chosen) = &look.filter
         && let Some(known) = filter(&chosen.id)
