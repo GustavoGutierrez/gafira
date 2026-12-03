@@ -340,3 +340,37 @@ fn s137_02_in_the_look() {
     assert_eq!(plain, framed);
     assert_eq!(plain, draw(ImageArtMedium::Charcoal, &image));
 }
+
+// S137-09: a filter goes over the drawing: a sketch with «Sepia» is warm.
+#[test]
+fn s137_09_filter_over_the_drawing() {
+    let image = scene(160, 120);
+    let art = Some(ImageArt::new(ImageArtMedium::GraphiteSketch));
+    let alone = ImageLook {
+        art,
+        ..ImageLook::default()
+    };
+    let filtered = ImageLook {
+        art,
+        filter: Some(gafira_doc::ImageFilter {
+            id: "sepia".into(),
+            intensity: 100.0,
+        }),
+        ..ImageLook::default()
+    };
+    let a = apply_look(&alone, &image, &|_| None, 1.0).expect("drawn");
+    let b = apply_look(&filtered, &image, &|_| None, 1.0).expect("drawn");
+    let warm = |img: &ImageBuf| {
+        let v = bytes(img);
+        let (r, b): (u64, u64) = v.chunks_exact(4).fold((0, 0), |(r, b), px| {
+            (r + u64::from(px[0]), b + u64::from(px[2]))
+        });
+        (r as f64 - b as f64) / (v.len() / 4) as f64
+    };
+    assert!(
+        warm(&a).abs() < 3.0,
+        "the sketch alone is grey: {}",
+        warm(&a)
+    );
+    assert!(warm(&b) > 8.0, "the sepia shows over it: {}", warm(&b));
+}

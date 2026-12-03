@@ -214,6 +214,7 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
 | S137-05 | Un escalón produce un trazo en el lado oscuro, en posición reproducible; las zonas transparentes no producen halo | `s137_05_*` |
 | S137-06 | «Editar imagen» tiene la sección «Efectos artísticos» con miniaturas, Intensidad y los tres controles del medio; cada arrastre es una sola edición (gesto existente) | `gafira-ui` `s137_06_*` y prueba del titular |
 | S137-07 | La exportación dibuja el efecto con la misma función que el lienzo | `gafira-engine` `s137_07_*` |
+| S137-09 | El efecto se dibuja antes del filtro, de modo que el filtro lo tiñe (un esbozo con «Sepia» es cálido); las miniaturas siguen el mismo orden | `s137_09_filter_over_the_drawing` |
 | S137-08 | Rendimiento y evaluación ciega (§5, §7) medidos y registrados | pendiente del titular |
 
 ## 9. Implementación y evidencia
@@ -226,7 +227,7 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
   - `field.rs`: primitivas;
   - `media.rs`: recetas;
   - `mod.rs`: `draw_art` y `ArtFrame`.
-- **Orden en el aspecto:** `apply_look_in` aplica el efecto tras el filtro y antes de la sombra. La exportación (`gafira-ports::export::decode_image`) y el lienzo (`gafira-ui/src/looks.rs`) pasan el recorte con `ArtFrame::of_part`.
+- **Orden en el aspecto:** `apply_look_in` aplica el efecto tras los ajustes y antes del filtro y la sombra (S137-09: con el orden inverso el filtro no se veía sobre grafito o carboncillo, que descartan el color). La exportación (`gafira-ports::export::decode_image`) y el lienzo (`gafira-ui/src/looks.rs`) pasan el recorte con `ArtFrame::of_part`.
 - **Panel:** la sección «Efectos artísticos» de «Editar imagen» (`image_panel.rs`, vista `Art`) muestra una fila en el inicio y una página con Intensidad, los dos controles del medio y Grano. Cada arrastre es una sola edición, con el gesto existente de `SetProperty`.
 
 **Decisiones de calibración.**

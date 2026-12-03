@@ -350,7 +350,7 @@ pub struct ImageLook {
     pub filter: Option<ImageFilter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shadow: Option<ImageShadow>,
-    /// Drawn after the filter, before the shadow (spec 137).
+    /// Drawn after the adjustments, before the filter (spec 137).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<ImageArt>,
 }

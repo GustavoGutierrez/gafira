@@ -530,6 +530,13 @@ impl Looks {
         }
         let part = image.part();
         let key = look.key(image.asset, image.crop.as_deref());
+        // An effect is drawn before the filter: the base has neither, and
+        // each thumbnail has both.
+        let filter = if set == Set::Art {
+            look.filter.take()
+        } else {
+            None
+        };
         let thumbs = self.thumbs.entry(set).or_default();
         if thumbs.busy || thumbs.key == Some(key) {
             return;
@@ -545,7 +552,9 @@ impl Looks {
                 let scale = share * source.small_scale;
                 let frame = ArtFrame::of_part(small.width(), small.height(), &part);
                 let base = apply_look_in(&look, &small, &mask, scale, frame).ok()?;
-                Some(on(pool.as_deref(), || thumbs_of(set, &base, scale, frame)))
+                Some(on(pool.as_deref(), || {
+                    thumbs_of(set, &base, (scale, frame), filter.as_ref())
+                }))
             });
             Message::Thumbs(set, key, made.unwrap_or_default())
         });
@@ -587,7 +596,12 @@ pub(crate) fn white(alpha: &[u8], (w, h): (u32, u32), inverted: bool) -> ColorIm
     ColorImage::new([w as usize, h as usize], pixels)
 }
 
-fn thumbs_of(set: Set, base: &ImageBuf, scale: f32, frame: ArtFrame) -> Vec<(String, ColorImage)> {
+fn thumbs_of(
+    set: Set,
+    base: &ImageBuf,
+    (scale, frame): (f32, ArtFrame),
+    filter: Option<&ImageFilter>,
+) -> Vec<(String, ColorImage)> {
     let draw = |look: ImageLook| {
         let made = apply_look_in(&look, base, &|_| None, scale, frame).ok()?;
         color_image(&made)
@@ -623,6 +637,7 @@ fn thumbs_of(set: Set, base: &ImageBuf, scale: f32, frame: ArtFrame) -> Vec<(Str
             .filter_map(|medium| {
                 let look = ImageLook {
                     art: Some(ImageArt::new(*medium)),
+                    filter: filter.cloned(),
                     ..ImageLook::default()
                 };
                 Some((art_id(*medium), draw(look)?))

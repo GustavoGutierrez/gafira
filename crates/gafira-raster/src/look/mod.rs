@@ -1,5 +1,5 @@
 //! An image made to look as its document says (spec 085): its adjustments,
-//! those of its zones, its filter, its artistic effect (spec 137) and its
+//! those of its zones, its artistic effect (spec 137), its filter and its
 //! shadow, in that order.
 
 mod art;
@@ -68,6 +68,18 @@ pub fn apply_look_in(
         let changed = adjusted(&zone.adjust, pixels.clone(), size, scale)?;
         blend(&mut pixels, &changed, size, &mask, zone.inverted);
     }
+    // The drawing first, so a filter tints it (spec 137, S137-09).
+    if let Some(art) = &look.art {
+        let drawn = draw_art(
+            art,
+            &ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?,
+            frame,
+        )?;
+        let PixelBuf::Rgba8(bytes) = drawn.data() else {
+            return Err(unsupported(&drawn));
+        };
+        pixels = bytes.clone();
+    }
     if let Some(chosen) = &look.filter
         && let Some(known) = filter(&chosen.id)
     {
@@ -75,10 +87,7 @@ pub fn apply_look_in(
         pixels = adjusted(&at_share(&known.first, share), pixels, size, scale)?;
         pixels = adjusted(&at_share(&known.then, share), pixels, size, scale)?;
     }
-    let mut out = ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?;
-    if let Some(art) = &look.art {
-        out = draw_art(art, &out, frame)?;
-    }
+    let out = ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?;
     match &look.shadow {
         Some(shadow) => cast(&out, shadow),
         None => Ok(out),
