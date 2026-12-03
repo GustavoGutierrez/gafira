@@ -446,7 +446,7 @@ fn s138_01_technical_media() {
         };
         document(ImageNode::new(asset(1)).looking(look)).is_ok()
     };
-    assert!(ok(0) && ok(1) && !ok(2));
+    assert!((0..=ImageArt::LAST_PALETTE).all(ok) && !ok(ImageArt::LAST_PALETTE + 1));
     let image = ImageNode::new(asset(1));
     let shown = |art: ImageArt| {
         image

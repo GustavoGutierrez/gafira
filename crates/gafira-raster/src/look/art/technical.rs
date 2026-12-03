@@ -161,36 +161,174 @@ fn radius(photo: &Photo, width: f32) -> f32 {
     (0.5 * photo.px(width)).max(0.3)
 }
 
-/// The hierarchical contours of architectural ink and blueprints (§3,
-/// items 1 and 2): their coverage.
-fn ink_lines(photo: &Photo, ls: &Plane, weight: f32, detail: f32) -> Plane {
+/// How the contours of a building are drawn.
+struct Drawn {
+    /// 0 to 1: more and shorter lines.
+    detail: f32,
+    /// The widths of a structural and of a lesser line, in reference pixels.
+    heavy: f32,
+    light: f32,
+    /// How far a straight line runs past its ends, as a hand does at the
+    /// corners; in reference pixels.
+    past: f32,
+}
+
+/// The lightness with the texture of leaves, stone and grass smoothed
+/// away, so that what is traced is the building and not its surfaces.
+fn calm(photo: &Photo) -> Plane {
+    bilateral(&photo.lab, &photo.alpha, photo.px(3.0).max(0.8), 0.09).l
+}
+
+/// The contours of architectural ink and blueprints (§3, items 1 and 2):
+/// few, long and mostly straight, the structural ones heavier. Their
+/// coverage.
+fn drawn_lines(photo: &Photo, ls: &Plane, how: &Drawn) -> Plane {
     let traced = trace(
         photo,
         ls,
         &Trace {
-            fine: 0.9,
-            coarse: 2.2,
-            detail,
-            straighten: 0.5,
+            fine: 1.1,
+            coarse: 2.6,
+            detail: how.detail,
+            straighten: 0.9,
         },
     );
-    let shortest = mix(30.0, 6.0, detail);
-    let least = mix(0.32, 0.12, detail);
-    let strokes: Vec<Stroke> = traced
+    let shortest = mix(36.0, 11.0, how.detail);
+    let least = mix(0.42, 0.2, how.detail);
+    let past = photo.px(how.past);
+    let kept: Vec<(Vec<Pt>, f32, f32)> = traced
         .iter()
         .filter_map(|t| {
-            if t.long < shortest && t.e < 0.85 {
+            let worth = 0.5 * t.p + 0.3 * t.q + 0.2 * t.e;
+            // A line that is not straight has to be long to be kept: the
+            // short crooked ones are leaves and stones.
+            let needed = if t.pts.len() == 2 { 1.0 } else { 2.2 };
+            if t.long < needed * shortest || worth < least {
                 return None;
             }
-            let worth = 0.55 * t.p + 0.25 * t.q + 0.2 * t.e;
-            if worth < least {
-                return None;
-            }
-            let width = mix(0.65, 2.15, smooth(0.18, 0.86, worth)) * weight;
-            Some(Stroke::line(&t.pts, radius(photo, width), 1.0))
+            let structural = t.p >= 0.5 && t.long >= 40.0;
+            let width = if structural {
+                how.heavy
+            } else {
+                mix(0.75, 1.0, smooth(least, 0.8, worth)) * how.light
+            };
+            let pts = match t.pts.as_slice() {
+                [a, b] if past > 0.0 => {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let len = dx.hypot(dy).max(EPS);
+                    let (ux, uy) = (past * dx / len, past * dy / len);
+                    vec![(a.0 - ux, a.1 - uy), (b.0 + ux, b.1 + uy)]
+                }
+                _ => t.pts.clone(),
+            };
+            Some((pts, width, t.long))
         })
         .collect();
-    draw_strokes(photo.w(), photo.h(), &strokes)
+    // A short line belongs to the drawing when long ones run near it, as a
+    // window does in a wall; alone among other short ones it is a leaf or
+    // a stone, and a pen leaves it out. What is near is line length per
+    // area, in reference pixels.
+    let (w, h) = (photo.w(), photo.h());
+    let unit = photo.anchor.unit;
+    let thin = (0.5 * unit).max(0.5);
+    let short = 3.0 * shortest;
+    let long: Vec<Stroke> = kept
+        .iter()
+        .filter(|(_, _, long)| *long >= short)
+        .map(|(pts, _, _)| Stroke::line(pts, thin, 1.0))
+        .collect();
+    let near = gauss(&draw_strokes(w, h, &long), photo.px(18.0).max(2.0));
+    let enough = mix(0.014, 0.003, how.detail);
+    let strokes: Vec<Stroke> = kept
+        .iter()
+        .filter(|(pts, _, long)| {
+            if *long >= short {
+                return true;
+            }
+            let sum: f32 = pts
+                .iter()
+                .map(|p| {
+                    // Inside the picture after the clamp.
+                    let x = (p.0.round().max(0.0) as usize).min(w - 1);
+                    let y = (p.1.round().max(0.0) as usize).min(h - 1);
+                    near.v[y * w + x]
+                })
+                .sum();
+            unit * sum / pts.len().max(1) as f32 / (2.0 * thin) >= enough
+        })
+        .map(|(pts, width, _)| Stroke::line(pts, radius(photo, *width), 1.0))
+        .collect();
+    draw_strokes(w, h, &strokes)
+}
+
+/// Shadows hatched with a pen.
+struct Hatching<'a> {
+    /// The tone to hatch: the smoothed lightness.
+    masses: &'a Plane,
+    /// The contours, which the hatching leaves room for and joins.
+    lines: &'a Plane,
+    /// How much of it: 1 is the plain amount.
+    amount: f32,
+    /// The distance between lines, in reference pixels.
+    gap: f32,
+    /// The widest a line gets, as a share of the gap.
+    thick: f32,
+    /// How much a shadow counts by standing out from its surroundings
+    /// instead of by its own darkness: with 1 a photo dark all over is not
+    /// hatched all over.
+    local: f32,
+    /// Each family of lines: its angle in degrees and the darkness at
+    /// which it starts and is full.
+    families: &'a [(f32, f32, f32)],
+    /// The darkness at which the ink starts to fill in and is solid.
+    fill: (f32, f32),
+    /// The first of three noise seeds.
+    salt: u64,
+}
+
+/// The ink of `how`: lines ruled by hand, so that they waver a little and
+/// break at uneven ends; they thicken as the shadow deepens, further
+/// families cross it, and the deepest is filled in.
+fn hatched(photo: &Photo, art: &ImageArt, how: &Hatching) -> Plane {
+    let (w, h) = (photo.w(), photo.h());
+    let waver = [
+        photo.noise(seeded(art, how.salt), &[46.0, 17.0]),
+        photo.noise(seeded(art, how.salt + 1), &[46.0, 17.0]),
+    ];
+    let ends = photo.noise(seeded(art, how.salt + 2), &[14.0, 5.0]);
+    let clear = gauss(how.lines, photo.px(0.8).max(0.5)).map(|c| 1.0 - sat(1.5 * c));
+    // Never closer than the pixels can show apart.
+    let gap = how.gap.max(4.5 / photo.anchor.unit);
+    let around = if how.local > 0.0 {
+        gauss_by(how.masses, &photo.alpha, photo.px(70.0).max(2.0))
+    } else {
+        Plane::from_fn(w, h, |_, _| 1.0)
+    };
+    Plane::from_fn(w, h, |x, y| {
+        let i = y * w + x;
+        let d = 1.0 - how.masses.v[i] - how.local * (0.58 - around.v[i]).max(0.0);
+        let (rx, ry) = photo.anchor.at(x, y);
+        let at = (
+            rx + f64::from(3.0 * (waver[0].v[i] - 0.5)),
+            ry + f64::from(3.0 * (waver[1].v[i] - 0.5)),
+        );
+        let jag = 0.22 * (ends.v[i] - 0.5);
+        let open = how.families.iter().fold(1.0, |open, (angle, from, to)| {
+            let t = sat(how.amount * smooth(*from, *to, d + jag));
+            if t <= 0.0 {
+                return open;
+            }
+            let width = (how.thick * t * gap).max(0.9);
+            open * (1.0 - ruled(photo, at, *angle, gap, width) * smooth(0.0, 0.12, t))
+        });
+        let hatch = (1.0 - open) * clear.v[i].max(0.35);
+        let filled = if how.amount > 0.0 {
+            smooth(how.fill.0, how.fill.1, d + 0.5 * jag)
+        } else {
+            0.0
+        };
+        1.0 - (1.0 - how.lines.v[i]) * (1.0 - hatch) * (1.0 - filled)
+    })
 }
 
 /// The contours of a pencil drawing: thin traced lines, the lasting ones
@@ -230,25 +368,39 @@ pub(super) fn pencil_lines(photo: &Photo, ls: &Plane, weight: f32) -> Plane {
     draw_strokes(photo.w(), photo.h(), &strokes)
 }
 
-/// Architectural ink (§3): ranked contours and sparse hatching in the
-/// shadows, on white paper.
+/// Architectural ink (§3), as a pen sketch of a building: few firm
+/// lines that run past the corners, shadows in upright hatching crossed by
+/// a slanted one, the openings and the deepest shade in solid black, and
+/// the paper left white.
 pub(super) fn architectural_ink(photo: &Photo, art: &ImageArt) -> Rgb {
     let weight = 0.5 + share(art.primary);
-    let detail = share(art.secondary);
-    let hatching = 2.0 * share(art.grain);
-    let ls = base(photo);
-    let lines = ink_lines(photo, &ls, weight, detail);
-    let dark = gauss_by(&ls, &photo.alpha, photo.px(6.0)).map(|l| 1.0 - l);
-    let clear = gauss(&lines, photo.px(1.5).max(0.7)).map(|c| 1.0 - sat(2.0 * c));
-    let shade = Plane::from_fn(photo.w(), photo.h(), |x, y| {
-        let i = y * photo.w() + x;
-        let d = dark.v[i];
-        let first = family(photo, x, y, 35.0, 10.0, 0.55) * smooth(0.45, 0.82, d);
-        let second = family(photo, x, y, 110.0, 12.0, 0.5) * 0.6 * smooth(0.68, 0.95, d);
-        let hatch = 1.0 - (1.0 - sat(hatching * first)) * (1.0 - sat(hatching * second));
-        hatch * clear.v[i]
-    });
-    let ink = lines.zip(&shade, |a, b| 1.0 - (1.0 - a) * (1.0 - b));
+    let ls = calm(photo);
+    let lines = drawn_lines(
+        photo,
+        &ls,
+        &Drawn {
+            detail: share(art.secondary),
+            heavy: 2.0 * weight,
+            light: 1.1 * weight,
+            past: 3.0,
+        },
+    );
+    let masses = gauss_by(&ls, &photo.alpha, photo.px(2.5).max(0.7));
+    let ink = hatched(
+        photo,
+        art,
+        &Hatching {
+            masses: &masses,
+            lines: &lines,
+            amount: 2.4 * share(art.grain),
+            gap: 6.0,
+            thick: 0.34,
+            local: 0.85,
+            families: &[(90.0, 0.52, 0.8), (32.0, 0.68, 0.9)],
+            fill: (0.8, 0.9),
+            salt: 31,
+        },
+    );
     paint(PAPER, INK, &ink)
 }
 
@@ -287,58 +439,62 @@ pub(super) fn illustration(photo: &Photo, art: &ImageArt) -> Rgb {
         })
         .collect();
     let lines = draw_strokes(w, h, &strokes);
-    // Hatching: ruled by hand, so the lines waver a little and break at
-    // uneven ends; they thicken as the shadow deepens, a second and a
-    // third family cross it, and the deepest is filled in.
-    let amount = mix(0.6, 1.3, detail);
     let masses = gauss_by(&ls, &photo.alpha, photo.px(2.0).max(0.7));
-    let waver = [
-        photo.noise(seeded(art, 21), &[46.0, 17.0]),
-        photo.noise(seeded(art, 22), &[46.0, 17.0]),
-    ];
-    let ends = photo.noise(seeded(art, 23), &[14.0, 5.0]);
-    let clear = gauss(&lines, photo.px(0.8).max(0.5)).map(|c| 1.0 - sat(1.5 * c));
-    // Never closer than the pixels can show apart.
-    let gap = 6.0_f32.max(4.5 / photo.anchor.unit);
-    let ink = Plane::from_fn(w, h, |x, y| {
-        let i = y * w + x;
-        let d = 1.0 - masses.v[i];
-        let (rx, ry) = photo.anchor.at(x, y);
-        let at = (
-            rx + f64::from(3.0 * (waver[0].v[i] - 0.5)),
-            ry + f64::from(3.0 * (waver[1].v[i] - 0.5)),
-        );
-        let jag = 0.22 * (ends.v[i] - 0.5);
-        let family = |angle: f32, from: f32, to: f32| {
-            let t = sat(amount * smooth(from, to, d + jag));
-            if t <= 0.0 {
-                return 0.0;
-            }
-            let width = (0.62 * t * gap).max(0.9);
-            ruled(photo, at, angle, gap, width) * smooth(0.0, 0.12, t)
-        };
-        let first = family(38.0, 0.34, 0.86);
-        let second = family(128.0, 0.55, 0.92);
-        let third = family(83.0, 0.72, 0.96);
-        let hatch = (1.0 - (1.0 - first) * (1.0 - second) * (1.0 - third)) * clear.v[i].max(0.35);
-        let filled = smooth(0.87, 0.95, d + 0.5 * jag);
-        1.0 - (1.0 - lines.v[i]) * (1.0 - hatch) * (1.0 - filled)
-    });
+    let ink = hatched(
+        photo,
+        art,
+        &Hatching {
+            masses: &masses,
+            lines: &lines,
+            amount: mix(0.6, 1.3, detail),
+            gap: 6.0,
+            thick: 0.62,
+            local: 0.0,
+            families: &[(38.0, 0.34, 0.86), (128.0, 0.55, 0.92), (83.0, 0.72, 0.96)],
+            fill: (0.87, 0.95),
+            salt: 21,
+        },
+    );
     paint(PAPER, INK, &ink)
 }
 
-/// Blueprint (§5): the contours of architectural ink, without hatching,
-/// over a grid anchored to the photo.
+/// The palettes of a blueprint, by number: the sheet, the lines and the
+/// grid.
+const SHEETS: [[u32; 3]; 7] = [
+    // Classic blue.
+    [0x123463, 0xEDF7FF, 0x77A6CA],
+    // Black on white.
+    [0xFFFFFF, 0x151515, 0x687686],
+    // Navy.
+    [0x0A1B3A, 0xE6F1FF, 0x4F74A6],
+    // Black sheet.
+    [0x121416, 0xF2F4F5, 0x5C666E],
+    // Green.
+    [0x0E3B33, 0xE8F6EE, 0x5FA08C],
+    // Sepia print.
+    [0xEFE3CB, 0x4A2E18, 0xB89A72],
+    // Blue line on white.
+    [0xF3F5FA, 0x23408F, 0x9FB0D8],
+];
+
+/// Blueprint (§5): the contours of a building in even drafted lines, the
+/// structural ones heavier, over a grid anchored to the photo.
 pub(super) fn blueprint(photo: &Photo, art: &ImageArt) -> Rgb {
     let grid = 0.3 * share(art.primary);
     let weight = 0.5 + share(art.secondary);
-    let (paper, ink, rule) = if art.palette == 1 {
-        (linear(0xFF_FF_FF), linear(0x15_15_15), linear(0x68_76_86))
-    } else {
-        (linear(0x12_34_63), linear(0xED_F7_FF), linear(0x77_A6_CA))
-    };
-    let ls = base(photo);
-    let lines = ink_lines(photo, &ls, weight, 0.5);
+    let sheet = SHEETS[(art.palette as usize).min(SHEETS.len() - 1)];
+    let (paper, ink, rule) = (linear(sheet[0]), linear(sheet[1]), linear(sheet[2]));
+    let ls = calm(photo);
+    let lines = drawn_lines(
+        photo,
+        &ls,
+        &Drawn {
+            detail: 0.5,
+            heavy: 1.7 * weight,
+            light: 0.9 * weight,
+            past: 0.0,
+        },
+    );
     let ruled = Plane::from_fn(photo.w(), photo.h(), |x, y| {
         if grid <= 0.0 {
             return 0.0;

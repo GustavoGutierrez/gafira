@@ -2211,7 +2211,15 @@ fn art_controls(medium: ImageArtMedium) -> [Option<&'static str>; 3] {
 }
 
 /// The palettes of a blueprint, by number.
-const BLUEPRINT_PALETTES: [&str; 2] = ["image.art_palette_blue", "image.art_palette_white"];
+const BLUEPRINT_PALETTES: [&str; 7] = [
+    "image.art_palette_blue",
+    "image.art_palette_white",
+    "image.art_palette_navy",
+    "image.art_palette_black",
+    "image.art_palette_green",
+    "image.art_palette_sepia",
+    "image.art_palette_blue_line",
+];
 
 /// A row of artistic effects; `None` takes it off.
 fn art_row(
@@ -2281,8 +2289,8 @@ fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
             (third, &mut next.grain, 50.0),
         ];
         if now.medium == ImageArtMedium::Blueprint {
-            ui.horizontal(|ui| {
-                ui.label(with.t("image.art_palette"));
+            ui.label(with.t("image.art_palette"));
+            ui.horizontal_wrapped(|ui| {
                 for (palette, key) in (0..).zip(BLUEPRINT_PALETTES) {
                     if ui
                         .selectable_label(next.palette == palette, with.t(key))

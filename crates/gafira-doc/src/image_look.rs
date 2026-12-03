@@ -349,7 +349,7 @@ impl ImageArt {
     /// The version of the algorithm this build draws.
     pub const VERSION: u32 = 1;
     /// The last palette of a blueprint.
-    pub const LAST_PALETTE: u32 = 1;
+    pub const LAST_PALETTE: u32 = 6;
 
     /// `medium` as it starts.
     #[must_use]
