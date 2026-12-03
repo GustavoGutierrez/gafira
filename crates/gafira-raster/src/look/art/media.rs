@@ -42,6 +42,8 @@ impl Photo {
 
 /// Neutral paper for graphite and charcoal; warm paper for colour.
 const GREY_PAPER: [f32; 3] = [0.89, 0.89, 0.89];
+/// White drawing paper for graphite and coloured pencil.
+const PENCIL_PAPER: [f32; 3] = [0.93, 0.93, 0.92];
 const WARM_PAPER: [f32; 3] = [0.93, 0.9, 0.83];
 
 /// A share of a control.
@@ -87,8 +89,8 @@ fn deposit(paper: &Rgb, pigment: [f32; 3], a: &Plane) -> Rgb {
 /// Draws `photo` with the medium of `art`.
 pub(super) fn draw(photo: &Photo, art: &ImageArt) -> Rgb {
     match art.medium {
-        ImageArtMedium::GraphiteSketch => graphite(photo, art, 0.85, 0.22),
-        ImageArtMedium::GraphiteShaded => graphite(photo, art, 0.72, 0.9),
+        ImageArtMedium::GraphiteSketch => graphite(photo, art, 0.9, 0.42),
+        ImageArtMedium::GraphiteShaded => graphite(photo, art, 0.75, 1.0),
         ImageArtMedium::ColoredPencil => colored_pencil(photo, art),
         ImageArtMedium::Watercolor => watercolor(photo, art),
         ImageArtMedium::Charcoal => charcoal(photo, art),
@@ -106,37 +108,73 @@ fn stops<'a>(photo: &'a Photo, lines: &'a Plane) -> impl Fn(f32, f32) -> bool + 
     move |x, y| (!opaque && photo.alpha.nearest(x, y) < 0.05) || lines.nearest(x, y) > 0.6
 }
 
-/// Graphite (§4.1): lines, a tone and two hatchings over grey paper.
-fn graphite(photo: &Photo, art: &ImageArt, stroke: f32, shading: f32) -> Rgb {
+/// How much the values of a hatching spread around their middle; the
+/// pixels left out do not count.
+fn spread(h: &Plane) -> f32 {
+    let (mut sum, mut n) = (0.0_f64, 0.0_f64);
+    for v in &h.v {
+        if *v != 0.5 {
+            sum += f64::from((v - 0.5) * (v - 0.5));
+            n += 1.0;
+        }
+    }
+    // A share of a pixel value: the cast loses nothing that counts.
+    ((sum / n.max(1.0)).sqrt() as f32).max(1e-3)
+}
+
+/// Pencil strokes from the hatching value `h` (of spread `sd`) that cover
+/// about `tone` of the paper: few thin ones in the lights, closing up in
+/// the darks. `soft` is how gently a stroke fades at its sides.
+fn stroke(h: f32, sd: f32, tone: f32, soft: f32) -> f32 {
+    let z = (h - 0.5) / sd;
+    smooth(-soft, soft, z - mix(1.7, -1.7, tone)) * smooth(0.0, 0.08, tone)
+}
+
+/// Graphite (§4.1): thin contours and strokes that follow the form over
+/// white paper. A sketch (`shading` under a half) keeps the lights open
+/// and builds its shadows from strokes; a shaded drawing blends the tone
+/// down to deep blacks and keeps the detail of the photo.
+fn graphite(photo: &Photo, art: &ImageArt, stroke_k: f32, shading: f32) -> Rgb {
+    let sketch = shading < 0.5;
     let base = bilateral(&photo.lab, &photo.alpha, photo.px(2.5), 0.07);
     let ls = &base.l;
     let direction = flow(ls, photo.px(3.0).max(1.0), photo.anchor.unit, -0.7);
-    let lines = edges(ls, &photo.alpha, photo.px(1.1).max(0.6), &direction.sure);
-    let (paper, _) = paper(photo, art, GREY_PAPER, &[7.0, 2.6, 1.1]);
-    let k_stroke = stroke * share(art.primary) * 2.0;
+    let soft = edges(ls, &photo.alpha, photo.px(0.8).max(0.5), &direction.sure);
+    let (paper, _) = paper(photo, art, PENCIL_PAPER, &[7.0, 2.6, 1.1]);
+    let k_stroke = stroke_k * share(art.primary) * 2.0;
     let k_shade = shading * share(art.secondary) * 2.0;
-    let dark = ls.map(|l| 1.0 - l);
-    let reach = photo.px(12.0).max(2.0);
-    let stop = stops(photo, &lines);
+    let traced = technical::pencil_lines(photo, ls, 1.0);
+    // A shaded drawing follows the photo closely; a sketch its masses.
+    let seen = if sketch {
+        ls.clone()
+    } else {
+        gauss_by(&photo.lab.l, &photo.alpha, photo.px(0.7).max(0.5))
+    };
+    let tone = seen.map(|l| smooth(0.08, 0.92, 1.0 - l).powf(1.15));
+    let deep = seen.map(|l| smooth(0.45, 0.95, 1.0 - l));
+    let reach = photo.px(15.0).max(3.0);
+    let stop = stops(photo, &soft);
     let one = strands(photo.w(), photo.h(), photo.anchor, seeded(art, 2), 1.3);
     let two = strands(photo.w(), photo.h(), photo.anchor, seeded(art, 3), 1.3);
     let h1 = hatch(&one, &direction, 0.0, reach, &stop, &|i| {
-        k_shade <= 0.0 || dark.v[i] < 0.18
+        k_shade <= 0.0 || tone.v[i] < 0.02
     });
     let h2 = hatch(&two, &direction, 0.75, reach, &stop, &|i| {
-        k_shade <= 0.0 || dark.v[i] < 0.58
+        k_shade <= 0.0 || deep.v[i] < 0.02
     });
-    let (lo, hi) = (0.46, 0.57);
+    let (sd1, sd2) = (spread(&h1), spread(&h2));
+    let blend = if sketch { 0.15 } else { 0.72 };
     let a = Plane::from_fn(photo.w(), photo.h(), |x, y| {
         let i = y * photo.w() + x;
-        let (d, m) = (dark.v[i], paper.takes.v[i]);
-        let line = k_stroke * 1.2 * lines.v[i] * (0.82 + 0.18 * m);
-        let tone = k_shade * 0.45 * smooth(0.16, 0.94, d).powf(1.35) * m;
-        let first = k_shade * 0.62 * smooth(0.18, 0.75, d) * smooth(lo, hi, 1.0 - h1.v[i]) * m;
-        let second = k_shade * 0.5 * smooth(0.58, 0.94, d) * smooth(lo, hi, 1.0 - h2.v[i]) * m;
-        1.0 - (1.0 - sat(line)) * (1.0 - sat(tone)) * (1.0 - sat(first)) * (1.0 - sat(second))
+        let (t, d, m) = (tone.v[i], deep.v[i], paper.takes.v[i]);
+        let line = k_stroke * (traced.v[i].max(0.55 * soft.v[i])) * (0.8 + 0.2 * m);
+        let s1 = stroke(h1.v[i], sd1, t, 0.6);
+        let s2 = stroke(h2.v[i], sd2, d, 0.6);
+        let first = k_shade * t * (blend + (1.0 - blend) * s1) * mix(1.0, m, 0.8);
+        let second = k_shade * 0.6 * (1.0 - blend) * d * s2 * m;
+        1.0 - (1.0 - sat(line)) * (1.0 - sat(first)) * (1.0 - sat(second))
     });
-    deposit(&paper.color, [0.035; 3], &a)
+    deposit(&paper.color, [0.03; 3], &a)
 }
 
 /// The size of the change of colour, per reference pixel.
@@ -157,54 +195,69 @@ fn chroma_edges(lab: &Lab, unit: f32, also_light: bool) -> Plane {
     })
 }
 
-/// Coloured pencil (§4.2): the local colour, lighter and less saturated,
-/// hatched over warm paper, with contours in its own colour.
+/// Coloured pencil (§4.2): the local colour, vivid, laid in strokes that
+/// follow the form and leave the white of the paper between them, a darker
+/// layer crossed over the shadows, and thin contours in a darker shade of
+/// the colour under them.
 fn colored_pencil(photo: &Photo, art: &ImageArt) -> Rgb {
-    let base = bilateral(&photo.lab, &photo.alpha, photo.px(2.5), 0.06);
+    let base = bilateral(&photo.lab, &photo.alpha, photo.px(3.5), 0.09);
     let direction = flow(&base.l, photo.px(3.0).max(1.0), photo.anchor.unit, -0.7);
-    let lines = edges(
+    let soft = edges(
         &base.l,
         &photo.alpha,
-        photo.px(1.1).max(0.6),
+        photo.px(0.8).max(0.5),
         &direction.sure,
     );
     let color_lines = chroma_edges(&base, photo.anchor.unit, false).zip(&direction.sure, |m, k| {
         smooth(0.02, 0.08, m) * mix(0.3, 1.0, k)
     });
-    let (paper, _) = paper(photo, art, WARM_PAPER, &[6.0, 2.2, 1.0]);
-    let strands = strands(photo.w(), photo.h(), photo.anchor, seeded(art, 2), 1.3);
-    let stop = stops(photo, &lines);
-    let h1 = hatch(
-        &strands,
-        &direction,
-        0.0,
-        photo.px(10.0).max(2.0),
-        &stop,
-        &|_| false,
-    );
+    let traced = technical::pencil_lines(photo, &base.l, 1.0);
+    let (paper, _) = paper(photo, art, PENCIL_PAPER, &[6.0, 2.2, 1.0]);
+    let stop = stops(photo, &soft);
+    let reach = photo.px(11.0).max(2.5);
+    let (w, h) = (photo.w(), photo.h());
+    let one = strands(w, h, photo.anchor, seeded(art, 2), 1.5);
+    let two = strands(w, h, photo.anchor, seeded(art, 3), 1.5);
+    // How much pencil a place asks for: its darkness or its colour.
+    let need = Plane::from_fn(w, h, |x, y| {
+        let i = y * w + x;
+        let chroma = base.a.v[i].hypot(base.b.v[i]);
+        smooth(0.04, 0.7, 1.0 - base.l.v[i]).max(smooth(0.015, 0.1, chroma))
+    });
+    let deep = base.l.map(|l| smooth(0.4, 0.9, 1.0 - l));
+    let h1 = hatch(&one, &direction, 0.0, reach, &stop, &|i| need.v[i] < 0.02);
+    let h2 = hatch(&two, &direction, 0.6, reach, &stop, &|i| deep.v[i] < 0.02);
+    let (sd1, sd2) = (spread(&h1), spread(&h2));
     let color = share(art.primary) * 2.0;
-    let k_stroke = 0.7 * share(art.secondary) * 2.0;
-    planes(photo.w(), photo.h(), |i| {
+    let k_stroke = 0.8 * share(art.secondary) * 2.0;
+    planes(w, h, |i| {
         let (l, a, b) = (base.l.v[i], base.a.v[i], base.b.v[i]);
-        let lighter = l + 0.12 * l * (1.0 - l);
-        let k_c = sat(0.78 - 0.18 * smooth(0.48, 0.97, l)) * color;
-        let pigment = Oklab {
-            l: lighter,
-            a: a * k_c,
-            b: b * k_c,
-        }
-        .into_gamut()
-        .to_linear_srgb();
-        let chroma = a.hypot(b);
-        let d = 1.0 - l;
-        let a_base =
-            (0.2 + 0.75 * smooth(0.05, 0.8, d) + 0.3 * smooth(0.02, 0.15, chroma)).min(0.95);
-        let a_color = sat(a_base * (0.55 + 0.45 * h1.v[i]) * paper.takes.v[i]);
-        let a_edge = sat(k_stroke * lines.v[i].max(color_lines.v[i]) * 0.5);
+        let k_c = 1.2 * color;
+        let lab = |l: f32, k: f32| {
+            Oklab {
+                l,
+                a: a * k,
+                b: b * k,
+            }
+            .into_gamut()
+            .to_linear_srgb()
+        };
+        // A pencil never reaches black: the darks are lifted.
+        let pigment = lab(0.22 + 0.78 * l, k_c);
+        let shadow = lab(0.12 + 0.6 * l, 1.1 * k_c);
+        let (n, d, m) = (need.v[i], deep.v[i], paper.takes.v[i]);
+        let a_color = sat(n.powf(0.7) * (0.5 + 0.5 * stroke(h1.v[i], sd1, n, 0.9)) * m);
+        let a_deep = sat(0.7 * d * stroke(h2.v[i], sd2, d, 0.7) * m);
+        let a_edge = sat(k_stroke * traced.v[i].max(0.4 * soft.v[i].max(color_lines.v[i])));
         let paper = [0, 1, 2].map(|c| paper.color[c].v[i]);
         [0, 1, 2].map(|c| {
             let p = pigment[c].clamp(0.0, 1.0);
-            layer(layer(paper[c], p, a_color), 0.76 * p, a_edge)
+            let under = layer(
+                layer(paper[c], p, a_color),
+                shadow[c].clamp(0.0, 1.0),
+                a_deep,
+            );
+            layer(under, 0.45 * p, a_edge)
         })
     })
 }
