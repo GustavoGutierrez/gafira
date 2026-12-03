@@ -2405,6 +2405,7 @@ dependencies = [
  "gafira-testkit",
  "kurbo 0.13.1",
  "proptest",
+ "rayon",
 ]
 
 [[package]]

@@ -12,6 +12,8 @@ gafira-color.workspace = true
 gafira-doc.workspace = true
 # Spec 069: the vector shapes of background patterns.
 kurbo.workspace = true
+# Spec 137: the artistic effects work by rows on the caller's pool.
+rayon.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
