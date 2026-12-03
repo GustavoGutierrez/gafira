@@ -409,3 +409,52 @@ fn s137_01_keys() {
     }
     assert_eq!(with(&|_| ()), with(&|_| ()));
 }
+
+// S138-01: the five technical media are kept with their palette, which is
+// checked on loading.
+#[test]
+fn s138_01_technical_media() {
+    let names = [
+        (ImageArtMedium::ArchitecturalInk, "architecturalInk"),
+        (
+            ImageArtMedium::TechnicalIllustration,
+            "technicalIllustration",
+        ),
+        (ImageArtMedium::Blueprint, "blueprint"),
+        (ImageArtMedium::TopographicLines, "topographicLines"),
+        (ImageArtMedium::MicroStipple, "microStipple"),
+    ];
+    for (medium, name) in names {
+        assert!(ImageArtMedium::ALL.contains(&medium), "{name}");
+        let written = serde_json::to_string(&ImageArt::new(medium)).expect("json");
+        assert!(written.contains(&format!("\"{name}\"")), "{written}");
+        assert!(!written.contains("palette"), "{written}");
+        assert_eq!(
+            serde_json::from_str::<ImageArt>(&written).expect("loads"),
+            ImageArt::new(medium)
+        );
+    }
+    assert_eq!(ImageArtMedium::ALL.len(), 10);
+    let mut plan = ImageArt::new(ImageArtMedium::Blueprint);
+    plan.palette = 1;
+    let written = serde_json::to_string(&plan).expect("json");
+    assert!(written.contains("\"palette\":1"), "{written}");
+    let ok = |palette| {
+        let look = ImageLook {
+            art: Some(ImageArt { palette, ..plan }),
+            ..ImageLook::default()
+        };
+        document(ImageNode::new(asset(1)).looking(look)).is_ok()
+    };
+    assert!(ok(0) && ok(1) && !ok(2));
+    let image = ImageNode::new(asset(1));
+    let shown = |art: ImageArt| {
+        image
+            .looking(ImageLook {
+                art: Some(art),
+                ..ImageLook::default()
+            })
+            .shown()
+    };
+    assert_ne!(shown(plan), shown(ImageArt { palette: 0, ..plan }));
+}

@@ -261,16 +261,31 @@ pub enum ImageArtMedium {
     ColoredPencil,
     Watercolor,
     Charcoal,
+    /// Hierarchical contours with sparse hatching in the shadows (spec 138).
+    ArchitecturalInk,
+    /// Clean product line art (spec 138).
+    TechnicalIllustration,
+    /// Light lines and a grid over blue, or dark ones over white (spec 138).
+    Blueprint,
+    /// Lights and shadows as contour lines (spec 138).
+    TopographicLines,
+    /// Shadows built from small dots (spec 138).
+    MicroStipple,
 }
 
 impl ImageArtMedium {
     /// Every medium, in the order they are offered.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 10] = [
         Self::GraphiteSketch,
         Self::GraphiteShaded,
         Self::ColoredPencil,
         Self::Watercolor,
         Self::Charcoal,
+        Self::ArchitecturalInk,
+        Self::TechnicalIllustration,
+        Self::Blueprint,
+        Self::TopographicLines,
+        Self::MicroStipple,
     ];
 }
 
@@ -282,14 +297,30 @@ fn hundred() -> f64 {
     100.0
 }
 
+// Serde passes a reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
 fn first_version() -> u32 {
     ImageArt::VERSION
 }
 
-/// A photo drawn as with a medium (spec 137, S137-01). The two controls of
-/// its own mean, by medium: graphite stroke and shading; coloured pencil
-/// colour and stroke; watercolour wash and edges; charcoal contrast and
-/// smudge. All of them run from 0 to 100.
+/// A photo drawn as with a medium (specs 137 and 138). Its three controls
+/// mean, by medium (`primary`, `secondary`, `grain`):
+///
+/// - graphite: stroke, shading, grain;
+/// - coloured pencil: colour, stroke, grain;
+/// - watercolour: wash, edges, grain;
+/// - charcoal: contrast, smudge, grain;
+/// - architectural ink: weight, detail, hatching;
+/// - technical illustration: precision, detail, weight;
+/// - blueprint: grid, weight (and its `palette`);
+/// - topographic lines: levels, relief, weight;
+/// - micro stipple: dot size, density, outline.
+///
+/// All of them run from 0 to 100.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ImageArt {
     pub medium: ImageArtMedium,
@@ -306,6 +337,9 @@ pub struct ImageArt {
     /// The seed of its paper and strokes.
     #[serde(default)]
     pub seed: u32,
+    /// The colours of a blueprint: 0 classic blue, 1 black and white.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub palette: u32,
     /// The version of the algorithm it was drawn with.
     #[serde(default = "first_version")]
     pub version: u32,
@@ -314,6 +348,8 @@ pub struct ImageArt {
 impl ImageArt {
     /// The version of the algorithm this build draws.
     pub const VERSION: u32 = 1;
+    /// The last palette of a blueprint.
+    pub const LAST_PALETTE: u32 = 1;
 
     /// `medium` as it starts.
     #[must_use]
@@ -325,6 +361,7 @@ impl ImageArt {
             secondary: 50.0,
             grain: 50.0,
             seed: 0,
+            palette: 0,
             version: Self::VERSION,
         }
     }
@@ -335,6 +372,7 @@ impl ImageArt {
             .iter()
             .all(|v| share.contains(v))
             && self.version >= 1
+            && self.palette <= Self::LAST_PALETTE
     }
 }
 
