@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use gafira_doc::{
-    AssetRef, ColorShift, CropShape, ImageAdjust, ImageFilter, ImageLook, ImageNode, ImageShadow,
-    NodeId, PageId, Placement, ShadowKind, ZoneKind,
+    AssetRef, ColorShift, CropShape, ImageAdjust, ImageArt, ImageArtMedium, ImageFilter, ImageLook,
+    ImageNode, ImageShadow, NodeId, PageId, Placement, ShadowKind, ZoneKind,
 };
 use gafira_ports::store::ContentStore;
 use gafira_ports::vision::VisionModels;
@@ -19,7 +19,7 @@ use crate::charts::plain;
 use crate::crop::{Cropper, RATIOS};
 use crate::eraser::{Mode, Paint};
 use crate::icons::Icon;
-use crate::looks::{Facts, Looks, SHADOWS, Set, shadow_id, white};
+use crate::looks::{Facts, Looks, SHADOWS, Set, art_id, shadow_id, white};
 use crate::rotation;
 use crate::style::Theme;
 use crate::text::Texts;
@@ -44,6 +44,8 @@ enum View {
     Finish(crate::finish_panel::Section),
     /// «Contorno de personas» (spec 125).
     People,
+    /// «Efectos artísticos» (spec 137).
+    Art,
 }
 
 impl View {
@@ -58,6 +60,7 @@ impl View {
             Self::Crop => 5,
             Self::Finish(section) => 6 + section as u8,
             Self::People => 30,
+            Self::Art => 31,
         }
     }
 }
@@ -792,6 +795,7 @@ impl Editing {
                         }
                     }
                     View::People => self.people_page(ui, with, image, &mut asks),
+                    View::Art => art(ui, with, image, &mut asks),
                 }
                 ui.add_space(16.0);
             });
@@ -810,6 +814,7 @@ impl Editing {
             View::Crop => "image.crop",
             View::Finish(section) => section.key(),
             View::People => "people.title",
+            View::Art => "image.art",
         };
         ui.horizontal(|ui| {
             if self.view != View::Home {
@@ -842,6 +847,7 @@ impl Editing {
             ),
             View::Filters => ("image.remove", look.is_some_and(|l| l.filter.is_some())),
             View::Shadows => ("image.remove", look.is_some_and(|l| l.shadow.is_some())),
+            View::Art => ("image.remove", look.is_some_and(|l| l.art.is_some())),
             View::Magic => ("image.back_to", self.changed(image) && !with.studio.busy()),
             View::Crop => (
                 "image.crop_whole",
@@ -887,6 +893,7 @@ impl Editing {
                     }),
                     View::Filters => asks.edit(image, |l| l.filter = None),
                     View::Shadows => asks.edit(image, |l| l.shadow = None),
+                    View::Art => asks.edit(image, |l| l.art = None),
                     View::Finish(section) => {
                         asks.finish = Some(crate::finish_panel::Ask::Set(section, false));
                     }
@@ -1181,6 +1188,23 @@ impl Editing {
             .chain(FILTER_GROUPS.iter().take(2).map(|g| Some(g.filters[0])))
             .collect();
         filter_row(ui, with, image, &first, asks);
+        let link = (with.t("image.art"), with.t("image.see_all"));
+        if heading_with(ui, theme, link, true) {
+            self.view = View::Art;
+        }
+        with.looks
+            .want_thumbs(ui.ctx(), with.store, Set::Art, image);
+        art_row(
+            ui,
+            with,
+            image,
+            &[
+                None,
+                Some(ImageArtMedium::GraphiteSketch),
+                Some(ImageArtMedium::Watercolor),
+            ],
+            asks,
+        );
         // One shadow: the one of «Efectos» below (spec 121). A shadow of an
         // earlier version is still drawn; it can be converted or adjusted
         // where it was until then.
@@ -2135,6 +2159,97 @@ fn filters(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks)
     }
 }
 
+/// The name of a medium (spec 137).
+fn art_key(medium: ImageArtMedium) -> &'static str {
+    match medium {
+        ImageArtMedium::GraphiteSketch => "image.art_sketch",
+        ImageArtMedium::GraphiteShaded => "image.art_shaded",
+        ImageArtMedium::ColoredPencil => "image.art_pencil",
+        ImageArtMedium::Watercolor => "image.art_watercolor",
+        ImageArtMedium::Charcoal => "image.art_charcoal",
+    }
+}
+
+/// The names of the two controls of its own a medium has (S137-01).
+fn art_controls(medium: ImageArtMedium) -> [&'static str; 2] {
+    match medium {
+        ImageArtMedium::GraphiteSketch | ImageArtMedium::GraphiteShaded => {
+            ["image.art_stroke", "image.art_shading"]
+        }
+        ImageArtMedium::ColoredPencil => ["image.art_color", "image.art_stroke"],
+        ImageArtMedium::Watercolor => ["image.art_wash", "image.art_edges"],
+        ImageArtMedium::Charcoal => ["image.art_contrast", "image.art_smudge"],
+    }
+}
+
+/// A row of artistic effects; `None` takes it off.
+fn art_row(
+    ui: &mut Ui,
+    with: &With<'_>,
+    image: &ImageNode,
+    media: &[Option<ImageArtMedium>],
+    asks: &mut Asks,
+) {
+    let now = image.look.as_ref().and_then(|look| look.art);
+    let side = tile_side(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for medium in media {
+            let on = now.map(|art| art.medium) == *medium;
+            let name = with.t(medium.map_or("image.art_none", art_key));
+            let picture = medium.and_then(|m| with.looks.thumb(Set::Art, &art_id(m)));
+            let response = tile(ui, with.theme, (picture, true), name, (side, on));
+            if medium.is_none() {
+                none_mark(ui, with.theme, &response, side);
+            }
+            if response.clicked() && !on {
+                // The intensity and the grain stay; the two controls of a
+                // medium mean something else in another one.
+                asks.edit(image, |look| {
+                    look.art = medium.map(|medium| ImageArt {
+                        intensity: now.map_or(100.0, |a| a.intensity),
+                        grain: now.map_or(50.0, |a| a.grain),
+                        seed: now.map_or(0, |a| a.seed),
+                        ..ImageArt::new(medium)
+                    });
+                });
+            }
+        }
+    });
+}
+
+/// «Efectos artísticos» (spec 137): the controls of the one on, then all.
+fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
+    let theme = with.theme;
+    with.looks
+        .want_thumbs(ui.ctx(), with.store, Set::Art, image);
+    if let Some(now) = image.look.as_ref().and_then(|look| look.art) {
+        ui.add_space(6.0);
+        let mut next = now;
+        let [first, second] = art_controls(now.medium);
+        let fields: [(&'static str, &mut f64, f64); 4] = [
+            ("image.intensity", &mut next.intensity, 100.0),
+            (first, &mut next.primary, 50.0),
+            (second, &mut next.secondary, 50.0),
+            ("image.art_grain", &mut next.grain, 50.0),
+        ];
+        for (key, value, rest) in fields {
+            slider(ui, theme, with.t(key), (value, UP, rest), Track::Plain);
+        }
+        if next != now {
+            asks.edit(image, |look| look.art = Some(next));
+        }
+    }
+    ui.add_space(6.0);
+    let all: Vec<Option<ImageArtMedium>> = std::iter::once(None)
+        .chain(ImageArtMedium::ALL.into_iter().map(Some))
+        .collect();
+    for row in all.chunks(3) {
+        art_row(ui, with, image, row, asks);
+        ui.add_space(6.0);
+    }
+}
+
 /// A row of shadows; the first one may be none.
 fn shadow_row(
     ui: &mut Ui,
@@ -2310,6 +2425,35 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!((names.len(), count), (49, 49));
+    }
+
+    // S137-06: every medium has a name and thumbnail of its own, and its two
+    // controls are named, in both languages.
+    #[test]
+    fn s137_06_art_names() {
+        let texts = |lang| crate::text::Texts::new(lang);
+        let mut names: Vec<&str> = ImageArtMedium::ALL.into_iter().map(art_key).collect();
+        let mut ids: Vec<String> = ImageArtMedium::ALL.into_iter().map(art_id).collect();
+        for list in [&mut names] {
+            list.sort_unstable();
+            list.dedup();
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!((names.len(), ids.len()), (5, 5));
+        for medium in ImageArtMedium::ALL {
+            let [a, b] = art_controls(medium);
+            assert_ne!(a, b, "{medium:?}");
+            for key in [a, b, art_key(medium), "image.art", "image.art_grain"] {
+                for lang in [
+                    gafira_ports::i18n::Locale::Es,
+                    gafira_ports::i18n::Locale::En,
+                ] {
+                    let shown = plain(&texts(lang), key);
+                    assert!(!shown.is_empty() && shown != key, "{key} {lang:?}");
+                }
+            }
+        }
     }
 
     // S85-05: a mask keeps the shape of the image, and no side is lost.
