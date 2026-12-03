@@ -35,7 +35,7 @@ impl Photo {
         length * self.anchor.unit
     }
 
-    fn noise(&self, seed: u64, cells: &[f32]) -> Plane {
+    pub fn noise(&self, seed: u64, cells: &[f32]) -> Plane {
         noise(self.w(), self.h(), self.anchor, seed, cells)
     }
 }
