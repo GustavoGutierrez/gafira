@@ -168,31 +168,51 @@ fn s138_02_contract() {
     }
 }
 
-// S138-03: a dark box is drawn as its outline: dark on the edge, paper
-// inside and out.
+// S138-03: a box is drawn as its outline, dark on the edge and paper
+// outside; a light one is left open, a dark one is hatched with pen lines
+// that leave paper between them.
 #[test]
 fn s138_03_outline() {
-    let image = grey(200, 150, |x, y| {
-        if (50..150).contains(&x) && (40..110).contains(&y) {
-            60
-        } else {
-            225
-        }
-    });
-    let out = full(
-        &ImageArt::new(ImageArtMedium::TechnicalIllustration),
-        &image,
-    );
+    let boxed = |tone: u8| {
+        let image = grey(200, 150, |x, y| {
+            if (50..150).contains(&x) && (40..110).contains(&y) {
+                tone
+            } else {
+                225
+            }
+        });
+        full(
+            &ImageArt::new(ImageArtMedium::TechnicalIllustration),
+            &image,
+        )
+    };
+    let open = boxed(150);
     for x in [60, 100, 140] {
-        let edge = (37..43).map(|y| light(&out, x, y)).fold(f64::MAX, f64::min);
+        let edge = (37..43)
+            .map(|y| light(&open, x, y))
+            .fold(f64::MAX, f64::min);
         assert!(edge < 110.0, "top edge at {x}: {edge}");
     }
     for y in [55, 75, 95] {
-        let edge = (47..53).map(|x| light(&out, x, y)).fold(f64::MAX, f64::min);
+        let edge = (47..53)
+            .map(|x| light(&open, x, y))
+            .fold(f64::MAX, f64::min);
         assert!(edge < 110.0, "left edge at {y}: {edge}");
     }
-    assert!(mean(&out, 70..130, 55..95) > 235.0, "inside");
-    assert!(mean(&out, 5..40, 5..30) > 235.0, "outside");
+    assert!(mean(&open, 70..130, 55..95) > 235.0, "a light box is open");
+    assert!(mean(&open, 5..40, 5..30) > 235.0, "outside");
+    let hatched = boxed(60);
+    let inside = mean(&hatched, 70..130, 55..95);
+    assert!(
+        (60.0..215.0).contains(&inside),
+        "a dark box is hatched: {inside}"
+    );
+    let row: Vec<f64> = (70..130).map(|x| light(&hatched, x, 75)).collect();
+    let (lo, hi) = row
+        .iter()
+        .fold((f64::MAX, 0.0_f64), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    assert!(hi - lo > 120.0, "lines with paper between: {lo}..{hi}");
+    assert!(mean(&hatched, 5..40, 5..30) > 235.0, "outside");
 }
 
 // S138-04: architectural ink hatches the shadows only: the sky is paper,

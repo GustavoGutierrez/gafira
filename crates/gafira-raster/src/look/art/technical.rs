@@ -44,7 +44,12 @@ fn base(photo: &Photo) -> Plane {
 /// coverage at pixel `(x, y)`. Lines closer than the pixels can show become
 /// their mean tone.
 fn family(photo: &Photo, x: usize, y: usize, angle: f32, spacing: f32, width: f32) -> f32 {
-    let (rx, ry) = photo.anchor.at(x, y);
+    ruled(photo, photo.anchor.at(x, y), angle, spacing, width)
+}
+
+/// The same lines at the place `(rx, ry)` of the photo, in reference
+/// pixels.
+fn ruled(photo: &Photo, (rx, ry): (f64, f64), angle: f32, spacing: f32, width: f32) -> f32 {
     let normal = (angle + 90.0).to_radians();
     let along = rx * f64::from(normal.cos()) + ry * f64::from(normal.sin());
     let v = along / f64::from(spacing);
@@ -247,12 +252,15 @@ pub(super) fn architectural_ink(photo: &Photo, art: &ImageArt) -> Rgb {
     paint(PAPER, INK, &ink)
 }
 
-/// Technical illustration (§4): clean contours, structural ones heavier,
-/// no shading.
+/// Technical illustration (§4), as drawn with a fine black pen: firm
+/// contours, the structural ones heavier, shadows hatched along the form
+/// and crossed where they deepen, the deepest filled in, and the paper left
+/// clean in the lights.
 pub(super) fn illustration(photo: &Photo, art: &ImageArt) -> Rgb {
     let precision = share(art.primary);
     let detail = share(art.secondary);
     let weight = share(art.grain);
+    let (w, h) = (photo.w(), photo.h());
     let ls = base(photo);
     let traced = trace(
         photo,
@@ -271,14 +279,51 @@ pub(super) fn illustration(photo: &Photo, art: &ImageArt) -> Rgb {
         .map(|t| {
             let structural = t.p >= 0.5 && t.long >= 30.0;
             let width = if structural {
-                mix(1.0, 1.9, weight)
+                mix(1.3, 2.6, weight)
             } else {
-                mix(0.55, 1.25, weight)
+                mix(0.6, 1.4, weight)
             };
             Stroke::line(&t.pts, radius(photo, width), 1.0)
         })
         .collect();
-    let ink = draw_strokes(photo.w(), photo.h(), &strokes);
+    let lines = draw_strokes(w, h, &strokes);
+    // Hatching: ruled by hand, so the lines waver a little and break at
+    // uneven ends; they thicken as the shadow deepens, a second and a
+    // third family cross it, and the deepest is filled in.
+    let amount = mix(0.6, 1.3, detail);
+    let masses = gauss_by(&ls, &photo.alpha, photo.px(2.0).max(0.7));
+    let waver = [
+        photo.noise(seeded(art, 21), &[46.0, 17.0]),
+        photo.noise(seeded(art, 22), &[46.0, 17.0]),
+    ];
+    let ends = photo.noise(seeded(art, 23), &[14.0, 5.0]);
+    let clear = gauss(&lines, photo.px(0.8).max(0.5)).map(|c| 1.0 - sat(1.5 * c));
+    // Never closer than the pixels can show apart.
+    let gap = 6.0_f32.max(4.5 / photo.anchor.unit);
+    let ink = Plane::from_fn(w, h, |x, y| {
+        let i = y * w + x;
+        let d = 1.0 - masses.v[i];
+        let (rx, ry) = photo.anchor.at(x, y);
+        let at = (
+            rx + f64::from(3.0 * (waver[0].v[i] - 0.5)),
+            ry + f64::from(3.0 * (waver[1].v[i] - 0.5)),
+        );
+        let jag = 0.22 * (ends.v[i] - 0.5);
+        let family = |angle: f32, from: f32, to: f32| {
+            let t = sat(amount * smooth(from, to, d + jag));
+            if t <= 0.0 {
+                return 0.0;
+            }
+            let width = (0.62 * t * gap).max(0.9);
+            ruled(photo, at, angle, gap, width) * smooth(0.0, 0.12, t)
+        };
+        let first = family(38.0, 0.34, 0.86);
+        let second = family(128.0, 0.55, 0.92);
+        let third = family(83.0, 0.72, 0.96);
+        let hatch = (1.0 - (1.0 - first) * (1.0 - second) * (1.0 - third)) * clear.v[i].max(0.35);
+        let filled = smooth(0.87, 0.95, d + 0.5 * jag);
+        1.0 - (1.0 - lines.v[i]) * (1.0 - hatch) * (1.0 - filled)
+    });
     paint(PAPER, INK, &ink)
 }
 

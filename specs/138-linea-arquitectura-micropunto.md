@@ -132,6 +132,12 @@ Criterios comunes: alfa original, exactitud con intensidad cero, misma semilla/r
 - **Grosor mínimo.** Los trazos no bajan de 0,3 px de radio, para que se lean en miniaturas y vistas reducidas.
 - **Rectificación.** Por cadena completa; los tramos de Douglas–Peucker ya son rectos. Precisión amplía la tolerancia de rectificación.
 - **Curvas topográficas.** Se dibujan los segmentos de cada celda sin empalmarlos en polilíneas; con extremos redondos y composición por máximo dentro de cada nivel el resultado es continuo.
+- **Ilustración técnica como plumilla** (referencias del titular, 2026-12-03). El §4 pedía contorno sin sombreado; el titular pidió dibujo a micropunta de tinta negra:
+  - Contornos más firmes (estructurales de 1,3 a 2,6 px, interiores de 0,6 a 1,4 px).
+  - Sombras con rayado paralelo anclado a la foto, que tiembla un poco y termina en extremos irregulares; la línea engrosa con la sombra.
+  - Segunda y tercera familia cruzadas en lo más oscuro, y relleno negro en lo más profundo.
+  - «Detalle» también sube la cantidad de rayado. La separación entre líneas nunca baja de 4,5 px de pantalla.
+- **Rendimiento en fotos recargadas.** El trazado de contornos de Tinta e Ilustración técnica tarda 360–430 ms a 675×900 en una foto con mucho follaje, por encima de la meta de 350 ms; en fotos limpias, 60–80 ms.
 - **Pendiente:** gradiente cromático para bordes de igual claridad, relajación de Voronoi, Hough y la caché de capa para que Intensidad sólo mezcle.
 
 **Pruebas.**
