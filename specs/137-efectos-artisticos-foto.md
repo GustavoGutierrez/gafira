@@ -251,6 +251,12 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
   - El pigmento se acumula en el lado oscuro del límite de cada capa («Bordes»).
   - Deriva lenta de densidad y de matiz dentro de cada lavado.
   - No se hizo: el desvanecido irregular hacia el papel en los lados de la foto; cambia el encuadre y queda a decisión del titular.
+- **Carboncillo, segunda calibración** (referencias del titular, 2026-12-03):
+  - Papel claro y pigmento más negro; las masas siguen la foto algo más de cerca.
+  - Trazos anchos a lo largo de la forma y una segunda familia cruzada en los oscuros; «Difuminado» decide cuánto del tono queda frotado y cuánto en trazos.
+  - El diente del papel se ve en los medios tonos y no en los negros plenos.
+  - Contornos trazados gruesos, suavizados y rotos por el ruido; luces levantadas hasta el papel.
+- **Trazos que cierran.** El umbral de los trazos se extiende más allá de su fundido, de modo que el tono pleno cubre el papel; antes quedaban rayas claras en las sombras de grafito, lápiz de color y carboncillo.
 
 **Pruebas.**
 
