@@ -240,6 +240,11 @@ Proponer una evaluación ciega de al menos 24 fotos de procedencia registrada. M
   - «Lavado» ensancha la base amplia y el desplazamiento.
   - La densidad se acota a 1,2 para evitar motas negras.
 - **Paralelismo.** El núcleo trabaja por filas con Rayon en el pool de quien llama. El lienzo usa un pool propio de la mitad de los núcleos; la exportación usa el pool global.
+- **Grafito y lápiz de color, segunda calibración** (referencias del titular, 2026-12-03):
+  - Papel blanco de dibujo; contornos finos trazados (Canny con umbral fijo, estable al recortar) con presión según su persistencia.
+  - Trazos que cubren el papel según el tono (umbral sobre el rayado LIC): pocos en las luces, cerrados en las sombras, con una segunda familia cruzada en los oscuros.
+  - Esbozo deja las luces abiertas; Sombreado funde el tono hasta negros profundos y sigue el detalle de la foto.
+  - Lápiz de color: color vivo (croma ×1,2), oscuros levantados, capa de sombra cruzada y contorno en un tono más oscuro del color local.
 
 **Pruebas.**
 

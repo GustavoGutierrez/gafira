@@ -188,6 +188,43 @@ fn ink_lines(photo: &Photo, ls: &Plane, weight: f32, detail: f32) -> Plane {
     draw_strokes(photo.w(), photo.h(), &strokes)
 }
 
+/// The contours of a pencil drawing: thin traced lines, the lasting ones
+/// pressed harder. The thresholds are fixed, not ranked on the picture, so
+/// a crop has the lines of the whole photo.
+pub(super) fn pencil_lines(photo: &Photo, ls: &Plane, weight: f32) -> Plane {
+    let unit = photo.anchor.unit;
+    let floor = 0.022;
+    let fine = canny(ls, &photo.alpha, photo.px(0.9), unit, 0.0, floor);
+    let coarse = canny(ls, &photo.alpha, photo.px(2.2), unit, 0.0, 0.6 * floor);
+    let reach = photo.px(2.0).round().max(1.0) as isize;
+    let tolerance = photo.px(0.5).clamp(0.35, 0.75);
+    let w = fine.w;
+    let strokes: Vec<Stroke> = chains(&fine)
+        .into_iter()
+        .filter_map(|chain| {
+            let pts = chain.points(w);
+            let long = (length(&pts) + 1.0) / unit;
+            if long < 12.0 {
+                return None;
+            }
+            let strength =
+                chain.px.iter().map(|i| fine.mag[*i]).sum::<f32>() / chain.px.len().max(1) as f32;
+            let p = persistence(&chain, &fine, &coarse, reach);
+            let worth = 0.5 * p
+                + 0.25 * smooth(8.0, 80.0, long)
+                + 0.25 * smooth(floor, 4.0 * floor, strength);
+            if worth < 0.42 {
+                return None;
+            }
+            let pts = simplify(&pts, chain.closed, tolerance);
+            let width = mix(0.55, 1.5, smooth(0.42, 0.9, worth)) * weight;
+            let press = mix(0.45, 1.0, smooth(0.42, 0.85, worth));
+            Some(Stroke::line(&pts, radius(photo, width), press))
+        })
+        .collect();
+    draw_strokes(photo.w(), photo.h(), &strokes)
+}
+
 /// Architectural ink (§3): ranked contours and sparse hatching in the
 /// shadows, on white paper.
 pub(super) fn architectural_ink(photo: &Photo, art: &ImageArt) -> Rgb {
