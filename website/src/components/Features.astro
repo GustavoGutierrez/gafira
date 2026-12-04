@@ -1,113 +1,543 @@
 ---
+// The features as a bento of real work made in Gafira: a draggable
+// before/after of a theme, a carved gem, a text effect and the gem brush,
+// then everything else as short labels grouped by what they help with.
+import { Picture } from 'astro:assets';
 import Icon from './Icon.astro';
 import { copy, type Locale } from '../i18n/ui';
+import { featureArt } from '../lib/screens';
 
 interface Props {
   locale: Locale;
 }
 
-const t = copy[Astro.props.locale];
-const tones = ['ink', 'coral', 'mint'];
+const { locale } = Astro.props;
+const t = copy[locale].features;
+const art = featureArt[locale];
+const [themes, gem, text, brush] = t.highlights;
+const tones = ['coral', 'mint', 'ink'];
+const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
 ---
 
 <section class="section section--white" id="features" aria-labelledby="features-title">
   <div class="container">
     <div class="section-head">
-      <h2 id="features-title">{t.features.title}</h2>
-      <p>{t.features.lead}</p>
+      <h2 id="features-title">{t.title}</h2>
+      <p>{t.lead}</p>
     </div>
-    <ul class="features">
-      {
-        t.features.items.map((feature, index) => (
-          <li class="feature">
-            <span class={`feature__icon feature__icon--${tones[index % 3]}`}>
-              <Icon name={feature.icon} size={24} />
-            </span>
-            <h3>{feature.title}</h3>
-            <p>{feature.text}</p>
-          </li>
-        ))
-      }
-    </ul>
+
+    <div class="bento">
+      <article class="cell cell--themes tile reveal">
+        <div class="compare" data-compare style="--pos: 50%">
+          <Picture
+            src={art.themeAfter}
+            formats={formats}
+            widths={[480, 720, 900]}
+            sizes="(max-width: 900px) calc(100vw - 48px), 680px"
+            alt={t.compare.afterAlt}
+            loading="lazy"
+          />
+          <div class="compare__before">
+            <Picture
+              src={art.themeBefore}
+              formats={formats}
+              widths={[480, 720, 900]}
+              sizes="(max-width: 900px) calc(100vw - 48px), 680px"
+              alt={t.compare.beforeAlt}
+              loading="lazy"
+            />
+          </div>
+          <span class="compare__tag compare__tag--before" aria-hidden="true">{t.compare.before}</span>
+          <span class="compare__tag compare__tag--after" aria-hidden="true">{t.compare.after}</span>
+          <span class="compare__handle" aria-hidden="true">
+            <span class="compare__knob"><Icon name="arrows-left-right" size={20} /></span>
+          </span>
+          <input
+            class="compare__range"
+            type="range"
+            min="0"
+            max="100"
+            value="50"
+            aria-label={t.compare.label}
+            data-compare-range
+          />
+        </div>
+        <div class="tile__caption">
+          <h3>{themes.title}</h3>
+          <p>{themes.text}</p>
+        </div>
+      </article>
+
+      <article class="cell cell--gem reveal" style="--delay: 90ms">
+        <div class="tile tile--lift tile--gem">
+          <div class="tile__art">
+            <Picture
+              src={art.gem}
+              formats={formats}
+              widths={[480, 760]}
+              sizes="(max-width: 600px) calc(100vw - 48px), (max-width: 900px) 50vw, 480px"
+              alt={gem.alt}
+              loading="lazy"
+            />
+          </div>
+          <div class="tile__caption">
+            <h3>{gem.title}</h3>
+            <p>{gem.text}</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="cell cell--text reveal" style="--delay: 180ms">
+        <div class="tile tile--lift tile--text">
+          <div class="tile__art">
+            <Picture
+              src={art.text}
+              formats={formats}
+              widths={[480, 680]}
+              sizes="(max-width: 600px) calc(100vw - 48px), (max-width: 900px) 50vw, 480px"
+              alt={text.alt}
+              loading="lazy"
+            />
+          </div>
+          <div class="tile__caption">
+            <h3>{text.title}</h3>
+            <p>{text.text}</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="cell cell--brush reveal" style="--delay: 90ms">
+        <div class="tile tile--lift tile--brush">
+          <div class="tile__art">
+            <Picture
+              src={art.brush}
+              formats={formats}
+              widths={[560, 800, 1022]}
+              sizes="(max-width: 900px) calc(100vw - 48px), 480px"
+              alt={brush.alt}
+              loading="lazy"
+            />
+          </div>
+          <div class="tile__caption">
+            <h3>{brush.title}</h3>
+            <p>{brush.text}</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="cell cell--more tile reveal" style="--delay: 180ms">
+        <h3>{t.more.title}</h3>
+        {
+          t.more.groups.map((group, index) => (
+            <div class="group">
+              <h4>{group.title}</h4>
+              <ul class={`chips chips--${tones[index % tones.length]}`}>
+                {group.items.map((item) => (
+                  <li class="chip">
+                    <Icon name={item.icon} size={18} />
+                    {item.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </article>
+    </div>
   </div>
 </section>
 
+<script>
+  // The comparison follows its slider; the first time it comes into view it
+  // sweeps once from the new look back to the middle, so the change reads
+  // before anyone touches it. Tiles lean a little toward a fine pointer.
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  for (const box of document.querySelectorAll<HTMLElement>('[data-compare]')) {
+    const range = box.querySelector<HTMLInputElement>('[data-compare-range]');
+    if (!range) continue;
+    let sweeping = 0;
+    const set = (value: number) => box.style.setProperty('--pos', `${value}%`);
+    range.addEventListener('input', () => {
+      cancelAnimationFrame(sweeping);
+      set(Number(range.value));
+    });
+    if (reduced || !('IntersectionObserver' in window)) continue;
+    const sweep = () => {
+      const from = 94;
+      const to = 50;
+      const start = performance.now();
+      const step = (now: number) => {
+        const p = Math.min(1, (now - start) / 1600);
+        const eased = 1 - Math.pow(2, -10 * p);
+        const value = from + (to - from) * (p === 1 ? 1 : eased);
+        set(value);
+        range.value = String(Math.round(value));
+        if (p < 1) sweeping = requestAnimationFrame(step);
+      };
+      set(from);
+      sweeping = requestAnimationFrame(step);
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        // Wait for both looks, so the sweep never uncovers a blank half.
+        const images = [...box.querySelectorAll('img')].map((img) => img.decode().catch(() => {}));
+        Promise.all(images).then(() => setTimeout(sweep, 350));
+      },
+      { threshold: 0.45 },
+    );
+    observer.observe(box);
+  }
+
+  if (fine && !reduced) {
+    for (const tile of document.querySelectorAll<HTMLElement>('.tile--lift')) {
+      tile.addEventListener('pointermove', (event) => {
+        const box = tile.getBoundingClientRect();
+        const x = (event.clientX - box.left) / box.width;
+        const y = (event.clientY - box.top) / box.height;
+        tile.style.setProperty('--mx', `${x * 100}%`);
+        tile.style.setProperty('--my', `${y * 100}%`);
+        tile.style.setProperty('--ry', `${(x - 0.5) * 5}deg`);
+        tile.style.setProperty('--rx', `${(0.5 - y) * 5}deg`);
+      });
+      tile.addEventListener('pointerleave', () => {
+        tile.style.setProperty('--rx', '0deg');
+        tile.style.setProperty('--ry', '0deg');
+      });
+    }
+  }
+</script>
+
 <style>
-  .features {
+  .bento {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    column-gap: clamp(32px, 4vw, 56px);
-    row-gap: 0;
-    padding: 0;
-    margin: 0;
-    list-style: none;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 20px;
+    margin-top: clamp(40px, 5vw, 56px);
   }
 
-  .feature {
+  .tile {
+    position: relative;
     display: grid;
-    grid-template-columns: 48px 1fr;
-    column-gap: 18px;
-    align-items: start;
-    padding-block: 28px;
-    border-top: 1px solid var(--muted);
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--raised, var(--surface));
+    box-shadow: var(--shadow-md);
+    isolation: isolate;
   }
 
-  .feature__icon {
-    grid-row: span 2;
-    transition: transform 200ms var(--ease);
-  }
-
-  .feature:hover .feature__icon {
-    transform: rotate(-6deg) scale(1.06);
-  }
-
-  .feature__icon {
+  .cell {
     display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-md);
   }
 
-  .feature__icon--ink {
-    background: var(--tile);
-    color: #fff;
+  .cell--themes {
+    grid-column: 1 / 8;
+    grid-row: 1 / 3;
+    grid-template-rows: auto auto;
   }
 
-  .feature__icon--coral {
-    background: var(--coral);
-    color: var(--ink);
+  .cell--gem {
+    grid-column: 8 / 13;
+    grid-row: 1;
   }
 
-  .feature__icon--mint {
-    background: var(--mint);
-    color: var(--ink);
+  .cell--text {
+    grid-column: 8 / 13;
+    grid-row: 2;
   }
 
-  .feature h3 {
-    margin-top: 2px;
-    font-size: 19px;
+  .cell--brush {
+    grid-column: 1 / 6;
+  }
+
+  .cell--more {
+    grid-column: 6 / 13;
+    display: block;
+    padding: 28px 28px 30px;
+  }
+
+  /* Lean toward the pointer, with a soft light where it is. */
+  .tile--lift {
+    transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition:
+      transform 500ms var(--ease),
+      box-shadow 300ms var(--ease);
+  }
+
+  .tile--lift::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: radial-gradient(
+      420px circle at var(--mx, 50%) var(--my, 50%),
+      rgb(255 255 255 / 0.22),
+      transparent 60%
+    );
+    opacity: 0;
+    transition: opacity 300ms var(--ease);
+  }
+
+  .tile--lift:hover {
+    box-shadow: var(--shadow-lg);
+  }
+
+  .tile--lift:hover::after {
+    opacity: 1;
+  }
+
+  .tile__art {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tile--brush .tile__art {
+    min-height: 300px;
+  }
+
+  /* The brush list is the point of this one: keep it in frame. */
+  .tile--brush .tile__art :global(img) {
+    object-position: left center;
+    transform-origin: left center;
+  }
+
+  .tile__art :global(img) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 900ms var(--ease);
+  }
+
+  .tile--lift:hover .tile__art :global(img) {
+    transform: scale(1.035);
+  }
+
+  .tile__caption {
+    padding: 18px 24px 22px;
+  }
+
+  h3 {
+    font-size: 20px;
     line-height: 28px;
     font-weight: 700;
-    letter-spacing: -0.01em;
+    text-wrap: balance;
   }
 
-  .feature p {
-    margin-top: 8px;
+  .tile__caption p {
+    margin-top: 6px;
+    max-width: 60ch;
     font-size: 15px;
     line-height: 24px;
     color: var(--text-secondary);
   }
 
-  @media (max-width: 960px) {
-    .features {
-      grid-template-columns: repeat(2, 1fr);
+  /* Before and after: the original sits on top, clipped at the slider. */
+  .compare {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+
+  .compare :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .compare__before {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 calc(100% - var(--pos)) 0 0);
+  }
+
+  .compare__handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--pos);
+    width: 2px;
+    margin-left: -1px;
+    background: #fff;
+    box-shadow: 0 0 12px rgb(0 0 0 / 0.35);
+    pointer-events: none;
+  }
+
+  .compare__knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+    transform: translate(-50%, -50%);
+    transition:
+      transform 200ms var(--ease),
+      outline-color 200ms var(--ease);
+    outline: 3px solid transparent;
+    outline-offset: 3px;
+  }
+
+  .compare:hover .compare__knob {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+
+  .compare:has(.compare__range:focus-visible) .compare__knob {
+    outline-color: var(--coral);
+  }
+
+  .compare__range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: ew-resize;
+  }
+
+  .compare__tag {
+    position: absolute;
+    top: 16px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgb(24 36 59 / 0.82);
+    color: #fff;
+    font-size: 13px;
+    line-height: 22px;
+    font-weight: 600;
+    pointer-events: none;
+  }
+
+  .compare__tag--before {
+    left: 16px;
+  }
+
+  .compare__tag--after {
+    right: 16px;
+  }
+
+  /* Everything else, as labels in three groups. */
+  .group {
+    margin-top: 22px;
+  }
+
+  h4 {
+    margin: 0 0 10px;
+    font-family: var(--font-head);
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 700;
+    color: var(--text-secondary);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px 6px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 500;
+  }
+
+  .chip :global(svg) {
+    flex: none;
+    transition: transform 200ms var(--ease);
+  }
+
+  .chip:hover :global(svg) {
+    transform: rotate(-8deg) scale(1.1);
+  }
+
+  .chips--coral :global(svg) {
+    color: var(--coral);
+  }
+
+  .chips--mint :global(svg) {
+    color: var(--mint);
+  }
+
+  .chips--ink :global(svg) {
+    color: var(--text);
+  }
+
+  @media (max-width: 900px) {
+    .cell--themes,
+    .cell--brush,
+    .cell--more {
+      grid-column: 1 / -1;
+      grid-row: auto;
+    }
+
+    .cell--gem,
+    .cell--text {
+      grid-row: auto;
+    }
+
+    .tile--gem,
+    .tile--text {
+      grid-template-rows: auto auto;
+    }
+
+    .cell--gem {
+      grid-column: 1 / 7;
+    }
+
+    .cell--text {
+      grid-column: 7 / 13;
+    }
+
+    .tile--gem .tile__art,
+    .tile--text .tile__art {
+      aspect-ratio: 8 / 5;
+    }
+
+    .tile--brush .tile__art {
+      min-height: 0;
+      aspect-ratio: 1022 / 692;
     }
   }
 
-  @media (max-width: 620px) {
-    .features {
-      grid-template-columns: 1fr;
+  @media (max-width: 600px) {
+    .cell--gem,
+    .cell--text {
+      grid-column: 1 / -1;
+    }
+
+    .cell--more {
+      padding: 22px 20px 24px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile--lift,
+    .tile__art :global(img) {
+      transform: none !important;
     }
   }
 </style>

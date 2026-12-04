@@ -1,7 +1,9 @@
 ---
+import { getImage } from 'astro:assets';
 import Icon from './Icon.astro';
-import MotionDesign from './MotionDesign.astro';
 import { copy, type Locale } from '../i18n/ui';
+import posterEs from '../assets/how/poster-es.webp';
+import posterEn from '../assets/how/poster-en.webp';
 
 interface Props {
   locale: Locale;
@@ -10,27 +12,74 @@ interface Props {
 const { locale } = Astro.props;
 const t = copy[locale];
 const icons = ['cursor-click', 'sliders-horizontal', 'share-network'];
+
+// The showcase loop lives on the CDN, one cut per language. Its acts start at
+// fixed seconds of the 16 s master (PROMPT.md in the video kit); the steps
+// below follow them, scaled to the real duration.
+const video = `https://cdn.gafira.com/video/pasos-${locale}`;
+const acts = [0, 5, 11, 16];
+const poster = await getImage({
+  src: locale === 'es' ? posterEs : posterEn,
+  width: 1920,
+  format: 'webp',
+  quality: 80,
+});
 ---
 
-<section class="section" id="how" aria-labelledby="how-title">
+<section class="section how" id="how" aria-labelledby="how-title" data-how data-acts={acts.join(',')}>
   <div class="container">
     <div class="section-head section-head--center">
       <h2 id="how-title">{t.how.title}</h2>
     </div>
-    <div class="reveal reveal--zoom">
-      <MotionDesign locale={locale} />
+
+    <div class="stage reveal reveal--zoom">
+      <video
+        class="stage__video"
+        muted
+        loop
+        playsinline
+        preload="none"
+        poster={poster.src}
+        width="1920"
+        height="1080"
+        aria-label={t.how.motion.label}
+        data-how-video
+      >
+        <source src={`${video}.webm`} type="video/webm" />
+        <source src={`${video}.mp4`} type="video/mp4" />
+      </video>
+      <button
+        class="stage__toggle"
+        type="button"
+        aria-label={t.how.motion.play}
+        data-label-play={t.how.motion.play}
+        data-label-pause={t.how.motion.pause}
+        data-how-toggle
+      >
+        <span class="stage__icon stage__icon--play"><Icon name="play" size={20} /></span>
+        <span class="stage__icon stage__icon--pause"><Icon name="pause" size={20} /></span>
+      </button>
     </div>
+
     <ol class="steps reveal">
       {
         t.how.steps.map((step, index) => (
-          <li class="step">
+          <li class="step" style={`--accent: var(${['--text', '--coral', '--mint'][index]})`} data-how-step>
+            <span class="step__bar" aria-hidden="true">
+              <span class="step__fill" />
+            </span>
             <div class="step__top">
               <span class="step__number">{index + 1}</span>
               <span class="step__icon">
                 <Icon name={icons[index] ?? 'check'} size={26} />
               </span>
             </div>
-            <h3>{step.title}</h3>
+            <h3>
+              <button class="step__jump" type="button" data-how-jump={index}>
+                {step.title}
+                <span class="sr-only">. {t.how.motion.jump}</span>
+              </button>
+            </h3>
             <p>{step.text}</p>
           </li>
         ))
@@ -40,23 +89,149 @@ const icons = ['cursor-click', 'sliders-horizontal', 'share-network'];
 </section>
 
 <style>
+  .stage {
+    position: relative;
+    isolation: isolate;
+    aspect-ratio: 16 / 9;
+    border-radius: 28px;
+    background: #0c1322;
+    box-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.06),
+      var(--shadow-lg);
+  }
+
+  /* A soft coral and mint glow spills out from behind the stage, as if the
+     video lit the page. */
+  .stage::before {
+    content: '';
+    position: absolute;
+    inset: 8% 6% -6%;
+    z-index: -1;
+    border-radius: 40px;
+    background:
+      radial-gradient(60% 70% at 18% 80%, rgb(255 107 87 / 0.5), transparent 70%),
+      radial-gradient(55% 65% at 85% 20%, rgb(63 191 169 / 0.45), transparent 70%);
+    filter: blur(60px);
+    opacity: 0.55;
+    animation: glow 8s ease-in-out infinite alternate;
+  }
+
+  @keyframes glow {
+    to {
+      opacity: 0.85;
+      transform: scale(1.04);
+    }
+  }
+
+  .stage__video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+    background: #0c1322;
+  }
+
+  .stage__toggle {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid rgb(255 255 255 / 0.22);
+    border-radius: 999px;
+    background: rgb(12 19 34 / 0.55);
+    color: #fff;
+    cursor: pointer;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    opacity: 0.75;
+    transition:
+      opacity 180ms var(--ease),
+      transform 180ms var(--ease),
+      background-color 180ms var(--ease);
+  }
+
+  .stage:hover .stage__toggle,
+  .stage__toggle:focus-visible {
+    opacity: 1;
+  }
+
+  .stage__toggle:hover {
+    background: rgb(12 19 34 / 0.8);
+    transform: scale(1.06);
+  }
+
+  .stage__toggle:focus-visible {
+    outline: 3px solid var(--coral);
+    outline-offset: 3px;
+  }
+
+  .stage__icon {
+    grid-area: 1 / 1;
+    display: grid;
+  }
+
+  .stage__icon--pause,
+  [data-playing] .stage__icon--play {
+    display: none;
+  }
+
+  [data-playing] .stage__icon--pause {
+    display: grid;
+  }
+
+  /* Without a playable video the poster stays and the control goes away. */
+  [data-static] .stage__toggle {
+    display: none;
+  }
+
   .steps {
-    margin-top: 40px !important;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 24px;
+    margin: 40px 0 0;
     padding: 0;
-    margin: 0;
     list-style: none;
-    counter-reset: step;
   }
 
   .step {
+    --p: 0;
     position: relative;
     padding: 32px;
     border-radius: var(--radius-lg);
     background: var(--surface);
     border: 2px solid var(--muted);
+    overflow: hidden;
+    transition:
+      border-color 260ms var(--ease),
+      transform 260ms var(--ease),
+      box-shadow 260ms var(--ease);
+  }
+
+  .step.is-active {
+    border-color: var(--accent);
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-md);
+  }
+
+  /* Progress through the step's act in the video. */
+  .step__bar {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 4px;
+    background: transparent;
+  }
+
+  .step__fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform: scaleX(var(--p));
+    transform-origin: left;
   }
 
   .step__top {
@@ -73,6 +248,11 @@ const icons = ['cursor-click', 'sliders-horizontal', 'share-network'];
     font-weight: 800;
     color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
+    transition: color 260ms var(--ease);
+  }
+
+  .step.is-active .step__number {
+    color: var(--text);
   }
 
   .step__icon {
@@ -101,54 +281,187 @@ const icons = ['cursor-click', 'sliders-horizontal', 'share-network'];
     font-weight: 700;
   }
 
+  /* The title button covers the whole card: a click jumps to its act. */
+  .step__jump {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .step__jump::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .step__jump:focus-visible {
+    outline: none;
+  }
+
+  .step:has(.step__jump:focus-visible) {
+    outline: 3px solid var(--coral);
+    outline-offset: 3px;
+  }
+
+  [data-static] .step__jump {
+    cursor: default;
+  }
+
+  [data-static] .step__jump::after {
+    content: none;
+  }
+
   p {
     margin-top: 10px;
     color: var(--text-secondary);
   }
 
-  /* Each card lights up while the motion graphic shows its step (the same
-     10 s cycle as MotionDesign.astro). */
-  .step {
-    animation: 10s cubic-bezier(0.2, 0.7, 0.2, 1) infinite both;
-    transition: none;
-  }
-
-  .step:nth-child(1) {
-    animation-name: step-choose;
-  }
-
-  .step:nth-child(2) {
-    animation-name: step-customise;
-  }
-
-  .step:nth-child(3) {
-    animation-name: step-share;
-  }
-
-  @keyframes step-choose {
-    0%, 6%, 34%, 100% { border-color: var(--muted); transform: none; }
-    10%, 30% { border-color: var(--text); transform: translateY(-4px); }
-  }
-
-  @keyframes step-customise {
-    0%, 32%, 60%, 100% { border-color: var(--muted); transform: none; }
-    36%, 56% { border-color: var(--coral); transform: translateY(-4px); }
-  }
-
-  @keyframes step-share {
-    0%, 60%, 90%, 100% { border-color: var(--muted); transform: none; }
-    64%, 86% { border-color: var(--mint); transform: translateY(-4px); }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .step {
+    .stage::before {
       animation: none;
+    }
+
+    .step,
+    .step__number {
+      transition: none;
     }
   }
 
   @media (max-width: 860px) {
+    .stage {
+      border-radius: 18px;
+    }
+
+    .stage__toggle {
+      right: 10px;
+      bottom: 10px;
+      width: 40px;
+      height: 40px;
+    }
+
     .steps {
       grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .step {
+      padding: 24px;
     }
   }
 </style>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-how]');
+  const video = root?.querySelector<HTMLVideoElement>('[data-how-video]');
+  const toggle = root?.querySelector<HTMLButtonElement>('[data-how-toggle]');
+
+  if (root && video && toggle) {
+    const acts = (root.dataset.acts ?? '0,5,11,16').split(',').map(Number);
+    const master = acts[acts.length - 1];
+    const steps = [...root.querySelectorAll<HTMLElement>('[data-how-step]')];
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Plays only while on screen and while the visitor has not paused it;
+    // reduced motion starts paused and leaves the choice to the button.
+    let wanted = !reduced;
+    let visible = false;
+    let frame = 0;
+
+    const sync = () => {
+      if (root.hasAttribute('data-static')) return;
+      if (wanted && visible) {
+        video.play().catch(() => {});
+      } else {
+        video.pause();
+      }
+    };
+
+    const paint = () => {
+      if (root.hasAttribute('data-static')) return;
+      const duration = video.duration || master;
+      const t = (video.currentTime / duration) * master;
+      steps.forEach((step, i) => {
+        const p = Math.min(1, Math.max(0, (t - acts[i]) / (acts[i + 1] - acts[i])));
+        step.style.setProperty('--p', p.toFixed(3));
+        step.classList.toggle('is-active', t >= acts[i] && t < acts[i + 1]);
+      });
+    };
+
+    const loop = () => {
+      paint();
+      frame = requestAnimationFrame(loop);
+    };
+
+    video.addEventListener('play', () => {
+      root.setAttribute('data-playing', '');
+      toggle.setAttribute('aria-label', toggle.dataset.labelPause ?? '');
+      cancelAnimationFrame(frame);
+      loop();
+    });
+
+    video.addEventListener('pause', () => {
+      root.removeAttribute('data-playing');
+      toggle.setAttribute('aria-label', toggle.dataset.labelPlay ?? '');
+      cancelAnimationFrame(frame);
+      paint();
+    });
+
+    // Both sources failed (not uploaded yet, offline): keep the poster.
+    const sources = video.querySelectorAll('source');
+    sources[sources.length - 1]?.addEventListener('error', () => {
+      root.setAttribute('data-static', '');
+      video.pause();
+      steps.forEach((step) => {
+        step.classList.remove('is-active');
+        step.style.setProperty('--p', '0');
+      });
+    });
+
+    toggle.addEventListener('click', () => {
+      wanted = video.paused;
+      sync();
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-how-jump]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (root.hasAttribute('data-static')) return;
+        const act = acts[Number(button.dataset.howJump)] ?? 0;
+        const seek = () => {
+          video.currentTime = (act / master) * (video.duration || master);
+          paint();
+        };
+        if (video.readyState >= 1) {
+          seek();
+        } else {
+          video.addEventListener('loadedmetadata', seek, { once: true });
+          video.preload = 'metadata';
+          video.load();
+        }
+        wanted = true;
+        sync();
+      });
+    });
+
+    new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        sync();
+      },
+      { threshold: 0.35 },
+    ).observe(video);
+  }
+</script>

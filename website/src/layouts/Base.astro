@@ -88,6 +88,7 @@ const dark = tokens.modes.dark as Record<string, string>;
 const mode = (m: Record<string, string>, deep: string, tile: string) => ({
   bg: m.bg,
   surface: m.surface,
+  raised: m['surface.raised'],
   text: m.text,
   'text-secondary': m['text.secondary'],
   border: m.border,

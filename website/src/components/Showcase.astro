@@ -10,8 +10,7 @@ interface Props {
 
 const { locale } = Astro.props;
 const t = copy[locale];
-const { editor, home, exporting } = shots[locale];
-const screens = [editor, home, exporting];
+const screens = shots[locale].showcase;
 ---
 
 <section class="section" aria-labelledby="showcase-title">
@@ -37,7 +36,7 @@ const screens = [editor, home, exporting];
             </div>
             <figure class="row__shot reveal reveal--zoom" style="--delay:120ms">
               <Picture
-                src={screens[index] ?? editor}
+                src={screens[index] ?? screens[0]}
                 formats={['avif', 'webp']}
                 widths={[640, 960, 1440]}
                 sizes="(max-width: 960px) calc(100vw - 48px), 680px"
@@ -62,6 +61,11 @@ const screens = [editor, home, exporting];
     grid-template-columns: 5fr 7fr;
     align-items: center;
     gap: clamp(32px, 5vw, 72px);
+  }
+
+  /* The screenshot keeps the wide column on either side. */
+  .row--flip {
+    grid-template-columns: 7fr 5fr;
   }
 
   .row--flip .row__text {
@@ -114,7 +118,8 @@ const screens = [editor, home, exporting];
   }
 
   @media (max-width: 960px) {
-    .row {
+    .row,
+    .row--flip {
       grid-template-columns: 1fr;
     }
 

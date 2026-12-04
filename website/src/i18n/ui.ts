@@ -7,6 +7,12 @@ export type Locale = 'es' | 'en';
 
 export const locales: Locale[] = ['es', 'en'];
 
+export interface FeatureHighlight {
+  title: string;
+  text: string;
+  alt: string;
+}
+
 export interface Feature {
   icon: string;
   title: string;
@@ -47,14 +53,21 @@ export interface Copy {
       pause: string;
       play: string;
     };
-    chips: { background: string; colors: string; exported: string };
+    chips: { effect: string; colors: string; exported: string };
   };
   how: {
     title: string;
     steps: { title: string; text: string }[];
-    motion: { alt: string; title: string; subtitle: string; cta: string };
+    motion: { label: string; play: string; pause: string; jump: string };
   };
-  features: { title: string; lead: string; items: Feature[] };
+  features: {
+    title: string;
+    lead: string;
+    /** Themes, gem relief, text effects and brushes, in that order. */
+    highlights: FeatureHighlight[];
+    compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
+    more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
+  };
   model3d: {
     title: string;
     lead: string;
@@ -157,7 +170,7 @@ const es: Copy = {
     downloadFor: 'Descargar para',
     features: 'Ver funciones',
     platforms: 'Windows · macOS · Linux',
-    screenAlt: 'El editor de Gafira: una publicación de cafetería abierta, con el panel Elementos y los colores del diseño',
+    screenAlt: 'El editor de Gafira con un anuncio de pizzería: el titular «PIZZA 2×1» brilla con el efecto Neón elegido en el panel Efectos',
     slides: {
       label: 'Capturas de Gafira',
       editor: 'Editor',
@@ -172,7 +185,7 @@ const es: Copy = {
       pause: 'Pausar las capturas',
       play: 'Reanudar las capturas',
     },
-    chips: { background: 'Fondo quitado', colors: 'Colores del diseño', exported: 'Exportado en PDF' },
+    chips: { effect: 'Efecto Neón aplicado', colors: 'Colores del diseño', exported: 'Exportado en PDF' },
   },
   how: {
     title: 'De la idea al diseño en tres pasos',
@@ -191,142 +204,85 @@ const es: Copy = {
       },
     ],
     motion: {
-      alt: 'Animación: un diseño se arma con tres paneles, cambia de color, recibe sus textos y se exporta.',
-      title: 'Gran apertura',
-      subtitle: 'Este sábado',
-      cta: 'Ven',
+      label: 'Video sin sonido: se elige la plantilla Taller de IA, cambia de tema, recibe el efecto Neón en el titular y una corona de gemas, y se exporta en PDF.',
+      play: 'Reproducir video',
+      pause: 'Pausar video',
+      jump: 'Ver en el video',
     },
   },
   features: {
     title: 'Todo lo que necesitas para diseñar',
-    lead: 'Herramientas claras para crear sin complicarte, desde una publicación hasta una presentación completa.',
-    items: [
+    lead: 'Efectos, temas y pinceles que convierten una idea sencilla en una pieza que se recuerda. Todo lo que ves aquí está hecho con Gafira.',
+    highlights: [
       {
-        icon: 'layout',
-        title: 'Plantillas y tamaños',
-        text: '75 plantillas para Instagram, presentaciones, carteles, invitaciones, documentos y correo. Busca por tipo de diseño o crea uno con tu tamaño.',
+        title: 'Un tema, otro carácter',
+        text: 'Arrastra para comparar. Un clic en Temas cambia los colores y las fuentes de todo el diseño a la vez; las fotos no se tocan.',
+        alt: '',
       },
       {
-        icon: 'shapes',
-        title: 'Formas, líneas y comillas',
-        text: '265 formas: polígonos, estrellas, flechas, diagramas, globos de diálogo, nubes, comillas, pinceladas grunge, salpicaduras y rasgaduras. Líneas que se conectan a las formas.',
+        title: 'Relieves que se tallan',
+        text: 'Gema, cristal, esfera o bloque: volumen, texturas y materiales como el oro para formas e imágenes.',
+        alt: 'Una estrella fucsia con el relieve Gema brillante, tallada en facetas como un rubí',
       },
       {
-        icon: 'text-aa',
-        title: 'Texto con estilo',
-        text: '56 familias tipográficas incluidas, también de firma y góticas para diplomas; 43 combinaciones de fuentes artísticas, texto curvo y efectos de texto.',
+        title: 'Letras que se hacen notar',
+        text: 'Neón, eco, contorno, desalineado o texto curvo, con 56 familias tipográficas para combinarlos.',
+        alt: 'El titular «Hecho es mejor que perfecto» con el efecto Desalineado en turquesa sobre coral',
       },
       {
-        icon: 'tabs',
-        title: 'Varios proyectos en pestañas',
-        text: 'Abre varios diseños a la vez, cada uno en su pestaña con su nombre. Reordénalas, ciérralas o cambia de una a otra con Ctrl+Tab.',
-      },
-      {
-        icon: 'arrows-out',
-        title: 'Redimensionar el diseño',
-        text: 'Pasa todo el diseño a otro tamaño del catálogo o a medida, con su contenido ajustado, en el mismo diseño o en una copia.',
-      },
-      {
-        icon: 'sparkle',
-        title: 'Efectos de luz',
-        text: 'Catorce luces personalizables: destellos, bokeh, luz de luna, foco, aurora boreal, estela de cometa, fuga de luz y anillo luminoso.',
-      },
-      {
-        icon: 'drop-half',
-        title: 'Efectos para todo',
-        text: 'Relieve, textura y materiales como oro o papel acuarela, y un efecto artístico de lápiz, acuarela o tinta, para formas, textos e imágenes desde un mismo panel.',
-      },
-      {
-        icon: 'selection-background',
-        title: 'Sombras',
-        text: 'Dieciséis tipos de sombra, de la difusa a la de perspectiva, el eco o la distorsión, y nueve estilos listos como Radioactivo, Retro o Aura.',
-      },
-      {
-        icon: 'circle-dashed',
-        title: 'Contornos',
-        text: 'Trece contornos que siguen la forma real, también la de una foto sin fondo: doble, punteado, ondulado, pegatina, con estrellas y más, en vector.',
-      },
-      {
-        icon: 'printer',
-        title: 'Imprimir',
-        text: 'Imprime todas o algunas páginas en tu impresora con copias, papel, orientación, escala y doble cara; sale el mismo PDF vectorial de la exportación.',
-      },
-      {
-        icon: 'columns',
-        title: 'Guías y márgenes',
-        text: 'Columnas y filas de guías en un clic, márgenes de página visibles y un imán que se pega a ellos y te dice la posición en la regla.',
-      },
-      {
-        icon: 'text-t',
-        title: 'Corrector ortográfico',
-        text: 'Al escribir, las palabras mal escritas se subrayan en rojo; un clic derecho te ofrece la forma correcta. En español o inglés, según el idioma de Gafira.',
-      },
-      {
-        icon: 'bounding-box',
-        title: 'Varios elementos a la vez',
-        text: 'Selecciona varios y agranda o encoge el conjunto desde sus esquinas sin agrupar. Al arrastrar, un clic derecho deja una copia donde sueltas.',
-      },
-      {
-        icon: 'text-b',
-        title: 'Estilo en parte del texto',
-        text: 'Elige unas palabras y cámbiales el color, el degradado, la fuente, el tamaño, la negrita o la cursiva sin tocar el resto de la caja.',
-      },
-      {
-        icon: 'eyedropper',
-        title: 'Color en cada detalle',
-        text: 'Gotero con lupa, colores sólidos y degradados, los colores de tu diseño y paletas predeterminadas.',
-      },
-      {
-        icon: 'magic-wand',
-        title: 'Fotos e imágenes',
-        text: 'Ajustes, filtros, sombras y recortes con formas. Quita el fondo, mejora la resolución o borra objetos con modelos que funcionan en tu equipo.',
-      },
-      {
-        icon: 'images',
-        title: 'Fotos, iconos e ilustraciones',
-        text: 'Busca fotos e ilustraciones libres desde el panel Elementos e importa tus imágenes, SVG o PDF con arrastrar y soltar.',
-      },
-      {
-        icon: 'chart-bar',
-        title: 'Tablas, gráficos y QR',
-        text: 'Tablas editables (importa Excel o CSV), gráficos con su editor de datos y códigos QR con colores y logotipo.',
-      },
-      {
-        icon: 'table',
-        title: 'Crear en lote',
-        text: 'Conecta un Excel o CSV a tu diseño y genera un diseño por fila: certificados, tarjetas o invitaciones en PDF, imágenes o un .gaf editable.',
-      },
-      {
-        icon: 'palette',
-        title: 'Kits de marca',
-        text: 'Guarda logotipos, colores, estilos de texto y fuentes en un kit y aplícalos a cualquier diseño. Compártelo en un archivo .gafkit.',
-      },
-      {
-        icon: 'paint-brush',
-        title: 'Dibujo a mano',
-        text: '16 pinceles con estilo propio y trazos vectoriales que puedes mover y editar como cualquier elemento.',
-      },
-      {
-        icon: 'stack',
-        title: 'Capas y precisión',
-        text: 'Capas que se arrastran, bloquean y ocultan; guías, imán, reglas, alinear y distribuir.',
-      },
-      {
-        icon: 'cursor-click',
-        title: 'Clic derecho y copiar estilo',
-        text: 'Un menú con las acciones comunes en cada elemento, y un pincel para copiar el estilo, los efectos o las propiedades de uno y pegarlos en otro.',
-      },
-      {
-        icon: 'export',
-        title: 'Exporta como necesites',
-        text: 'PNG, JPEG, WebP y AVIF; SVG; PDF vectorial con CMYK y contraseña; PowerPoint editable.',
-      },
-      {
-        icon: 'package',
-        title: 'Paquetes de recursos',
-        text: 'Instala paquetes .gafpack con ilustraciones, iconos, formas, marcos y plantillas, y desinstálalos cuando quieras.',
+        title: 'Pinceles con carácter',
+        text: 'Dibuja a mano con tinta china, acuarela, tiza o neón, o deja un camino de gemas con un solo trazo. Cada trazo se puede editar.',
+        alt: 'El panel Dibujo con el pincel Gemas elegido y una corona de gemas de colores alrededor de un ramo de flores',
       },
     ],
+    compare: {
+      before: 'Original',
+      after: 'Bosque de Niebla',
+      label: 'Comparar el diseño original con el tema Bosque de Niebla',
+      beforeAlt: 'El post Ramo Primavera con su fondo rosa claro original',
+      afterAlt: 'El mismo post con el tema Bosque de Niebla: fondo verde oscuro y textos en verde claro',
+    },
+    more: {
+      title: 'Y además',
+      groups: [
+        {
+          title: 'Efectos y estilo',
+          items: [
+            { icon: 'sparkle', label: '14 efectos de luz' },
+            { icon: 'selection-background', label: '16 tipos de sombra' },
+            { icon: 'circle-dashed', label: '13 contornos' },
+            { icon: 'shapes', label: '265 formas' },
+            { icon: 'text-b', label: 'Estilo en parte del texto' },
+            { icon: 'eyedropper', label: 'Gotero y degradados' },
+          ],
+        },
+        {
+          title: 'Imágenes y recursos',
+          items: [
+            { icon: 'magic-wand', label: 'Quitar fondo con IA en tu equipo' },
+            { icon: 'images', label: 'Fotos, iconos e ilustraciones' },
+            { icon: 'file-arrow-down', label: 'Importa SVG y PDF' },
+            { icon: 'chart-bar', label: 'Tablas, gráficos y QR' },
+            { icon: 'package', label: 'Paquetes de recursos' },
+          ],
+        },
+        {
+          title: 'Para trabajar rápido',
+          items: [
+            { icon: 'layout', label: '75 plantillas' },
+            { icon: 'arrows-out', label: 'Redimensionar' },
+            { icon: 'table', label: 'Crear en lote desde Excel' },
+            { icon: 'palette', label: 'Kits de marca' },
+            { icon: 'tabs', label: 'Pestañas' },
+            { icon: 'stack', label: 'Capas, guías e imán' },
+            { icon: 'cursor-click', label: 'Copiar estilo' },
+            { icon: 'text-t', label: 'Corrector ortográfico' },
+            { icon: 'printer', label: 'Imprimir' },
+            { icon: 'export', label: 'PNG, SVG, PDF y PowerPoint' },
+          ],
+        },
+      ],
+    },
   },
   model3d: {
     title: 'Objetos 3D en tus diseños',
@@ -364,21 +320,21 @@ const es: Copy = {
     items: [
       {
         title: 'Un editor claro y directo',
-        text: 'Lo que necesitas está a la vista: los elementos a la izquierda, tu diseño al centro y sus propiedades a la derecha.',
-        points: ['Colores del diseño y gotero', 'Formas con un clic o arrastrando', 'Deshacer y rehacer en cada paso'],
-        alt: 'El editor de Gafira con el panel Elementos abierto y las propiedades de una forma',
+        text: 'Tu diseño ocupa el centro. Elige un elemento y sus opciones aparecen justo donde las necesitas: en la barra superior, junto a la selección y a la derecha.',
+        points: ['Colores del diseño siempre a mano', 'Fuente, tamaño y alineación en la barra', 'Deshacer y rehacer en cada paso'],
+        alt: 'El editor de Gafira con un anuncio de oferta amarillo y fucsia y el texto «-40%» seleccionado',
       },
       {
         title: 'Empieza por una plantilla',
-        text: 'Inicio reúne tus diseños recientes y plantillas por tipo, con un buscador para encontrar la que necesitas.',
-        points: ['Redes sociales, presentaciones e impresos', 'Tamaño propio cuando lo necesites', 'Todo se puede cambiar'],
-        alt: 'La pantalla Inicio de Gafira con tipos de diseño y plantillas de Instagram',
+        text: 'Plantillas listas para redes sociales, presentaciones, impresos y correo, con fotos e ilustraciones incluidas. Filtra por tipo o búscala por nombre.',
+        points: ['Redes sociales, presentaciones e impresos', 'Fotos e ilustraciones incluidas', 'Todo se puede cambiar'],
+        alt: 'La galería de plantillas de Gafira con posts de Instagram de colores: oferta, charla en vivo, receta y más',
       },
       {
         title: 'Exporta en el formato justo',
         text: 'Ve la vista previa, elige formato, páginas, escala y calidad, y recuerda tu configuración para la próxima vez.',
-        points: ['Imagen, SVG, PDF y PowerPoint', 'Fondo transparente', 'Exporta en segundo plano'],
-        alt: 'El diálogo Exportar de Gafira con la vista previa del diseño',
+        points: ['PNG, JPG, WebP, AVIF, PDF, SVG y PowerPoint', 'Fondo transparente', 'Exporta en segundo plano'],
+        alt: 'El diálogo Exportar de Gafira con la lista de formatos abierta y la vista previa de un diseño',
       },
     ],
   },
@@ -682,7 +638,7 @@ const en: Copy = {
     downloadFor: 'Download for',
     features: 'See features',
     platforms: 'Windows · macOS · Linux',
-    screenAlt: 'The Gafira editor: a coffee shop post open, with the Elements panel and the design colours',
+    screenAlt: 'The Gafira editor with a pizzeria ad: the “PIZZA 2-FOR-1” headline glows with the Neon effect chosen in the Effects panel',
     slides: {
       label: 'Gafira screenshots',
       editor: 'Editor',
@@ -697,7 +653,7 @@ const en: Copy = {
       pause: 'Pause the screenshots',
       play: 'Play the screenshots',
     },
-    chips: { background: 'Background removed', colors: 'Design colours', exported: 'Exported to PDF' },
+    chips: { effect: 'Neon effect applied', colors: 'Design colours', exported: 'Exported to PDF' },
   },
   how: {
     title: 'From idea to design in three steps',
@@ -716,142 +672,85 @@ const en: Copy = {
       },
     ],
     motion: {
-      alt: 'Animation: a design comes together from three panels, changes colour, gets its texts and is exported.',
-      title: 'Grand opening',
-      subtitle: 'This Saturday',
-      cta: 'Join us',
+      label: 'Silent video: the AI workshop template is picked, changes theme, gets the Neon effect on its headline and a crown of gems, and is exported as a PDF.',
+      play: 'Play video',
+      pause: 'Pause video',
+      jump: 'Show in the video',
     },
   },
   features: {
     title: 'Everything you need to design',
-    lead: 'Clear tools to create without the hassle, from a single post to a whole presentation.',
-    items: [
+    lead: 'Effects, themes and brushes that turn a simple idea into a piece people remember. Everything you see here was made with Gafira.',
+    highlights: [
       {
-        icon: 'layout',
-        title: 'Templates and sizes',
-        text: '75 templates for Instagram, presentations, posters, invitations, documents and email. Search by design type or create one at your own size.',
+        title: 'One theme, a new character',
+        text: 'Drag to compare. One click in Themes changes the colours and fonts of the whole design at once; photos stay as they are.',
+        alt: '',
       },
       {
-        icon: 'shapes',
-        title: 'Shapes, lines and quotes',
-        text: '265 shapes: polygons, stars, arrows, diagrams, speech bubbles, clouds, quote marks, grunge brush strokes, splatters and claw marks. Lines that connect to shapes.',
+        title: 'Relief you can carve',
+        text: 'Gem, glass, sphere or block: depth, textures and materials such as gold for shapes and images.',
+        alt: 'A magenta star with the Brilliant gem relief, cut into facets like a ruby',
       },
       {
-        icon: 'text-aa',
-        title: 'Text with style',
-        text: '56 bundled font families, signature and blackletter ones for diplomas included; 43 artistic font pairings, curved text and text effects.',
+        title: 'Lettering that stands out',
+        text: 'Neon, echo, outline, misaligned or curved text, with 56 font families to pair them with.',
+        alt: 'The headline “Done is better than perfect” with the Misaligned effect in turquoise on coral',
       },
       {
-        icon: 'tabs',
-        title: 'Several projects in tabs',
-        text: 'Open several designs at once, each in its own tab with its name. Reorder them, close them or switch with Ctrl+Tab.',
-      },
-      {
-        icon: 'arrows-out',
-        title: 'Resize the design',
-        text: 'Take the whole design to another catalogue or custom size with its content fitted, in place or in a copy.',
-      },
-      {
-        icon: 'sparkle',
-        title: 'Light effects',
-        text: 'Fourteen customisable lights: flares, bokeh, moonlight, spotlight, northern lights, comet trail, light leak and a ring of light.',
-      },
-      {
-        icon: 'drop-half',
-        title: 'Effects for everything',
-        text: 'Relief, texture and materials such as gold or watercolour paper, and an artistic look in pencil, watercolour or ink, for shapes, texts and images from one panel.',
-      },
-      {
-        icon: 'selection-background',
-        title: 'Shadows',
-        text: 'Sixteen kinds of shadow, from soft to perspective, echo or split, and nine ready styles such as Radioactive, Retro or Aura.',
-      },
-      {
-        icon: 'circle-dashed',
-        title: 'Outlines',
-        text: 'Thirteen outlines that follow the real shape, also of a photo without its background: double, dotted, wavy, sticker, with stars and more, as vectors.',
-      },
-      {
-        icon: 'printer',
-        title: 'Print',
-        text: 'Print all or some pages on your printer with copies, paper, orientation, scale and two-sided; out comes the same vector PDF as the export.',
-      },
-      {
-        icon: 'columns',
-        title: 'Guides and margins',
-        text: 'Columns and rows of guides in one click, visible page margins and a magnet that snaps to them and shows the position on the ruler.',
-      },
-      {
-        icon: 'text-t',
-        title: 'Spell checking',
-        text: 'As you write, misspelled words get a red underline; a right click offers the right spelling. In Spanish or English, after the language of Gafira.',
-      },
-      {
-        icon: 'bounding-box',
-        title: 'Several elements at once',
-        text: 'Select several and grow or shrink the whole set from its corners without grouping. While dragging, a right click drops a copy where you release.',
-      },
-      {
-        icon: 'text-b',
-        title: 'Style part of a text',
-        text: 'Pick some words and change their colour, gradient, font, size, bold or italic without touching the rest of the box.',
-      },
-      {
-        icon: 'eyedropper',
-        title: 'Colour in every detail',
-        text: 'An eyedropper with a loupe, solid colours and gradients, your design colours and preset palettes.',
-      },
-      {
-        icon: 'magic-wand',
-        title: 'Photos and images',
-        text: 'Adjustments, filters, shadows and crops with shapes. Remove the background, upscale or erase objects with models that run on your computer.',
-      },
-      {
-        icon: 'images',
-        title: 'Photos, icons and illustrations',
-        text: 'Find free photos and illustrations from the Elements panel, and bring in your images, SVG or PDF by drag and drop.',
-      },
-      {
-        icon: 'chart-bar',
-        title: 'Tables, charts and QR',
-        text: 'Editable tables (import Excel or CSV), charts with their data editor, and QR codes with colours and a logo.',
-      },
-      {
-        icon: 'table',
-        title: 'Bulk create',
-        text: 'Connect an Excel or CSV file to your design and make one design per row: certificates, cards or invitations as PDF, images or an editable .gaf.',
-      },
-      {
-        icon: 'palette',
-        title: 'Brand kits',
-        text: 'Keep logos, colours, text styles and fonts in a kit and apply them to any design. Share it as a .gafkit file.',
-      },
-      {
-        icon: 'paint-brush',
-        title: 'Freehand drawing',
-        text: '16 brushes with their own style and vector strokes you can move and edit like any element.',
-      },
-      {
-        icon: 'stack',
-        title: 'Layers and precision',
-        text: 'Layers you drag, lock and hide; guides, snapping, rulers, align and distribute.',
-      },
-      {
-        icon: 'cursor-click',
-        title: 'Right-click and copy style',
-        text: 'A menu with the usual actions on every element, and a painter to copy the style, effects or properties of one and paste them on another.',
-      },
-      {
-        icon: 'export',
-        title: 'Export the way you need',
-        text: 'PNG, JPEG, WebP and AVIF; SVG; vector PDF with CMYK and a password; editable PowerPoint.',
-      },
-      {
-        icon: 'package',
-        title: 'Asset packages',
-        text: 'Install .gafpack packages with illustrations, icons, shapes, frames and templates, and uninstall them whenever you like.',
+        title: 'Brushes with character',
+        text: 'Draw by hand with Indian ink, watercolour, chalk or neon, or lay a trail of gems in one stroke. Every stroke stays editable.',
+        alt: 'The Drawing panel with the Gems brush chosen and a crown of coloured gems around a bouquet',
       },
     ],
+    compare: {
+      before: 'Original',
+      after: 'Misty Forest',
+      label: 'Compare the original design with the Misty Forest theme',
+      beforeAlt: 'The Spring Bouquet post with its original light pink background',
+      afterAlt: 'The same post with the Misty Forest theme: dark green background and light green text',
+    },
+    more: {
+      title: 'And also',
+      groups: [
+        {
+          title: 'Effects and style',
+          items: [
+            { icon: 'sparkle', label: '14 light effects' },
+            { icon: 'selection-background', label: '16 kinds of shadow' },
+            { icon: 'circle-dashed', label: '13 outlines' },
+            { icon: 'shapes', label: '265 shapes' },
+            { icon: 'text-b', label: 'Style part of a text' },
+            { icon: 'eyedropper', label: 'Eyedropper and gradients' },
+          ],
+        },
+        {
+          title: 'Images and resources',
+          items: [
+            { icon: 'magic-wand', label: 'Remove backgrounds with on-device AI' },
+            { icon: 'images', label: 'Photos, icons and illustrations' },
+            { icon: 'file-arrow-down', label: 'Import SVG and PDF' },
+            { icon: 'chart-bar', label: 'Tables, charts and QR codes' },
+            { icon: 'package', label: 'Resource packs' },
+          ],
+        },
+        {
+          title: 'To work fast',
+          items: [
+            { icon: 'layout', label: '75 templates' },
+            { icon: 'arrows-out', label: 'Resize' },
+            { icon: 'table', label: 'Bulk create from Excel' },
+            { icon: 'palette', label: 'Brand kits' },
+            { icon: 'tabs', label: 'Tabs' },
+            { icon: 'stack', label: 'Layers, guides and magnet' },
+            { icon: 'cursor-click', label: 'Copy style' },
+            { icon: 'text-t', label: 'Spell checker' },
+            { icon: 'printer', label: 'Print' },
+            { icon: 'export', label: 'PNG, SVG, PDF and PowerPoint' },
+          ],
+        },
+      ],
+    },
   },
   model3d: {
     title: '3D objects in your designs',
@@ -889,21 +788,21 @@ const en: Copy = {
     items: [
       {
         title: 'A clear, direct editor',
-        text: 'What you need is in sight: elements on the left, your design in the middle and its properties on the right.',
-        points: ['Design colours and an eyedropper', 'Shapes with a click or a drag', 'Undo and redo at every step'],
-        alt: 'The Gafira editor with the Elements panel open and the properties of a shape',
+        text: 'Your design takes the centre. Pick an element and its options appear right where you need them: in the top bar, next to the selection and on the right.',
+        points: ['Design colours always at hand', 'Font, size and alignment in the bar', 'Undo and redo at every step'],
+        alt: 'The Gafira editor with a yellow and magenta sale post and the “-40%” text selected',
       },
       {
         title: 'Start from a template',
-        text: 'Home gathers your recent designs and templates by type, with a search to find the one you need.',
-        points: ['Social media, presentations and prints', 'Your own size when you need it', 'Everything can be changed'],
-        alt: 'The Gafira Home screen with design types and Instagram templates',
+        text: 'Ready-made templates for social media, presentations, print and email, with photos and illustrations included. Filter by type or search by name.',
+        points: ['Social media, presentations and prints', 'Photos and illustrations included', 'Everything can be changed'],
+        alt: 'The Gafira template gallery with colourful Instagram posts: sale, live talk, recipe and more',
       },
       {
         title: 'Export in the right format',
         text: 'See the preview, pick format, pages, scale and quality, and keep your settings for next time.',
-        points: ['Image, SVG, PDF and PowerPoint', 'Transparent background', 'Exports in the background'],
-        alt: 'The Gafira Export dialog with the design preview',
+        points: ['PNG, JPG, WebP, AVIF, PDF, SVG and PowerPoint', 'Transparent background', 'Exports in the background'],
+        alt: 'The Gafira Export dialog with the format list open and a design preview',
       },
     ],
   },

@@ -62,9 +62,9 @@ const slides = [
   <div class="container hero__stage" data-showing="editor">
     <div class="hero__panel hero__panel--coral" aria-hidden="true"></div>
     <div class="hero__panel hero__panel--mint" aria-hidden="true"></div>
-    <div class="chip chip--background" aria-hidden="true">
-      <span class="chip__icon chip__icon--mint"><Icon name="magic-wand" size={18} /></span>
-      {t.hero.chips.background}
+    <div class="chip chip--effect" aria-hidden="true">
+      <span class="chip__icon chip__icon--mint"><Icon name="sparkle" size={18} /></span>
+      {t.hero.chips.effect}
     </div>
     <div class="chip chip--colors" aria-hidden="true">
       <span class="chip__dots"><i></i><i></i><i></i><i></i></span>
@@ -413,7 +413,7 @@ const slides = [
     pointer-events: none;
   }
 
-  .chip--background {
+  .chip--effect {
     left: -3%;
     top: 30%;
     animation-delay: 1100ms, 1800ms;
