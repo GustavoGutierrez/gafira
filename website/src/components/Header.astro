@@ -4,9 +4,11 @@ import { copy, homePath, type Locale } from '../i18n/ui';
 
 interface Props {
   locale: Locale;
+  /** This page in the other language (default: its home page). */
+  otherPath?: string;
 }
 
-const { locale } = Astro.props;
+const { locale, otherPath } = Astro.props;
 const t = copy[locale];
 const other: Locale = locale === 'es' ? 'en' : 'es';
 const home = homePath(locale);
@@ -42,7 +44,7 @@ const home = homePath(locale);
       </button>
       <a
         class="header__lang"
-        href={homePath(other)}
+        href={otherPath ?? homePath(other)}
         hreflang={other}
         lang={other}
         aria-label={`${t.nav.language}: ${other === 'en' ? 'English' : 'Español'}`}

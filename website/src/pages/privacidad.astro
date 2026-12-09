@@ -1,0 +1,234 @@
+---
+import LegalPage from '../components/LegalPage.astro';
+import { legalPaths } from '../i18n/ui';
+---
+
+<LegalPage
+  locale="es"
+  title="Política de tratamiento de datos personales"
+  description="Cómo Gafira trata los datos personales, conforme a la Ley 1581 de 2012 de Colombia."
+  paths={legalPaths.privacy}
+  updated="2026-12-09"
+>
+  <p>
+    Esta política explica qué datos personales trata Gafira, para qué, cómo los protege y cómo puedes ejercer
+    tus derechos. Se adopta en cumplimiento de la Ley Estatutaria 1581 de 2012, el Decreto 1377 de 2013
+    (compilado en el Decreto Único Reglamentario 1074 de 2015) y las demás normas colombianas sobre protección de
+    datos personales.
+  </p>
+
+  <h2>1. Responsable del tratamiento</h2>
+  <ul>
+    <li><strong>Responsable:</strong> Gustavo Gutierrez Mercado, persona natural.</li>
+    <li><strong>Domicilio:</strong> Bogotá D.C., Colombia.</li>
+    <li><strong>Correo electrónico:</strong> <a href="mailto:contact@gafira.com">contact@gafira.com</a></li>
+    <li><strong>Sitio web:</strong> <a href="https://gafira.com">gafira.com</a></li>
+  </ul>
+  <p>
+    El responsable atiende directamente las consultas, los reclamos y las solicitudes relacionadas con los datos
+    personales a través del correo indicado.
+  </p>
+
+  <h2>2. Definiciones</h2>
+  <p>Para esta política se usan las definiciones del artículo 3 de la Ley 1581 de 2012, entre ellas:</p>
+  <ul>
+    <li><strong>Dato personal:</strong> cualquier información vinculada o que pueda asociarse a una persona natural determinada o determinable.</li>
+    <li><strong>Titular:</strong> la persona natural cuyos datos personales son objeto de tratamiento.</li>
+    <li><strong>Tratamiento:</strong> cualquier operación sobre datos personales, como la recolección, el almacenamiento, el uso, la circulación o la supresión.</li>
+    <li><strong>Autorización:</strong> el consentimiento previo, expreso e informado del titular para el tratamiento.</li>
+    <li><strong>Encargado del tratamiento:</strong> quien trata datos personales por cuenta del responsable.</li>
+  </ul>
+
+  <h2>3. Principios</h2>
+  <p>
+    El tratamiento se rige por los principios de legalidad, finalidad, libertad, veracidad o calidad, transparencia,
+    acceso y circulación restringida, seguridad y confidencialidad del artículo 4 de la Ley 1581 de 2012. En
+    particular, Gafira recoge solo los datos necesarios para cada finalidad.
+  </p>
+
+  <h2>4. Qué datos tratamos</h2>
+
+  <h3>4.1 La aplicación Gafira</h3>
+  <p>
+    Gafira es una aplicación de escritorio que funciona en tu equipo. Tus diseños, imágenes, fuentes y preferencias
+    se guardan en tu equipo y no se envían al responsable. La aplicación no tiene cuentas de usuario ni envía
+    telemetría o estadísticas de uso.
+  </p>
+  <p>La aplicación se conecta a internet solo en estos casos:</p>
+  <ul>
+    <li>
+      <strong>Buscar actualizaciones:</strong> al abrirse, consulta el archivo público
+      <code>gafira.com/latest.json</code> para saber si hay una versión nueva. Esa consulta no incluye datos
+      tuyos; el servidor recibe, como en cualquier conexión, la dirección IP y datos técnicos de la petición.
+    </li>
+    <li>
+      <strong>Buscar imágenes e iconos:</strong> si usas las búsquedas integradas, el texto que escribes se envía a
+      servicios de terceros (Openverse, Wikimedia Commons e Iconify), que lo tratan según sus propias políticas.
+    </li>
+    <li>
+      <strong>Descargar recursos:</strong> al descargar paquetes de ilustraciones, modelos de inteligencia
+      artificial que funcionan en tu equipo o instaladores, la descarga se hace desde servidores del proyecto o de
+      GitHub, que reciben los datos técnicos de la conexión.
+    </li>
+  </ul>
+
+  <h3>4.2 El sitio web gafira.com</h3>
+  <p>
+    El sitio no tiene formularios, cuentas ni publicidad. Guarda en tu navegador (almacenamiento local), sin salir de
+    tu equipo, el tema claro u oscuro que eliges y tu decisión sobre las cookies de analítica (clave
+    <code>gafira-consent</code>, con la fecha y la versión del aviso). Hasta que aceptas la analítica, el sitio no
+    instala cookies ni carga nada de Google.
+  </p>
+  <p>
+    El proveedor de alojamiento (Cloudflare) registra datos técnicos de cada visita, como la dirección IP, el
+    navegador y la página pedida, para entregar el sitio y protegerlo frente a ataques.
+  </p>
+
+  <h3>4.3 Google Analytics (solo con tu consentimiento)</h3>
+  <p>
+    El sitio usa Google Analytics, cargado a través de Google Tag Manager, servicios de Google LLC (Estados Unidos).
+    <strong>Solo se carga si pulsas «Aceptar»</strong> en el aviso de cookies. Si pulsas «Rechazar», no eliges o
+    tienes JavaScript desactivado, tu navegador no hace ninguna petición a Google para este fin.
+  </p>
+  <ul>
+    <li>
+      <strong>Datos que se tratan:</strong> la dirección IP, con la que Google deduce tu ubicación aproximada (país,
+      región, ciudad); el tipo de dispositivo, el sistema operativo, el navegador, el idioma y la resolución de
+      pantalla; las páginas que visitas, la página de la que vienes y tus interacciones con el sitio; si descargas
+      Gafira, qué paquete (sistema, formato, versión, nombre del archivo, idioma de la página y si usaste el botón
+      principal o la sección de descargas); y los identificadores de las cookies <code>_ga</code> (distingue
+      usuarios) y <code>_ga_&lt;id&gt;</code> (mantiene el estado de la sesión), que duran hasta 2 años.
+    </li>
+    <li>
+      <strong>Finalidad:</strong> medir de forma agregada la audiencia del sitio (cuántas visitas y descargas tiene,
+      desde qué países, con qué sistemas e idiomas) para mejorar Gafira. No se usa para publicidad ni para
+      identificarte. Los datos se conservan en Google Analytics un máximo de 14 meses.
+    </li>
+    <li>
+      <strong>Base:</strong> tu autorización, que das al pulsar «Aceptar». Puedes retirarla cuando quieras desde
+      «Preferencias de cookies», al pie de cada página: desde entonces Google Analytics deja de cargarse y el sitio
+      borra las cookies <code>_ga</code> y <code>_ga_&lt;id&gt;</code> de gafira.com que puede leer. También puedes
+      borrar las cookies desde tu navegador.
+    </li>
+    <li>
+      Más información: <a href="https://policies.google.com/privacy?hl=es">Política de privacidad de Google</a> y
+      <a href="https://policies.google.com/technologies/partner-sites?hl=es">cómo usa Google la información de los
+      sitios que usan sus servicios</a>.
+    </li>
+  </ul>
+
+  <h3>4.4 Correos que nos escribes</h3>
+  <p>
+    Si escribes a <a href="mailto:contact@gafira.com">contact@gafira.com</a>, tratamos tu nombre, tu dirección de
+    correo y lo que nos cuentes en el mensaje.
+  </p>
+
+  <h3>4.5 Compras de paquetes</h3>
+  <p>
+    Los paquetes de pago se venden a través de Gumroad, que procesa el pago y actúa según sus propios términos y
+    su política de privacidad. Gafira no recibe ni guarda los datos de tu tarjeta ni de tu medio de pago. Gumroad
+    comparte con el vendedor datos de la compra, como tu nombre, tu correo, el producto, el valor pagado y el país.
+  </p>
+
+  <h3>4.6 Datos sensibles y de menores</h3>
+  <p>
+    Gafira no solicita datos sensibles ni datos de niños, niñas o adolescentes. Si nos los envías por tu cuenta,
+    no estás obligado a hacerlo y los suprimiremos cuando no sean necesarios para atender tu solicitud.
+  </p>
+
+  <h2>5. Finalidades</h2>
+  <p>Los datos se tratan solo para:</p>
+  <ul>
+    <li>Responder tus mensajes, consultas, reclamos y solicitudes de soporte.</li>
+    <li>Entregar los paquetes comprados, atender garantías y reembolsos, y enviarte avisos sobre tu compra.</li>
+    <li>Entregar el sitio y las actualizaciones de la aplicación, y proteger su seguridad.</li>
+    <li>Medir, solo si lo aceptas, las visitas y descargas del sitio para mejorar Gafira.</li>
+    <li>Cumplir obligaciones legales, contables y tributarias.</li>
+  </ul>
+  <p>
+    Gafira no vende, alquila ni cede tus datos, y no los usa para publicidad. Solo te enviará novedades si lo pides
+    expresamente, y podrás dejar de recibirlas en cualquier momento.
+  </p>
+
+  <h2>6. Autorización</h2>
+  <p>
+    Cuando nos escribes, compras un paquete o pulsas «Aceptar» en el aviso de cookies, autorizas el tratamiento de los datos que nos das para las
+    finalidades de esta política, mediante una conducta inequívoca en los términos del Decreto 1377 de 2013.
+    Puedes revocar la autorización en cualquier momento, salvo cuando exista un deber legal o contractual de
+    conservar los datos.
+  </p>
+
+  <h2>7. Tus derechos</h2>
+  <p>Como titular, conforme al artículo 8 de la Ley 1581 de 2012, tienes derecho a:</p>
+  <ol>
+    <li>Conocer, actualizar y rectificar tus datos personales.</li>
+    <li>Pedir prueba de la autorización que diste, salvo cuando la ley no la exija.</li>
+    <li>Ser informado sobre el uso que se ha dado a tus datos.</li>
+    <li>Presentar quejas ante la Superintendencia de Industria y Comercio por infracciones a la ley.</li>
+    <li>Revocar la autorización y pedir la supresión de tus datos cuando no se respeten los principios, derechos y garantías legales.</li>
+    <li>Acceder gratis a tus datos personales objeto de tratamiento.</li>
+  </ol>
+
+  <h2>8. Cómo ejercer tus derechos</h2>
+  <p>
+    Escribe a <a href="mailto:contact@gafira.com">contact@gafira.com</a> con tu nombre, el correo o dato que permita
+    identificarte, la descripción de lo que pides y, si es un reclamo, los documentos que quieras hacer valer.
+  </p>
+  <ul>
+    <li>
+      <strong>Consultas:</strong> se responden en un máximo de diez (10) días hábiles desde que se reciben. Si no es
+      posible, te informaremos el motivo y la fecha de respuesta, que no superará cinco (5) días hábiles más.
+    </li>
+    <li>
+      <strong>Reclamos</strong> (corrección, actualización, supresión o incumplimiento): se responden en un máximo de
+      quince (15) días hábiles desde el día siguiente a su recibo, prorrogables hasta ocho (8) días hábiles más con
+      aviso previo. Si el reclamo está incompleto, te pediremos completarlo dentro de los cinco (5) días siguientes;
+      si pasan dos (2) meses sin que lo hagas, se entenderá que desististe.
+    </li>
+  </ul>
+  <p>
+    Antes de acudir a la Superintendencia de Industria y Comercio debes haber agotado este trámite de consulta o
+    reclamo, como exige el artículo 16 de la Ley 1581 de 2012.
+  </p>
+
+  <h2>9. Encargados y transferencias internacionales</h2>
+  <p>Para operar, Gafira se apoya en proveedores que tratan datos por su cuenta o como encargados:</p>
+  <ul>
+    <li><strong>Cloudflare:</strong> alojamiento del sitio, descargas y protección frente a ataques.</li>
+    <li><strong>GitHub:</strong> publicación del código fuente y de los instaladores.</li>
+    <li><strong>Gumroad:</strong> venta y entrega de los paquetes de pago.</li>
+    <li><strong>Google:</strong> Google Analytics y Google Tag Manager, solo con tu consentimiento.</li>
+    <li><strong>Proveedor de correo electrónico:</strong> recepción y envío de los mensajes.</li>
+  </ul>
+  <p>
+    Estos proveedores pueden almacenar los datos fuera de Colombia, principalmente en Estados Unidos. Al usar sus
+    servicios, los datos se transmiten o transfieren con las garantías que exigen los artículos 26 de la Ley 1581 de
+    2012 y 24 y 25 del Decreto 1377 de 2013, y tu autorización cubre esa circulación para las finalidades descritas.
+  </p>
+
+  <h2>10. Seguridad</h2>
+  <p>
+    Gafira aplica medidas técnicas y organizativas razonables para proteger los datos: conexiones cifradas (HTTPS),
+    acceso restringido a las cuentas de los proveedores y actualizaciones firmadas digitalmente. Ningún sistema es totalmente seguro; si ocurre un incidente que afecte tus datos, lo informaremos a
+    la Superintendencia de Industria y Comercio, como exige la ley, y te avisaremos si te afecta.
+  </p>
+
+  <h2>11. Conservación</h2>
+  <p>
+    Los datos se conservan mientras sean necesarios para la finalidad que motivó su tratamiento y durante los
+    plazos que exijan las normas contables, tributarias o comerciales. Después se suprimen.
+  </p>
+
+  <h2>12. Cambios en esta política</h2>
+  <p>
+    Si cambia esta política de forma sustancial, publicaremos la nueva versión en esta página con su fecha de
+    actualización antes de aplicarla. Si el cambio afecta la finalidad del tratamiento, pediremos de nuevo tu
+    autorización.
+  </p>
+
+  <h2>13. Vigencia</h2>
+  <p>
+    Esta política rige desde el 9 de diciembre de 2026. Las bases de datos se mantendrán vigentes mientras se
+    cumplan las finalidades descritas.
+  </p>
+</LegalPage>

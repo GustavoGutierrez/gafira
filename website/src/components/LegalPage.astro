@@ -1,0 +1,89 @@
+---
+// The frame of a legal page (privacy policy, terms): header, title, the date
+// it took effect and the text, in a narrow column for reading.
+import Base from '../layouts/Base.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import { longDate, type Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  title: string;
+  description: string;
+  /** The page in each language. */
+  paths: Record<Locale, string>;
+  /** ISO date of the last change. */
+  updated: string;
+}
+
+const { locale, title, description, paths, updated } = Astro.props;
+const other: Locale = locale === 'es' ? 'en' : 'es';
+const label = locale === 'es' ? 'Última actualización' : 'Last updated';
+---
+
+<Base locale={locale} title={`${title} · Gafira`} description={description} paths={paths}>
+  <Header locale={locale} otherPath={paths[other]} />
+  <main id="main" class="legal">
+    <article class="container legal__body">
+      <h1>{title}</h1>
+      <p class="legal__date">{label}: <time datetime={updated}>{longDate(updated, locale)}</time></p>
+      <slot />
+    </article>
+  </main>
+  <Footer locale={locale} />
+</Base>
+
+<style>
+  .legal {
+    padding-block: clamp(48px, 8vw, 96px);
+  }
+
+  .legal__body {
+    max-width: 760px;
+  }
+
+  h1 {
+    font-size: clamp(32px, 4.5vw, 44px);
+    line-height: 1.15;
+  }
+
+  .legal__date {
+    margin-top: 12px;
+    color: var(--text-secondary);
+    font-size: 14px;
+  }
+
+  .legal__body :global(h2) {
+    margin-top: 48px;
+    font-size: 22px;
+    line-height: 1.3;
+  }
+
+  .legal__body :global(h3) {
+    margin-top: 28px;
+    font-size: 17px;
+    line-height: 1.4;
+  }
+
+  .legal__body :global(p),
+  .legal__body :global(ul),
+  .legal__body :global(ol) {
+    margin-top: 14px;
+  }
+
+  .legal__body :global(li + li) {
+    margin-top: 8px;
+  }
+
+  .legal__body :global(a) {
+    text-decoration-color: var(--coral);
+  }
+
+  .legal__body :global(.legal__note) {
+    margin-top: 28px;
+    padding: 16px 20px;
+    border-left: 3px solid var(--coral);
+    border-radius: var(--radius-sm);
+    background: var(--muted);
+  }
+</style>

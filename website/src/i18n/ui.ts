@@ -140,7 +140,18 @@ export interface Copy {
     note: string;
   };
   cta: { title: string; text: string; button: string };
-  footer: { tagline: string; product: string; releases: string; rights: string; language: string };
+  footer: {
+    tagline: string;
+    product: string;
+    releases: string;
+    rights: string;
+    language: string;
+    legal: string;
+    privacy: string;
+    terms: string;
+    cookies: string;
+  };
+  consent: { title: string; text: string; policy: string; accept: string; reject: string };
   notFound: { title: string; text: string; home: string };
 }
 
@@ -604,6 +615,17 @@ const es: Copy = {
     releases: 'Versiones en GitHub',
     rights: 'Todos los derechos reservados.',
     language: 'Idioma',
+    legal: 'Legal',
+    privacy: 'Política de privacidad',
+    terms: 'Términos y condiciones',
+    cookies: 'Preferencias de cookies',
+  },
+  consent: {
+    title: 'Cookies de analítica',
+    text: 'Si lo aceptas, usamos Google Analytics (Google LLC, Estados Unidos) para saber cuántas visitas y descargas tiene Gafira y desde dónde: instala cookies y envía a Google datos de uso de este navegador. Si lo rechazas, no se carga nada de Google. Puedes cambiar tu elección cuando quieras en «Preferencias de cookies», al pie de la página.',
+    policy: 'Política de privacidad',
+    accept: 'Aceptar',
+    reject: 'Rechazar',
   },
   notFound: {
     title: 'No encontramos esta página',
@@ -1072,6 +1094,17 @@ const en: Copy = {
     releases: 'Releases on GitHub',
     rights: 'All rights reserved.',
     language: 'Language',
+    legal: 'Legal',
+    privacy: 'Privacy policy',
+    terms: 'Terms and conditions',
+    cookies: 'Cookie preferences',
+  },
+  consent: {
+    title: 'Analytics cookies',
+    text: 'If you accept, we use Google Analytics (Google LLC, United States) to learn how many visits and downloads Gafira gets and from where: it sets cookies and sends usage data from this browser to Google. If you reject, nothing from Google loads. You can change your choice at any time in «Cookie preferences», at the foot of the page.',
+    policy: 'Privacy policy',
+    accept: 'Accept',
+    reject: 'Reject',
   },
   notFound: {
     title: 'We could not find this page',
@@ -1086,6 +1119,12 @@ export const copy: Record<Locale, Copy> = { es, en };
 export function homePath(locale: Locale): string {
   return locale === 'es' ? '/' : '/en/';
 }
+
+/** The legal pages in each language. */
+export const legalPaths = {
+  privacy: { es: '/privacidad/', en: '/en/privacy/' },
+  terms: { es: '/terminos/', en: '/en/terms/' },
+} as const satisfies Record<string, Record<Locale, string>>;
 
 /** "24 de noviembre de 2026" / "November 24, 2026". */
 export function longDate(iso: string, locale: Locale): string {

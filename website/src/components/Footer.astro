@@ -1,5 +1,5 @@
 ---
-import { copy, homePath, type Locale } from '../i18n/ui';
+import { copy, homePath, legalPaths, type Locale } from '../i18n/ui';
 
 interface Props {
   locale: Locale;
@@ -28,6 +28,15 @@ const year = new Date().getFullYear();
         <li><a href="https://github.com/GustavoGutierrez/gafira/releases">{t.footer.releases}</a></li>
       </ul>
     </nav>
+    <nav aria-label={t.footer.legal}>
+      <h2>{t.footer.legal}</h2>
+      <ul>
+        <li><a href={legalPaths.privacy[locale]}>{t.footer.privacy}</a></li>
+        <li><a href={legalPaths.terms[locale]}>{t.footer.terms}</a></li>
+        <li><button class="footer__link" type="button" data-consent-open>{t.footer.cookies}</button></li>
+        <li><a href="mailto:contact@gafira.com">contact@gafira.com</a></li>
+      </ul>
+    </nav>
     <nav aria-label={t.footer.language}>
       <h2>{t.footer.language}</h2>
       <ul>
@@ -50,7 +59,7 @@ const year = new Date().getFullYear();
 
   .footer__grid {
     display: grid;
-    grid-template-columns: 2fr 1fr 1fr;
+    grid-template-columns: 2fr 1fr 1fr 1fr;
     gap: 40px;
   }
 
@@ -82,11 +91,22 @@ const year = new Date().getFullYear();
     list-style: none;
   }
 
-  a {
+  a,
+  .footer__link {
     text-decoration: none;
     color: #fff;
   }
 
+  .footer__link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .footer__link:hover,
   a:hover,
   a[aria-current='page'] {
     text-decoration: underline;

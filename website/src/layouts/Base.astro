@@ -9,6 +9,7 @@ import { getImage } from 'astro:assets';
 import { copy, homePath, type Locale } from '../i18n/ui';
 import { downloads, type Release } from '../lib/release';
 import BackToTop from '../components/BackToTop.astro';
+import ConsentBanner from '../components/ConsentBanner.astro';
 import manrope from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import inter from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
 // The brand colours and radii, from the same token file the app loads.
@@ -24,9 +25,12 @@ interface Props {
   noindex?: boolean;
   /** The latest release, for the structured data of the landing page. */
   release?: Release;
+  /** The paths of this page in each language (default: the home pages). */
+  paths?: Record<Locale, string>;
 }
 
-const { locale, title, description, alternate = true, noindex = false, release } = Astro.props;
+const { locale, title, description, alternate = true, noindex = false, release, paths } = Astro.props;
+const pathOf = (l: Locale) => paths?.[l] ?? homePath(l);
 const t = copy[locale];
 const pageTitle = title ?? t.meta.title;
 const pageDescription = description ?? t.meta.description;
@@ -138,9 +142,9 @@ const rootVars =
     {
       alternate && (
         <>
-          <link rel="alternate" hreflang="es" href={new URL(homePath('es'), site).href} />
-          <link rel="alternate" hreflang="en" href={new URL(homePath('en'), site).href} />
-          <link rel="alternate" hreflang="x-default" href={new URL(homePath('es'), site).href} />
+          <link rel="alternate" hreflang="es" href={new URL(pathOf('es'), site).href} />
+          <link rel="alternate" hreflang="en" href={new URL(pathOf('en'), site).href} />
+          <link rel="alternate" hreflang="x-default" href={new URL(pathOf('es'), site).href} />
         </>
       )
     }
@@ -180,6 +184,7 @@ const rootVars =
     <a class="skip" href="#main">{t.nav.skip}</a>
     <slot />
     <BackToTop locale={locale} />
+    <ConsentBanner locale={locale} />
     <script>
       // Reveals elements as they enter the screen, once.
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
