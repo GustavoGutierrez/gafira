@@ -69,11 +69,13 @@ const large = await getImage({ src: model3dDetail, format: 'webp', width: model3
       </button>
     </div>
   </div>
-  <dialog class="model__viewer" data-viewer aria-label={t.detailAlt}>
+  <dialog class="model__viewer" closedby="any" data-viewer aria-label={t.detailAlt}>
     <img src={large.src} width={model3dDetail.width} height={model3dDetail.height} alt={t.detailAlt} loading="lazy" decoding="async" />
-    <button class="model__shut" type="button" data-shut aria-label={t.close}>
-      <Icon name="x" size={22} />
-    </button>
+    <form method="dialog">
+      <button class="model__shut" aria-label={t.close}>
+        <Icon name="x" size={22} />
+      </button>
+    </form>
   </dialog>
 </section>
 
@@ -83,8 +85,8 @@ const large = await getImage({ src: model3dDetail, format: 'webp', width: model3
     const open = section.querySelector<HTMLButtonElement>('[data-zoom]');
     if (!viewer || !open) continue;
     open.addEventListener('click', () => viewer.showModal());
-    section.querySelector('[data-shut]')?.addEventListener('click', () => viewer.close());
-    // A click on the backdrop, outside the picture, closes it.
+    // A click on the backdrop, outside the picture, closes it (for browsers
+    // that do not close it on their own).
     viewer.addEventListener('click', (event) => {
       if (event.target === viewer) viewer.close();
     });

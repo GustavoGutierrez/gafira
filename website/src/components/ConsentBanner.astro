@@ -13,7 +13,7 @@ const { locale } = Astro.props;
 const t = copy[locale].consent;
 ---
 
-<section class="consent" role="region" aria-labelledby="consent-title" data-consent hidden>
+<section class="consent" aria-labelledby="consent-title" data-consent hidden>
   <div class="container consent__inner">
     <div class="consent__text">
       <h2 id="consent-title">{t.title}</h2>
@@ -38,17 +38,20 @@ const t = copy[locale].consent;
     root.style.setProperty('--consent-space', open ? `${bar.offsetHeight}px` : '0px');
   };
   const observer = new ResizeObserver(reserve);
-  const show = (focus: boolean) => {
+  // The control that reopened the bar gets the focus back once a choice is made.
+  let opener: HTMLElement | null = null;
+  const show = (from: HTMLElement | null) => {
     if (!bar) return;
     bar.hidden = false;
     observer.observe(bar);
     reserve();
-    if (focus) bar.querySelector<HTMLButtonElement>('button')?.focus();
+    opener = from;
+    if (from) bar.querySelector<HTMLButtonElement>('button')?.focus();
   };
 
   const choice = storedChoice();
   if (choice === 'granted') loadTagManager();
-  else if (choice === null) show(false);
+  else if (choice === null) show(null);
   trackDownloads();
 
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-consent-choice]')) {
@@ -57,10 +60,12 @@ const t = copy[locale].consent;
       observer.disconnect();
       reserve();
       choose(button.dataset.consentChoice as Choice);
+      opener?.focus();
+      opener = null;
     });
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-consent-open]')) {
-    button.addEventListener('click', () => show(true));
+    button.addEventListener('click', () => show(button));
   }
 </script>
 

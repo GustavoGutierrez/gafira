@@ -512,7 +512,7 @@ const g = t.gallery;
     </p>
   </div>
 
-  <dialog class="viewer" aria-labelledby="viewer-title" data-viewer data-of={g.of}>
+  <dialog class="viewer" closedby="any" aria-labelledby="viewer-title" data-viewer data-of={g.of}>
     <div class="viewer__bar">
       <p class="viewer__title" id="viewer-title" data-title></p>
       <p class="viewer__count" aria-live="polite" data-count></p>
@@ -690,6 +690,7 @@ const g = t.gallery;
       open = null;
     });
     viewer.querySelector('[data-close]')!.addEventListener('click', () => viewer.close());
+    // Backdrop click, for browsers that do not close it on their own.
     viewer.addEventListener('click', (event) => {
       if (event.target === viewer) viewer.close();
     });
@@ -916,6 +917,15 @@ const g = t.gallery;
     transition:
       opacity 180ms var(--ease),
       background 150ms var(--ease);
+  }
+
+  /* An invisible ring widens the touch target to 44 px around the 36 px disc. */
+  .nav::before,
+  .expand::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 50%;
   }
 
   .nav:hover,

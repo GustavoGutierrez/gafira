@@ -216,14 +216,34 @@ const slides = [
   if (carousel && slides.length > 1) {
     tabs.forEach((tab, i) => tab.addEventListener('click', () => show(i)));
     toggle?.addEventListener('click', () => setStopped(!stopped));
-    const hold = (value: boolean) => {
-      held = value;
-      switcher?.classList.toggle('is-held', value);
-      if (value) window.clearTimeout(timer);
+    // Pointing at the window or keyboard focus inside it holds the slide.
+    let pointing = false;
+    let focused = false;
+    const hold = () => {
+      held = pointing || focused;
+      switcher?.classList.toggle('is-held', held);
+      if (held) window.clearTimeout(timer);
       else if (!stopped) show(current);
     };
-    carousel.addEventListener('pointerenter', () => hold(true));
-    carousel.addEventListener('pointerleave', () => hold(false));
+    carousel.addEventListener('pointerenter', () => {
+      pointing = true;
+      hold();
+    });
+    carousel.addEventListener('pointerleave', () => {
+      pointing = false;
+      hold();
+    });
+    // Only keyboard focus counts: a mouse click on a tab must not hold it.
+    carousel.addEventListener('focusin', (event) => {
+      if (!(event.target as HTMLElement).matches(':focus-visible')) return;
+      focused = true;
+      hold();
+    });
+    carousel.addEventListener('focusout', (event) => {
+      if (carousel.contains(event.relatedTarget as Node | null)) return;
+      focused = false;
+      hold();
+    });
     setStopped(stopped);
   }
 </script>
