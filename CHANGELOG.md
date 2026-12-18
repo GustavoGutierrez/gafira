@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-18
+
+Gafira Clip now works on Windows and macOS out of the box: the installers bring its bridge and Gafira registers it with the browsers.
+
+### Added
+
+- The Windows installer and the macOS app now carry `gafira-bridge`, the helper Gafira Clip talks to (spec 140, S140-09). The Windows installer registers it with Chrome, Chromium, Edge and Brave and the uninstaller takes it out; on both systems Gafira also registers it at its first start, once, so an `--uninstall` stays. The portable Windows `.zip` carries it too.
+- The website presents Gafira Clip, with an «Add to Chrome» button that opens once the extension is published, and the privacy policy describes it.
+
+### Fixed
+
+- Gafira Clip: the scan of the page's images keeps its three columns inside the popup; the third one was cut off behind a horizontal scrollbar.
+- On Windows the bridge's browser manifest points at a plain path (without the `\\?\` prefix), and registering it opens no console window.
+
 ## [1.6.0] - 2026-12-18
 
 Five more drawing styles for photos (engraving, scratchboard, woodcut, editorial halftone and noir ink), files opened while Gafira runs now open as tabs of the open window, and Gafira Clip saves images and captures from the browser into Biblioteca.
