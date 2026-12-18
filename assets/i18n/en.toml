@@ -3178,6 +3178,24 @@ name = "Spiral"
 turns = "Turns"
 hint = "Press at the centre and drag to where the spiral ends"
 
+[smart]
+tool = "Smart drawing"
+tool_hint = "Smart drawing: draw a line, circle, ellipse, rectangle or triangle by hand and it becomes the exact figure"
+hint = "Draw a line, circle, rectangle or triangle; if it looks like none of them, it stays a freehand stroke"
+line = "Line"
+circle = "Circle"
+ellipse = "Ellipse"
+rect = "Rectangle"
+triangle = "Triangle"
+polygon = "Polygon"
+
+[brush_tool]
+tool = "Vector brush"
+tool_hint = "Vector brush: strokes of varying width, thin at the ends, like a nib"
+name = "Brush stroke"
+width = "Width"
+hint = "Hold and paint; the stroke thins at its ends"
+
 [gradient_edit]
 blur_drag = "Drag the handle on the canvas"
 opacity = "Opacity"

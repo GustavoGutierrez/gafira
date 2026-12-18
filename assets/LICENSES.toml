@@ -4650,6 +4650,24 @@ origin = "Drawn for Gafira as the tool «Espiral»: an Archimedean spiral of abo
 modificado = "false"
 
 [[asset]]
+path = "assets/icons/gafira/path-smart.svg"
+hash = "c62969ce72d1efcbecee895736d3f10d96a3fcd5a6132328d7b154006c4dd1f3"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Dibujo inteligente»: a circle with a four-pointed sparkle, to sit with the other tools of the Formas grid; filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/path-brush.svg"
+hash = "565eef4a5b0accef4ce0218c50374b0aff8a1570957f50065104cad02e6f9480"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Pincel vectorial»: a broad S-shaped stroke that swells in the middle and tapers to points, to sit with the other tools of the Formas grid; filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
 path = "assets/icons/tabler/tabler.json.gz"
 hash = "1cc1766c2f12f7760d9de8f6038a1664ce1d171f7f49cfb91f2a9cd88b032fe6"
 license = "MIT"

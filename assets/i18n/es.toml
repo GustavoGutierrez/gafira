@@ -3178,6 +3178,24 @@ name = "Espiral"
 turns = "Vueltas"
 hint = "Pulsa en el centro y arrastra hasta donde termina la espiral"
 
+[smart]
+tool = "Dibujo inteligente"
+tool_hint = "Dibujo inteligente: dibuja a mano una línea, un círculo, una elipse, un rectángulo o un triángulo y se convierte en la figura exacta"
+hint = "Dibuja una línea, un círculo, un rectángulo o un triángulo; si no se parece a ninguna, queda como trazo libre"
+line = "Línea"
+circle = "Círculo"
+ellipse = "Elipse"
+rect = "Rectángulo"
+triangle = "Triángulo"
+polygon = "Polígono"
+
+[brush_tool]
+tool = "Pincel vectorial"
+tool_hint = "Pincel vectorial: trazos de grosor variable, finos en las puntas, como una plumilla"
+name = "Pincelada"
+width = "Grosor"
+hint = "Mantén pulsado y pinta; el trazo se afina en las puntas"
+
 [gradient_edit]
 blur_drag = "Arrastra el tirador en el lienzo"
 opacity = "Opacidad"

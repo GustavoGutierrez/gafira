@@ -482,9 +482,28 @@ impl ToolTile {
     }
 
     pub(crate) fn show(self, ui: &mut Ui, theme: &Theme) -> Response {
-        let (rect, response) = ui.allocate_exact_size(self.size, Sense::click());
         let enabled = ui.is_enabled();
         let fade = |c: egui::Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+        let ink = fade(theme.c("text"));
+        // The name under the icon, 12 px; a long one in 11 px over two
+        // centred lines, the tile as tall as it needs.
+        let mut font = theme.font("caption");
+        font.size = 12.0;
+        let wrap = self.size.x - 6.0;
+        let lay = |font: egui::FontId| {
+            let mut job = egui::text::LayoutJob::simple(self.name.clone(), font, ink, wrap);
+            job.halign = egui::Align::Center;
+            job.wrap.max_rows = 2;
+            ui.painter().layout_job(job)
+        };
+        let mut galley = lay(font.clone());
+        if galley.rows.len() > 1 {
+            font.size = 11.0;
+            galley = lay(font);
+        }
+        let height = self.size.y.max(8.0 + 24.0 + 4.0 + galley.size().y + 6.0);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(self.size.x, height), Sense::click());
         let painter = ui.painter();
         let radius = 8.0;
         if enabled && self.active {
@@ -506,7 +525,6 @@ impl ToolTile {
         if response.has_focus() {
             focus_ring(painter, theme, rect);
         }
-        let ink = fade(theme.c("text"));
         let icon = Rect::from_center_size(
             egui::pos2(rect.center().x, rect.top() + 8.0 + 12.0),
             Vec2::splat(24.0),
@@ -517,15 +535,8 @@ impl ToolTile {
             Weight::Regular
         };
         icons::paint(painter, icon, self.icon, weight, ink);
-        // The name under the icon, 12 px, or 11 when it is too wide.
-        let mut font = theme.font("caption");
-        font.size = 12.0;
-        let mut galley = painter.layout_no_wrap(self.name.clone(), font.clone(), ink);
-        if galley.size().x > rect.width() - 4.0 {
-            font.size = 11.0;
-            galley = painter.layout_no_wrap(self.name.clone(), font, ink);
-        }
-        let at = egui::pos2(rect.center().x - galley.size().x / 2.0, icon.bottom() + 4.0);
+        // A centred job lays its rows about x = 0.
+        let at = egui::pos2(rect.center().x, icon.bottom() + 4.0);
         painter.galley(at, galley, ink);
         let name = self.name;
         response.widget_info(|| {

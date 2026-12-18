@@ -71,6 +71,8 @@ pub(crate) enum Icon {
     PathPolyline,
     PathArc,
     PathSpiral,
+    PathSmart,
+    PathBrush,
     /// Back to selecting, in the bar of the pen (spec 128).
     Cursor,
     /// «Intercambiar puntas» of an outline (spec 128).
@@ -186,7 +188,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 115] = [
+    pub(crate) const ALL: [Self; 117] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -217,6 +219,8 @@ impl Icon {
         Self::PathPolyline,
         Self::PathArc,
         Self::PathSpiral,
+        Self::PathSmart,
+        Self::PathBrush,
         Self::Cursor,
         Self::ArrowsLeftRight,
         Self::PencilLine,
@@ -337,6 +341,8 @@ impl Icon {
             Self::PathPolyline => "path-polyline",
             Self::PathArc => "path-arc",
             Self::PathSpiral => "path-spiral",
+            Self::PathSmart => "path-smart",
+            Self::PathBrush => "path-brush",
             Self::Cursor => "cursor",
             Self::ArrowsLeftRight => "arrows-left-right",
             Self::PencilLine => "pencil-simple-line",
@@ -461,6 +467,8 @@ impl Icon {
                 | Self::PathPolyline
                 | Self::PathArc
                 | Self::PathSpiral
+                | Self::PathSmart
+                | Self::PathBrush
         )
     }
 

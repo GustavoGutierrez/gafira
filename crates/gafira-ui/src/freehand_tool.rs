@@ -48,6 +48,8 @@ pub(super) struct FreehandPrefs {
     pub(super) close_near: bool,
     /// The turns of «Espiral» (S142-05).
     pub(super) turns: u32,
+    /// The width of «Pincel vectorial», page px (S142-09).
+    pub(super) brush_width: u32,
 }
 
 impl Default for FreehandPrefs {
@@ -56,17 +58,107 @@ impl Default for FreehandPrefs {
             smoothing: Smoothing::Medium,
             close_near: true,
             turns: 3,
+            brush_width: 12,
         }
     }
 }
 
-/// Which tool of Formas draws with a press and a drag: «Dibujo libre» or
-/// «Espiral» (spec 142).
+/// Which tool of Formas draws with a press and a drag: «Dibujo libre»,
+/// «Espiral», «Dibujo inteligente» or «Pincel vectorial» (spec 142).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum FreeKind {
     #[default]
     Hand,
     Spiral,
+    Smart,
+    Brush,
+}
+
+impl FreeKind {
+    /// Its icon and name.
+    pub(super) fn icon(self) -> Icon {
+        match self {
+            Self::Hand => Icon::PencilLine,
+            Self::Spiral => Icon::PathSpiral,
+            Self::Smart => Icon::PathSmart,
+            Self::Brush => Icon::PathBrush,
+        }
+    }
+
+    pub(super) fn tool_key(self) -> &'static str {
+        match self {
+            Self::Hand => "freehand.tool",
+            Self::Spiral => "spiral.tool",
+            Self::Smart => "smart.tool",
+            Self::Brush => "brush_tool.tool",
+        }
+    }
+}
+
+/// The shape of a figure «Dibujo inteligente» saw (S142-08), with its box
+/// and the key of its name: a line has the outline of the Pen and no fill;
+/// a closed figure, the outline and the fill of Formas. Ellipses and
+/// rectangles are the plain shapes of Formas, the rest paths.
+fn figure_shape(
+    figure: &crate::path_tools::Recognized,
+) -> Option<(gafira_doc::ShapeNode, Placement, &'static str)> {
+    use crate::path_tools::Recognized;
+    let (geometry, (x, y, w, h), key, closed) = match figure {
+        Recognized::Line(a, b) => {
+            let mut path = kurbo::BezPath::new();
+            path.move_to(*a);
+            path.line_to(*b);
+            let (frame, shape_path) = crate::pen::to_shape(&path)?;
+            (ShapeGeometry::Path(shape_path), frame, "smart.line", false)
+        }
+        Recognized::Ellipse { centre, rx, ry } => (
+            ShapeGeometry::Ellipse,
+            (centre.x - rx, centre.y - ry, 2.0 * rx, 2.0 * ry),
+            if (rx - ry).abs() < 1e-9 {
+                "smart.circle"
+            } else {
+                "smart.ellipse"
+            },
+            true,
+        ),
+        Recognized::Rect(r) => (
+            ShapeGeometry::Rect,
+            (r.x0, r.y0, r.width(), r.height()),
+            "smart.rect",
+            true,
+        ),
+        Recognized::Polygon(corners) => {
+            let mut path = kurbo::BezPath::new();
+            path.move_to(*corners.first()?);
+            for p in &corners[1..] {
+                path.line_to(*p);
+            }
+            path.close_path();
+            let (frame, shape_path) = crate::pen::to_shape(&path)?;
+            let key = if corners.len() == 3 {
+                "smart.triangle"
+            } else {
+                "smart.polygon"
+            };
+            (ShapeGeometry::Path(shape_path), frame, key, true)
+        }
+    };
+    let mut shape = gafira_doc::ShapeNode::new(geometry);
+    shape.stroke = Some(pen_tool::new_outline());
+    if closed {
+        shape.fill = Some(canvas::default_fill());
+    }
+    Some((shape, Placement::new(x, y, w, h), key))
+}
+
+/// The filled shape of a stroke of «Pincel vectorial» (S142-09), in the
+/// ink of the Pen's outline and without an outline of its own.
+fn brush_shape(points: &[KPoint], width: f64) -> Option<(gafira_doc::ShapeNode, Placement)> {
+    let outline = crate::path_tools::brush_outline(points, width)?;
+    let ((x, y, w, h), shape_path) = crate::pen::to_shape(&outline)?;
+    let mut shape = gafira_doc::ShapeNode::new(ShapeGeometry::Path(shape_path));
+    shape.fill = Some(pen_tool::new_outline().color);
+    Some((shape, Placement::new(x, y, w, h)))
 }
 
 /// The least drag that makes a spiral, in screen points (S142-05).
@@ -342,6 +434,30 @@ impl Editor {
             let points = std::mem::take(&mut tool.points);
             let page = tool.page.take();
             tool.straight_from = None;
+            let kind = tool.kind;
+            let insert = |shape: gafira_doc::ShapeNode, placement: Placement, key: &'static str| {
+                let spec = gafira_edit::NodeSpec {
+                    name: Some(plain(texts, key)),
+                    ..gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Shape(shape), placement)
+                };
+                page.map(|page| PenAsk::Insert(page, Box::new(spec)))
+            };
+            // «Pincel vectorial» fills its stroke; «Dibujo inteligente» makes
+            // the figure it sees, or else the stroke as «Dibujo libre» does.
+            if kind == FreeKind::Brush {
+                if let Some((shape, placement)) = brush_shape(&points, f64::from(prefs.brush_width))
+                {
+                    self.pen_ask = insert(shape, placement, "brush_tool.name");
+                }
+                return;
+            }
+            if kind == FreeKind::Smart
+                && let Some(figure) = crate::path_tools::recognize(&points)
+                && let Some((shape, placement, key)) = figure_shape(&figure)
+            {
+                self.pen_ask = insert(shape, placement, key);
+                return;
+            }
             let closed = closes(&points);
             let tolerance = f64::from(prefs.smoothing.tolerance() / zoom);
             if let Some(page) = page
@@ -396,12 +512,8 @@ impl Editor {
         let select = IconButton::new(Icon::Cursor, plain(texts, "pen.select_tool_hint"))
             .small()
             .show(ui, theme);
-        let (icon, key) = if spiral {
-            (Icon::PathSpiral, "spiral.tool")
-        } else {
-            (Icon::PencilLine, "freehand.tool")
-        };
-        let icon = IconButton::new(icon, plain(texts, key))
+        let kind = self.freehand.as_ref().map_or(FreeKind::Hand, |t| t.kind);
+        let icon = IconButton::new(kind.icon(), plain(texts, kind.tool_key()))
             .small()
             .active(true)
             .show(ui, theme);
@@ -430,6 +542,27 @@ impl Editor {
             );
             return;
         }
+        if kind == FreeKind::Brush {
+            // The width of «Pincel vectorial» (S142-09), and what to do.
+            ui.label(
+                RichText::new(plain(texts, "brush_tool.width"))
+                    .font(theme.font("caption"))
+                    .color(theme.c("text.secondary")),
+            );
+            ui.add(
+                egui::DragValue::new(&mut self.freehand_prefs.brush_width)
+                    .range(2..=80)
+                    .suffix(" px")
+                    .speed(0.2),
+            );
+            bar_gap(ui, theme);
+            ui.label(
+                RichText::new(plain(texts, "brush_tool.hint"))
+                    .font(theme.font("ui-label"))
+                    .color(theme.c("text.secondary")),
+            );
+            return;
+        }
         ui.label(
             RichText::new(plain(texts, "freehand.smoothing"))
                 .font(theme.font("caption"))
@@ -450,9 +583,16 @@ impl Editor {
         );
         bar_gap(ui, theme);
         ui.label(
-            RichText::new(plain(texts, "freehand.hint"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text.secondary")),
+            RichText::new(plain(
+                texts,
+                if kind == FreeKind::Smart {
+                    "smart.hint"
+                } else {
+                    "freehand.hint"
+                },
+            ))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text.secondary")),
         );
     }
 }
@@ -468,6 +608,53 @@ mod tests {
             straight_from: None,
             ..Freehand::default()
         }
+    }
+
+    // S142-08: the figures of «Dibujo inteligente» are shapes of Formas:
+    // a line open with the Pen's outline, an ellipse, circle or rectangle
+    // the plain shape in its box with the fill of Formas, a triangle a
+    // closed path.
+    #[test]
+    fn s142_08_figures_become_shapes() {
+        use crate::path_tools::Recognized;
+        let (line, _, key) = figure_shape(&Recognized::Line(
+            KPoint::new(0.0, 0.0),
+            KPoint::new(100.0, 0.0),
+        ))
+        .expect("a line");
+        assert_eq!(key, "smart.line");
+        assert!(line.fill.is_none() && line.stroke.is_some());
+        let (round, placement, key) = figure_shape(&Recognized::Ellipse {
+            centre: KPoint::new(100.0, 100.0),
+            rx: 50.0,
+            ry: 50.0,
+        })
+        .expect("a circle");
+        assert_eq!(key, "smart.circle");
+        assert_eq!(round.geometry, ShapeGeometry::Ellipse);
+        assert!(round.fill.is_some());
+        assert_eq!(
+            (placement.x, placement.y, placement.w, placement.h),
+            (50.0, 50.0, 100.0, 100.0)
+        );
+        let (rect, _, key) =
+            figure_shape(&Recognized::Rect(kurbo::Rect::new(0.0, 0.0, 40.0, 20.0))).expect("rect");
+        assert_eq!((rect.geometry, key), (ShapeGeometry::Rect, "smart.rect"));
+        let (tri, _, key) = figure_shape(&Recognized::Polygon(vec![
+            KPoint::new(0.0, 0.0),
+            KPoint::new(50.0, 80.0),
+            KPoint::new(-50.0, 80.0),
+        ]))
+        .expect("a triangle");
+        assert_eq!(key, "smart.triangle");
+        assert!(matches!(tri.geometry, ShapeGeometry::Path(_)));
+        // S142-09: a brush stroke is filled in the Pen's ink, no outline.
+        let stroke: Vec<KPoint> = (0..50)
+            .map(|k| KPoint::new(f64::from(k) * 4.0, 10.0))
+            .collect();
+        let (brush, _) = brush_shape(&stroke, 12.0).expect("a stroke");
+        assert_eq!(brush.fill, Some(pen_tool::new_outline().color));
+        assert!(brush.stroke.is_none());
     }
 
     // S128-15: with Shift held the stroke runs straight from where Shift

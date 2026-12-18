@@ -3480,6 +3480,20 @@ impl Editor {
                                 None,
                                 Take::Free(FreeKind::Spiral),
                             ),
+                            (
+                                Icon::PathSmart,
+                                "smart.tool",
+                                "smart.tool_hint",
+                                None,
+                                Take::Free(FreeKind::Smart),
+                            ),
+                            (
+                                Icon::PathBrush,
+                                "brush_tool.tool",
+                                "brush_tool.tool_hint",
+                                None,
+                                Take::Free(FreeKind::Brush),
+                            ),
                         ];
                         let gap = 6.0;
                         let width = ((ui.available_width() - 3.0 * gap) / 4.0).clamp(56.0, 80.0);
