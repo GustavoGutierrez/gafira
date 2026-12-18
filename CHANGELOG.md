@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- The devices of Elementos → Marcos and those of packages are one sealed group, like the picture frames: «Desagrupar» no longer takes them apart.
+
 ## [1.8.0] - 2026-12-18
 
 Packages can now bring device frames with a photo frame in the screen, and SVGs brought in as they are keep their clip paths and even-odd holes.
