@@ -2172,11 +2172,16 @@ fn art_key(medium: ImageArtMedium) -> &'static str {
         ImageArtMedium::Blueprint => "image.art_blueprint",
         ImageArtMedium::TopographicLines => "image.art_topographic",
         ImageArtMedium::MicroStipple => "image.art_stipple",
+        ImageArtMedium::Engraving => "image.art_engraving",
+        ImageArtMedium::Scratchboard => "image.art_scratchboard",
+        ImageArtMedium::Woodcut => "image.art_woodcut",
+        ImageArtMedium::EditorialHalftone => "image.art_halftone",
+        ImageArtMedium::NoirInk => "image.art_noir",
     }
 }
 
 /// The names of the controls of a medium, for its `primary`, `secondary`
-/// and `grain` (S137-01, S138-01); a blueprint has no third one.
+/// and `grain` (S137-01, S138-01, S139-08); a blueprint has no third one.
 fn art_controls(medium: ImageArtMedium) -> [Option<&'static str>; 3] {
     let grain = Some("image.art_grain");
     match medium {
@@ -2206,6 +2211,31 @@ fn art_controls(medium: ImageArtMedium) -> [Option<&'static str>; 3] {
             Some("image.art_dot_size"),
             Some("image.art_density"),
             Some("image.art_outline"),
+        ],
+        ImageArtMedium::Engraving => [
+            Some("image.art_density"),
+            Some("image.art_weight"),
+            Some("image.art_crossing"),
+        ],
+        ImageArtMedium::Scratchboard => [
+            Some("image.art_light"),
+            Some("image.art_scratching"),
+            Some("image.art_contrast"),
+        ],
+        ImageArtMedium::Woodcut => [
+            Some("image.art_blacks"),
+            Some("image.art_carving"),
+            Some("image.art_texture"),
+        ],
+        ImageArtMedium::EditorialHalftone => [
+            Some("image.art_cell"),
+            Some("image.art_angle"),
+            Some("image.art_contrast"),
+        ],
+        ImageArtMedium::NoirInk => [
+            Some("image.art_shadows"),
+            Some("image.art_detail"),
+            Some("image.art_weight"),
         ],
     }
 }
@@ -2264,7 +2294,7 @@ fn art_row(
     });
 }
 
-/// «Estilos de dibujo» (specs 137 and 138): every medium, then the
+/// «Estilos de dibujo» (specs 137 to 139): every medium, then the
 /// settings of the one on, as in «Sombras».
 fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
     let theme = with.theme;
@@ -2500,7 +2530,7 @@ mod tests {
         names.dedup();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!((names.len(), ids.len()), (10, 10));
+        assert_eq!((names.len(), ids.len()), (15, 15));
         for medium in ImageArtMedium::ALL {
             let controls = art_controls(medium);
             let mut own: Vec<&str> = controls.iter().flatten().copied().collect();

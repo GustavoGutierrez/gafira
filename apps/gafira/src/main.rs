@@ -198,9 +198,12 @@ impl gafira_ui::RecentStore for Recent {
     }
 }
 
-/// The project file the system passed (a double click on a `.gaf`, spec
-/// 078): the first argument that is not a flag or a flag's value.
-fn project_argument() -> Option<std::path::PathBuf> {
+/// The files the system passed (a double click on a `.gaf`, `.gafpack` or
+/// `.gafkit`, spec 078): every argument that is not a flag or a flag's
+/// value and is a file, made absolute, since another Gafira may open them
+/// (spec 141).
+fn file_arguments() -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--lang" {
@@ -211,9 +214,11 @@ fn project_argument() -> Option<std::path::PathBuf> {
             continue;
         }
         let path = std::path::PathBuf::from(arg);
-        return path.is_file().then_some(path);
+        if path.is_file() {
+            files.push(std::fs::canonicalize(&path).unwrap_or(path));
+        }
     }
-    None
+    files
 }
 
 /// `--lang es|en` overrides the language for this run without saving it.
@@ -238,6 +243,41 @@ fn main() -> eframe::Result {
     }
     let data_dir =
         gafira_platform::data_dir().unwrap_or_else(|| std::env::temp_dir().join("gafira"));
+    // Spec 141: one Gafira at a time. A launch while another runs hands its
+    // files to it, which opens each in a tab, and ends here; if nobody takes
+    // them in time this launch opens them itself. `--new-instance` opts out.
+    let files = file_arguments();
+    let separate = std::env::args().any(|arg| arg == "--new-instance");
+    let instance_dir = data_dir.join("instance");
+    if !separate {
+        use gafira_platform::instance::{Forward, forward};
+        match forward(&instance_dir, &files, std::time::Duration::from_secs(3)) {
+            Ok(Forward::Delivered) => return Ok(()),
+            Ok(Forward::NoPrimary | Forward::NotAnswered) => {}
+            Err(error) => eprintln!("instance: {error}"),
+        }
+    }
+    let open_waker: Arc<std::sync::Mutex<Option<gafira_ui::OpenWaker>>> = Arc::default();
+    let (open_sender, open_receiver) = std::sync::mpsc::channel();
+    let mut files = files.into_iter();
+    let open_first = files.next();
+    let rest: Vec<std::path::PathBuf> = files.collect();
+    if !rest.is_empty() {
+        let _ = open_sender.send(rest);
+    }
+    let primary = if separate {
+        None
+    } else {
+        let waker = Arc::clone(&open_waker);
+        gafira_platform::instance::become_primary(&instance_dir, move |paths| {
+            let _ = open_sender.send(paths);
+            if let Some(wake) = waker.lock().ok().as_deref().and_then(Option::as_ref) {
+                wake();
+            }
+        })
+        .map_err(|error| eprintln!("instance: {error}"))
+        .ok()
+    };
     let resolver = Arc::new(D08LocaleResolver::new(Arc::new(EnvLocale)));
     let locale: Option<Locale> = language_flag().map(|pref| resolver.resolve(pref).locale);
     // Spec 062: the fonts installed on the system, looked for in the
@@ -262,6 +302,27 @@ fn main() -> eframe::Result {
     let catalog = Arc::new(gafira_photos::Catalog::new(Box::new(
         gafira_photos::online::UreqHttp::new(env!("CARGO_PKG_VERSION")),
     )));
+    // Spec 140 (S140-08): an AppImage brings the Gafira Clip bridge copy
+    // the browsers launch up to date, if the user installed it; off the UI
+    // thread, and a failure only leaves a note.
+    if std::env::var_os("APPIMAGE").is_some() {
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || {
+            let Some(bundled) = std::env::current_exe()
+                .ok()
+                .and_then(|exe| gafira_platform::bundled_bridge(&exe))
+            else {
+                return;
+            };
+            match gafira_platform::refresh_bridge_copy(&data_dir, &bundled) {
+                Ok(gafira_platform::Refresh::Replace) => {
+                    eprintln!("gafira-bridge: copy brought up to date");
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("gafira-bridge: copy not refreshed: {error}"),
+            }
+        });
+    }
     // Spec 131: a newer version offered at start, and put in place.
     // A development build can pretend to be an older version, to try the
     // card against the published manifest; a release never reads it.
@@ -274,7 +335,11 @@ fn main() -> eframe::Result {
     ));
     let ran = gafira_ui::run(gafira_ui::UiConfig {
         updates,
-        open: project_argument(),
+        open: open_first,
+        open_requests: Some(gafira_ui::OpenRequests {
+            receiver: open_receiver,
+            waker: open_waker,
+        }),
         start_monitor: gafira_platform::pointer_monitor().map(|m| (m.x, m.y, m.width, m.height)),
         locale,
         version: env!("CARGO_PKG_VERSION"),
@@ -361,6 +426,8 @@ fn main() -> eframe::Result {
             )
         }),
     });
+    // The window is gone: a later launch starts a Gafira of its own.
+    drop(primary);
     // «Reiniciar ahora»: the new version starts once the window is gone.
     gafira_platform::update::relaunch_after_exit();
     ran

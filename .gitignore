@@ -17,6 +17,7 @@ Thumbs.db
 
 # Packaging output
 /dist/
+/apps/gafira-clip/dist/
 *.msi
 *.dmg
 *.deb

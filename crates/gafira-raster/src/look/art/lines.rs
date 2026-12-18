@@ -7,7 +7,7 @@
 
 use rayon::prelude::*;
 
-use super::field::{EPS, Plane, gauss_by, gradient, sat};
+use super::field::{EPS, Plane, gauss_by, gradient, mix, sat};
 
 /// A point in pixels.
 pub(super) type Pt = (f32, f32);
@@ -675,6 +675,115 @@ pub(super) fn draw_strokes(w: usize, h: usize, strokes: &[Stroke]) -> Plane {
                                 break;
                             }
                             let c = alpha * cover(s.r, to_segment((x as f32, y as f32), a, b));
+                            let slot = &mut local[(y - y0) * lw + x - x0];
+                            *slot = slot.max(c);
+                        }
+                    }
+                }
+                for y in y0..=y1 {
+                    let row = &mut rows[(y - top) * w..][..w];
+                    for x in x0..=x1 {
+                        let c = local[(y - y0) * lw + x - x0];
+                        if c > 0.0 {
+                            row[x] = 1.0 - (1.0 - row[x]) * (1.0 - c);
+                        }
+                    }
+                }
+            }
+        });
+    Plane { w, h, v }
+}
+
+/// A point of a mark: where it is, its radius in pixels and its opacity.
+#[derive(Clone, Copy)]
+pub(super) struct Mark {
+    pub p: Pt,
+    pub r: f32,
+    pub a: f32,
+}
+
+/// The coverage of `marks` over a picture `w` × `h`: polylines whose radius
+/// and opacity change along them, interpolated between their points.
+/// Within a mark the most of its segments, across marks `1 − ∏(1 − a)`, as
+/// in [`draw_strokes`].
+pub(super) fn draw_marks(w: usize, h: usize, marks: &[Vec<Mark>]) -> Plane {
+    let mut v = vec![0.0_f32; w * h];
+    if w == 0 || h == 0 {
+        return Plane { w, h, v };
+    }
+    let boxes: Vec<[f32; 4]> = marks
+        .iter()
+        .map(|m| {
+            m.iter()
+                .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, k| {
+                    let pad = k.r.max(0.5) + 1.0;
+                    [
+                        b[0].min(k.p.0 - pad),
+                        b[1].min(k.p.1 - pad),
+                        b[2].max(k.p.0 + pad),
+                        b[3].max(k.p.1 + pad),
+                    ]
+                })
+        })
+        .collect();
+    v.par_chunks_mut(BAND * w)
+        .enumerate()
+        .for_each(|(band, rows)| {
+            let top = band * BAND;
+            let bottom = top + rows.len() / w;
+            let mut local = Vec::new();
+            for (m, bx) in marks.iter().zip(&boxes) {
+                if m.is_empty() || bx[3] < top as f32 || bx[1] >= bottom as f32 {
+                    continue;
+                }
+                // Clamped to the picture: the casts keep whole pixels.
+                let x0 = bx[0].floor().max(0.0) as usize;
+                let x1 = (bx[2].ceil().max(0.0) as usize).min(w - 1);
+                let y0 = (bx[1].floor().max(top as f32) as usize).max(top);
+                let y1 = (bx[3].ceil().max(0.0) as usize).min(bottom - 1);
+                if x0 > x1 || y0 > y1 {
+                    continue;
+                }
+                let lw = x1 - x0 + 1;
+                local.clear();
+                local.resize(lw * (y1 - y0 + 1), 0.0_f32);
+                let pairs: Vec<(Mark, Mark)> = if m.len() == 1 {
+                    vec![(m[0], m[0])]
+                } else {
+                    m.windows(2).map(|k| (k[0], k[1])).collect()
+                };
+                for (s, e) in pairs {
+                    if s.a <= 0.0 && e.a <= 0.0 {
+                        continue;
+                    }
+                    let reach = s.r.max(e.r).max(0.5) + 1.0;
+                    let (a, b) = (s.p, e.p);
+                    if a.1.max(b.1) + reach < y0 as f32 || a.1.min(b.1) - reach > y1 as f32 {
+                        continue;
+                    }
+                    let sx0 = ((a.0.min(b.0) - reach).floor().max(x0 as f32)) as usize;
+                    let sx1 = ((a.0.max(b.0) + reach).ceil().max(0.0) as usize).min(x1);
+                    let sy0 = ((a.1.min(b.1) - reach).floor().max(y0 as f32)) as usize;
+                    let sy1 = ((a.1.max(b.1) + reach).ceil().max(0.0) as usize).min(y1);
+                    let ab = sub(b, a);
+                    let len2 = dot(ab, ab);
+                    for y in sy0..=sy1.max(sy0) {
+                        if y > y1 {
+                            break;
+                        }
+                        for x in sx0..=sx1.max(sx0) {
+                            if x > x1 {
+                                break;
+                            }
+                            let q = sub((x as f32, y as f32), a);
+                            let u = if len2 < EPS {
+                                0.0
+                            } else {
+                                sat(dot(q, ab) / len2)
+                            };
+                            let d = (q.0 - u * ab.0).hypot(q.1 - u * ab.1);
+                            let r = mix(s.r, e.r, u);
+                            let c = mix(s.a, e.a, u) * cover(r, d);
                             let slot = &mut local[(y - y0) * lw + x - x0];
                             *slot = slot.max(c);
                         }

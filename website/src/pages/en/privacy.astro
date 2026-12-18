@@ -1,0 +1,233 @@
+---
+import LegalPage from '../../components/LegalPage.astro';
+import { legalPaths } from '../../i18n/ui';
+---
+
+<LegalPage
+  locale="en"
+  title="Personal data policy"
+  description="How Gafira handles personal data, under Colombian Law 1581 of 2012."
+  paths={legalPaths.privacy}
+  updated="2026-12-09"
+>
+  <p class="legal__note">
+    This is an English translation for convenience. The <a href={legalPaths.privacy.es} hreflang="es">Spanish
+    version</a> is the governing text.
+  </p>
+  <p>
+    This policy explains which personal data Gafira handles, why, how it protects them and how you can exercise
+    your rights. It is adopted under Colombian Statutory Law 1581 of 2012, Decree 1377 of 2013 (compiled in Decree
+    1074 of 2015) and the other Colombian rules on personal data protection.
+  </p>
+
+  <h2>1. Data controller</h2>
+  <ul>
+    <li><strong>Controller:</strong> Gustavo Gutierrez Mercado, an individual.</li>
+    <li><strong>Domicile:</strong> Bogotá D.C., Colombia.</li>
+    <li><strong>Email:</strong> <a href="mailto:contact@gafira.com">contact@gafira.com</a></li>
+    <li><strong>Website:</strong> <a href="https://gafira.com">gafira.com</a></li>
+  </ul>
+  <p>The controller handles queries, claims and requests about personal data directly through that email address.</p>
+
+  <h2>2. Definitions</h2>
+  <p>This policy uses the definitions in article 3 of Law 1581 of 2012, among them:</p>
+  <ul>
+    <li><strong>Personal data:</strong> any information linked or that can be linked to an identified or identifiable individual.</li>
+    <li><strong>Data subject:</strong> the individual whose personal data are processed.</li>
+    <li><strong>Processing:</strong> any operation on personal data, such as collection, storage, use, circulation or deletion.</li>
+    <li><strong>Authorisation:</strong> the data subject's prior, express and informed consent to processing.</li>
+    <li><strong>Processor:</strong> whoever processes personal data on behalf of the controller.</li>
+  </ul>
+
+  <h2>3. Principles</h2>
+  <p>
+    Processing follows the principles of legality, purpose, freedom, accuracy, transparency, restricted access and
+    circulation, security and confidentiality in article 4 of Law 1581 of 2012. In particular, Gafira collects only
+    the data each purpose needs.
+  </p>
+
+  <h2>4. Which data we handle</h2>
+
+  <h3>4.1 The Gafira app</h3>
+  <p>
+    Gafira is a desktop app that runs on your computer. Your designs, images, fonts and preferences are stored on
+    your computer and are not sent to the controller. The app has no user accounts and sends no telemetry or usage
+    statistics.
+  </p>
+  <p>The app connects to the internet only in these cases:</p>
+  <ul>
+    <li>
+      <strong>Checking for updates:</strong> when it opens, it reads the public file
+      <code>gafira.com/latest.json</code> to learn whether there is a new version. That request carries no data about
+      you; as with any connection, the server receives the IP address and the technical details of the request.
+    </li>
+    <li>
+      <strong>Searching for images and icons:</strong> if you use the built-in searches, the text you type is sent to
+      third-party services (Openverse, Wikimedia Commons and Iconify), which handle it under their own policies.
+    </li>
+    <li>
+      <strong>Downloading resources:</strong> illustration packs, artificial intelligence models that run on your
+      computer and installers are downloaded from the project's servers or from GitHub, which receive the technical
+      details of the connection.
+    </li>
+  </ul>
+
+  <h3>4.2 The gafira.com website</h3>
+  <p>
+    The site has no forms, accounts or advertising. It stores in your browser (local storage), without it leaving
+    your computer, the light or dark theme you choose and your decision about analytics cookies (key
+    <code>gafira-consent</code>, with the date and the version of the notice). Until you accept analytics, the site
+    sets no cookies and loads nothing from Google.
+  </p>
+  <p>
+    The hosting provider (Cloudflare) logs technical details of each visit, such as the IP address, the browser and
+    the page requested, to deliver the site and protect it from attacks.
+  </p>
+
+  <h3>4.3 Google Analytics (only with your consent)</h3>
+  <p>
+    The site uses Google Analytics, loaded through Google Tag Manager, services of Google LLC (United States).
+    <strong>It only loads if you press "Accept"</strong> in the cookie notice. If you press "Reject", make no choice
+    or have JavaScript disabled, your browser makes no request to Google for this purpose.
+  </p>
+  <ul>
+    <li>
+      <strong>Data processed:</strong> the IP address, which Google uses to derive your approximate location
+      (country, region, city); the device type, operating system, browser, language and screen resolution; the pages
+      you visit, the referring page and your interactions with the site; if you download Gafira, which package
+      (system, format, version, file name, page language and whether you used the main button or the download
+      section); and the identifiers of the cookies <code>_ga</code> (distinguishes users) and
+      <code>_ga_&lt;id&gt;</code> (keeps the session state), which last up to 2 years.
+    </li>
+    <li>
+      <strong>Purpose:</strong> to measure the site's audience in aggregate (how many visits and downloads it gets,
+      from which countries, with which systems and languages) to improve Gafira. It is not used for advertising or to
+      identify you. Data are kept in Google Analytics for at most 14 months.
+    </li>
+    <li>
+      <strong>Basis:</strong> your authorisation, given by pressing "Accept". You can withdraw it at any time from
+      "Cookie preferences" at the foot of every page: from then on Google Analytics no longer loads and the site
+      deletes the <code>_ga</code> and <code>_ga_&lt;id&gt;</code> cookies of gafira.com it can read. You can also
+      delete cookies from your browser.
+    </li>
+    <li>
+      More information: <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and
+      <a href="https://policies.google.com/technologies/partner-sites">how Google uses information from sites that
+      use its services</a>.
+    </li>
+  </ul>
+
+  <h3>4.4 Emails you send us</h3>
+  <p>
+    If you write to <a href="mailto:contact@gafira.com">contact@gafira.com</a>, we handle your name, your email
+    address and whatever you tell us in the message.
+  </p>
+
+  <h3>4.5 Pack purchases</h3>
+  <p>
+    Paid packs are sold through Gumroad, which processes the payment under its own terms and privacy policy. Gafira
+    never receives or stores your card or payment details. Gumroad shares purchase details with the seller, such as
+    your name, email, the product, the amount paid and the country.
+  </p>
+
+  <h3>4.6 Sensitive data and minors</h3>
+  <p>
+    Gafira does not ask for sensitive data or for data about children or adolescents. If you send them on your own,
+    you are not required to, and we will delete them once they are not needed to handle your request.
+  </p>
+
+  <h2>5. Purposes</h2>
+  <p>Data are handled only to:</p>
+  <ul>
+    <li>Answer your messages, queries, claims and support requests.</li>
+    <li>Deliver the packs you buy, handle warranties and refunds, and send you notices about your purchase.</li>
+    <li>Deliver the website and the app's updates, and keep them secure.</li>
+    <li>Measure, only if you accept it, the site's visits and downloads to improve Gafira.</li>
+    <li>Meet legal, accounting and tax obligations.</li>
+  </ul>
+  <p>
+    Gafira does not sell, rent or hand over your data, and does not use them for advertising. It will only send you
+    news if you expressly ask for it, and you can stop it at any time.
+  </p>
+
+  <h2>6. Authorisation</h2>
+  <p>
+    When you write to us, buy a pack or press "Accept" in the cookie notice, you authorise the processing of the data you give us for the purposes of
+    this policy, through unequivocal conduct as Decree 1377 of 2013 provides. You can revoke your authorisation at
+    any time, except where a legal or contractual duty requires keeping the data.
+  </p>
+
+  <h2>7. Your rights</h2>
+  <p>As a data subject, under article 8 of Law 1581 of 2012, you have the right to:</p>
+  <ol>
+    <li>Know, update and correct your personal data.</li>
+    <li>Ask for proof of the authorisation you gave, except where the law does not require it.</li>
+    <li>Be told how your data have been used.</li>
+    <li>File complaints with the Superintendency of Industry and Commerce (SIC) for breaches of the law.</li>
+    <li>Revoke your authorisation and ask for your data to be deleted when the legal principles, rights and guarantees are not respected.</li>
+    <li>Access the personal data being processed free of charge.</li>
+  </ol>
+
+  <h2>8. How to exercise your rights</h2>
+  <p>
+    Write to <a href="mailto:contact@gafira.com">contact@gafira.com</a> with your name, the email or detail that
+    identifies you, a description of your request and, for a claim, any documents you want to rely on.
+  </p>
+  <ul>
+    <li>
+      <strong>Queries</strong> are answered within ten (10) business days of receipt. If that is not possible, we
+      will tell you why and when you will get an answer, no more than five (5) further business days.
+    </li>
+    <li>
+      <strong>Claims</strong> (correction, update, deletion or breach) are answered within fifteen (15) business days
+      from the day after receipt, extendable by up to eight (8) business days with prior notice. If a claim is
+      incomplete, we will ask you to complete it within five (5) days; if two (2) months pass without it, the claim is
+      deemed withdrawn.
+    </li>
+  </ul>
+  <p>
+    Before going to the SIC you must first complete this query or claim process, as article 16 of Law 1581 of 2012
+    requires.
+  </p>
+
+  <h2>9. Processors and international transfers</h2>
+  <p>To operate, Gafira relies on providers that handle data on their own account or as processors:</p>
+  <ul>
+    <li><strong>Cloudflare:</strong> hosting of the website, downloads and protection from attacks.</li>
+    <li><strong>GitHub:</strong> publishing of the source code and the installers.</li>
+    <li><strong>Gumroad:</strong> sale and delivery of the paid packs.</li>
+    <li><strong>Google:</strong> Google Analytics and Google Tag Manager, only with your consent.</li>
+    <li><strong>Email provider:</strong> receiving and sending messages.</li>
+  </ul>
+  <p>
+    These providers may store data outside Colombia, mainly in the United States. Data are transmitted or
+    transferred with the safeguards required by article 26 of Law 1581 of 2012 and articles 24 and 25 of Decree 1377
+    of 2013, and your authorisation covers that circulation for the purposes described.
+  </p>
+
+  <h2>10. Security</h2>
+  <p>
+    Gafira applies reasonable technical and organisational measures to protect data: encrypted connections (HTTPS),
+    restricted access to the providers' accounts and digitally signed updates. No system is completely secure; if an
+    incident affects your data, we will report it to the SIC, as the law requires, and let you know if it affects
+    you.
+  </p>
+
+  <h2>11. Retention</h2>
+  <p>
+    Data are kept while they are needed for the purpose that justified their processing and for the periods that
+    accounting, tax or commercial rules require. They are then deleted.
+  </p>
+
+  <h2>12. Changes to this policy</h2>
+  <p>
+    If this policy changes substantially, we will publish the new version on this page with its date before it
+    applies. If the change affects the purpose of processing, we will ask for your authorisation again.
+  </p>
+
+  <h2>13. Effective date</h2>
+  <p>
+    This policy is effective from December 9, 2026. The databases remain in place while the purposes described are
+    being fulfilled.
+  </p>
+</LegalPage>

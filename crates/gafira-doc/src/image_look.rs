@@ -271,11 +271,21 @@ pub enum ImageArtMedium {
     TopographicLines,
     /// Shadows built from small dots (spec 138).
     MicroStipple,
+    /// Curved line engraving that crosses in the shadows (spec 139).
+    Engraving,
+    /// White lines scraped out of black (spec 139).
+    Scratchboard,
+    /// Black masses with broad white cuts (spec 139).
+    Woodcut,
+    /// A regular screen of dots that grow with the shadow (spec 139).
+    EditorialHalftone,
+    /// Grouped black shadows, strong outlines and clipped lights (spec 139).
+    NoirInk,
 }
 
 impl ImageArtMedium {
     /// Every medium, in the order they are offered.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::GraphiteSketch,
         Self::GraphiteShaded,
         Self::ColoredPencil,
@@ -286,6 +296,11 @@ impl ImageArtMedium {
         Self::Blueprint,
         Self::TopographicLines,
         Self::MicroStipple,
+        Self::Engraving,
+        Self::Scratchboard,
+        Self::Woodcut,
+        Self::EditorialHalftone,
+        Self::NoirInk,
     ];
 }
 
@@ -307,7 +322,7 @@ fn first_version() -> u32 {
     ImageArt::VERSION
 }
 
-/// A photo drawn as with a medium (specs 137 and 138). Its three controls
+/// A photo drawn as with a medium (specs 137 to 139). Its three controls
 /// mean, by medium (`primary`, `secondary`, `grain`):
 ///
 /// - graphite: stroke, shading, grain;
@@ -318,7 +333,12 @@ fn first_version() -> u32 {
 /// - technical illustration: precision, detail, weight;
 /// - blueprint: grid, weight (and its `palette`);
 /// - topographic lines: levels, relief, weight;
-/// - micro stipple: dot size, density, outline.
+/// - micro stipple: dot size, density, outline;
+/// - engraving: density, weight, crossing;
+/// - scratchboard: light, scratching, contrast;
+/// - woodcut: blacks, carving, texture;
+/// - editorial halftone: cell size, angle, contrast;
+/// - noir ink: shadows, detail, weight.
 ///
 /// All of them run from 0 to 100.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

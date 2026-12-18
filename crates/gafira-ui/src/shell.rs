@@ -39,6 +39,17 @@ pub type EngineFactory = Box<dyn FnOnce(Arc<dyn Waker>) -> Result<Gafira, Engine
 /// from `gafira-platform`.
 pub type ShowInFolder = Box<dyn Fn(&Path) -> std::io::Result<()>>;
 
+/// Files a later launch of Gafira handed to the running one (spec 141): each
+/// message is the files of one launch (none: only come to the front). The
+/// window sets `waker` so a message wakes it even when it is idle.
+pub struct OpenRequests {
+    pub receiver: mpsc::Receiver<Vec<PathBuf>>,
+    pub waker: Arc<std::sync::Mutex<Option<OpenWaker>>>,
+}
+
+/// What wakes the window when another launch hands it files (spec 141).
+pub type OpenWaker = Box<dyn Fn() + Send>;
+
 /// What the composition root hands the shell.
 pub struct UiConfig {
     /// The interface language, resolved by the D-08 rule. `None` takes the
@@ -72,6 +83,9 @@ pub struct UiConfig {
     /// A project to open once the splash ends: the `.gaf` the system
     /// passed (a double click on a file, spec 078).
     pub open: Option<PathBuf>,
+    /// The files later launches of Gafira hand to this one (spec 141), to
+    /// open in tabs instead of a second window.
+    pub open_requests: Option<OpenRequests>,
     /// The monitor the app opens on, `(x, y, width, height)` in desktop
     /// px: the one under the pointer (spec 078). The splash is centred on
     /// it; `None` leaves the centring to the windowing library.
@@ -209,6 +223,11 @@ struct Shell {
     elapsed: f32,
     /// The project to open when the splash ends (spec 078).
     open_at_start: Option<PathBuf>,
+    /// Where later launches hand their files (spec 141).
+    open_requests: Option<mpsc::Receiver<Vec<PathBuf>>>,
+    /// The files they handed over, opened one per frame once nothing else
+    /// is in the way.
+    opened: std::collections::VecDeque<PathBuf>,
     /// The last failure, shown in the editor's status line until the next
     /// action.
     notice: Option<String>,
@@ -352,6 +371,14 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 screen: Screen::Splash,
                 elapsed: 0.0,
                 open_at_start: config.open,
+                open_requests: config.open_requests.map(|requests| {
+                    let ctx = cc.egui_ctx.clone();
+                    if let Ok(mut waker) = requests.waker.lock() {
+                        *waker = Some(Box::new(move || ctx.request_repaint()));
+                    }
+                    requests.receiver
+                }),
+                opened: std::collections::VecDeque::new(),
                 notice: None,
                 autosave: None,
                 scanned: false,
@@ -1270,6 +1297,44 @@ impl Shell {
     }
 }
 
+impl Shell {
+    /// The files later launches handed over (spec 141): queued, and the
+    /// window comes to the front.
+    fn take_open_requests(&mut self, ctx: &egui::Context) {
+        let Some(receiver) = &self.open_requests else {
+            return;
+        };
+        let mut asked = false;
+        while let Ok(paths) = receiver.try_recv() {
+            asked = true;
+            self.opened.extend(paths);
+        }
+        if asked {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+            ctx.request_repaint();
+        }
+    }
+
+    /// Where a file opened from the system goes: a kit to Marca, a package
+    /// shown over the screen (`Go::Stay`), a project in a tab of its own,
+    /// or the tab it already has.
+    fn route_opened(&mut self, path: PathBuf, ctx: &egui::Context) -> Go {
+        match opened_kind(&path) {
+            Opened::Kit => Go::ImportKit(path),
+            Opened::Pack => {
+                self.pack_dialog =
+                    Some(crate::pack_dialog::PackDialog::open(&self.packs, path, ctx));
+                Go::Stay
+            }
+            Opened::Project => Go::OpenRecent(path),
+        }
+    }
+}
+
 impl eframe::App for Shell {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // A closing window stops its export: no temporary is left behind.
@@ -1297,6 +1362,7 @@ impl eframe::App for Shell {
         // The window reads the document from snapshots each frame; the events
         // only wake it (02 §5.2), so the queue is drained and dropped.
         while self.engine.events().try_recv().is_ok() {}
+        self.take_open_requests(ctx);
         self.pump_autosave(ctx);
         // «Tomar un color» (spec 098), on every screen with a colour picker.
         crate::eyedropper::frame(
@@ -1365,21 +1431,11 @@ impl eframe::App for Shell {
                 if progress >= 1.0 {
                     grow_into_main_window(ctx);
                     match self.open_at_start.take() {
-                        Some(path)
-                            if path.extension().is_some_and(|e| {
-                                e.eq_ignore_ascii_case(crate::brand::KIT_EXTENSION)
-                            }) =>
-                        {
-                            Go::ImportKit(path)
-                        }
-                        // A package opened from the system: Inicio, with
-                        // the package shown over it (spec 097).
-                        Some(path) if is_pack(&path) => {
-                            self.pack_dialog =
-                                Some(crate::pack_dialog::PackDialog::open(&self.packs, path, ctx));
-                            Go::Home
-                        }
-                        Some(path) => Go::OpenRecent(path),
+                        Some(path) => match self.route_opened(path, ctx) {
+                            // A package over Inicio (spec 097).
+                            Go::Stay => Go::Home,
+                            go => go,
+                        },
                         None => Go::Home,
                     }
                 } else {
@@ -1455,6 +1511,23 @@ impl eframe::App for Shell {
         self.pump_bulk(ctx);
         self.pump_save(ctx);
         let go = if blocked { Go::Stay } else { go };
+        // A file another launch handed over (spec 141), once nothing else
+        // is in the way: one per frame, each in its own tab.
+        let free = !blocked
+            && !matches!(self.screen, Screen::Splash)
+            && self.pack_dialog.is_none()
+            && self.leaving.is_none()
+            && self.recovery.is_empty();
+        let go = match go {
+            Go::Stay if free => match self.opened.pop_front() {
+                Some(path) => self.route_opened(path, ctx),
+                None => Go::Stay,
+            },
+            go => go,
+        };
+        if !self.opened.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         if !matches!(go, Go::Stay) {
             // The new screen draws on the next frame; without this request
             // it would wait for the next input event.
@@ -1661,8 +1734,48 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// What a file opened from the system is (specs 078, 094, 097, 141).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened {
+    /// A `.gafkit`: imported into Marca.
+    Kit,
+    /// A `.gafpack`: shown before it is installed.
+    Pack,
+    /// Anything else: a project, opened in a tab.
+    Project,
+}
+
+fn opened_kind(path: &Path) -> Opened {
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(crate::brand::KIT_EXTENSION))
+    {
+        Opened::Kit
+    } else if is_pack(path) {
+        Opened::Pack
+    } else {
+        Opened::Project
+    }
+}
+
 /// Whether `path` is a `.gafpack` (spec 097).
 fn is_pack(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(crate::PACK_EXTENSION))
+}
+
+#[cfg(test)]
+mod opened_tests {
+    use super::{Opened, opened_kind};
+    use std::path::Path;
+
+    // S141-04: a file handed over by another launch goes where a double
+    // click at start sends it: a kit to Marca, a package to its dialog,
+    // anything else to a tab.
+    #[test]
+    fn s141_04_handed_over_files_by_kind() {
+        assert_eq!(opened_kind(Path::new("/x/marca.GAFKIT")), Opened::Kit);
+        assert_eq!(opened_kind(Path::new("/x/iconos.gafpack")), Opened::Pack);
+        assert_eq!(opened_kind(Path::new("/x/cartel.gaf")), Opened::Project);
+    }
 }

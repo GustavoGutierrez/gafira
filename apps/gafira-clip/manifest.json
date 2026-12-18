@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "short_name": "Gafira Clip",
+  "description": "__MSG_extDescription__",
+  "version": "1.0.0",
+  "default_locale": "es",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxJeeDJfT25/Jyw4CI6wp/Ie5CYor5+DrJ7EkXLE4X03PeF3IRhgfLlhDimulAV0TBmlw3zZ90ejIR1kzR1zfQ+IUhhXP1YbqT1nGqJUnkTtGeLB23ZSwCXHzrGYk7nj0Reedf273gFL9KYKHMdCuXaHB1S/yYHwEjZWJWyrSi826172iz3d8r20UbllF6tDSmdp6hTLYPrF8eJD1uwXDbfAPJ+ClGJWZXikmVlv3MqjtxjWaRVQv8h/7DM7j6nlavhYWmigTEbHS+JEg7yE7b2yPVAYB1rlHUlOSxDr6w7OVtxeX2dOxvIpeOTjg8t22Hsv9nJdfJElnmtgM51qqUwIDAQAB",
+  "icons": {
+    "16": "icons/gafira-16.png",
+    "32": "icons/gafira-32.png",
+    "48": "icons/gafira-48.png",
+    "128": "icons/gafira-128.png"
+  },
+  "action": {
+    "default_title": "__MSG_extName__",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/gafira-16.png",
+      "32": "icons/gafira-32.png",
+      "48": "icons/gafira-48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["nativeMessaging", "contextMenus", "storage", "activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "commands": {
+    "capture-visible": {
+      "suggested_key": { "default": "Alt+Shift+V" },
+      "description": "__MSG_cmdCaptureVisible__"
+    },
+    "capture-area": {
+      "suggested_key": { "default": "Alt+Shift+A" },
+      "description": "__MSG_cmdCaptureArea__"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

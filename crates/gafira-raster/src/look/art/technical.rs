@@ -13,8 +13,8 @@ use super::lines::{
 use super::media::{Photo, Rgb, seeded, share};
 
 /// White paper and black ink, linear.
-const PAPER: [f32; 3] = [0.955, 0.955, 0.945];
-const INK: [f32; 3] = [0.012, 0.012, 0.016];
+pub(super) const PAPER: [f32; 3] = [0.955, 0.955, 0.945];
+pub(super) const INK: [f32; 3] = [0.012, 0.012, 0.016];
 
 /// An sRGB colour, written `0xRRGGBB`, in linear light.
 fn linear(hex: u32) -> [f32; 3] {
@@ -30,12 +30,12 @@ fn linear(hex: u32) -> [f32; 3] {
 }
 
 /// `ink` over `paper`, `a` of it (§2: `mix(P, T, a)`).
-fn paint(paper: [f32; 3], ink: [f32; 3], a: &Plane) -> Rgb {
+pub(super) fn paint(paper: [f32; 3], ink: [f32; 3], a: &Plane) -> Rgb {
     [0, 1, 2].map(|c| a.map(|a| mix(paper[c], ink[c], sat(a))))
 }
 
 /// The lightness with a gentle edge-preserving smoothing: `Ls` (§2).
-fn base(photo: &Photo) -> Plane {
+pub(super) fn base(photo: &Photo) -> Plane {
     bilateral(&photo.lab, &photo.alpha, photo.px(1.6).max(0.7), 0.06).l
 }
 
@@ -63,27 +63,27 @@ fn ruled(photo: &Photo, (rx, ry): (f64, f64), angle: f32, spacing: f32, width: f
 }
 
 /// A traced line with what it is worth (§3, item 1).
-struct Traced {
-    pts: Vec<Pt>,
+pub(super) struct Traced {
+    pub pts: Vec<Pt>,
     /// Persistence across scales.
-    p: f32,
+    pub p: f32,
     /// Length, normalised.
-    q: f32,
+    pub q: f32,
     /// Strength.
-    e: f32,
+    pub e: f32,
     /// Length in reference pixels.
-    long: f32,
+    pub long: f32,
 }
 
 /// How a photo is traced.
-struct Trace {
+pub(super) struct Trace {
     /// The fine and the coarse scale, in reference pixels.
-    fine: f32,
-    coarse: f32,
+    pub fine: f32,
+    pub coarse: f32,
     /// 0 to 1: more and weaker lines.
-    detail: f32,
+    pub detail: f32,
     /// 0 to 1: how readily nearly straight lines become straight.
-    straighten: f32,
+    pub straighten: f32,
 }
 
 /// The share of `chain` that a coarse edge runs along, within `reach`
@@ -111,7 +111,7 @@ fn persistence(chain: &Chain, fine: &Thin, coarse: &Thin, reach: isize) -> f32 {
 }
 
 /// The lines of `ls` (§2.1 and §3, item 1).
-fn trace(photo: &Photo, ls: &Plane, how: &Trace) -> Vec<Traced> {
+pub(super) fn trace(photo: &Photo, ls: &Plane, how: &Trace) -> Vec<Traced> {
     let unit = photo.anchor.unit;
     let rank = mix(0.86, 0.6, how.detail);
     let floor = mix(0.03, 0.012, how.detail);
@@ -157,7 +157,7 @@ fn trace(photo: &Photo, ls: &Plane, how: &Trace) -> Vec<Traced> {
 
 /// A line width in reference pixels as a radius in pixels, never so thin
 /// that a small preview loses it.
-fn radius(photo: &Photo, width: f32) -> f32 {
+pub(super) fn radius(photo: &Photo, width: f32) -> f32 {
     (0.5 * photo.px(width)).max(0.3)
 }
 
@@ -638,7 +638,7 @@ pub(super) fn topographic(photo: &Photo, art: &ImageArt) -> Rgb {
 }
 
 /// A hash of a cell of the photo to `0..1`.
-fn hash(seed: u64, i: i64, j: i64, salt: u64) -> f32 {
+pub(super) fn hash(seed: u64, i: i64, j: i64, salt: u64) -> f32 {
     // SplitMix64 over the cell and the salt.
     let mut z = seed
         ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)

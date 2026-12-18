@@ -434,7 +434,7 @@ fn s138_01_technical_media() {
             ImageArt::new(medium)
         );
     }
-    assert_eq!(ImageArtMedium::ALL.len(), 10);
+    assert!(ImageArtMedium::ALL.len() >= 10);
     let mut plan = ImageArt::new(ImageArtMedium::Blueprint);
     plan.palette = 1;
     let written = serde_json::to_string(&plan).expect("json");
@@ -457,4 +457,27 @@ fn s138_01_technical_media() {
             .shown()
     };
     assert_ne!(shown(plan), shown(ImageArt { palette: 0, ..plan }));
+}
+
+// S139-01: the five print media are kept under their own names and come
+// after the technical ones.
+#[test]
+fn s139_01_print_media() {
+    let names = [
+        (ImageArtMedium::Engraving, "engraving"),
+        (ImageArtMedium::Scratchboard, "scratchboard"),
+        (ImageArtMedium::Woodcut, "woodcut"),
+        (ImageArtMedium::EditorialHalftone, "editorialHalftone"),
+        (ImageArtMedium::NoirInk, "noirInk"),
+    ];
+    for (i, (medium, name)) in names.into_iter().enumerate() {
+        assert_eq!(ImageArtMedium::ALL[10 + i], medium, "{name}");
+        let written = serde_json::to_string(&ImageArt::new(medium)).expect("json");
+        assert!(written.contains(&format!("\"{name}\"")), "{written}");
+        assert_eq!(
+            serde_json::from_str::<ImageArt>(&written).expect("loads"),
+            ImageArt::new(medium)
+        );
+    }
+    assert_eq!(ImageArtMedium::ALL.len(), 15);
 }

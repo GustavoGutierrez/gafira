@@ -1,16 +1,27 @@
 //! The files imported into Gafira, for the Biblioteca panel (spec 068): a
 //! JSON list in the data folder, `<data_dir>/library.json`, newest first,
-//! written atomically.
+//! written atomically. The app and the Gafira Clip bridge (spec 140) both
+//! write it, so every change reads, edits and writes the list under a lock
+//! file, `library.json.lock`.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 /// How many files the list keeps.
 pub const MAX_IMPORTED: usize = 200;
+
+/// A lock older than this was left by a process that died (spec 140).
+const STALE_LOCK: Duration = Duration::from_secs(10);
+/// How long a change waits for the lock before it fails.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// Tells apart the temporary files of one process.
+static TMP_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 /// A file imported into Gafira (spec 068).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,13 +88,15 @@ impl ImportedFiles {
         let added = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
-        let mut list = vec![ImportedFile {
-            path: file.to_path_buf(),
-            design,
-            added,
-        }];
-        list.extend(self.load());
-        self.write(tidy(list))
+        self.locked(|| {
+            let mut list = vec![ImportedFile {
+                path: file.to_path_buf(),
+                design,
+                added,
+            }];
+            list.extend(self.load());
+            self.write(tidy(list))
+        })
     }
 
     /// Take these entries (path and tab) out of the list; the files stay
@@ -92,9 +105,11 @@ impl ImportedFiles {
     /// # Errors
     /// When the list cannot be written.
     pub fn remove(&self, gone: &[(PathBuf, bool)]) -> io::Result<()> {
-        let mut list = self.load();
-        list.retain(|entry| !gone.contains(&(entry.path.clone(), entry.design)));
-        self.write(list)
+        self.locked(|| {
+            let mut list = self.load();
+            list.retain(|entry| !gone.contains(&(entry.path.clone(), entry.design)));
+            self.write(list)
+        })
     }
 
     /// The list without the files that are gone; it is rewritten when one
@@ -104,12 +119,57 @@ impl ImportedFiles {
     /// When the pruned list cannot be written.
     pub fn existing(&self) -> io::Result<Vec<ImportedFile>> {
         let list = self.load();
-        let before = list.len();
-        let kept: Vec<ImportedFile> = list.into_iter().filter(|e| e.path.is_file()).collect();
-        if kept.len() != before {
-            self.write(kept.clone())?;
+        if list.iter().all(|e| e.path.is_file()) {
+            return Ok(list);
         }
-        Ok(kept)
+        self.locked(|| {
+            let kept: Vec<ImportedFile> = self
+                .load()
+                .into_iter()
+                .filter(|e| e.path.is_file())
+                .collect();
+            self.write(kept.clone())?;
+            Ok(kept)
+        })
+    }
+
+    /// Run `change` while holding `library.json.lock`; a lock older than
+    /// [`STALE_LOCK`] is taken over (spec 140).
+    fn locked<T>(&self, change: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let mut lock = self.path.clone().into_os_string();
+        lock.push(".lock");
+        let lock = PathBuf::from(lock);
+        if let Some(folder) = self.path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let start = Instant::now();
+        loop {
+            match fs::File::options().write(true).create_new(true).open(&lock) {
+                Ok(_) => break,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    let stale = fs::metadata(&lock)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > STALE_LOCK);
+                    if stale {
+                        let _ = fs::remove_file(&lock);
+                        continue;
+                    }
+                    if start.elapsed() > LOCK_WAIT {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "the library list is locked",
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let result = change();
+        let _ = fs::remove_file(&lock);
+        result
     }
 
     fn write(&self, entries: Vec<ImportedFile>) -> io::Result<()> {
@@ -122,7 +182,11 @@ impl ImportedFiles {
             fs::create_dir_all(folder)?;
         }
         let mut tmp = self.path.clone().into_os_string();
-        tmp.push(".tmp");
+        tmp.push(format!(
+            ".{}-{}.tmp",
+            std::process::id(),
+            TMP_SERIAL.fetch_add(1, Ordering::Relaxed)
+        ));
         let tmp = PathBuf::from(tmp);
         fs::write(&tmp, text)?;
         fs::rename(&tmp, &self.path)
@@ -193,6 +257,52 @@ mod tests {
             paths(&files.existing().expect("prunes")),
             [(a.clone(), false)]
         );
+        fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S140-05: two processes that record at once (the app and the Gafira
+    // Clip bridge) never lose each other's entries.
+    #[test]
+    fn s140_05_concurrent_writers_keep_every_entry() {
+        let dir = scratch("concurrent");
+        let list = dir.join("library.json");
+        let writers: Vec<_> = (0..4)
+            .map(|w| {
+                let list = list.clone();
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    let files = ImportedFiles::at(list);
+                    for i in 0..20 {
+                        files
+                            .record(&dir.join(format!("{w}-{i}.png")), false)
+                            .expect("records");
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().expect("a writer");
+        }
+        assert_eq!(ImportedFiles::at(list).load().len(), 80);
+        fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S140-05: a lock left by a process that died is taken over.
+    #[test]
+    fn s140_05_a_stale_lock_is_broken() {
+        let dir = scratch("stale");
+        let files = ImportedFiles::at(dir.join("library.json"));
+        let lock = dir.join("library.json.lock");
+        fs::write(&lock, b"").expect("a lock");
+        let old = SystemTime::now() - std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&lock)
+            .and_then(|f| f.set_modified(old))
+            .expect("aged");
+        files.record(&dir.join("a.png"), false).expect("records");
+        assert_eq!(files.load().len(), 1);
+        assert!(!lock.exists(), "the lock is released");
         fs::remove_dir_all(dir).expect("clean up");
     }
 

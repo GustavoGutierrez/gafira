@@ -74,6 +74,19 @@ h3 {
   letter-spacing: -0.02em;
 }
 
+/* Headings break into even lines; body text avoids a lone last word. */
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
 p {
   margin: 0;
 }
@@ -196,6 +209,14 @@ p {
   min-height: 40px;
   padding: 8px 16px;
   font-size: 15px;
+}
+
+/* Moving between pages cross-fades where supported; reduced motion keeps the
+   plain page change. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
