@@ -23491,6 +23491,49 @@ pub(crate) mod tests {
         assert!(document.asset(&paper).is_some());
     }
 
+    // Owner request: a device of Marcos is a sealed group, and its colours
+    // still change from «Colores» (spec 067), every shape of it at once.
+    #[test]
+    fn a_sealed_device_still_changes_its_colours() {
+        use crate::frames::{Holder, Kind};
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_frame_kind: Some((Kind::Holder(Holder::Phone), None)),
+                ..Asked::default()
+            },
+        );
+        let (page, group) = editor.selected.single().expect("the device");
+        let document = engine.edit().document().expect("doc");
+        let on = &document.pages()[0];
+        assert!(crate::group::is_sealed(on, group));
+        // The inspector lists it as a group, which shows «Colores».
+        let shapes = chosen(on, &editor.selected);
+        assert!(shapes.len() == 1 && shapes[0].group);
+        let colors = crate::recolor::colors(on, group);
+        assert!(!colors.is_empty(), "the device has colours");
+        let green = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 1.0, 0.0, 1.0));
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                recolor: Some((group, colors[0], green)),
+                ..Asked::default()
+            },
+        );
+        let document = engine.edit().document().expect("doc");
+        let after = crate::recolor::colors(&document.pages()[0], group);
+        assert!(after.iter().any(|c| crate::recolor::same(*c, green)));
+        assert!(!after.iter().any(|c| crate::recolor::same(*c, colors[0])));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        assert_eq!(editor.selected.single(), Some((page, group)));
+    }
+
     // Owner request: a vintage frame is one sealed group (Desagrupar does
     // nothing), and «Separar imagen» takes the photo of one of its holes
     // out as an image where it is seen, the hole emptied; one undo step.
