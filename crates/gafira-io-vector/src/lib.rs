@@ -120,7 +120,7 @@ fn drawing_of(bytes: &[u8], outlined: bool) -> Result<Drawing, VectorError> {
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default())
         .map_err(|_| VectorError::Unreadable)?;
     let mut shapes = Vec::new();
-    collect(tree.root(), &mut shapes, outlined);
+    collect(tree.root(), &mut shapes, outlined, None);
     if shapes.is_empty() {
         return Err(VectorError::NoShape);
     }
@@ -208,35 +208,55 @@ fn fill_of(paint: &resvg::usvg::Paint, opacity: f32, at: Affine) -> Fill {
     }
 }
 
-fn collect(group: &resvg::usvg::Group, out: &mut Vec<VectorShape>, outlined: bool) {
+/// The shapes of `group`, bottom to top, cut by `clip` (drawing px, the
+/// non-zero rule) when it is clipped (S67-07).
+fn collect(
+    group: &resvg::usvg::Group,
+    out: &mut Vec<VectorShape>,
+    outlined: bool,
+    clip: Option<&Region>,
+) {
     use resvg::usvg::Node;
     for node in group.children() {
         if out.len() >= MAX_SHAPES {
             return;
         }
         match node {
-            Node::Group(group) => collect(group, out, outlined),
+            Node::Group(group) => {
+                let own = group
+                    .clip_path()
+                    .and_then(|c| clip_region(c, affine(group.abs_transform())));
+                let inner = match (clip, own) {
+                    (Some(outer), Some(own)) => outer
+                        .intersection(&own, gafira_pathops::DEFAULT_TOLERANCE)
+                        .ok(),
+                    (None, own) => own,
+                    (Some(outer), None) => Some(outer.clone()),
+                };
+                collect(group, out, outlined, inner.as_ref().or(clip));
+            }
             Node::Path(path) if path.is_visible() => {
                 let at = affine(path.abs_transform());
-                let mut drawn = bez(path.data());
-                drawn.apply_affine(at);
                 let scale = at.determinant().abs().sqrt();
-                if outlined && let Some(s) = path.stroke() {
+                let even_odd = path
+                    .fill()
+                    .is_some_and(|f| f.rule() == resvg::usvg::FillRule::EvenOdd);
+                // An outline that is clipped is cut as the area it paints.
+                if (outlined || clip.is_some())
+                    && let Some(s) = path.stroke()
+                {
                     if let Some(fill) = path.fill() {
-                        push_shape(
-                            out,
-                            bez(path.data()),
-                            at,
-                            Some(fill_of(fill.paint(), fill.opacity().get(), at)),
-                            None,
-                        );
+                        let paint = fill_of(fill.paint(), fill.opacity().get(), at);
+                        push_cut(out, bez(path.data()), at, even_odd, clip, paint);
                     }
                     if let Some(painted) = stroke_outline(path.data(), s) {
                         let paint = fill_of(s.paint(), s.opacity().get(), at);
-                        push_shape(out, bez(&painted), at, Some(paint), None);
+                        push_cut(out, bez(&painted), at, false, clip, paint);
                     }
                     continue;
                 }
+                let mut drawn = bez(path.data());
+                drawn.apply_affine(at);
                 let stroke = path.stroke().and_then(|s| match s.paint() {
                     resvg::usvg::Paint::Color(c) => Some((
                         colour(*c, s.opacity().get()),
@@ -249,6 +269,12 @@ fn collect(group: &resvg::usvg::Group, out: &mut Vec<VectorShape>, outlined: boo
                     .map(|f| fill_of(f.paint(), f.opacity().get(), at));
                 if fill.is_none() && stroke.is_none() {
                     continue;
+                }
+                if fill.is_some() && (even_odd || clip.is_some()) {
+                    match cut(&drawn, even_odd, clip) {
+                        Some(cut) => drawn = cut,
+                        None => continue,
+                    }
                 }
                 // A straight line has no area: its box takes the stroke.
                 let mut b = drawn.bounding_box();
@@ -271,6 +297,91 @@ fn collect(group: &resvg::usvg::Group, out: &mut Vec<VectorShape>, outlined: boo
             _ => {}
         }
     }
+}
+
+/// An area of the drawing, in its px, for the path booleans.
+type Region = gafira_pathops::Path;
+
+/// The area a `clipPath` lets through, in drawing px, for a group drawn
+/// with `at` (S67-07): every path of it by its `clip-rule`, together, and
+/// cut by the clip path the clip itself has. `None` when it cannot be
+/// computed: the group is then drawn whole, as before.
+fn clip_region(clip: &resvg::usvg::ClipPath, at: Affine) -> Option<Region> {
+    use gafira_pathops::{DEFAULT_TOLERANCE, FillRule};
+    fn gather(group: &resvg::usvg::Group, at: Affine, into: &mut Vec<Region>) {
+        for node in group.children() {
+            match node {
+                resvg::usvg::Node::Group(g) => gather(g, at, into),
+                resvg::usvg::Node::Path(p) => {
+                    let mut drawn = bez(p.data());
+                    drawn.apply_affine(at * affine(p.abs_transform()));
+                    let rule = match p.fill().map(resvg::usvg::Fill::rule) {
+                        Some(resvg::usvg::FillRule::EvenOdd) => FillRule::EvenOdd,
+                        _ => FillRule::NonZero,
+                    };
+                    into.push(Region::new(drawn, rule).close_subpaths());
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    gather(clip.root(), at * affine(clip.transform()), &mut parts);
+    let mut region = Region::new(BezPath::new(), FillRule::NonZero);
+    for part in parts {
+        region = region.union(&part, DEFAULT_TOLERANCE).ok()?;
+    }
+    if let Some(inner) = clip.clip_path() {
+        region = region
+            .intersection(&clip_region(inner, at)?, DEFAULT_TOLERANCE)
+            .ok()?;
+    }
+    Some(region)
+}
+
+/// `drawn` (drawing px) filled by the even-odd rule or by the non-zero
+/// one, as the non-zero area Gafira fills, cut by `clip` (S67-07). `None`
+/// when nothing is left; `drawn` as it is when the booleans fail.
+fn cut(drawn: &BezPath, even_odd: bool, clip: Option<&Region>) -> Option<BezPath> {
+    use gafira_pathops::{DEFAULT_TOLERANCE, FillRule};
+    let rule = if even_odd {
+        FillRule::EvenOdd
+    } else {
+        FillRule::NonZero
+    };
+    let subject = Region::new(drawn.clone(), rule).close_subpaths();
+    let bounds = drawn.bounding_box();
+    let frame = Region::new(bounds.inflate(1.0, 1.0).to_path(0.1), FillRule::NonZero);
+    let result = subject.intersection(clip.unwrap_or(&frame), DEFAULT_TOLERANCE);
+    match result {
+        Ok(area) if area.is_empty() => None,
+        Ok(area) => {
+            let area = area.as_bez_path().clone();
+            let b = area.bounding_box();
+            (b.width() > 0.0 && b.height() > 0.0).then_some(area)
+        }
+        Err(_) => Some(drawn.clone()),
+    }
+}
+
+/// One filled shape of `drawn` (in its own coordinates) moved by `at`, as
+/// [`cut`] leaves it.
+fn push_cut(
+    out: &mut Vec<VectorShape>,
+    mut drawn: BezPath,
+    at: Affine,
+    even_odd: bool,
+    clip: Option<&Region>,
+    fill: Fill,
+) {
+    drawn.apply_affine(at);
+    if even_odd || clip.is_some() {
+        match cut(&drawn, even_odd, clip) {
+            Some(area) => drawn = area,
+            None => return,
+        }
+    }
+    push_shape(out, drawn, Affine::IDENTITY, Some(fill), None);
 }
 
 /// The area a stroke paints, as a path to fill: its width, caps, joins and dashes.
@@ -377,6 +488,68 @@ pub fn as_one_shape(drawing: &Drawing) -> Option<VectorShape> {
         path: ShapePath { commands },
         fill: Some(Fill::Solid(color)),
         stroke: None,
+    })
+}
+
+/// The user space of an SVG (spec 097, S97-15): its `viewBox` (or its own
+/// size when it has none), the size it is drawn at, and the map from user
+/// units to the px of [`svg_drawing`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserSpace {
+    /// `(x, y, width, height)` in user units.
+    pub view_box: (f64, f64, f64, f64),
+    /// The drawing's size in px, as [`Drawing::size`].
+    pub size: (f64, f64),
+    /// User units to drawing px.
+    pub to_px: Affine,
+}
+
+/// The user space of an SVG.
+///
+/// # Errors
+/// [`VectorError::Unreadable`] when the file is not an SVG.
+pub fn svg_user_space(bytes: &[u8]) -> Result<UserSpace, VectorError> {
+    use resvg::usvg;
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default())
+        .map_err(|_| VectorError::Unreadable)?;
+    let size = (
+        f64::from(tree.size().width()),
+        f64::from(tree.size().height()),
+    );
+    let text = std::str::from_utf8(bytes).map_err(|_| VectorError::Unreadable)?;
+    let document = usvg::roxmltree::Document::parse(text).map_err(|_| VectorError::Unreadable)?;
+    let root = document.root_element();
+    let numbers: Vec<f64> = root
+        .attribute("viewBox")
+        .map(|v| {
+            v.split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|p| !p.is_empty())
+                .filter_map(|p| p.parse().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let view_box = match numbers[..] {
+        [x, y, w, h] if w > 0.0 && h > 0.0 => (x, y, w, h),
+        _ => (0.0, 0.0, size.0, size.1),
+    };
+    let (vx, vy, vw, vh) = view_box;
+    let (sx, sy) = (size.0 / vw, size.1 / vh);
+    // As usvg lays the viewBox: stretched for `none`, else the same scale
+    // both ways, centred (the default `xMidYMid meet`).
+    let stretched = root
+        .attribute("preserveAspectRatio")
+        .is_some_and(|a| a.trim() == "none");
+    let to_px = if stretched {
+        Affine::new([sx, 0.0, 0.0, sy, -vx * sx, -vy * sy])
+    } else {
+        let k = sx.min(sy);
+        let (dx, dy) = ((size.0 - vw * k) / 2.0, (size.1 - vh * k) / 2.0);
+        Affine::new([k, 0.0, 0.0, k, dx - vx * k, dy - vy * k])
+    };
+    Ok(UserSpace {
+        view_box,
+        size,
+        to_px,
     })
 }
 
@@ -826,6 +999,102 @@ mod tests {
         );
         assert_eq!(second.stroke.map(|(_, w)| w), Some(2.0));
         assert!(svg_drawing(b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_err());
+    }
+
+    /// Whether `point` (drawing px) is inside an imported shape, by the
+    /// non-zero rule Gafira fills with.
+    fn covers(shape: &VectorShape, point: (f64, f64)) -> bool {
+        let (x, y, w, h) = shape.bounds;
+        let to = |[u, v]: [f64; 2]| Point::new(x + u * w, y + v * h);
+        let mut path = BezPath::new();
+        for c in &shape.path.commands {
+            match *c {
+                PathCommand::MoveTo(a) => path.move_to(to(a)),
+                PathCommand::LineTo(a) => path.line_to(to(a)),
+                PathCommand::QuadTo(a, b) => path.quad_to(to(a), to(b)),
+                PathCommand::CubicTo(a, b, c) => path.curve_to(to(a), to(b), to(c)),
+                PathCommand::Close => path.close_path(),
+            }
+        }
+        path.winding(Point::new(point.0, point.1)) != 0
+    }
+
+    // S67-07: a `clip-path` on a group cuts the shapes it holds; the shape
+    // keeps only what the clip lets through.
+    #[test]
+    fn s67_07_a_clip_path_cuts_what_it_clips() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <defs><clipPath id="c"><rect x="0" y="0" width="50" height="100"/></clipPath></defs>
+            <g clip-path="url(#c)"><rect x="10" y="10" width="80" height="80" fill="#ff0000"/></g>
+            <rect x="0" y="95" width="200" height="5" fill="#00ff00" clip-path="url(#c)"/>
+            <g clip-path="url(#c)"><rect x="60" y="10" width="30" height="30" fill="#0000ff"/></g>
+        </svg>"##;
+        let drawing = svg_drawing(svg).expect("a drawing");
+        assert_eq!(drawing.shapes.len(), 2, "the shape clipped away is gone");
+        let (x, y, w, h) = drawing.shapes[0].bounds;
+        assert!((x - 10.0).abs() < 1e-3 && (y - 10.0).abs() < 1e-3);
+        assert!(
+            (w - 40.0).abs() < 1e-3 && (h - 80.0).abs() < 1e-3,
+            "{w} {h}"
+        );
+        assert!((drawing.shapes[1].bounds.2 - 50.0).abs() < 1e-3);
+    }
+
+    // S67-07: the clip of a watch strap, the canvas less the screen by the
+    // even-odd rule, cuts the strap out of the screen; the strap keeps its
+    // ends and the hole stays empty.
+    #[test]
+    fn s67_07_a_clip_with_a_hole_keeps_the_hole_empty() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+            <defs><clipPath id="limit"><path clip-rule="evenodd" d="M0 0H100V100H0Z M30 30H70V70H30Z"/></clipPath></defs>
+            <g clip-path="url(#limit)" transform="translate(0 0)">
+                <rect x="40" y="0" width="20" height="100" fill="#333333"/>
+            </g>
+        </svg>"##;
+        let drawing = svg_drawing(svg).expect("a drawing");
+        assert_eq!(drawing.shapes.len(), 1);
+        let strap = &drawing.shapes[0];
+        assert!(!covers(strap, (50.0, 50.0)), "the screen is not covered");
+        assert!(covers(strap, (50.0, 10.0)) && covers(strap, (50.0, 90.0)));
+        assert!(!covers(strap, (20.0, 10.0)));
+    }
+
+    // S67-07: a path filled by the even-odd rule keeps its holes once it is
+    // a Gafira shape, which fills by the non-zero rule.
+    #[test]
+    fn s67_07_an_even_odd_hole_stays_a_hole() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <path fill-rule="evenodd" fill="#222222" d="M0 0H100V100H0Z M20 20H80V80H20Z"/>
+            <path fill="#222222" d="M0 0H100V100H0Z M20 20H80V80H20Z"/>
+        </svg>"##;
+        let drawing = svg_drawing(svg).expect("a drawing");
+        assert_eq!(drawing.shapes.len(), 2);
+        let ring = &drawing.shapes[0];
+        assert!(!covers(ring, (50.0, 50.0)), "the hole is empty");
+        assert!(covers(ring, (10.0, 10.0)));
+        assert_eq!(ring.bounds, (0.0, 0.0, 100.0, 100.0));
+        // The non-zero one is filled through, as drawn.
+        assert!(covers(&drawing.shapes[1], (50.0, 50.0)));
+    }
+
+    // S97-15: the user space of an SVG, its viewBox, and how it maps to the
+    // drawing's px.
+    #[test]
+    fn s97_15_the_user_space_of_an_svg() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="10 20 400 200"><rect width="5" height="5"/></svg>"#;
+        let space = svg_user_space(svg).expect("a user space");
+        assert_eq!(space.view_box, (10.0, 20.0, 400.0, 200.0));
+        assert_eq!(space.size, (200.0, 100.0));
+        let p = space.to_px * Point::new(210.0, 120.0);
+        assert!(
+            (p.x - 100.0).abs() < 1e-9 && (p.y - 50.0).abs() < 1e-9,
+            "{p:?}"
+        );
+        let plain = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="40"><rect width="5" height="5"/></svg>"#;
+        let space = svg_user_space(plain).expect("a user space");
+        assert_eq!(space.view_box, (0.0, 0.0, 30.0, 40.0));
+        assert_eq!(space.to_px, Affine::IDENTITY);
+        assert_eq!(svg_user_space(b"nope"), Err(VectorError::Unreadable));
     }
 
     // Spec 067: «Como imagen» draws the SVG as it is, in colour, at the

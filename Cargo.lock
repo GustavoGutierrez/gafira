@@ -2289,6 +2289,7 @@ version = "1.7.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
+ "gafira-pathops",
  "hayro-interpret",
  "hayro-syntax",
  "kurbo 0.13.1",
