@@ -54,8 +54,8 @@ use gradient_tool::{GradientAsk, GradientEdit};
 mod pen_tool;
 #[path = "stroke_bar.rs"]
 mod stroke_bar;
-use freehand_tool::{Freehand, FreehandPrefs};
-use pen_tool::{PenAsk, PenTool, PointEdit};
+use freehand_tool::{FreeKind, Freehand, FreehandPrefs};
+use pen_tool::{PathKind, PenAsk, PenTool, PointEdit};
 
 /// The tabs of the rail, in the order of 03 §2.3, with their icons.
 /// The tabs of the rail (owner request): Elementos first, the one open
@@ -1054,6 +1054,10 @@ struct Asked {
     select_tool: bool,
     /// «Dibujo libre» in hand or down: its button or N (spec 128).
     freehand_toggle: bool,
+    /// A tool of the grid of Formas in hand, or down when it is the one in
+    /// hand (spec 142): one drawn with the pen's draft or with a drag.
+    path_tool: Option<PathKind>,
+    free_tool: Option<FreeKind>,
     /// «Ajustar degradado» of the selected element (spec 129).
     gradient_adjust: bool,
     /// «Ajustar desenfoque»: the sharp and soft zones of its blur.
@@ -2546,26 +2550,44 @@ impl Editor {
         let before = field(&self.cells);
         // «Pluma» in hand or down, «Lupa» puts it down, and «Editar puntos»
         // (spec 128); here, where the pen can name what it finishes.
-        if asked.pen_toggle
-            || (asked.lupa_toggle && !self.lupa && self.pen.is_some())
+        // P and the grid of Formas take a tool (spec 142); the Pen's own
+        // kind toggles as it did.
+        if asked.pen_toggle && self.pen.as_ref().is_none_or(|t| t.kind == PathKind::Pen) {
+            self.toggle_pen(texts);
+        } else if asked.pen_toggle {
+            self.take_path_tool(PathKind::Pen, texts);
+        } else if (asked.lupa_toggle && !self.lupa && self.pen.is_some())
             || (asked.select_tool && self.pen.is_some())
         {
             self.toggle_pen(texts);
+        }
+        if let Some(kind) = asked.path_tool {
+            self.take_path_tool(kind, texts);
         }
         if asked.select_tool {
             self.points = None;
             self.freehand = None;
         }
         if asked.freehand_toggle {
-            self.toggle_freehand(texts);
+            self.take_free_tool(FreeKind::Hand, texts);
         }
+        if let Some(kind) = asked.free_tool {
+            self.take_free_tool(kind, texts);
+        }
+        self.settle_drawing_tool(texts);
         if asked.gradient_adjust {
             self.gradient_start(false);
         }
         if asked.blur_adjust {
             self.gradient_start(true);
         }
-        if asked.select_tool || asked.pen_toggle || asked.freehand_toggle || asked.points_edit {
+        if asked.select_tool
+            || asked.pen_toggle
+            || asked.freehand_toggle
+            || asked.path_tool.is_some()
+            || asked.free_tool.is_some()
+            || asked.points_edit
+        {
             self.gradient_edit = None;
         }
         if asked.points_edit
@@ -3406,50 +3428,104 @@ impl Editor {
                         if elements::header(ui, theme, texts, category) {
                             go = Some(Move::Back);
                         }
-                        // The drawing tools in a row under the title, which
-                        // the list below does not scroll away (spec 128).
-                        ui.horizontal(|ui| {
-                            for (icon, key, hint, keys, on, toggle) in [
-                                (
-                                    Icon::Pen,
-                                    "pen.tool",
-                                    "pen.tool_hint",
-                                    PEN,
-                                    self.pen.is_some(),
-                                    0,
-                                ),
-                                (
-                                    Icon::PencilLine,
-                                    "freehand.tool",
-                                    "freehand.tool_hint",
-                                    FREEHAND,
-                                    self.freehand.is_some(),
-                                    1,
-                                ),
-                            ] {
-                                let tip = with_keys(ui.ctx(), texts, plain(texts, hint), keys);
-                                let tool = widgets::IconButton::new(icon, plain(texts, key))
-                                    .tooltip(tip)
-                                    .active(on)
-                                    .show(ui, theme);
-                                let label = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(plain(texts, key))
-                                            .font(theme.font("ui-label"))
-                                            .color(theme.c("text")),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                );
-                                if tool.clicked() || label.clicked() {
-                                    if toggle == 0 {
-                                        asked.pen_toggle = true;
-                                    } else {
-                                        asked.freehand_toggle = true;
+                        // The drawing tools in a grid of four under the title,
+                        // which the list below does not scroll away (spec 128,
+                        // S142-01).
+                        let pen_kind = self.pen.as_ref().map(|t| t.kind);
+                        let free_kind = self.freehand.as_ref().map(|t| t.kind);
+                        enum Take {
+                            Path(PathKind),
+                            Free(FreeKind),
+                        }
+                        let tools = [
+                            (
+                                Icon::Pen,
+                                "pen.tool",
+                                "pen.tool_hint",
+                                Some(PEN),
+                                Take::Path(PathKind::Pen),
+                            ),
+                            (
+                                Icon::PencilLine,
+                                "freehand.tool",
+                                "freehand.tool_hint",
+                                Some(FREEHAND),
+                                Take::Free(FreeKind::Hand),
+                            ),
+                            (
+                                Icon::PathCurve,
+                                "curve.tool",
+                                "curve.tool_hint",
+                                None,
+                                Take::Path(PathKind::Curve),
+                            ),
+                            (
+                                Icon::PathPolyline,
+                                "polyline.tool",
+                                "polyline.tool_hint",
+                                None,
+                                Take::Path(PathKind::Polyline),
+                            ),
+                            (
+                                Icon::PathArc,
+                                "arc.tool",
+                                "arc.tool_hint",
+                                None,
+                                Take::Path(PathKind::Arc),
+                            ),
+                            (
+                                Icon::PathSpiral,
+                                "spiral.tool",
+                                "spiral.tool_hint",
+                                None,
+                                Take::Free(FreeKind::Spiral),
+                            ),
+                            (
+                                Icon::PathSmart,
+                                "smart.tool",
+                                "smart.tool_hint",
+                                None,
+                                Take::Free(FreeKind::Smart),
+                            ),
+                            (
+                                Icon::PathBrush,
+                                "brush_tool.tool",
+                                "brush_tool.tool_hint",
+                                None,
+                                Take::Free(FreeKind::Brush),
+                            ),
+                        ];
+                        let gap = 6.0;
+                        let width = ((ui.available_width() - 3.0 * gap) / 4.0).clamp(56.0, 80.0);
+                        for row in tools.chunks(4) {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                for (icon, key, hint, keys, take) in row {
+                                    let on = match take {
+                                        Take::Path(kind) => pen_kind == Some(*kind),
+                                        Take::Free(kind) => free_kind == Some(*kind),
+                                    };
+                                    let tip = match keys {
+                                        Some(keys) => {
+                                            with_keys(ui.ctx(), texts, plain(texts, hint), *keys)
+                                        }
+                                        None => plain(texts, hint),
+                                    };
+                                    let tile = widgets::ToolTile::new(*icon, plain(texts, key))
+                                        .tooltip(tip)
+                                        .active(on)
+                                        .size(egui::vec2(width, 56.0))
+                                        .show(ui, theme);
+                                    if tile.clicked() {
+                                        match take {
+                                            Take::Path(kind) => asked.path_tool = Some(*kind),
+                                            Take::Free(kind) => asked.free_tool = Some(*kind),
+                                        }
                                     }
                                 }
-                                ui.add_space(8.0);
-                            }
-                        });
+                            });
+                            ui.add_space(gap);
+                        }
                         ui.add_space(10.0);
                     } else if elements::header(ui, theme, texts, category) {
                         go = Some(Move::Back);
@@ -4067,7 +4143,8 @@ impl Editor {
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                widgets::section_heading_top(ui, theme, plain(texts, kind_title(shape)));
+                let title = kind_title(shape, document.and_then(|d| d.page(shape.page)));
+                widgets::section_heading_top(ui, theme, plain(texts, title));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -16141,6 +16218,20 @@ type CanvasView<'a> = (&'a [Arc<Page>], &'a [(PageId, Rect)], f32);
 impl Editor {
     /// The tool that draws or erases on the canvas, when Dibujo is open
     /// with a brush or the eraser in hand (spec 079).
+    /// A tool of Dibujo in hand puts down «Pluma», «Dibujo libre» and
+    /// «Editar puntos»: they take the canvas before Dibujo, so the brush or
+    /// the eraser did nothing while one of them stayed in hand.
+    fn settle_drawing_tool(&mut self, texts: &Texts) {
+        if self.drawing_tool().is_none() {
+            return;
+        }
+        if self.pen.is_some() {
+            self.toggle_pen(texts);
+        }
+        self.freehand = None;
+        self.points = None;
+    }
+
     fn drawing_tool(&self) -> Option<crate::draw::Tool> {
         let open = self.rail.open && TABS[self.rail.tab].0 == "tab.drawing";
         let tool = self.draw.borrow().tool;
@@ -19348,9 +19439,14 @@ fn bar_mode(selection: &[Shape]) -> BarMode {
     }
 }
 
-/// The title of «Propiedades» for `shape`: what kind of element it is.
-fn kind_title(shape: &Shape) -> &'static str {
-    if shape.model3d.is_some() {
+/// The title of «Propiedades» for `shape` of `page`: what kind of element
+/// it is. A sealed group is a collage or a frame (a device or picture
+/// frame of Marcos), which is not ungrouped.
+fn kind_title(shape: &Shape, page: Option<&gafira_doc::Page>) -> &'static str {
+    let sealed = shape.group && page.is_some_and(|p| group::is_sealed(p, shape.node));
+    if sealed && page.is_some_and(|p| group::is_collage(p, shape.node)) {
+        "inspector.kind_collage"
+    } else if shape.model3d.is_some() {
         "model3d.title"
     } else if shape.table.is_some() {
         "layers.table"
@@ -19358,7 +19454,7 @@ fn kind_title(shape: &Shape) -> &'static str {
         "layers.chart"
     } else if shape.qr.is_some() {
         "layers.qr"
-    } else if shape.frame.is_some() {
+    } else if shape.frame.is_some() || sealed {
         "inspector.kind_frame"
     } else if shape.effect.is_some() {
         "inspector.kind_light"
@@ -23491,6 +23587,209 @@ pub(crate) mod tests {
         assert!(document.asset(&paper).is_some());
     }
 
+    // Owner rule: the tools of Formas do not get in the way of the brushes
+    // of Dibujo. Taking one from Formas keeps the brush chosen in Dibujo,
+    // and opening Dibujo again puts the Formas tool down and paints with
+    // that brush.
+    #[test]
+    fn s142_07_formas_tools_keep_the_brush_of_dibujo() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let drawing = TABS
+            .iter()
+            .position(|t| t.0 == "tab.drawing")
+            .expect("Dibujo");
+        let brush = crate::draw::Tool::Brush(2);
+        let mut editor = Editor::default();
+        editor.draw.borrow_mut().tool = brush;
+        for take in [0, 1, 2] {
+            match take {
+                0 => editor.take_path_tool(PathKind::Curve, &texts),
+                1 => editor.take_free_tool(FreeKind::Brush, &texts),
+                _ => editor.toggle_pen(&texts),
+            }
+            assert!(editor.pen.is_some() || editor.freehand.is_some());
+            assert_eq!(editor.draw.borrow().tool, brush, "the brush is kept");
+            editor.rail.open = true;
+            editor.rail.tab = drawing;
+            editor.settle_drawing_tool(&texts);
+            assert!(editor.pen.is_none() && editor.freehand.is_none());
+            assert_eq!(editor.drawing_tool(), Some(brush));
+            editor.rail.open = false;
+        }
+    }
+
+    // S142-07 (CA-05): the tools of the grid of Formas take turns: one in
+    // hand puts the other down, the same one again puts it down, and a
+    // tool of Dibujo puts them all down. Each kind draws as it should.
+    #[test]
+    fn s142_07_the_tools_of_formas_take_turns() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let mut editor = Editor::default();
+        editor.take_path_tool(PathKind::Curve, &texts);
+        assert_eq!(editor.pen.as_ref().map(|t| t.kind), Some(PathKind::Curve));
+        editor.take_path_tool(PathKind::Polyline, &texts);
+        assert_eq!(
+            editor.pen.as_ref().map(|t| t.kind),
+            Some(PathKind::Polyline)
+        );
+        editor.take_free_tool(FreeKind::Spiral, &texts);
+        assert!(editor.pen.is_none());
+        assert_eq!(
+            editor.freehand.as_ref().map(|t| t.kind),
+            Some(FreeKind::Spiral)
+        );
+        editor.take_free_tool(FreeKind::Hand, &texts);
+        assert_eq!(
+            editor.freehand.as_ref().map(|t| t.kind),
+            Some(FreeKind::Hand)
+        );
+        editor.take_path_tool(PathKind::Arc, &texts);
+        assert!(editor.freehand.is_none());
+        assert_eq!(editor.pen.as_ref().map(|t| t.kind), Some(PathKind::Arc));
+        // The same tool again puts it down.
+        editor.take_path_tool(PathKind::Arc, &texts);
+        assert!(editor.pen.is_none());
+        editor.take_free_tool(FreeKind::Spiral, &texts);
+        editor.take_free_tool(FreeKind::Spiral, &texts);
+        assert!(editor.freehand.is_none());
+        // A brush of Dibujo puts a tool of Formas down.
+        editor.take_path_tool(PathKind::Curve, &texts);
+        let drawing = TABS
+            .iter()
+            .position(|t| t.0 == "tab.drawing")
+            .expect("Dibujo");
+        editor.rail.open = true;
+        editor.rail.tab = drawing;
+        editor.draw.borrow_mut().tool = crate::draw::Tool::Brush(0);
+        editor.settle_drawing_tool(&texts);
+        assert!(editor.pen.is_none() && editor.freehand.is_none());
+        // How each kind places its points (S142-02 to S142-04).
+        assert!(PathKind::Curve.smooth(false) && !PathKind::Curve.pulls());
+        assert!(!PathKind::Polyline.smooth(true) && !PathKind::Polyline.pulls());
+        assert!(PathKind::Polyline.snaps() && !PathKind::Curve.snaps());
+        assert!(!PathKind::Arc.closes() && PathKind::Curve.closes());
+        assert!(
+            PathKind::Pen.pulls() && PathKind::Pen.smooth(true) && !PathKind::Pen.smooth(false)
+        );
+    }
+
+    // CA-01 and CA-02: three points of «Curva» make a path through them
+    // without a corner in the middle; four of «Polilínea», three straight
+    // segments.
+    #[test]
+    fn s142_02_curve_and_polyline_drafts() {
+        let mut curve = crate::pen::Draft::default();
+        for (x, y) in [(0.0, 0.0), (50.0, 40.0), (100.0, 0.0)] {
+            curve.push_smooth(kurbo::Point::new(x, y));
+        }
+        let middle = curve.knots[1];
+        assert!(middle.inn.hypot() > 1.0 && middle.out.hypot() > 1.0);
+        assert!(
+            middle.inn.cross(middle.out).abs() < 1e-6,
+            "smooth: handles in line"
+        );
+        let mut poly = crate::pen::Draft::default();
+        for (x, y) in [(0.0, 0.0), (50.0, 40.0), (100.0, 0.0), (150.0, 40.0)] {
+            poly.push(kurbo::Point::new(x, y));
+        }
+        let path = poly.path(false);
+        let segs: Vec<_> = path.segments().collect();
+        assert_eq!(segs.len(), 3);
+        assert!(
+            segs.iter()
+                .all(|s| matches!(s, kurbo::PathSeg::Line(_)) || {
+                    let kurbo::PathSeg::Cubic(c) = s else {
+                        return false;
+                    };
+                    (c.p1 - c.p0).hypot() < 1e-9 && (c.p3 - c.p2).hypot() < 1e-9
+                })
+        );
+    }
+
+    // Owner bug: with «Dibujo libre» or «Pluma» in hand, a brush or the
+    // eraser of Dibujo did nothing, the other tool kept the canvas. A tool
+    // of Dibujo in hand now puts them down.
+    #[test]
+    fn a_dibujo_tool_puts_down_freehand_and_the_pen() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let drawing = TABS
+            .iter()
+            .position(|t| t.0 == "tab.drawing")
+            .expect("Dibujo");
+        for tool in [crate::draw::Tool::Brush(0), crate::draw::Tool::Eraser] {
+            for pen in [false, true] {
+                let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+                let mut editor = Editor::default();
+                if pen {
+                    editor.toggle_pen(&texts);
+                } else {
+                    editor.toggle_freehand(&texts);
+                }
+                assert!(editor.freehand.is_some() || editor.pen.is_some());
+                editor.rail.open = true;
+                editor.rail.tab = drawing;
+                editor.draw.borrow_mut().tool = tool;
+                editor.settle_drawing_tool(&texts);
+                assert!(
+                    editor.freehand.is_none() && editor.pen.is_none(),
+                    "{tool:?}"
+                );
+                assert_eq!(editor.drawing_tool(), Some(tool));
+            }
+        }
+    }
+
+    // Owner request: a device of Marcos is a sealed group, and its colours
+    // still change from «Colores» (spec 067), every shape of it at once.
+    #[test]
+    fn a_sealed_device_still_changes_its_colours() {
+        use crate::frames::{Holder, Kind};
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_frame_kind: Some((Kind::Holder(Holder::Phone), None)),
+                ..Asked::default()
+            },
+        );
+        let (page, group) = editor.selected.single().expect("the device");
+        let document = engine.edit().document().expect("doc");
+        let on = &document.pages()[0];
+        assert!(crate::group::is_sealed(on, group));
+        // The inspector lists it as a group, which shows «Colores».
+        let shapes = chosen(on, &editor.selected);
+        assert!(shapes.len() == 1 && shapes[0].group);
+        // Owner request: «Propiedades» calls it «Marco», not «Grupo».
+        assert_eq!(kind_title(&shapes[0], Some(on)), "inspector.kind_frame");
+        assert_eq!(kind_title(&shapes[0], None), "inspector.kind_group");
+        assert_eq!(
+            canvas::kind_key(&on.node(group).expect("group").kind),
+            "layers.frame"
+        );
+        let colors = crate::recolor::colors(on, group);
+        assert!(!colors.is_empty(), "the device has colours");
+        let green = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 1.0, 0.0, 1.0));
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                recolor: Some((group, colors[0], green)),
+                ..Asked::default()
+            },
+        );
+        let document = engine.edit().document().expect("doc");
+        let after = crate::recolor::colors(&document.pages()[0], group);
+        assert!(after.iter().any(|c| crate::recolor::same(*c, green)));
+        assert!(!after.iter().any(|c| crate::recolor::same(*c, colors[0])));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        assert_eq!(editor.selected.single(), Some((page, group)));
+    }
+
     // Owner request: a vintage frame is one sealed group (Desagrupar does
     // nothing), and «Separar imagen» takes the photo of one of its holes
     // out as an image where it is seen, the hole emptied; one undo step.
@@ -23608,6 +23907,12 @@ pub(crate) mod tests {
         );
         assert_eq!(node.children.len(), 4);
         assert_eq!(undo_depth(&mut engine), depth + 1);
+        // Owner request: «Propiedades» and Capas call it «Collage».
+        let shapes = chosen(page, &editor.selected);
+        assert_eq!(kind_title(&shapes[0], Some(page)), "inspector.kind_collage");
+        let rows = canvas::layers(page, &std::collections::BTreeSet::new());
+        let row = rows.iter().find(|l| l.node == group).expect("a row");
+        assert_eq!(row.kind, "layers.collage");
     }
 
     // Spec 072: an illustration comes in as one selected group of vector

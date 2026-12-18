@@ -1692,6 +1692,7 @@ up = "Subir"
 down = "Bajar"
 empty = "Esta página no tiene elementos."
 group = "Grupo"
+collage = "Collage"
 element = "Elemento"
 open = "Abrir grupo"
 close = "Cerrar grupo"
@@ -1752,6 +1753,7 @@ properties = "Propiedades"
 position_size = "Posición y tamaño"
 as_background = "Usar como fondo de la página"
 kind_frame = "Marco"
+kind_collage = "Collage"
 kind_light = "Luz"
 kind_group = "Grupo"
 kind_line = "Línea"
@@ -3143,13 +3145,56 @@ done = "Listo"
 [freehand]
 tool = "Dibujo libre"
 tool_hint = "Dibujo libre: mantén pulsado y dibuja; se convierte en un trazado editable"
-hint = "Mantén pulsado y dibuja"
+hint = "Mantén pulsado y dibuja · Mayús traza una línea recta horizontal o vertical"
 smoothing = "Suavizado"
 low = "Bajo"
 medium = "Medio"
 high = "Alto"
 close_near = "Cerrar cerca del inicio"
 name = "Trazo libre"
+
+[curve]
+tool = "Curva"
+tool_hint = "Curva: haz clic para poner puntos y la curva pasa suave por todos, sin tiradores"
+name = "Curva"
+
+[polyline]
+tool = "Polilínea"
+tool_hint = "Polilínea: cada clic añade un tramo recto; Mayús gira de 45° en 45°"
+name = "Polilínea"
+
+[arc]
+tool = "Arco"
+tool_hint = "Arco: haz clic en el inicio, en el final y en un punto por donde pase"
+name = "Arco"
+first = "Haz clic donde empieza el arco"
+second = "Haz clic donde termina el arco"
+third = "Haz clic en un punto por donde pase el arco"
+
+[spiral]
+tool = "Espiral"
+tool_hint = "Espiral: pulsa en el centro y arrastra hasta donde termina"
+name = "Espiral"
+turns = "Vueltas"
+hint = "Pulsa en el centro y arrastra hasta donde termina la espiral"
+
+[smart]
+tool = "Dibujo inteligente"
+tool_hint = "Dibujo inteligente: dibuja a mano una línea, un círculo, una elipse, un rectángulo o un triángulo y se convierte en la figura exacta"
+hint = "Dibuja una línea, un círculo, un rectángulo o un triángulo; si no se parece a ninguna, queda como trazo libre"
+line = "Línea"
+circle = "Círculo"
+ellipse = "Elipse"
+rect = "Rectángulo"
+triangle = "Triángulo"
+polygon = "Polígono"
+
+[brush_tool]
+tool = "Pincel vectorial"
+tool_hint = "Pincel vectorial: trazos de grosor variable, finos en las puntas, como una plumilla"
+name = "Pincelada"
+width = "Grosor"
+hint = "Mantén pulsado y pinta; el trazo se afina en las puntas"
 
 [gradient_edit]
 blur_drag = "Arrastra el tirador en el lienzo"

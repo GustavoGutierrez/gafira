@@ -19,9 +19,79 @@ const PULL_AFTER: f32 = 3.0;
 /// The side of a point's square on the canvas, in screen points.
 const KNOT_SIDE: f32 = 7.0;
 
-/// The pen in hand (spec 128).
+/// Which tool of Formas draws with the pen's draft (spec 142): the Pen
+/// itself, «Curva» (smooth points, no handles), «Polilínea» (straight
+/// segments) or «Arco» (three points).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum PathKind {
+    #[default]
+    Pen,
+    Curve,
+    Polyline,
+    Arc,
+}
+
+impl PathKind {
+    /// Whether its points are smooth: the Pen's own mode for the Pen,
+    /// always for «Curva», never for the others.
+    pub(super) fn smooth(self, pen_smooth: bool) -> bool {
+        match self {
+            Self::Pen => pen_smooth,
+            Self::Curve => true,
+            Self::Polyline | Self::Arc => false,
+        }
+    }
+
+    /// Whether a drag from a new point pulls its handles: only the Pen's.
+    pub(super) fn pulls(self) -> bool {
+        self == Self::Pen
+    }
+
+    /// Whether Shift turns the next segment in steps of 45°.
+    pub(super) fn snaps(self) -> bool {
+        matches!(self, Self::Pen | Self::Polyline)
+    }
+
+    /// Whether a click on the first point closes the path.
+    pub(super) fn closes(self) -> bool {
+        self != Self::Arc
+    }
+
+    /// Its icon, name and the name of what it makes.
+    pub(super) fn icon(self) -> Icon {
+        match self {
+            Self::Pen => Icon::Pen,
+            Self::Curve => Icon::PathCurve,
+            Self::Polyline => Icon::PathPolyline,
+            Self::Arc => Icon::PathArc,
+        }
+    }
+
+    pub(super) fn tool_key(self) -> &'static str {
+        match self {
+            Self::Pen => "pen.tool",
+            Self::Curve => "curve.tool",
+            Self::Polyline => "polyline.tool",
+            Self::Arc => "arc.tool",
+        }
+    }
+
+    fn name_key(self) -> &'static str {
+        match self {
+            Self::Pen => "pen.name",
+            Self::Curve => "curve.name",
+            Self::Polyline => "polyline.name",
+            Self::Arc => "arc.name",
+        }
+    }
+}
+
+/// The pen in hand (spec 128), or one of the tools of Formas that draw
+/// with its draft (spec 142).
 #[derive(Default)]
 pub(super) struct PenTool {
+    /// Which tool it is.
+    pub(super) kind: PathKind,
     /// The page of the draft, fixed by its first point.
     page: Option<PageId>,
     draft: Draft,
@@ -29,6 +99,16 @@ pub(super) struct PenTool {
     press: Option<Press>,
     /// The path being continued from one of its ends, if any.
     continuing: Option<Continue>,
+}
+
+impl PenTool {
+    /// The tool `kind` with nothing drawn.
+    fn fresh(kind: PathKind) -> Self {
+        Self {
+            kind,
+            ..Self::default()
+        }
+    }
 }
 
 /// A path continued with the pen from one of its ends («Continuar línea»):
@@ -196,6 +276,22 @@ impl Editor {
         self.pen.is_some()
     }
 
+    /// Takes the tool `kind` of Formas in hand (spec 142): the one in hand
+    /// is put down first, its draft finished as the Pen does; asked for the
+    /// one already in hand, it only puts it down.
+    pub(super) fn take_path_tool(&mut self, kind: PathKind, texts: &Texts) {
+        let same = self.pen.as_ref().is_some_and(|t| t.kind == kind);
+        if self.pen.is_some() {
+            self.toggle_pen(texts);
+        }
+        if !same {
+            self.toggle_pen(texts);
+            if let Some(tool) = self.pen.as_mut() {
+                tool.kind = kind;
+            }
+        }
+    }
+
     /// Takes «Pluma» in hand, or puts it down; down, a valid draft becomes
     /// an open path and a lone point is dropped (spec 128 §2.1).
     pub(super) fn toggle_pen(&mut self, texts: &Texts) {
@@ -204,6 +300,12 @@ impl Editor {
             self.pen = None;
         } else {
             self.pen = Some(PenTool::default());
+            // Taken while Dibujo is open with a brush in hand (by its
+            // key), Dibujo goes back to selecting, or it would put this one
+            // down again. Otherwise the brush chosen in Dibujo stays.
+            if self.drawing_tool().is_some() {
+                self.draw.borrow_mut().tool = crate::draw::Tool::Select;
+            }
             self.points = None;
             self.freehand = None;
             self.lupa = false;
@@ -256,7 +358,7 @@ impl Editor {
                     // Continuing a path: Esc leaves it as it was.
                     self.pen = None;
                 } else if !tool.draft.knots.is_empty() {
-                    *tool = PenTool::default();
+                    *tool = PenTool::fresh(tool.kind);
                 } else {
                     self.pen = None;
                 }
@@ -310,14 +412,15 @@ impl Editor {
         let Some(tool) = self.pen.as_mut() else {
             return;
         };
-        let ok = if closed {
-            tool.draft.can_close()
-        } else {
-            tool.draft.can_finish()
+        let kind = tool.kind;
+        let ok = match kind {
+            PathKind::Arc => tool.draft.knots.len() == 3,
+            _ if closed => tool.draft.can_close(),
+            _ => tool.draft.can_finish(),
         };
         let (page, draft) = (tool.page, std::mem::take(&mut tool.draft));
         let continuing = tool.continuing.take();
-        *tool = PenTool::default();
+        *tool = PenTool::fresh(kind);
         if !ok {
             return;
         }
@@ -357,7 +460,11 @@ impl Editor {
             self.points = Some(PointEdit::new(page, go.node));
             return;
         }
-        let Some(((x, y, w, h), path)) = pen::to_shape(&draft.path(closed)) else {
+        let drawn = match (kind, draft.knots.as_slice()) {
+            (PathKind::Arc, [a, b, c]) => crate::path_tools::arc_through(a.at, b.at, c.at),
+            _ => draft.path(closed),
+        };
+        let Some(((x, y, w, h), path)) = pen::to_shape(&drawn) else {
             return;
         };
         let mut shape = gafira_doc::ShapeNode::new(ShapeGeometry::Path(path));
@@ -367,7 +474,7 @@ impl Editor {
             shape.fill = Some(canvas::default_fill());
         }
         let spec = gafira_edit::NodeSpec {
-            name: Some(plain(texts, "pen.name")),
+            name: Some(plain(texts, kind.name_key())),
             ..gafira_edit::NodeSpec::new(
                 gafira_doc::NodeKind::Shape(shape),
                 Placement::new(x, y, w, h),
@@ -387,10 +494,12 @@ impl Editor {
         (page_rects, zoom): (&[(PageId, Rect)], f32),
         (theme, texts): (&Theme, &Texts),
     ) {
-        let smooth = self.pen_smooth;
+        let pen_smooth = self.pen_smooth;
         let Some(tool) = self.pen.as_mut() else {
             return;
         };
+        let kind = tool.kind;
+        let smooth = kind.smooth(pen_smooth);
         let (pointer, pressed, released, down, shift) = ui.input(|i| {
             (
                 i.pointer.latest_pos(),
@@ -421,12 +530,12 @@ impl Editor {
         let snapped = |tool: &PenTool, at: Pos2, rect: Rect| {
             let p = page_point(rect, zoom, at);
             match tool.draft.knots.last() {
-                Some(last) if shift => pen::snap_45(last.at, p),
+                Some(last) if shift && kind.snaps() => pen::snap_45(last.at, p),
                 _ => p,
             }
         };
         let closing_here = |tool: &PenTool, at: Pos2, rect: Rect| {
-            tool.draft.near_first(page_point(rect, zoom, at), reach)
+            kind.closes() && tool.draft.near_first(page_point(rect, zoom, at), reach)
         };
         if pressed
             && response.hovered()
@@ -445,7 +554,14 @@ impl Editor {
                 tool.press = Some(Press::Point(at));
             }
         }
+        // «Arco» is made by its third point (S142-04).
+        if kind == PathKind::Arc && tool.draft.knots.len() == 3 {
+            tool.press = None;
+            self.pen_finish(false, texts);
+            return;
+        }
         if down
+            && kind.pulls()
             && let (Some(at), Some((_, rect))) = (pointer, here)
             && let Some(press) = tool.press
         {
@@ -471,7 +587,7 @@ impl Editor {
                 i.pointer
                     .button_double_clicked(egui::PointerButton::Primary)
             });
-        if double {
+        if double && kind != PathKind::Arc {
             tool.press = None;
             tool.draft.drop_repeats(f64::from(CLOSE_REACH / zoom));
             if tool.continuing.is_some() || tool.draft.can_finish() {
@@ -509,7 +625,12 @@ impl Editor {
             (None, Some(at)) if hovering => Some(snapped(tool, at, rect)),
             _ => None,
         };
-        let shown = if closing && tool.press.is_none() {
+        let shown = if kind == PathKind::Arc {
+            match (tool.draft.knots.as_slice(), follow) {
+                ([a, b], Some(p)) => crate::path_tools::arc_through(a.at, b.at, p),
+                _ => tool.draft.preview(follow),
+            }
+        } else if closing && tool.press.is_none() {
             tool.draft.path(true)
         } else if smooth && tool.press.is_none() {
             tool.draft.preview_smooth(follow)
@@ -547,10 +668,18 @@ impl Editor {
         let Some(tool) = self.pen.as_ref() else {
             return;
         };
-        let (finish, close) = (tool.draft.can_finish(), tool.draft.can_close());
-        let hint = match tool.draft.knots.len() {
-            0 => "pen.first",
-            1 => "pen.next",
+        let kind = tool.kind;
+        let arc = kind == PathKind::Arc;
+        let (finish, close) = (
+            !arc && tool.draft.can_finish(),
+            !arc && tool.draft.can_close(),
+        );
+        let hint = match (arc, tool.draft.knots.len()) {
+            (true, 0) => "arc.first",
+            (true, 1) => "arc.second",
+            (true, _) => "arc.third",
+            (false, 0) => "pen.first",
+            (false, 1) => "pen.next",
             _ if close => "pen.next_or_close",
             _ => "pen.next",
         };
@@ -558,7 +687,7 @@ impl Editor {
         let select = IconButton::new(Icon::Cursor, plain(texts, "pen.select_tool_hint"))
             .small()
             .show(ui, theme);
-        let icon = IconButton::new(Icon::Pen, plain(texts, "pen.tool"))
+        let icon = IconButton::new(kind.icon(), plain(texts, kind.tool_key()))
             .small()
             .active(true)
             .show(ui, theme);
@@ -568,9 +697,15 @@ impl Editor {
         }
         bar_gap(ui, theme);
         // «Puntos» places corners and curves by hand; «Curva suave» runs the
-        // path smoothly through each click (spec 128 §1).
+        // path smoothly through each click (spec 128 §1). Only the Pen has
+        // both: the other tools are one of them (spec 142).
         let mut smooth = self.pen_smooth;
-        for (value, key) in [(false, "pen.mode_points"), (true, "pen.mode_smooth")] {
+        let modes: &[(bool, &str)] = if kind == PathKind::Pen {
+            &[(false, "pen.mode_points"), (true, "pen.mode_smooth")]
+        } else {
+            &[]
+        };
+        for &(value, key) in modes {
             if ui
                 .selectable_label(smooth == value, plain(texts, key))
                 .on_hover_text(plain(
@@ -586,17 +721,23 @@ impl Editor {
                 smooth = value;
             }
         }
-        let corner = ui
-            .add_enabled(
+        let corner = (kind == PathKind::Pen).then(|| {
+            ui.add_enabled(
                 tool.draft.last_is_smooth(),
                 egui::Button::new(plain(texts, "pen.corner")),
             )
-            .on_hover_text(plain(texts, "pen.corner_hint"));
+            .on_hover_text(plain(texts, "pen.corner_hint"))
+        });
         bar_gap(ui, theme);
-        let finish_button = ui
-            .add_enabled(finish, egui::Button::new(plain(texts, "pen.finish")))
-            .on_hover_text("Enter");
-        let close_button = ui.add_enabled(close, egui::Button::new(plain(texts, "pen.close")));
+        let (finish_button, close_button) = if arc {
+            (None, None)
+        } else {
+            let finish_button = ui
+                .add_enabled(finish, egui::Button::new(plain(texts, "pen.finish")))
+                .on_hover_text("Enter");
+            let close_button = ui.add_enabled(close, egui::Button::new(plain(texts, "pen.close")));
+            (Some(finish_button), Some(close_button))
+        };
         let cancel = ui
             .add_enabled(
                 !tool.draft.knots.is_empty(),
@@ -612,19 +753,19 @@ impl Editor {
         )
         .on_hover_text(plain(texts, "pen.keys"));
         self.pen_smooth = smooth;
-        if corner.clicked()
+        if corner.is_some_and(|c| c.clicked())
             && let Some(tool) = self.pen.as_mut()
         {
             tool.draft.corner_last();
         }
-        if finish_button.clicked() {
+        if finish_button.is_some_and(|b| b.clicked()) {
             self.pen_finish(false, texts);
-        } else if close_button.clicked() {
+        } else if close_button.is_some_and(|b| b.clicked()) {
             self.pen_finish(true, texts);
         } else if cancel.clicked()
             && let Some(tool) = self.pen.as_mut()
         {
-            *tool = PenTool::default();
+            *tool = PenTool::fresh(tool.kind);
         }
     }
 
@@ -1106,6 +1247,7 @@ impl Editor {
             .collect();
         self.points = None;
         self.pen = Some(PenTool {
+            kind: PathKind::Pen,
             page: Some(page),
             draft: Draft::of(knots),
             press: None,

@@ -1692,6 +1692,7 @@ up = "Bring forward"
 down = "Send backward"
 empty = "This page has no elements."
 group = "Group"
+collage = "Collage"
 element = "Element"
 open = "Open group"
 close = "Close group"
@@ -1752,6 +1753,7 @@ properties = "Properties"
 position_size = "Position and size"
 as_background = "Use as page background"
 kind_frame = "Frame"
+kind_collage = "Collage"
 kind_light = "Light"
 kind_group = "Group"
 kind_line = "Line"
@@ -3143,13 +3145,56 @@ done = "Done"
 [freehand]
 tool = "Freehand"
 tool_hint = "Freehand: hold and draw; it becomes an editable path"
-hint = "Hold and draw"
+hint = "Hold and draw · Shift draws a straight horizontal or vertical line"
 smoothing = "Smoothing"
 low = "Low"
 medium = "Medium"
 high = "High"
 close_near = "Close near the start"
 name = "Freehand stroke"
+
+[curve]
+tool = "Curve"
+tool_hint = "Curve: click to place points and the curve runs smoothly through them all, without handles"
+name = "Curve"
+
+[polyline]
+tool = "Polyline"
+tool_hint = "Polyline: each click adds a straight segment; Shift turns in 45° steps"
+name = "Polyline"
+
+[arc]
+tool = "Arc"
+tool_hint = "Arc: click its start, its end and a point it passes through"
+name = "Arc"
+first = "Click where the arc starts"
+second = "Click where the arc ends"
+third = "Click a point the arc passes through"
+
+[spiral]
+tool = "Spiral"
+tool_hint = "Spiral: press at the centre and drag to where it ends"
+name = "Spiral"
+turns = "Turns"
+hint = "Press at the centre and drag to where the spiral ends"
+
+[smart]
+tool = "Smart drawing"
+tool_hint = "Smart drawing: draw a line, circle, ellipse, rectangle or triangle by hand and it becomes the exact figure"
+hint = "Draw a line, circle, rectangle or triangle; if it looks like none of them, it stays a freehand stroke"
+line = "Line"
+circle = "Circle"
+ellipse = "Ellipse"
+rect = "Rectangle"
+triangle = "Triangle"
+polygon = "Polygon"
+
+[brush_tool]
+tool = "Vector brush"
+tool_hint = "Vector brush: strokes of varying width, thin at the ends, like a nib"
+name = "Brush stroke"
+width = "Width"
+hint = "Hold and paint; the stroke thins at its ends"
 
 [gradient_edit]
 blur_drag = "Drag the handle on the canvas"

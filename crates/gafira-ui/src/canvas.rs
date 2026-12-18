@@ -247,7 +247,11 @@ fn layer(
     opens: bool,
 ) -> Layer {
     let node = page.node(id);
-    let kind = node.map_or("layers.element", |node| kind_key(&node.kind));
+    let kind = if crate::group::is_collage(page, id) {
+        "layers.collage"
+    } else {
+        node.map_or("layers.element", |node| kind_key(&node.kind))
+    };
     Layer {
         node: id,
         name: node.and_then(|node| node.base.name.clone()),
@@ -272,6 +276,9 @@ pub(crate) fn kind_key(kind: &NodeKind) -> &'static str {
             geometry: ShapeGeometry::Ellipse,
             ..
         }) => "pieces.ellipse",
+        // A sealed group (a device, picture frame or collage of Marcos) is
+        // a frame to the user: it is not ungrouped (owner request).
+        NodeKind::Group(group) if group.sealed => "layers.frame",
         NodeKind::Group(_) => "layers.group",
         NodeKind::Text(_) => "layers.text",
         NodeKind::Image(_) => "layers.image",

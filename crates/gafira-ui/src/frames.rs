@@ -1017,8 +1017,10 @@ pub(crate) fn holder(holder: Holder, (x, y, w, h): (f64, f64, f64, f64)) -> Node
     if let Some(more) = held(holder, (x, y, w, h)) {
         parts.extend(more);
     }
+    // One sealed group, like a picture frame: Desagrupar does not take a
+    // frame of Marcos apart (owner request).
     NodeSpec::new(
-        NodeKind::Group(GroupNode::default()),
+        NodeKind::Group(GroupNode::sealed()),
         Placement::new(x, y, w, h),
     )
     .with_children(parts)
@@ -1053,7 +1055,7 @@ pub(crate) fn packaged_device(
 }
 
 /// A device of a package (S97-15) on a page of `page` px, centred on
-/// `centre`: the same group as a built-in device ([`holder`]), three fifths
+/// `centre`: the same sealed group as a built-in device ([`holder`]), three fifths
 /// of the page's shorter side like them, with the photo frame of its
 /// screen (a built-in [`screen`], fitted by `fit`) at `screen_px` of the
 /// drawing, corners of `radius_px`, under the drawing, whose bezel then
@@ -1091,7 +1093,7 @@ pub(crate) fn device(
     };
     Some(
         NodeSpec::new(
-            NodeKind::Group(GroupNode::default()),
+            NodeKind::Group(GroupNode::sealed()),
             Placement::new(x, y, w, h),
         )
         .with_children(vec![slot, art]),
@@ -1600,8 +1602,10 @@ mod tests {
         )
         .expect("a device");
         let built_in = holder(Holder::Laptop, (0.0, 0.0, 100.0, 100.0));
-        // The same kind of group as a built-in device.
+        // The same kind of group as a built-in device: a sealed one, which
+        // Desagrupar does not take apart (owner request).
         assert_eq!(spec.kind, built_in.kind);
+        assert!(matches!(spec.kind, NodeKind::Group(g) if g.sealed));
         // Three fifths of the page's shorter side, centred.
         let g = spec.placement;
         assert!(
