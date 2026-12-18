@@ -22,7 +22,7 @@ Gafira shows it in Biblioteca within a few seconds, even while it is open.
    gafira-bridge --install
    ```
 
-   It registers the bridge with Google Chrome, Chromium, Microsoft Edge and Brave for the current user: a manifest in each browser's `NativeMessagingHosts` folder on Linux and macOS, keys under `HKCU` on Windows. `gafira-bridge --uninstall` takes it all out. From an AppImage, the bridge copies itself into the data folder first, since the AppImage's mount does not last.
+   It registers the bridge with Google Chrome, Chromium, Microsoft Edge and Brave for the current user: a manifest in each browser's `NativeMessagingHosts` folder on Linux and macOS, keys under `HKCU` on Windows. `gafira-bridge --uninstall` takes it all out. With the AppImage, run `Gafira-<version>-x86_64.AppImage --install-clip-bridge` instead (and `--uninstall-clip-bridge`): the bridge copies itself into the data folder, since the AppImage's mount does not last, and each newer AppImage brings that copy up to date when it starts.
 
    The manifest only lets the Gafira Clip extension in. For a copy with another ID (for example one installed from a store), add it: `gafira-bridge --install --extension-id <id>` (repeatable).
 

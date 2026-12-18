@@ -2,6 +2,8 @@
 // images, recent saves and settings.
 
 const HOST = "com.gafira.clip";
+// The oldest bridge that understands every message this extension sends.
+const MIN_BRIDGE_VERSION = "1.5.0";
 const ALL_SITES = ["https://*/*", "http://*/*"];
 const DEFAULTS = { hover: false, minSize: 120, blocked: [] };
 const t = (key, ...subs) => chrome.i18n.getMessage(key, subs.map(String)) || key;
@@ -19,6 +21,16 @@ async function activeTab() {
 
 // ---------------------------------------------------------------- status
 
+/** Whether version `a` is older than `b` (numeric major.minor.patch). */
+function older(a, b) {
+  const parts = (v) => String(v || "0").split(/[.-]/).slice(0, 3).map((n) => parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+  }
+  return false;
+}
+
 function ping() {
   const status = $("status");
   status.className = "status";
@@ -26,9 +38,15 @@ function ping() {
   $("status-help").hidden = true;
   chrome.runtime.sendNativeMessage(HOST, { type: "ping" }, (reply) => {
     const failed = chrome.runtime.lastError || !reply || !reply.ok;
-    status.className = `status ${failed ? "missing" : "ok"}`;
-    $("status-text").textContent = failed ? t("statusMissing") : t("statusConnected", reply.version);
-    $("status-help").hidden = !failed;
+    const outdated = !failed && older(reply.version, MIN_BRIDGE_VERSION);
+    status.className = `status ${failed || outdated ? "missing" : "ok"}`;
+    $("status-text").textContent = failed
+      ? t("statusMissing")
+      : outdated
+        ? t("statusOutdated", MIN_BRIDGE_VERSION, reply.version)
+        : t("statusConnected", reply.version);
+    $("status-help-text").textContent = t(outdated ? "statusOutdatedHelp" : "statusMissingHelp");
+    $("status-help").hidden = !(failed || outdated);
   });
 }
 $("status-retry").addEventListener("click", ping);

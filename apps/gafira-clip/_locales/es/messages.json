@@ -205,5 +205,11 @@
   },
   "justNow": {
     "message": "ahora"
+  },
+  "statusOutdated": {
+    "message": "Gafira Clip necesita el puente de Gafira $1 o posterior; este equipo tiene el $2."
+  },
+  "statusOutdatedHelp": {
+    "message": "Actualiza Gafira o ejecuta gafira-bridge --install. Luego reinicia el navegador."
   }
 }

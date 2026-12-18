@@ -205,5 +205,11 @@
   },
   "justNow": {
     "message": "just now"
+  },
+  "statusOutdated": {
+    "message": "Gafira Clip needs the Gafira bridge $1 or later; this computer has $2."
+  },
+  "statusOutdatedHelp": {
+    "message": "Update Gafira or run gafira-bridge --install. Then restart the browser."
   }
 }

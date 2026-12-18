@@ -262,6 +262,27 @@ fn main() -> eframe::Result {
     let catalog = Arc::new(gafira_photos::Catalog::new(Box::new(
         gafira_photos::online::UreqHttp::new(env!("CARGO_PKG_VERSION")),
     )));
+    // Spec 140 (S140-08): an AppImage brings the Gafira Clip bridge copy
+    // the browsers launch up to date, if the user installed it; off the UI
+    // thread, and a failure only leaves a note.
+    if std::env::var_os("APPIMAGE").is_some() {
+        let data_dir = data_dir.clone();
+        std::thread::spawn(move || {
+            let Some(bundled) = std::env::current_exe()
+                .ok()
+                .and_then(|exe| gafira_platform::bundled_bridge(&exe))
+            else {
+                return;
+            };
+            match gafira_platform::refresh_bridge_copy(&data_dir, &bundled) {
+                Ok(gafira_platform::Refresh::Replace) => {
+                    eprintln!("gafira-bridge: copy brought up to date");
+                }
+                Ok(_) => {}
+                Err(error) => eprintln!("gafira-bridge: copy not refreshed: {error}"),
+            }
+        });
+    }
     // Spec 131: a newer version offered at start, and put in place.
     // A development build can pretend to be an older version, to try the
     // card against the published manifest; a release never reads it.
