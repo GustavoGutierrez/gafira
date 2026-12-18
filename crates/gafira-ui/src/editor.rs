@@ -23587,6 +23587,37 @@ pub(crate) mod tests {
         assert!(document.asset(&paper).is_some());
     }
 
+    // Owner rule: the tools of Formas do not get in the way of the brushes
+    // of Dibujo. Taking one from Formas keeps the brush chosen in Dibujo,
+    // and opening Dibujo again puts the Formas tool down and paints with
+    // that brush.
+    #[test]
+    fn s142_07_formas_tools_keep_the_brush_of_dibujo() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let drawing = TABS
+            .iter()
+            .position(|t| t.0 == "tab.drawing")
+            .expect("Dibujo");
+        let brush = crate::draw::Tool::Brush(2);
+        let mut editor = Editor::default();
+        editor.draw.borrow_mut().tool = brush;
+        for take in [0, 1, 2] {
+            match take {
+                0 => editor.take_path_tool(PathKind::Curve, &texts),
+                1 => editor.take_free_tool(FreeKind::Brush, &texts),
+                _ => editor.toggle_pen(&texts),
+            }
+            assert!(editor.pen.is_some() || editor.freehand.is_some());
+            assert_eq!(editor.draw.borrow().tool, brush, "the brush is kept");
+            editor.rail.open = true;
+            editor.rail.tab = drawing;
+            editor.settle_drawing_tool(&texts);
+            assert!(editor.pen.is_none() && editor.freehand.is_none());
+            assert_eq!(editor.drawing_tool(), Some(brush));
+            editor.rail.open = false;
+        }
+    }
+
     // S142-07 (CA-05): the tools of the grid of Formas take turns: one in
     // hand puts the other down, the same one again puts it down, and a
     // tool of Dibujo puts them all down. Each kind draws as it should.

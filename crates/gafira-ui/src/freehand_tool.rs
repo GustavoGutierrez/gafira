@@ -234,9 +234,12 @@ impl Editor {
             self.points = None;
             self.lupa = false;
             self.freehand = Some(Freehand::default());
-            // Dibujo's tool goes back to selecting, or it would put this
-            // one down again.
-            self.draw.borrow_mut().tool = crate::draw::Tool::Select;
+            // Taken while Dibujo is open with a brush in hand (by its
+            // key), Dibujo goes back to selecting, or it would put this one
+            // down again. Otherwise the brush chosen in Dibujo stays.
+            if self.drawing_tool().is_some() {
+                self.draw.borrow_mut().tool = crate::draw::Tool::Select;
+            }
         }
     }
 
