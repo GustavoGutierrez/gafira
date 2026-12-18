@@ -35,6 +35,7 @@ Unicode true
 
 !define APP "Gafira"
 !define EXE "Gafira.exe"
+!define BRIDGE "gafira-bridge.exe"
 !define PUBLISHER "Gustavo Gutierrez"
 !define KEY "Software\Gafira"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Gafira"
@@ -140,6 +141,7 @@ Section "Gafira"
 
   SetOutPath "$INSTDIR"
   File "${REPO_ROOT}${SEP}dist${SEP}windows-x64${SEP}${EXE}"
+  File "${REPO_ROOT}${SEP}dist${SEP}windows-x64${SEP}${BRIDGE}"
   File "${ICONS}${SEP}gafira-project.ico"
   File "${ICONS}${SEP}gafira-brandkit.ico"
   File "${ICONS}${SEP}gafira-gafpack.ico"
@@ -206,11 +208,21 @@ Section "Gafira"
   WriteRegStr HKLM "Software\RegisteredApplications" "${APP}" "${KEY}\Capabilities"
   ; Explorer shows it at once.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
+  ; Spec 140: register the Gafira Clip bridge with the browsers of this user.
+  ; A failure does not stop the installation: Gafira registers it at its
+  ; first start too.
+  nsExec::Exec '"$INSTDIR\${BRIDGE}" --install'
+  Pop $0
 SectionEnd
 
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext all
+
+  ; Spec 140: the browsers stop launching the Gafira Clip bridge.
+  nsExec::Exec '"$INSTDIR\${BRIDGE}" --uninstall'
+  Pop $0
 
   Delete "$DESKTOP\Gafira.lnk"
   Delete "$SMPROGRAMS\Gafira\Gafira.lnk"
@@ -224,6 +236,7 @@ Section "Uninstall"
   Delete "$INSTDIR\legal\THIRD_PARTY_NOTICES.md"
   RMDir "$INSTDIR\legal"
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\${BRIDGE}"
   Delete "$INSTDIR\gafira-project.ico"
   Delete "$INSTDIR\gafira-brandkit.ico"
   Delete "$INSTDIR\gafira-gafpack.ico"

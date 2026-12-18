@@ -8,7 +8,7 @@ import { legalPaths } from '../i18n/ui';
   title="Política de tratamiento de datos personales"
   description="Cómo Gafira trata los datos personales, conforme a la Ley 1581 de 2012 de Colombia."
   paths={legalPaths.privacy}
-  updated="2026-12-09"
+  updated="2026-12-18"
 >
   <p>
     Esta política explica qué datos personales trata Gafira, para qué, cómo los protege y cómo puedes ejercer
@@ -72,7 +72,40 @@ import { legalPaths } from '../i18n/ui';
     </li>
   </ul>
 
-  <h3>4.2 El sitio web gafira.com</h3>
+  <h3 id="gafira-clip">4.2 La extensión Gafira Clip</h3>
+  <p>
+    Gafira Clip es la extensión de Gafira para Chrome, Edge y Brave. Guarda en la Biblioteca de Gafira imágenes,
+    SVG, PDF, modelos 3D y capturas de pantalla de las páginas que visitas. <strong>No recoge ni transmite datos
+    personales</strong>: no tiene analítica ni cuentas, y no carga código remoto.
+  </p>
+  <ul>
+    <li>
+      <strong>Qué lee:</strong> solo la página sobre la que actúas, como la imagen en la que haces clic derecho o la
+      pestaña que capturas, y solo cuando lo haces.
+    </li>
+    <li><strong>Qué descarga:</strong> solo los archivos que eliges guardar.</li>
+    <li>
+      <strong>A dónde van:</strong> la extensión entrega cada archivo a <code>gafira-bridge</code>, un pequeño
+      programa que viene con Gafira y funciona en el mismo equipo. El puente escribe el archivo en tu disco, junto con
+      la dirección de la página de la que viene, y no abre ninguna conexión de red. Nada se envía al responsable ni
+      a terceros.
+    </li>
+    <li>
+      <strong>Qué guarda en el navegador:</strong> tus ajustes y la lista de lo guardado recientemente, en el
+      almacenamiento local del navegador, sin salir de tu equipo.
+    </li>
+    <li>
+      <strong>Acceso opcional a los sitios:</strong> la extensión no pide acceso a todos los sitios al instalarse. Lo
+      pide solo cuando hace falta, para el botón «Guardar» sobre las imágenes o para descargar una imagen que la
+      página no deja leer, y puedes retirarlo en cualquier momento desde el navegador.
+    </li>
+  </ul>
+  <p>
+    Si instalas la extensión desde Chrome Web Store, Google trata los datos de esa instalación según sus propias
+    políticas.
+  </p>
+
+  <h3>4.3 El sitio web gafira.com</h3>
   <p>
     El sitio no tiene formularios, cuentas ni publicidad. Guarda en tu navegador (almacenamiento local), sin salir de
     tu equipo, el tema claro u oscuro que eliges y tu decisión sobre las cookies de analítica (clave
@@ -84,7 +117,7 @@ import { legalPaths } from '../i18n/ui';
     navegador y la página pedida, para entregar el sitio y protegerlo frente a ataques.
   </p>
 
-  <h3>4.3 Google Analytics (solo con tu consentimiento)</h3>
+  <h3>4.4 Google Analytics (solo con tu consentimiento)</h3>
   <p>
     El sitio usa Google Analytics, cargado a través de Google Tag Manager, servicios de Google LLC (Estados Unidos).
     <strong>Solo se carga si pulsas «Aceptar»</strong> en el aviso de cookies. Si pulsas «Rechazar», no eliges o
@@ -117,20 +150,20 @@ import { legalPaths } from '../i18n/ui';
     </li>
   </ul>
 
-  <h3>4.4 Correos que nos escribes</h3>
+  <h3>4.5 Correos que nos escribes</h3>
   <p>
     Si escribes a <a href="mailto:contact@gafira.com">contact@gafira.com</a>, tratamos tu nombre, tu dirección de
     correo y lo que nos cuentes en el mensaje.
   </p>
 
-  <h3>4.5 Compras de paquetes</h3>
+  <h3>4.6 Compras de paquetes</h3>
   <p>
     Los paquetes de pago se venden a través de Gumroad, que procesa el pago y actúa según sus propios términos y
     su política de privacidad. Gafira no recibe ni guarda los datos de tu tarjeta ni de tu medio de pago. Gumroad
     comparte con el vendedor datos de la compra, como tu nombre, tu correo, el producto, el valor pagado y el país.
   </p>
 
-  <h3>4.6 Datos sensibles y de menores</h3>
+  <h3>4.7 Datos sensibles y de menores</h3>
   <p>
     Gafira no solicita datos sensibles ni datos de niños, niñas o adolescentes. Si nos los envías por tu cuenta,
     no estás obligado a hacerlo y los suprimiremos cuando no sean necesarios para atender tu solicitud.

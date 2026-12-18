@@ -8,7 +8,7 @@ import { legalPaths } from '../../i18n/ui';
   title="Personal data policy"
   description="How Gafira handles personal data, under Colombian Law 1581 of 2012."
   paths={legalPaths.privacy}
-  updated="2026-12-09"
+  updated="2026-12-18"
 >
   <p class="legal__note">
     This is an English translation for convenience. The <a href={legalPaths.privacy.es} hreflang="es">Spanish
@@ -72,7 +72,40 @@ import { legalPaths } from '../../i18n/ui';
     </li>
   </ul>
 
-  <h3>4.2 The gafira.com website</h3>
+  <h3 id="gafira-clip">4.2 The Gafira Clip extension</h3>
+  <p>
+    Gafira Clip is the Gafira extension for Chrome, Edge and Brave. It saves images, SVG, PDF, 3D models and screen
+    captures from the pages you visit into Gafira's Library. <strong>It collects and transmits no personal
+    data</strong>: it has no analytics and no accounts, and it loads no remote code.
+  </p>
+  <ul>
+    <li>
+      <strong>What it reads:</strong> only the page you act on, such as the image you right-click or the tab you
+      capture, and only when you do.
+    </li>
+    <li><strong>What it downloads:</strong> only the files you choose to save.</li>
+    <li>
+      <strong>Where they go:</strong> the extension hands each file to <code>gafira-bridge</code>, a small program
+      that comes with Gafira and runs on the same computer. The bridge writes the file to your disk, together with
+      the address of the page it came from, and opens no network connection. Nothing is sent to the controller or to
+      third parties.
+    </li>
+    <li>
+      <strong>What it keeps in the browser:</strong> your settings and the list of recent saves, in the browser's
+      local storage, without leaving your computer.
+    </li>
+    <li>
+      <strong>Optional site access:</strong> the extension does not ask for access to every site when it is
+      installed. It asks only when needed, for the «Save» button over images or to download an image the page
+      does not let it read, and you can withdraw it at any time in the browser.
+    </li>
+  </ul>
+  <p>
+    If you install the extension from the Chrome Web Store, Google handles the data of that installation under its
+    own policies.
+  </p>
+
+  <h3>4.3 The gafira.com website</h3>
   <p>
     The site has no forms, accounts or advertising. It stores in your browser (local storage), without it leaving
     your computer, the light or dark theme you choose and your decision about analytics cookies (key
@@ -84,7 +117,7 @@ import { legalPaths } from '../../i18n/ui';
     the page requested, to deliver the site and protect it from attacks.
   </p>
 
-  <h3>4.3 Google Analytics (only with your consent)</h3>
+  <h3>4.4 Google Analytics (only with your consent)</h3>
   <p>
     The site uses Google Analytics, loaded through Google Tag Manager, services of Google LLC (United States).
     <strong>It only loads if you press "Accept"</strong> in the cookie notice. If you press "Reject", make no choice
@@ -117,20 +150,20 @@ import { legalPaths } from '../../i18n/ui';
     </li>
   </ul>
 
-  <h3>4.4 Emails you send us</h3>
+  <h3>4.5 Emails you send us</h3>
   <p>
     If you write to <a href="mailto:contact@gafira.com">contact@gafira.com</a>, we handle your name, your email
     address and whatever you tell us in the message.
   </p>
 
-  <h3>4.5 Pack purchases</h3>
+  <h3>4.6 Pack purchases</h3>
   <p>
     Paid packs are sold through Gumroad, which processes the payment under its own terms and privacy policy. Gafira
     never receives or stores your card or payment details. Gumroad shares purchase details with the seller, such as
     your name, email, the product, the amount paid and the country.
   </p>
 
-  <h3>4.6 Sensitive data and minors</h3>
+  <h3>4.7 Sensitive data and minors</h3>
   <p>
     Gafira does not ask for sensitive data or for data about children or adolescents. If you send them on your own,
     you are not required to, and we will delete them once they are not needed to handle your request.

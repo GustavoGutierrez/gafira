@@ -1,6 +1,6 @@
 # 140 — Gafira Clip: guardar en Gafira desde el navegador
 
-> **Estado:** in-progress — 2026-12-18 — Puente `gafira-bridge` (mensajería nativa, D-141) y extensión `apps/gafira-clip` implementados; pruebas `s140_*` en verde y prueba de ida y vuelta con el binario. Pendiente: prueba en un navegador real, ganchos en los instaladores y publicación de la extensión. Propuesta del titular.
+> **Estado:** in-progress — 2026-12-18 — Puente `gafira-bridge` (mensajería nativa, D-141) y extensión `apps/gafira-clip` implementados; pruebas `s140_*` en verde y prueba de ida y vuelta con el binario. Instaladores de Windows y macOS con el puente (S140-09) y ficha enviada a revisión en Chrome Web Store (ID `knaoofenkekcangpghiibihnadhbnhkp`). Pendiente: prueba en un navegador real, registro en Windows y macOS reales y aprobación de la tienda. Propuesta del titular.
 
 ## Objetivo
 
@@ -31,7 +31,7 @@ Alcance:
 No alcance (pendiente):
 
 - Publicar la extensión en las tiendas de Chrome y Edge.
-- Que los instaladores (`.deb`, AppImage, NSIS, `.dmg`) incluyan `gafira-bridge` y llamen a `--install` (ver «Empaquetado»).
+- Que el `.deb` y el AppImage registren el puente solos: hoy se ejecuta `--install` a mano (ver «Puente»).
 - Firefox y Safari.
 - Vídeo, GIF animado, TIFF y otros formatos que Gafira no abre.
 - Abrir Gafira o insertar el archivo en el diseño abierto desde el navegador.
@@ -56,6 +56,7 @@ No alcance (pendiente):
 | S140-06 | `--install` escribe el manifiesto `stdio` con `allowed_origins` de IDs válidos (32 letras `a`–`p`), por defecto el de Gafira Clip, derivado de la clave pública de su `manifest.json`; en un AppImage copia el puente a `<datos>/bridge/`; `--uninstall` lo quita todo. |
 | S140-07 | La extensión no pide `<all_urls>`: lee las imágenes desde la propia página, con permisos de sitio opcionales pedidos en el momento, o con `activeTab`; el botón al pasar solo existe si el usuario lo activa y concede el permiso. |
 | S140-08 | Al arrancar desde un AppImage (`$APPIMAGE`), la app pone al día la copia del puente en `<datos>/bridge/` si existe y difiere byte a byte de la que trae junto a `gafira`: archivo temporal en la misma carpeta, modo 0755 y cambio de nombre. Sin copia no instala nada; en otro hilo y sin bloquear el arranque. La ventana emergente avisa si el puente es más antiguo que la versión mínima que necesita la extensión. |
+| S140-09 | En Windows y macOS la app trae `gafira-bridge` junto a su ejecutable y, al arrancar, lo ejecuta con `--install` sin ventana si no existe `<datos>/bridge/registered`, la nota que deja todo `--install`; así un `--uninstall` posterior se respeta. En macOS `--install` copia el puente a `<datos>/bridge/` (una app sin firmar puede ejecutarse desde una ruta temporal) y los arranques siguientes la ponen al día como en S140-08. En Windows el manifiesto apunta al ejecutable instalado, sin el prefijo `\\?\`. |
 
 ## Pruebas (TDD para la lógica crítica)
 
@@ -87,12 +88,12 @@ De integración: `protocol` (`s140_04_ping`, `s140_04_save_writes_file_sidecar_a
 
 ### Puente
 
-Pendiente de aplicar en cada instalador; hoy `gafira-bridge --install` se ejecuta a mano:
+En Linux, `gafira-bridge --install` se ejecuta a mano; en Windows y macOS lo registran el instalador o el primer arranque:
 
 - **Linux `.deb`:** ya instala `/usr/bin/gafira-bridge`. El manifiesto es por usuario, así que el paquete no puede escribirlo; alternativa: un manifiesto de sistema en `/etc/opt/chrome/native-messaging-hosts/`, `/etc/chromium/native-messaging-hosts/` y equivalentes.
 - **AppImage y `.deb` (hecho):** `packaging/linux/build-packages.sh` compila `gafira-bridge` en una compilación aparte (para que Cargo no le una la feature `updates` de la app) y lo instala en `usr/bin/` junto a `gafira`. Desde un AppImage, `--install` copia el puente a `<datos>/bridge/`, porque el montaje desaparece, y cada arranque de un AppImage nuevo pone esa copia al día (S140-08). Desde el AppImage, `Gafira-<versión>-x86_64.AppImage --install-clip-bridge [--extension-id <id>]` (y `--uninstall-clip-bridge`) ejecuta el puente desde AppRun.
-- **Windows (NSIS):** copiar `gafira-bridge.exe` junto a `Gafira.exe`, ejecutar `gafira-bridge.exe --install` al instalar y `--uninstall` al desinstalar.
-- **macOS:** incluir `Contents/MacOS/gafira-bridge` y ejecutar `--install` en el primer arranque o desde Ajustes.
+- **Windows (hecho):** `packaging/windows/build.sh` compila el puente aparte y lo deja junto a `Gafira.exe` (también en el `.zip` portátil). `gafira.nsi` lo instala, ejecuta `--install` con `nsExec` (un fallo no detiene la instalación: el primer arranque lo vuelve a intentar) y `--uninstall` al desinstalar. `release.yml` comprueba la clave `HKCU` de Chrome, que el manifiesto apunte a `gafira-bridge.exe` y que desaparezca al desinstalar.
+- **macOS (hecho):** `packaging/macos/build.sh` incluye `Contents/MacOS/gafira-bridge` antes de firmar; el primer arranque lo registra (S140-09).
 - **ID de la tienda:** si la tienda asigna otro ID, `--install --extension-id <id>` acepta varios.
 
 ## Evidencia

@@ -33,10 +33,14 @@ fi
 # The C runtime goes inside: a clean Windows does not have it.
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
 cargo build --release --locked -p gafira --target "$target"
+# Spec 140: the Gafira Clip bridge, a build of its own so that Cargo does not
+# link the updater's HTTP client into it (D-141).
+cargo build --release --locked -p gafira-bridge --target "$target"
 staged=dist/windows-x64
 rm -rf "$staged"
 mkdir -p "$staged/legal"
 cp "target/$target/release/gafira.exe" "$staged/Gafira.exe"
+cp "target/$target/release/gafira-bridge.exe" "$staged/gafira-bridge.exe"
 cp LICENSE "$staged/legal/LICENSE.txt"
 cp THIRD_PARTY_NOTICES.md "$staged/legal/"
 # As arguments, so that no shell takes them for paths.
