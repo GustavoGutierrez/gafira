@@ -144,7 +144,7 @@ pub use packs::{
     sha256 as pack_sha256, thumbnail_problems as pack_thumbnail_problems,
 };
 pub use recent::{RecentProject, RecentStore, RecentThumbnail};
-pub use shell::{EngineFactory, ShowInFolder, UiConfig, run};
+pub use shell::{EngineFactory, OpenRequests, OpenWaker, ShowInFolder, UiConfig, run};
 pub use system_fonts::{SystemFont, SystemFonts};
 pub use templates::{TemplateListing, TemplateStore};
 
