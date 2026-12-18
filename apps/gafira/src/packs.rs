@@ -865,6 +865,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // S97-15: a package device installs as one frame asset: its drawing
+    // and its screen; a screen outside the drawing is refused.
+    #[test]
+    fn s97_15_a_device_installs() {
+        let dir = temp("device");
+        let store = Packs::new(dir.join("packages"), "1.8.0");
+        let file = dir.join("devices.gafpack");
+        let mut m = manifest("1.0.0");
+        m["minGafiraVersion"] = "1.8.0".into();
+        m["packageType"] = "mixed".into();
+        m["categories"] = serde_json::json!(["illustrations", "icons", "frames"]);
+        let assets = m["assets"].as_array_mut().expect("assets");
+        assets.push(
+            serde_json::json!({"id": "phone", "type": "frame", "name": "Teléfono",
+            "definition": "frames/phone.json", "preview": "frames/phone.svg"}),
+        );
+        let drawing: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200" viewBox="0 0 100 200"><path fill-rule="evenodd" d="M0 0H100V200H0Z M10 20H90V180H10Z"/></svg>"#;
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("frames/phone.json", br#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":10,"y":20,"width":80,"height":160,"radius":8}}"#),
+            ("frames/phone.svg", drawing),
+        ];
+        package(&file, &m, &files);
+        let pack = store.install(&file, None, &|_| {}).expect("installs");
+        let used: Vec<gafira_ui::PackUse> = pack
+            .manifest
+            .assets
+            .iter()
+            .filter_map(|a| pack.usage(a))
+            .collect();
+        assert!(used.iter().any(|u| matches!(
+            u,
+            gafira_ui::PackUse::Device { drawing, screen, fit: gafira_ui::PackContentFit::Cover }
+                if drawing.is_file() && screen.width == 80.0 && screen.radius == 8.0
+        )), "{used:?}");
+        files[0] = ("frames/phone.json", br#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":30,"y":20,"width":80,"height":160}}"#);
+        package(&file, &m, &files);
+        let refused = store.inspect(&file, &|_| {}).err().unwrap_or_default();
+        assert!(
+            refused.iter().any(|p| p.key == "packs.bad_descriptor"),
+            "{refused:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     // S97-10: a package with a path out of it, a missing file, a bad hash
     // or a newer minimum Gafira is refused, and nothing is written.
     #[test]

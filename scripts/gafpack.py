@@ -31,7 +31,9 @@ The package type decides what each file becomes:
 
     clipart, illustrations, icons, shapes   PNG, WebP and SVG files.
     frames      PNG, WebP and SVG (decorative); with --frame-slots, each SVG
-                is a frame that takes a photo, cut by its outline.
+                is a frame that takes a photo, cut by its outline. A JSON
+                device descriptor (see below) is ONE device item: its SVG
+                drawing with a photo frame in its screen.
     powerclips  SVG masks; each becomes a PowerClip (cover or contain).
     collages    JSON descriptors {"slots": [{"x","y","w","h"}, ...]} in
                 shares of the page, or a ready "gafira.collage" descriptor.
@@ -39,6 +41,19 @@ The package type decides what each file becomes:
     mixed       Subfolders named after the types above (illustrations/,
                 clipart/, icons/, shapes/, frames/, powerclips/, collages/,
                 templates/); each file takes its folder's type.
+
+Devices (S97-15): a `frames/<name>.json` (or a .json in a frames package)
+holding
+
+    {"schema": "gafira.device", "version": 1, "drawing": "<name>.svg",
+     "screen": {"x": 38, "y": 40, "width": 724, "height": 1600, "radius": 90},
+     "contentFit": "cover"}
+
+is inserted as Gafira's built-in devices are: one group with the drawing and
+a photo frame at the screen rectangle (user units of the drawing's viewBox).
+The drawing path is relative to the descriptor; it is packed beside it, shown
+as the item's preview and never becomes an item of its own. A package with
+devices needs Gafira DEVICE_MIN_GAFIRA or later: --min-gafira defaults to it.
 
 Optional files in SOURCE:
 
@@ -94,6 +109,10 @@ MOST_ENTRIES = 20_000
 MOST_BYTES = 4 * 1024 * 1024 * 1024
 MOST_FILE = 256 * 1024 * 1024
 MOST_SLOTS = 24
+DEVICE_SCHEMA = "gafira.device"
+# The first Gafira that reads device descriptors (spec 097, S97-15).
+DEVICE_MIN_GAFIRA = "1.8.0"
+DEFAULT_MIN_GAFIRA = "0.1.0-beta.4"
 
 PACKAGE_TYPES = {
     # package type: (asset type, section)
@@ -158,6 +177,97 @@ def valid_id(value: str) -> bool:
 
 def valid_version(value: str) -> bool:
     return re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?", value) is not None
+
+
+def version_key(value: str) -> tuple:
+    """A SemVer version as a key that sorts like SemVer (build ignored)."""
+    core, _, pre = value.split("+", 1)[0].partition("-")
+    numbers = tuple(int(n) for n in core.split("."))
+    if not pre:
+        return numbers + (1,)
+    parts = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+    return numbers + (0,) + parts
+
+
+def resolve(descriptor: str, relative: str) -> str | None:
+    """`relative`, written in the descriptor at `descriptor`, as a path of
+    the package, only when it stays safe (spec 097 §6.2)."""
+    if not safe_path(relative):
+        return None
+    folder = descriptor.rsplit("/", 1)[0] if "/" in descriptor else ""
+    joined = f"{folder}/{relative}" if folder else relative
+    return joined if safe_path(joined) else None
+
+
+def svg_view_box(data: bytes) -> tuple[float, float, float, float] | None:
+    """The viewBox of an SVG, or (0, 0, width, height) without one."""
+    try:
+        root = ElementTree.fromstring(data)
+    except ElementTree.ParseError:
+        return None
+    box = root.get("viewBox")
+    try:
+        if box:
+            x, y, w, h = (float(v) for v in re.split(r"[\s,]+", box.strip()))
+        else:
+            def length(name):
+                match = re.match(r"\s*([0-9.]+)", root.get(name) or "")
+                return float(match.group(1)) if match else 0.0
+
+            x, y, w, h = 0.0, 0.0, length("width"), length("height")
+    except ValueError:
+        return None
+    return (x, y, w, h) if w > 0 and h > 0 else None
+
+
+def device_problem(descriptor, path: str, exists, read) -> str | None:
+    """Why a device descriptor at `path` is refused, as Gafira decides it
+    (packs.rs, Composite::Device), or None. `exists` and `read` see the
+    files of the package by their package path."""
+    if not isinstance(descriptor, dict) or descriptor.get("schema") != DEVICE_SCHEMA:
+        return f"not a {DEVICE_SCHEMA} descriptor"
+    if descriptor.get("version") != 1:
+        return "a device descriptor has version 1"
+    drawing = descriptor.get("drawing")
+    if not isinstance(drawing, str) or not drawing:
+        return "a device names its drawing"
+    resolved = resolve(path, drawing)
+    if resolved is None:
+        return f"unsafe drawing path {drawing!r}"
+    if not resolved.lower().endswith(".svg"):
+        return "the drawing of a device is an SVG"
+    if not exists(resolved):
+        return f"the drawing {drawing} is missing"
+    if descriptor.get("contentFit", "cover") not in ("cover", "contain"):
+        return "contentFit is cover or contain"
+    screen = descriptor.get("screen")
+    if not isinstance(screen, dict):
+        return "a device has a screen {x, y, width, height[, radius]}"
+    try:
+        x, y, w, h = (float(screen[k]) for k in ("x", "y", "width", "height"))
+        radius = float(screen.get("radius", 0))
+    except (KeyError, TypeError, ValueError):
+        return "the screen needs numbers x, y, width and height"
+    import math
+
+    if not all(math.isfinite(v) for v in (x, y, w, h, radius)):
+        return "the screen has a number that is not finite"
+    if not (w > 0 and h > 0):
+        return "the screen needs a positive width and height"
+    if not 0 <= radius <= min(w, h) / 2:
+        return "the screen radius is 0 to half its shorter side"
+    data = read(resolved)
+    problem = svg_problem(data)
+    if problem:
+        return f"the drawing {drawing}: {problem}"
+    box = svg_view_box(data)
+    if box is None:
+        return f"the drawing {drawing} has no size"
+    bx, by, bw, bh = box
+    slack = 0.5
+    if x < bx - slack or y < by - slack or x + w > bx + bw + slack or y + h > by + bh + slack:
+        return f"the screen is outside the drawing's viewBox {bx:g} {by:g} {bw:g} {bh:g}"
+    return None
 
 
 def svg_problem(data: bytes) -> str | None:
@@ -258,7 +368,26 @@ def make_assets(args, source: Path, metadata: dict) -> list[Asset]:
     used_ids: set[str] = set()
     used_paths: set[str] = set()
     base_tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
-    for path, (kind, section) in collect(source, args.type):
+    found = collect(source, args.type)
+    # The drawings of the devices are part of their device, not items.
+    drawings: set[Path] = set()
+    devices: dict[Path, dict] = {}
+    for path, (kind, _) in found:
+        if kind == "frame" and path.suffix.lower() == ".json":
+            relative = path.relative_to(source).as_posix()
+            try:
+                descriptor = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, UnicodeDecodeError) as error:
+                raise PackError(f"{relative}: does not read as JSON ({error})") from None
+            on_disk = lambda p: (source / p).is_file()  # noqa: E731
+            problem = device_problem(descriptor, relative, on_disk, lambda p: (source / p).read_bytes())
+            if problem:
+                raise PackError(f"{relative}: {problem}")
+            devices[path] = descriptor
+            drawings.add((source / resolve(relative, descriptor["drawing"])).resolve())
+    for path, (kind, section) in found:
+        if path.resolve() in drawings:
+            continue
         relative = path.relative_to(source).as_posix()
         ext = path.suffix.lower()
         meta = metadata.get(relative, {})
@@ -282,6 +411,23 @@ def make_assets(args, source: Path, metadata: dict) -> list[Asset]:
         while packed.lower() in used_paths:
             packed = packed.rsplit(".", 1)[0] + "-2." + packed.rsplit(".", 1)[1]
         used_paths.add(packed.lower())
+        if path in devices:
+            descriptor = dict(devices[path])
+            drawing_source = source / resolve(relative, descriptor["drawing"])
+            drawing_relative = drawing_source.relative_to(source).as_posix()
+            drawing = f"assets/{section}/{archive_name(drawing_relative.replace('/', '-'))}"
+            while drawing.lower() in used_paths:
+                drawing = drawing.rsplit(".", 1)[0] + "-2.svg"
+            used_paths.add(drawing.lower())
+            descriptor["drawing"] = drawing.rsplit("/", 1)[1]
+            if "contentFit" in meta:
+                descriptor["contentFit"] = meta["contentFit"]
+            asset.definition = packed
+            asset.preview = drawing
+            asset.extra[packed] = json.dumps(descriptor, ensure_ascii=False).encode()
+            asset.extra[drawing] = drawing_source.read_bytes()
+            assets.append(asset)
+            continue
         if kind in ("clipart", "illustration", "icon", "shape") or (kind == "frame" and not (args.frame_slots and ext == ".svg")):
             if ext not in IMAGE_EXTENSIONS:
                 print(f"  skipped {relative} (not PNG, WebP or SVG)", file=sys.stderr)
@@ -461,7 +607,7 @@ def build(args) -> None:
             raise PackError(f"{field_name} needs {low} to {high} characters")
     if not valid_id(args.id):
         raise PackError("--id must be lowercase parts joined by dots, like com.studio.pack")
-    for value, flag in ((args.version, "--version"), (args.min_gafira, "--min-gafira")):
+    for value, flag in ((args.version, "--version"), (args.min_gafira or DEFAULT_MIN_GAFIRA, "--min-gafira")):
         if not valid_version(value):
             raise PackError(f"{flag} must be a version like 1.0.0")
     if not args.author.strip():
@@ -470,6 +616,11 @@ def build(args) -> None:
     metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.is_file() else {}
     print(f"Reading {source} ...")
     assets = make_assets(args, source, metadata)
+    has_devices = any(a.definition and a.definition in a.extra and DEVICE_SCHEMA.encode() in a.extra[a.definition] for a in assets)
+    if args.min_gafira is None:
+        args.min_gafira = DEVICE_MIN_GAFIRA if has_devices else DEFAULT_MIN_GAFIRA
+    elif has_devices and version_key(args.min_gafira) < version_key(DEVICE_MIN_GAFIRA):
+        raise PackError(f"devices need --min-gafira {DEVICE_MIN_GAFIRA} or later, not {args.min_gafira}")
     workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
     files, copies = check_assets(assets, not args.no_previews, workers)
     sections = sorted({a.section for a in assets})
@@ -731,6 +882,20 @@ def check(path: Path, report: list[str] | None = None) -> list[str]:
                 part = asset.get(key)
                 if part and part not in names:
                     problems.append(f"{asset.get('id')}: {part} is missing")
+            definition = asset.get("definition")
+            if definition in names:
+                try:
+                    descriptor = json.loads(archive.read(definition))
+                except ValueError:
+                    descriptor = None
+                    problems.append(f"{asset.get('id')}: {definition} does not read as JSON")
+                if isinstance(descriptor, dict) and descriptor.get("schema") == DEVICE_SCHEMA:
+                    problem = device_problem(descriptor, definition, names.__contains__, archive.read)
+                    if problem:
+                        problems.append(f"{asset.get('id')}: {problem}")
+                    minimum = manifest.get("minGafiraVersion", "")
+                    if not valid_version(minimum) or version_key(minimum) < version_key(DEVICE_MIN_GAFIRA):
+                        problems.append(f"{asset.get('id')}: a device needs minGafiraVersion {DEVICE_MIN_GAFIRA} or later")
             if asset.get("hash") and asset.get("file") in names:
                 if hashlib.sha256(archive.read(asset["file"])).hexdigest() != asset["hash"]:
                     problems.append(f"{asset.get('id')}: hash does not match")
@@ -772,7 +937,8 @@ def main() -> int:
     b.add_argument("--author-email")
     b.add_argument("--license", required=True, help="SPDX id (CC0-1.0, CC-BY-4.0...) or LicenseRef-*")
     b.add_argument("--license-file", help="licence text; default SOURCE/LICENSE.txt")
-    b.add_argument("--min-gafira", default="0.1.0-beta.4", help="the oldest Gafira it works in")
+    b.add_argument("--min-gafira", help=f"the oldest Gafira it works in (default {DEFAULT_MIN_GAFIRA}, "
+                   f"{DEVICE_MIN_GAFIRA} with devices)")
     b.add_argument("--tags", help="comma-separated tags for every asset")
     b.add_argument("--homepage")
     b.add_argument("--thumbnail", help="an image for thumb.webp; default a mosaic")

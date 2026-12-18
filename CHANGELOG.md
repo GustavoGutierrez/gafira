@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- Device frames in packages (spec 097, S97-15): a `gafira.device` asset brings a device drawing with a photo frame in its screen, inserted like the devices of Elementos → Marcos (one group that scales together, the sample photo until an image is dropped). `scripts/gafpack.py` builds and checks them; such packages need Gafira 1.8.0.
+
+### Fixed
+
+- SVGs brought in «tal cual» honour `clip-path` and `fill-rule="evenodd"` (S67-07): a clipped watch strap no longer covers the screen and the screen hole of a device drawing stays empty.
+
 ## [1.7.0] - 2026-12-18
 
 Gafira Clip now works on Windows and macOS out of the box: the installers bring its bridge and Gafira registers it with the browsers.

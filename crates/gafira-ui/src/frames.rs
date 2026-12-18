@@ -1024,6 +1024,111 @@ pub(crate) fn holder(holder: Holder, (x, y, w, h): (f64, f64, f64, f64)) -> Node
     .with_children(parts)
 }
 
+/// A device of a package (S97-15) from its drawing, the user space of
+/// that drawing and its screen in user units: see [`device`].
+pub(crate) fn packaged_device(
+    drawing: &gafira_io_vector::Drawing,
+    space: &gafira_io_vector::UserSpace,
+    screen: crate::packs::DeviceScreen,
+    fit: gafira_doc::Fit,
+    page: (f64, f64),
+    centre: (f64, f64),
+) -> Option<NodeSpec> {
+    let rect = kurbo::Rect::new(
+        screen.x,
+        screen.y,
+        screen.x + screen.width,
+        screen.y + screen.height,
+    );
+    let px = space.to_px.transform_rect_bbox(rect);
+    let scale = space.to_px.determinant().abs().sqrt();
+    device(
+        drawing,
+        (px.x0, px.y0, px.width(), px.height()),
+        screen.radius * scale,
+        fit,
+        page,
+        centre,
+    )
+}
+
+/// A device of a package (S97-15) on a page of `page` px, centred on
+/// `centre`: the same group as a built-in device ([`holder`]), three fifths
+/// of the page's shorter side like them, with the photo frame of its
+/// screen (a built-in [`screen`], fitted by `fit`) at `screen_px` of the
+/// drawing, corners of `radius_px`, under the drawing, whose bezel then
+/// draws over the photo as the parts of a built-in device do. `None` when
+/// the drawing or the screen has no size.
+pub(crate) fn device(
+    drawing: &gafira_io_vector::Drawing,
+    screen_px: (f64, f64, f64, f64),
+    radius_px: f64,
+    fit: gafira_doc::Fit,
+    (pw, ph): (f64, f64),
+    centre: (f64, f64),
+) -> Option<NodeSpec> {
+    let (dw, dh) = drawing.size;
+    let (sx, sy, sw, sh) = screen_px;
+    if !(dw > 0.0 && dh > 0.0 && sw > 0.0 && sh > 0.0) {
+        return None;
+    }
+    let k = pw.min(ph) * 0.6 / dw.max(dh);
+    let (w, h) = (dw * k, dh * k);
+    let (x, y) = (centre.0 - w / 2.0, centre.1 - h / 2.0);
+    let mut slot = screen((x + sx * k, y + sy * k, sw * k, sh * k), radius_px * k);
+    if let NodeKind::Frame(frame) = &mut slot.kind {
+        frame.fit = fit;
+    }
+    let mut parts = drawing_parts(drawing, (x, y), k);
+    let art = if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        NodeSpec::new(
+            NodeKind::Group(GroupNode::default()),
+            Placement::new(x, y, w, h),
+        )
+        .with_children(parts)
+    };
+    Some(
+        NodeSpec::new(
+            NodeKind::Group(GroupNode::default()),
+            Placement::new(x, y, w, h),
+        )
+        .with_children(vec![slot, art]),
+    )
+}
+
+/// The shapes of an SVG drawing (spec 067) as nodes, its origin at
+/// `origin` (page px) and `k` page px to a px of the drawing.
+pub(crate) fn drawing_parts(
+    drawing: &gafira_io_vector::Drawing,
+    origin: (f64, f64),
+    k: f64,
+) -> Vec<NodeSpec> {
+    drawing
+        .shapes
+        .iter()
+        .map(|shape| {
+            let (x, y, w, h) = shape.bounds;
+            let mut node = ShapeNode::new(ShapeGeometry::Path(shape.path.clone()));
+            match &shape.fill {
+                Some(gafira_io_vector::Fill::Solid(color)) => node.fill = Some(*color),
+                Some(gafira_io_vector::Fill::Gradient(gradient)) => {
+                    node.gradient = Some(gradient.clone());
+                }
+                None => {}
+            }
+            node.stroke = shape
+                .stroke
+                .map(|(color, width)| gafira_doc::ShapeStroke::new(color, width * k));
+            NodeSpec::new(
+                NodeKind::Shape(node),
+                Placement::new(origin.0 + x * k, origin.1 + y * k, w * k, h * k),
+            )
+        })
+        .collect()
+}
+
 /// The parts of the flower and paper holders in the box `(x, y, w, h)`.
 fn held(holder: Holder, (x, y, w, h): (f64, f64, f64, f64)) -> Option<Vec<NodeSpec>> {
     let mut parts = Vec::new();
@@ -1471,6 +1576,83 @@ mod tests {
                 .filter(|c| matches!(c.kind, NodeKind::Frame(_)))
                 .count(),
             3
+        );
+    }
+
+    // S97-15 (owner request): a device of a package goes on the page as
+    // the devices of Elementos → Marcos do: one group, three fifths of the
+    // page, with its drawing and the photo frame of its screen inside, the
+    // frame as a built-in screen is (an empty rectangle that shows the
+    // sample photo), under the drawing so the bezel draws over the photo.
+    #[test]
+    fn s97_15_a_packaged_device_is_built_like_a_holder() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200" viewBox="0 0 100 200">
+            <path fill-rule="evenodd" fill="#1c1c1e" d="M0 0H100V200H0Z M10 20H90V180H10Z"/>
+            <rect x="40" y="25" width="20" height="5" fill="#000000"/></svg>"##;
+        let drawing = gafira_io_vector::svg_drawing(svg).expect("a drawing");
+        let spec = device(
+            &drawing,
+            (10.0, 20.0, 80.0, 160.0),
+            8.0,
+            gafira_doc::Fit::Fill,
+            (1000.0, 1000.0),
+            (500.0, 500.0),
+        )
+        .expect("a device");
+        let built_in = holder(Holder::Laptop, (0.0, 0.0, 100.0, 100.0));
+        // The same kind of group as a built-in device.
+        assert_eq!(spec.kind, built_in.kind);
+        // Three fifths of the page's shorter side, centred.
+        let g = spec.placement;
+        assert!(
+            (g.h - 600.0).abs() < 1e-9 && (g.w - 300.0).abs() < 1e-9,
+            "{g:?}"
+        );
+        assert!((g.x - 350.0).abs() < 1e-9 && (g.y - 200.0).abs() < 1e-9);
+        // One frame, the screen, a built-in screen's frame of the same
+        // corners; and the drawing over it.
+        let frames: Vec<&NodeSpec> = spec
+            .children
+            .iter()
+            .filter(|c| matches!(c.kind, NodeKind::Frame(_)))
+            .collect();
+        assert_eq!(frames.len(), 1);
+        assert!(
+            matches!(spec.children[0].kind, NodeKind::Frame(_)),
+            "the frame first"
+        );
+        let screen_spec = frames[0];
+        let p = screen_spec.placement;
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(
+            near(p.x, 380.0) && near(p.y, 260.0) && near(p.w, 240.0) && near(p.h, 480.0),
+            "{p:?}"
+        );
+        let expected = screen((p.x, p.y, p.w, p.h), 24.0);
+        assert_eq!(screen_spec.kind, expected.kind);
+        assert_eq!(screen_spec.placement, expected.placement);
+        // The drawing: a group of its shapes over the whole device.
+        assert_eq!(spec.children.len(), 2);
+        let art = &spec.children[1];
+        assert!(matches!(art.kind, NodeKind::Group(_)));
+        assert_eq!(art.placement, spec.placement);
+        assert_eq!(art.children.len(), drawing.shapes.len());
+        assert!(
+            art.children
+                .iter()
+                .all(|c| matches!(c.kind, NodeKind::Shape(_)))
+        );
+        // A screen outside its drawing gives nothing.
+        assert!(
+            device(
+                &drawing,
+                (0.0, 0.0, 0.0, 10.0),
+                0.0,
+                gafira_doc::Fit::Fill,
+                (1000.0, 1000.0),
+                (500.0, 500.0),
+            )
+            .is_none()
         );
     }
 

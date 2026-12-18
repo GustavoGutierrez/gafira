@@ -137,11 +137,12 @@ pub use pack_signature::{
     signed_path as pack_signed_path, signer as pack_signer,
 };
 pub use packs::{
-    ContentFit as PackContentFit, InstalledPack, PACK_EXTENSION, PACK_THUMBNAIL, PackInspection,
-    PackManifest, PackProblem, PackProgress, PackStore, PackUse, Version as PackVersion,
-    asset_problems as pack_asset_problems, file_problems as pack_file_problems,
-    manifest_problems as pack_manifest_problems, safe_path as pack_safe_path,
-    sha256 as pack_sha256, thumbnail_problems as pack_thumbnail_problems,
+    ContentFit as PackContentFit, DeviceScreen as PackDeviceScreen, InstalledPack, PACK_EXTENSION,
+    PACK_THUMBNAIL, PackInspection, PackManifest, PackProblem, PackProgress, PackStore, PackUse,
+    Version as PackVersion, asset_problems as pack_asset_problems,
+    file_problems as pack_file_problems, manifest_problems as pack_manifest_problems,
+    safe_path as pack_safe_path, sha256 as pack_sha256,
+    thumbnail_problems as pack_thumbnail_problems,
 };
 pub use recent::{RecentProject, RecentStore, RecentThumbnail};
 pub use shell::{EngineFactory, OpenRequests, OpenWaker, ShowInFolder, UiConfig, run};
