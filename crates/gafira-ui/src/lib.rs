@@ -75,6 +75,7 @@ mod page_grid;
 mod paint;
 mod pairings;
 mod paper_frames;
+mod path_tools;
 mod pdf_import;
 mod pen;
 mod pen_fit;

@@ -39,12 +39,15 @@ impl Smoothing {
     }
 }
 
-/// The settings of «Dibujo libre», kept while it is put down.
+/// The settings of «Dibujo libre» and «Espiral», kept while they are put
+/// down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct FreehandPrefs {
     pub(super) smoothing: Smoothing,
     /// Close a stroke that ends near its start.
     pub(super) close_near: bool,
+    /// The turns of «Espiral» (S142-05).
+    pub(super) turns: u32,
 }
 
 impl Default for FreehandPrefs {
@@ -52,13 +55,29 @@ impl Default for FreehandPrefs {
         Self {
             smoothing: Smoothing::Medium,
             close_near: true,
+            turns: 3,
         }
     }
 }
 
-/// «Dibujo libre» in hand, with the stroke being drawn.
+/// Which tool of Formas draws with a press and a drag: «Dibujo libre» or
+/// «Espiral» (spec 142).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum FreeKind {
+    #[default]
+    Hand,
+    Spiral,
+}
+
+/// The least drag that makes a spiral, in screen points (S142-05).
+const SPIRAL_LEAST: f64 = 4.0;
+
+/// «Dibujo libre» or «Espiral» in hand, with the stroke being drawn; a
+/// spiral keeps its centre and the pointer as its two samples.
 #[derive(Default)]
 pub(super) struct Freehand {
+    /// Which tool it is.
+    pub(super) kind: FreeKind,
     page: Option<PageId>,
     /// The samples, in page px.
     points: Vec<KPoint>,
@@ -129,6 +148,117 @@ impl Editor {
         }
     }
 
+    /// Takes the tool `kind` of Formas in hand (spec 142), or puts it down
+    /// when it is the one in hand.
+    pub(super) fn take_free_tool(&mut self, kind: FreeKind, texts: &Texts) {
+        if self.freehand.as_ref().is_some_and(|t| t.kind == kind) {
+            self.freehand = None;
+            return;
+        }
+        if self.freehand.is_none() {
+            self.toggle_freehand(texts);
+        }
+        if let Some(tool) = self.freehand.as_mut() {
+            *tool = Freehand {
+                kind,
+                ..Freehand::default()
+            };
+        }
+    }
+
+    /// «Espiral» on the canvas (S142-05): a press puts the centre, the drag
+    /// the end, painted as it goes; the release asks for the spiral.
+    fn spiral_input(
+        &mut self,
+        ui: &egui::Ui,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        (page_rects, zoom): (&[(PageId, Rect)], f32),
+        (theme, texts): (&Theme, &Texts),
+    ) {
+        let turns = self.freehand_prefs.turns;
+        let Some(tool) = self.freehand.as_mut() else {
+            return;
+        };
+        let (pointer, pressed, released, down) = ui.input(|i| {
+            (
+                i.pointer.latest_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_released(),
+                i.pointer.primary_down(),
+            )
+        });
+        let to_page = |rect: Rect, at: Pos2| {
+            let p = (at - rect.min) / zoom;
+            KPoint::new(f64::from(p.x), f64::from(p.y))
+        };
+        if pressed
+            && response.hovered()
+            && let Some(at) = pointer
+            && let Some((page, rect)) = page_rects.iter().find(|(_, r)| r.contains(at))
+        {
+            tool.page = Some(*page);
+            tool.points = vec![to_page(*rect, at)];
+        }
+        let rect = tool
+            .page
+            .and_then(|p| page_rects.iter().find(|(id, _)| *id == p).map(|(_, r)| *r));
+        if down
+            && let (Some(at), Some(rect)) = (pointer, rect)
+            && !tool.points.is_empty()
+        {
+            tool.points.truncate(1);
+            tool.points.push(to_page(rect, at));
+        }
+        let big = |points: &[KPoint]| match points {
+            [c, e] => (*e - *c).hypot() * f64::from(zoom) >= SPIRAL_LEAST,
+            _ => false,
+        };
+        if let (Some(rect), [centre, end]) = (rect, tool.points.as_slice())
+            && big(&tool.points)
+        {
+            let to_screen =
+                kurbo::Affine::translate((f64::from(rect.min.x), f64::from(rect.min.y)))
+                    * kurbo::Affine::scale(f64::from(zoom));
+            let path = to_screen * crate::path_tools::spiral(*centre, *end, turns);
+            let mut line = Vec::new();
+            kurbo::flatten(&path, 0.25, |el| match el {
+                kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) => {
+                    line.push(Pos2::new(p.x as f32, p.y as f32));
+                }
+                _ => {}
+            });
+            painter.add(egui::Shape::line(
+                line,
+                Stroke::new(2.0, theme.c("canvas.selection")),
+            ));
+            ui.ctx().request_repaint();
+        }
+        if released {
+            let points = std::mem::take(&mut tool.points);
+            let page = tool.page.take();
+            if let (Some(page), [centre, end]) = (page, points.as_slice())
+                && big(&points)
+                && let Some(((x, y, w, h), shape_path)) =
+                    crate::pen::to_shape(&crate::path_tools::spiral(*centre, *end, turns))
+            {
+                let mut shape = gafira_doc::ShapeNode::new(ShapeGeometry::Path(shape_path));
+                shape.stroke = Some(pen_tool::new_outline());
+                let spec = gafira_edit::NodeSpec {
+                    name: Some(plain(texts, "spiral.name")),
+                    ..gafira_edit::NodeSpec::new(
+                        gafira_doc::NodeKind::Shape(shape),
+                        Placement::new(x, y, w, h),
+                    )
+                };
+                self.pen_ask = Some(PenAsk::Insert(page, Box::new(spec)));
+            }
+        }
+        if (response.hovered() || down) && pointer.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        }
+    }
+
     /// The pointer drawing on the canvas: a press starts the stroke on the
     /// page under it, the drag adds samples, painted as they come; the
     /// release fits and asks for the path.
@@ -140,6 +270,14 @@ impl Editor {
         (page_rects, zoom): (&[(PageId, Rect)], f32),
         (theme, texts): (&Theme, &Texts),
     ) {
+        if self
+            .freehand
+            .as_ref()
+            .is_some_and(|t| t.kind == FreeKind::Spiral)
+        {
+            self.spiral_input(ui, painter, response, (page_rects, zoom), (theme, texts));
+            return;
+        }
         let prefs = self.freehand_prefs;
         let Some(tool) = self.freehand.as_mut() else {
             return;
@@ -251,10 +389,19 @@ impl Editor {
     /// The bar of «Dibujo libre»: back to selecting, what to do, how smooth
     /// and whether a stroke ending at its start closes.
     pub(super) fn freehand_bar(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts) {
+        let spiral = self
+            .freehand
+            .as_ref()
+            .is_some_and(|t| t.kind == FreeKind::Spiral);
         let select = IconButton::new(Icon::Cursor, plain(texts, "pen.select_tool_hint"))
             .small()
             .show(ui, theme);
-        let icon = IconButton::new(Icon::PencilLine, plain(texts, "freehand.tool"))
+        let (icon, key) = if spiral {
+            (Icon::PathSpiral, "spiral.tool")
+        } else {
+            (Icon::PencilLine, "freehand.tool")
+        };
+        let icon = IconButton::new(icon, plain(texts, key))
             .small()
             .active(true)
             .show(ui, theme);
@@ -263,6 +410,26 @@ impl Editor {
             return;
         }
         bar_gap(ui, theme);
+        if spiral {
+            // The turns of «Espiral» (S142-05), and what to do.
+            ui.label(
+                RichText::new(plain(texts, "spiral.turns"))
+                    .font(theme.font("caption"))
+                    .color(theme.c("text.secondary")),
+            );
+            ui.add(
+                egui::DragValue::new(&mut self.freehand_prefs.turns)
+                    .range(crate::path_tools::TURNS)
+                    .speed(0.05),
+            );
+            bar_gap(ui, theme);
+            ui.label(
+                RichText::new(plain(texts, "spiral.hint"))
+                    .font(theme.font("ui-label"))
+                    .color(theme.c("text.secondary")),
+            );
+            return;
+        }
         ui.label(
             RichText::new(plain(texts, "freehand.smoothing"))
                 .font(theme.font("caption"))
@@ -299,6 +466,7 @@ mod tests {
             page: None,
             points: points.iter().map(|(x, y)| KPoint::new(*x, *y)).collect(),
             straight_from: None,
+            ..Freehand::default()
         }
     }
 

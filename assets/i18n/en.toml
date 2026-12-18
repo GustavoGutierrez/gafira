@@ -3153,6 +3153,31 @@ high = "High"
 close_near = "Close near the start"
 name = "Freehand stroke"
 
+[curve]
+tool = "Curve"
+tool_hint = "Curve: click to place points and the curve runs smoothly through them all, without handles"
+name = "Curve"
+
+[polyline]
+tool = "Polyline"
+tool_hint = "Polyline: each click adds a straight segment; Shift turns in 45° steps"
+name = "Polyline"
+
+[arc]
+tool = "Arc"
+tool_hint = "Arc: click its start, its end and a point it passes through"
+name = "Arc"
+first = "Click where the arc starts"
+second = "Click where the arc ends"
+third = "Click a point the arc passes through"
+
+[spiral]
+tool = "Spiral"
+tool_hint = "Spiral: press at the centre and drag to where it ends"
+name = "Spiral"
+turns = "Turns"
+hint = "Press at the centre and drag to where the spiral ends"
+
 [gradient_edit]
 blur_drag = "Drag the handle on the canvas"
 opacity = "Opacity"

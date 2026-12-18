@@ -4614,6 +4614,42 @@ origin = "Drawn by the owner as the pointer of «Pluma» on the canvas; moved to
 "exige atribución" = "false"
 modificado = "true"
 [[asset]]
+path = "assets/icons/gafira/path-curve.svg"
+hash = "a31460e31a6ec281707405a102101f006a7136f5fa751532ff1000b5d3c57ba1"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Curva»: an arch through three square nodes, after the owner's mock-up of the Formas grid; strokes of 16 units on the 256-unit icon grid turned into filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/path-polyline.svg"
+hash = "1be13743d9b3caef931af8392fbbb1fd76661f137e2a888e886290b606ce393d"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Polilínea»: a zigzag of straight segments between four square nodes, after the owner's mock-up of the Formas grid; strokes of 16 units on the 256-unit icon grid turned into filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/path-arc.svg"
+hash = "bbb0268cb1bd55a5f9461e1c8716eb753a925b1a5de0dc18d9a272e189a4be41"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Arco»: an arc between two square nodes with dashed radii to its centre, after the owner's mock-up of the Formas grid; strokes of 16 units on the 256-unit icon grid turned into filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/path-spiral.svg"
+hash = "cbf6da38d1e90ce9a4ab02588d0c0d541c183c709a9ad7ccdd8873340ff200d7"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 142)"
+origin = "Drawn for Gafira as the tool «Espiral»: an Archimedean spiral of about two turns, after the owner's mock-up of the Formas grid; strokes of 16 units on the 256-unit icon grid turned into filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
 path = "assets/icons/tabler/tabler.json.gz"
 hash = "1cc1766c2f12f7760d9de8f6038a1664ce1d171f7f49cfb91f2a9cd88b032fe6"
 license = "MIT"

@@ -3153,6 +3153,31 @@ high = "Alto"
 close_near = "Cerrar cerca del inicio"
 name = "Trazo libre"
 
+[curve]
+tool = "Curva"
+tool_hint = "Curva: haz clic para poner puntos y la curva pasa suave por todos, sin tiradores"
+name = "Curva"
+
+[polyline]
+tool = "Polilínea"
+tool_hint = "Polilínea: cada clic añade un tramo recto; Mayús gira de 45° en 45°"
+name = "Polilínea"
+
+[arc]
+tool = "Arco"
+tool_hint = "Arco: haz clic en el inicio, en el final y en un punto por donde pase"
+name = "Arco"
+first = "Haz clic donde empieza el arco"
+second = "Haz clic donde termina el arco"
+third = "Haz clic en un punto por donde pase el arco"
+
+[spiral]
+tool = "Espiral"
+tool_hint = "Espiral: pulsa en el centro y arrastra hasta donde termina"
+name = "Espiral"
+turns = "Vueltas"
+hint = "Pulsa en el centro y arrastra hasta donde termina la espiral"
+
 [gradient_edit]
 blur_drag = "Arrastra el tirador en el lienzo"
 opacity = "Opacidad"

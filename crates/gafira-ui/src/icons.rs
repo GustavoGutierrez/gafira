@@ -66,6 +66,11 @@ pub(crate) enum Icon {
     Pen,
     /// The pointer of «Pluma» on the canvas (spec 128).
     PenNib,
+    /// The drawing tools of Formas (spec 142), Gafira's own.
+    PathCurve,
+    PathPolyline,
+    PathArc,
+    PathSpiral,
     /// Back to selecting, in the bar of the pen (spec 128).
     Cursor,
     /// «Intercambiar puntas» of an outline (spec 128).
@@ -181,7 +186,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 111] = [
+    pub(crate) const ALL: [Self; 115] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -208,6 +213,10 @@ impl Icon {
         Self::Ungroup,
         Self::Pen,
         Self::PenNib,
+        Self::PathCurve,
+        Self::PathPolyline,
+        Self::PathArc,
+        Self::PathSpiral,
         Self::Cursor,
         Self::ArrowsLeftRight,
         Self::PencilLine,
@@ -324,6 +333,10 @@ impl Icon {
             Self::Ungroup => "ungroup",
             Self::Pen => "pen-nib",
             Self::PenNib => "pen-cursor",
+            Self::PathCurve => "path-curve",
+            Self::PathPolyline => "path-polyline",
+            Self::PathArc => "path-arc",
+            Self::PathSpiral => "path-spiral",
             Self::Cursor => "cursor",
             Self::ArrowsLeftRight => "arrows-left-right",
             Self::PencilLine => "pencil-simple-line",
@@ -439,7 +452,15 @@ impl Icon {
     fn is_own(self) -> bool {
         matches!(
             self,
-            Self::Move | Self::Package | Self::Group | Self::Ungroup | Self::PenNib
+            Self::Move
+                | Self::Package
+                | Self::Group
+                | Self::Ungroup
+                | Self::PenNib
+                | Self::PathCurve
+                | Self::PathPolyline
+                | Self::PathArc
+                | Self::PathSpiral
         )
     }
 

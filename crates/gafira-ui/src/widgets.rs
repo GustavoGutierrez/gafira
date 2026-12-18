@@ -442,6 +442,102 @@ const RAIL_TAB: f32 = 56.0;
 /// The room left and right of a rail tab's label, in px.
 const RAIL_LABEL_ROOM: f32 = 6.0;
 
+/// A tool of a grid (S142-01): its icon of 24 px over its name, the whole
+/// tile one button with corners of 8 px. Off, it has no background; under
+/// the pointer a soft grey one; in hand, the selection mint with a mint
+/// border; disabled, at 40 % opacity.
+pub(crate) struct ToolTile {
+    icon: Icon,
+    name: String,
+    tooltip: Option<String>,
+    active: bool,
+    size: Vec2,
+}
+
+impl ToolTile {
+    /// `name` is the label under the icon and the accessible name.
+    pub(crate) fn new(icon: Icon, name: String) -> Self {
+        Self {
+            icon,
+            name,
+            tooltip: None,
+            active: false,
+            size: Vec2::new(68.0, 56.0),
+        }
+    }
+
+    pub(crate) fn tooltip(mut self, text: String) -> Self {
+        self.tooltip = Some(text);
+        self
+    }
+
+    pub(crate) fn active(mut self, on: bool) -> Self {
+        self.active = on;
+        self
+    }
+
+    pub(crate) fn size(mut self, size: Vec2) -> Self {
+        self.size = size;
+        self
+    }
+
+    pub(crate) fn show(self, ui: &mut Ui, theme: &Theme) -> Response {
+        let (rect, response) = ui.allocate_exact_size(self.size, Sense::click());
+        let enabled = ui.is_enabled();
+        let fade = |c: egui::Color32| if enabled { c } else { c.gamma_multiply(0.4) };
+        let painter = ui.painter();
+        let radius = 8.0;
+        if enabled && self.active {
+            painter.rect(
+                rect.shrink(0.75),
+                radius,
+                theme.c("selection.bg"),
+                Stroke::new(1.5, theme.c("accent")),
+                StrokeKind::Inside,
+            );
+        } else if enabled && (response.hovered() || response.is_pointer_button_down_on()) {
+            let fill = if response.is_pointer_button_down_on() {
+                theme.c("secondary.bg.hover")
+            } else {
+                theme.c("secondary.bg")
+            };
+            painter.rect_filled(rect, radius, fill);
+        }
+        if response.has_focus() {
+            focus_ring(painter, theme, rect);
+        }
+        let ink = fade(theme.c("text"));
+        let icon = Rect::from_center_size(
+            egui::pos2(rect.center().x, rect.top() + 8.0 + 12.0),
+            Vec2::splat(24.0),
+        );
+        let weight = if self.active {
+            Weight::Fill
+        } else {
+            Weight::Regular
+        };
+        icons::paint(painter, icon, self.icon, weight, ink);
+        // The name under the icon, 12 px, or 11 when it is too wide.
+        let mut font = theme.font("caption");
+        font.size = 12.0;
+        let mut galley = painter.layout_no_wrap(self.name.clone(), font.clone(), ink);
+        if galley.size().x > rect.width() - 4.0 {
+            font.size = 11.0;
+            galley = painter.layout_no_wrap(self.name.clone(), font, ink);
+        }
+        let at = egui::pos2(rect.center().x - galley.size().x / 2.0, icon.bottom() + 4.0);
+        painter.galley(at, galley, ink);
+        let name = self.name;
+        response.widget_info(|| {
+            WidgetInfo::selected(WidgetType::Checkbox, enabled, self.active, &name)
+        });
+        let tooltip = self.tooltip.unwrap_or_else(|| name.clone());
+        response
+            .on_hover_text(tooltip.clone())
+            .on_disabled_hover_text(tooltip)
+    }
+}
+
 /// The 2 px focus ring of 03 §8.1 around `rect`.
 fn focus_ring(painter: &egui::Painter, theme: &Theme, rect: Rect) {
     painter.rect_stroke(

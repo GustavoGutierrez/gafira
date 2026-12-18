@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- New drawing tools in Elementos → Formas (spec 142): «Curva» runs smoothly through the points you click, without handles; «Polilínea» joins them with straight segments (Shift turns in 45° steps); «Arco» is made by three clicks, its start, its end and a point it passes through; «Espiral» is a drag from its centre, with 1 to 10 turns. The tools of Formas sit in a grid of four, with their icon over their name.
 - «Dibujo libre» draws a straight horizontal or vertical line while Shift is held (spec 128, S128-15); what was drawn before stays, and letting go of Shift goes on by hand from the end of the line.
 
 ### Fixed
