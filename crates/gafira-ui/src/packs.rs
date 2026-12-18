@@ -650,6 +650,38 @@ pub enum Composite {
         cells: Vec<(f64, f64, f64, f64)>,
         gap: f64,
     },
+    /// A device (S97-15): the SVG `drawing` (a path in the package) with a
+    /// photo frame in its `screen`, built like the devices of Elementos →
+    /// Marcos.
+    Device {
+        drawing: String,
+        screen: DeviceScreen,
+        fit: ContentFit,
+    },
+}
+
+/// The screen of a device (S97-15): a rectangle in the user units of its
+/// drawing (its `viewBox`) and the radius of its corners.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+pub struct DeviceScreen {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default)]
+    pub radius: f64,
+}
+
+impl DeviceScreen {
+    /// Its sizes are finite and positive and its corners fit in it.
+    fn sound(&self) -> bool {
+        [self.x, self.y, self.width, self.height, self.radius]
+            .iter()
+            .all(|v| v.is_finite())
+            && self.width > 0.0
+            && self.height > 0.0
+            && (0.0..=self.width.min(self.height) / 2.0).contains(&self.radius)
+    }
 }
 
 /// The most slots a collage may have.
@@ -670,6 +702,10 @@ struct Descriptor {
     slots: Option<Vec<Slot>>,
     #[serde(default)]
     gap: Option<f64>,
+    #[serde(default)]
+    drawing: Option<String>,
+    #[serde(default)]
+    screen: Option<DeviceScreen>,
 }
 
 #[derive(Deserialize)]
@@ -729,12 +765,25 @@ pub fn composite_with(
             if file_kind(&mask) != Some(FileKind::Svg) {
                 return Err(bad);
             }
-            let fit = match d.content_fit.as_deref() {
-                None | Some("cover") => ContentFit::Cover,
-                Some("contain") => ContentFit::Contain,
-                Some(_) => return Err(bad),
-            };
+            let fit = content_fit(d.content_fit.as_deref()).ok_or(bad)?;
             Ok(Composite::Frame { mask, fit })
+        }
+        (AssetKind::Frame, "gafira.device") => {
+            let drawing = d.drawing.as_deref().ok_or(bad)?;
+            let screen = d.screen.filter(DeviceScreen::sound).ok_or(bad)?;
+            let fit = content_fit(d.content_fit.as_deref()).ok_or(bad)?;
+            let drawing = resolve(path, drawing).ok_or("packs.unsafe_path")?;
+            if !exists(&drawing) {
+                return Err("packs.missing_file");
+            }
+            if file_kind(&drawing) != Some(FileKind::Svg) {
+                return Err(bad);
+            }
+            Ok(Composite::Device {
+                drawing,
+                screen,
+                fit,
+            })
         }
         (AssetKind::Collage, "gafira.collage") => {
             let slots = d.slots.ok_or(bad)?;
@@ -760,6 +809,29 @@ pub fn composite_with(
         }
         _ => Err(bad),
     }
+}
+
+/// The fit a descriptor's `contentFit` names: `cover` when it names none.
+fn content_fit(text: Option<&str>) -> Option<ContentFit> {
+    match text {
+        None | Some("cover") => Some(ContentFit::Cover),
+        Some("contain") => Some(ContentFit::Contain),
+        Some(_) => None,
+    }
+}
+
+/// Whether `screen` lies in the viewBox of the SVG `drawing`, half a unit
+/// of slack on each side (S97-15).
+fn screen_in_drawing(screen: &DeviceScreen, drawing: &[u8]) -> bool {
+    let Ok(space) = gafira_io_vector::svg_user_space(drawing) else {
+        return false;
+    };
+    let (x, y, w, h) = space.view_box;
+    let slack = 0.5;
+    screen.x >= x - slack
+        && screen.y >= y - slack
+        && screen.x + screen.width <= x + w + slack
+        && screen.y + screen.height <= y + h + slack
 }
 
 /// The kind of file an asset is, by its extension.
@@ -953,6 +1025,18 @@ pub fn asset_problems(
                 Some(Some(key)) => out.push(PackProblem::new(key, mask)),
                 Some(None) => {}
             },
+            Ok(Composite::Device {
+                drawing, screen, ..
+            }) => match read(&drawing) {
+                None => out.push(PackProblem::new("packs.missing_file", drawing)),
+                Some(bytes) => {
+                    if let Some(key) = svg_problem(&bytes) {
+                        out.push(PackProblem::new(key, drawing));
+                    } else if !screen_in_drawing(&screen, &bytes) {
+                        out.push(PackProblem::new("packs.bad_descriptor", def.clone()));
+                    }
+                }
+            },
             Ok(Composite::Collage { .. }) => {}
         }
     }
@@ -1081,6 +1165,12 @@ pub enum PackUse {
     },
     /// A template, opened as a new design.
     Template(PathBuf),
+    /// A device (S97-15): its SVG drawing and a photo frame in its screen.
+    Device {
+        drawing: PathBuf,
+        screen: DeviceScreen,
+        fit: ContentFit,
+    },
 }
 
 impl InstalledPack {
@@ -1098,6 +1188,15 @@ impl InstalledPack {
                     fit,
                 },
                 Composite::Collage { cells, gap } => PackUse::Collage { cells, gap },
+                Composite::Device {
+                    drawing,
+                    screen,
+                    fit,
+                } => PackUse::Device {
+                    drawing: self.dir.join(drawing),
+                    screen,
+                    fit,
+                },
             });
         }
         let file = self.dir.join(asset.file.as_ref()?);
@@ -1324,6 +1423,125 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    // S97-15: a device descriptor names a safe SVG drawing in the package
+    // and the screen rectangle in its user units, with positive sizes and a
+    // corner radius that fits; it is a frame.
+    #[test]
+    fn s97_15_device_descriptors_are_checked() {
+        let present: BTreeSet<String> = ["assets/d/phone.svg".to_owned()].into();
+        let device = descriptor(
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg",
+                "screen":{"x":10,"y":20,"width":80,"height":160,"radius":12},"contentFit":"cover"}"#,
+        );
+        assert_eq!(
+            composite(AssetKind::Frame, &device, "assets/d/phone.json", &present),
+            Ok(Composite::Device {
+                drawing: "assets/d/phone.svg".to_owned(),
+                screen: DeviceScreen {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 80.0,
+                    height: 160.0,
+                    radius: 12.0,
+                },
+                fit: ContentFit::Cover,
+            })
+        );
+        // Only a frame is a device.
+        assert_eq!(
+            composite(
+                AssetKind::Powerclip,
+                &device,
+                "assets/d/phone.json",
+                &present
+            ),
+            Err("packs.bad_descriptor")
+        );
+        let missing = descriptor(
+            r#"{"schema":"gafira.device","version":1,"drawing":"tablet.svg",
+                "screen":{"x":0,"y":0,"width":1,"height":1}}"#,
+        );
+        assert_eq!(
+            composite(AssetKind::Frame, &missing, "assets/d/t.json", &present),
+            Err("packs.missing_file")
+        );
+        let escape = descriptor(
+            r#"{"schema":"gafira.device","version":1,"drawing":"../phone.svg",
+                "screen":{"x":0,"y":0,"width":1,"height":1}}"#,
+        );
+        assert_eq!(
+            composite(AssetKind::Frame, &escape, "assets/d/t.json", &present),
+            Err("packs.unsafe_path")
+        );
+        for bad in [
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg"}"#,
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":0,"height":5}}"#,
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":5,"height":-1}}"#,
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":10,"height":10,"radius":6}}"#,
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":10,"height":10,"radius":-1}}"#,
+            r#"{"schema":"gafira.device","version":2,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":1,"height":1}}"#,
+            r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg","screen":{"x":0,"y":0,"width":1,"height":1},"contentFit":"stretch"}"#,
+            r#"{"schema":"gafira.device","version":1,"screen":{"x":0,"y":0,"width":1,"height":1}}"#,
+        ] {
+            assert_eq!(
+                composite(
+                    AssetKind::Frame,
+                    &descriptor(bad),
+                    "assets/d/p.json",
+                    &present
+                ),
+                Err("packs.bad_descriptor"),
+                "{bad}"
+            );
+        }
+    }
+
+    // S97-15: the drawing of a device is a safe SVG and its screen lies in
+    // the drawing's viewBox; a screen outside it is refused.
+    #[test]
+    fn s97_15_a_device_screen_lies_in_its_drawing() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200" viewBox="0 0 100 200"><path fill-rule="evenodd" d="M0 0H100V200H0Z M10 20H90V180H10Z"/></svg>"#;
+        let files: BTreeMap<&str, Vec<u8>> = [
+            ("assets/d/phone.svg", svg.to_vec()),
+            (
+                "assets/d/phone.json",
+                descriptor(
+                    r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg",
+                        "screen":{"x":10,"y":20,"width":80,"height":160,"radius":8}}"#,
+                ),
+            ),
+            (
+                "assets/d/wide.json",
+                descriptor(
+                    r#"{"schema":"gafira.device","version":1,"drawing":"phone.svg",
+                        "screen":{"x":10,"y":20,"width":95,"height":160}}"#,
+                ),
+            ),
+        ]
+        .into();
+        let present: BTreeSet<String> = files.keys().map(|k| (*k).to_owned()).collect();
+        let asset = |def: &str| PackAsset {
+            id: "phone".to_owned(),
+            kind: "frame".to_owned(),
+            name: "Phone".to_owned(),
+            definition: Some(def.to_owned()),
+            ..PackAsset::default()
+        };
+        let read = |p: &str| files.get(p).cloned();
+        assert_eq!(
+            asset_problems(&asset("assets/d/phone.json"), &present, read),
+            Vec::new()
+        );
+        assert_eq!(
+            keys(&asset_problems(
+                &asset("assets/d/wide.json"),
+                &present,
+                read
+            )),
+            ["packs.bad_descriptor"]
+        );
     }
 
     // S97-13: each composite type has what it needs: a frame a file or a

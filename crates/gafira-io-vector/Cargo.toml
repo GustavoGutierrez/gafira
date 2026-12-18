@@ -10,6 +10,9 @@ publish.workspace = true
 gafira-doc.workspace = true
 gafira-color.workspace = true
 kurbo.workspace = true
+# S67-07: the clip paths and even-odd fills of an SVG drawing, cut with the
+# path booleans.
+gafira-pathops.workspace = true
 # Spec 066, S66-10: the outline of a frame from an SVG (usvg through resvg,
 # MIT OR Apache-2.0) or from the first page of a PDF (hayro-syntax, Apache-2.0
 # OR MIT); both were already in the tree.

@@ -21,12 +21,13 @@ No alcance: soltar URLs o imágenes desde un navegador sin archivo; otros format
 | S67-03 | Pegar una imagen. | Con una imagen en el portapapeles del sistema y sin texto, Ctrl+V la guarda como PNG (`AssetService::import_bytes`) y la pone en el centro de la página. La ventana no avisa de Ctrl+V cuando no hay texto; se detecta al soltar la V. |
 | S67-05 | Un SVG pregunta cómo entra. | Todo SVG importado (diálogo, soltar, pegar o Biblioteca) abre «¿Cómo quieres importar el SVG?» —una sola pregunta para varios—: «Tal cual (vectorial)» lo trae como un grupo de formas de Gafira, una por trazado, con su relleno (color, degradado lineal o radial) y su contorno, a su tamaño o reducido al 80 % del lado corto de la página, centrado donde se suelta; «Como marco» crea un marco de su contorno (S66-10); «Cancelar» no importa nada. Un SVG sin trazados entra como imagen rasterizada al doble de su tamaño. El texto y las imágenes incrustadas del SVG no se traen como formas. |
 | S67-06 | Colores del vector. | Con un grupo seleccionado (como un SVG traído tal cual), el Inspector muestra «Colores»: una muestra por cada color distinto de sus formas (rellenos, contornos y paradas de degradado). Cambiar una cambia ese color en todas las formas del grupo, en un paso de deshacer. |
+| S67-07 | Recortes y agujeros del SVG. | «Tal cual» respeta el `clip-path` de grupos y elementos (con su `clip-rule`, transformaciones y recortes anidados): cada forma recortada se trae como la intersección booleana (`gafira-pathops`) con su recorte y una forma que el recorte deja vacía no se trae. Un relleno `fill-rule="evenodd"` se trae como el área no cero equivalente, de modo que sus agujeros (la pantalla de un dispositivo) siguen vacíos. Las máscaras (`mask`) siguen sin traerse. |
 | S67-04 | Pegar archivos. | Un texto pegado que es una lista de rutas o URI `file://` de imágenes o formas existentes se importa como en S67-01/S67-02 en lugar de crear una caja de texto; cualquier otro texto sigue creando una caja (spec 061). |
 
 ## Tests
 
 - `gafira-engine`: `s67_import_bytes_stores_them_under_a_name`.
-- `gafira-io-vector`: `s67_an_svg_comes_in_as_vector_shapes`, `s67_an_svg_is_drawn_in_colour`.
+- `gafira-io-vector`: `s67_an_svg_comes_in_as_vector_shapes`, `s67_an_svg_is_drawn_in_colour`, `s67_07_a_clip_path_cuts_what_it_clips`, `s67_07_a_clip_with_a_hole_keeps_the_hole_empty`, `s67_07_an_even_odd_hole_stays_a_hole`.
 - `gafira-ui`: `s67_the_colours_of_a_group`, `s67_a_colour_changes_everywhere_in_the_group`, `s67_an_svg_as_it_is_is_a_group_of_shapes` (también el cambio de color), `s67_pasted_paths_of_images_are_images`, `s67_a_dropped_image_lands_at_the_point_or_in_the_frame`, `s66_10_a_dropped_svg_is_a_custom_frame`.
 
 ## Evidencia esperada

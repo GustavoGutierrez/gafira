@@ -12117,29 +12117,7 @@ impl Editor {
         };
         let centre = dropped.map_or((pw / 2.0, ph / 2.0), |(_, point)| point);
         let origin = (centre.0 - dw * k / 2.0, centre.1 - dh * k / 2.0);
-        let children: Vec<gafira_edit::NodeSpec> = drawing
-            .shapes
-            .iter()
-            .map(|shape| {
-                let (x, y, w, h) = shape.bounds;
-                let mut node =
-                    gafira_doc::ShapeNode::new(gafira_doc::ShapeGeometry::Path(shape.path.clone()));
-                match &shape.fill {
-                    Some(gafira_io_vector::Fill::Solid(color)) => node.fill = Some(*color),
-                    Some(gafira_io_vector::Fill::Gradient(gradient)) => {
-                        node.gradient = Some(gradient.clone());
-                    }
-                    None => {}
-                }
-                node.stroke = shape
-                    .stroke
-                    .map(|(color, width)| gafira_doc::ShapeStroke::new(color, width * k));
-                gafira_edit::NodeSpec::new(
-                    gafira_doc::NodeKind::Shape(node),
-                    gafira_doc::Placement::new(origin.0 + x * k, origin.1 + y * k, w * k, h * k),
-                )
-            })
-            .collect();
+        let children = crate::frames::drawing_parts(drawing, origin, k);
         // A drawing of one shape is that shape, not a group of one.
         let mut children = children;
         let group = if children.len() == 1 {
@@ -13321,8 +13299,76 @@ impl Editor {
                     Err(error) => eprintln!("collage: {error}"),
                 }
             }
+            PackUse::Device {
+                drawing,
+                screen,
+                fit,
+            } => {
+                let fit = match fit {
+                    ContentFit::Cover => gafira_doc::Fit::Fill,
+                    ContentFit::Contain => gafira_doc::Fit::Fit,
+                };
+                self.place_device(engine, &drawing, screen, fit, at);
+            }
             // A template opens from Plantillas.
             PackUse::Template(_) => {}
+        }
+    }
+
+    /// A device of a package (S97-15) as the devices of Elementos → Marcos
+    /// go in: its drawing and the photo frame of its screen in one group,
+    /// centred at `at` (screen) on the page under it, or in the middle of
+    /// the current page; selected.
+    fn place_device(
+        &mut self,
+        engine: &mut Gafira,
+        drawing: &std::path::Path,
+        screen: crate::packs::DeviceScreen,
+        fit: gafira_doc::Fit,
+        at: Option<Pos2>,
+    ) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(drawing) else {
+            return;
+        };
+        let (Ok(art), Ok(space)) = (
+            gafira_io_vector::svg_drawing(&bytes),
+            gafira_io_vector::svg_user_space(&bytes),
+        ) else {
+            eprintln!("device: {} could not be read", drawing.display());
+            return;
+        };
+        let dropped = at.and_then(|at| canvas::drop_point(&self.page_rects, self.zoom, at));
+        let page = match dropped {
+            Some((page, _)) => page,
+            None => match self.current_page(&document) {
+                Some(page) => page.id,
+                None => return,
+            },
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        let (pw, ph) = (size.width(), size.height());
+        let centre = dropped.map_or((pw / 2.0, ph / 2.0), |(_, point)| point);
+        let Some(spec) =
+            crate::frames::packaged_device(&art, &space, screen, fit, (pw, ph), centre)
+        else {
+            return;
+        };
+        let next = NodeId::new(document.next_id());
+        let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
+        match engine.edit().execute(Box::new(command)) {
+            Ok(_) => {
+                self.selected = Selection::one(page, next);
+                self.active = Some(page);
+            }
+            Err(error) => eprintln!("device: {error}"),
         }
     }
 

@@ -695,7 +695,7 @@ Los recursos compuestos de §6, sobre el modelo real de Gafira (§6.2 lo pide: �
 
 **Limitaciones**
 
-- Un marco con foto usa solo la máscara: un adorno superpuesto al marco (por ejemplo un borde dibujado sobre la foto) aún no se admite en el mismo recurso; se puede ofrecer como marco decorativo aparte.
+- Un marco con foto usa solo la máscara. Un dibujo con la foto dentro (un dispositivo con su pantalla) es un recurso de dispositivo (§23, `gafira.device`); otros adornos superpuestos a la foto aún no se admiten en el mismo recurso.
 - Una plantilla de paquete abre un diseño nuevo; «Insertar en diseño actual» (§6.4) queda pendiente.
 
 ## 22. Rendimiento y herramienta de creación (2026-11-23)
@@ -717,3 +717,19 @@ Crea un `.gafpack` válido desde una carpeta, para cualquier tipo de paquete (`c
 
 - Evidencia: las 100 ilustraciones de Navidad (98 MB) se empaquetan en unos 2 s con 80 MB de memoria; un paquete mixto con los seis tipos se valida en Gafira.
 
+## 23. Dispositivos de paquete (2026-12-18)
+
+Pedido del titular: un marco de dispositivo de un paquete se comporta igual que los dispositivos de **Elementos → Marcos** (S66-13): un solo recurso que trae el dibujo del dispositivo con su marco de foto en el hueco de la pantalla.
+
+| ID | Requisito | Criterio de aceptación |
+| --- | --- | --- |
+| S97-15 | Recurso de dispositivo. | Un recurso `frame` con descriptor `{"schema":"gafira.device","version":1,"drawing":"x.svg","screen":{"x":…,"y":…,"width":…,"height":…,"radius":…},"contentFit":"cover|contain"}` se valida al instalar: el dibujo es un SVG seguro (§9.2) del paquete resuelto desde el descriptor (§6.2), la pantalla tiene medidas finitas, ancho y alto positivos, un radio de 0 a la mitad de su lado corto y cae dentro del `viewBox` del dibujo (medio punto de holgura); si no, el paquete se rechaza (`packs.bad_descriptor`, `packs.missing_file`, `packs.unsafe_path`). Al insertarlo (clic o arrastre) se crea la misma estructura que un dispositivo propio: un grupo, del 60 % del lado corto de la página, con el marco de foto de la pantalla (el mismo `screen` rectangular de los dispositivos propios, con la foto de muestra hasta que se suelta una imagen y el ajuste de `contentFit`) y encima el dibujo vectorial (S67-05, con S67-07), cuyo bisel, muesca o cámara se dibujan sobre la foto; todo escala junto. La ficha del panel muestra el dibujo. |
+
+- **Coordenadas**: la pantalla está en las unidades de usuario del dibujo (su `viewBox`); Gafira las lleva a los px del dibujo como usvg (`preserveAspectRatio` por defecto, o `none`).
+- **Compatibilidad**: un paquete con dispositivos declara `minGafiraVersion` 1.8.0 o posterior; una versión anterior no conoce el esquema y rechazaría el descriptor.
+- **`scripts/gafpack.py`**: un `.json` con `schema: gafira.device` en `frames/` (paquete `mixed`) o en un paquete `frames` es un recurso de dispositivo; su dibujo se empaqueta a su lado, es su `preview` y no es un recurso aparte. Comprueba lo mismo que Gafira antes de escribir, pone `--min-gafira` 1.8.0 por defecto y rechaza uno menor; `check` también lee los descriptores de dispositivo y su versión mínima.
+
+**Evidencia**
+
+- `gafira-ui`: `s97_15_device_descriptors_are_checked`, `s97_15_a_device_screen_lies_in_its_drawing`, `s97_15_a_packaged_device_is_built_like_a_holder` (misma clase de grupo y mismo marco de pantalla que `holder`); `gafira-io-vector`: `s97_15_the_user_space_of_an_svg`; `apps/gafira`: `s97_15_a_device_installs`; `tests/test_gafpack.py` (Python).
+- Los 81 dispositivos del paquete «Marcos de dispositivos» se insertaron con `packaged_device` y se dibujaron con `canvas::spec_preview` (foto de muestra en cada pantalla, correas de reloj recortadas fuera de la pantalla); pendiente la prueba del titular en la aplicación.

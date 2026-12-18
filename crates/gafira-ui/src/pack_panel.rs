@@ -376,8 +376,8 @@ fn tile(
     };
     ui.painter().rect_filled(rect, 8.0, fill);
     let usage = pack.usage(asset)?;
-    // Its preview; else the file itself, the mask of a frame, or the cells
-    // of a collage drawn.
+    // Its preview; else the file itself, the mask of a frame, the drawing
+    // of a device, or the cells of a collage drawn.
     let preview = asset
         .preview
         .as_ref()
@@ -385,6 +385,7 @@ fn tile(
         .or(match &usage {
             PackUse::File(file) => Some(file.clone()),
             PackUse::Frame { mask, .. } => Some(mask.clone()),
+            PackUse::Device { drawing, .. } => Some(drawing.clone()),
             PackUse::Collage { .. } | PackUse::Template(_) => None,
         });
     // Only a tile in view loads its picture: a large package never loads
