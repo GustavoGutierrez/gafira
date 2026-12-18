@@ -96,7 +96,7 @@ button:disabled { cursor: default; opacity: 0.55; }
 .saved-note { color: var(--success); font-size: 13px; }
 .privacy { color: var(--muted); font-size: 12px; line-height: 18px; }
 
-.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 360px; overflow: auto; }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-height: 360px; overflow: auto; }
 .tile { position: relative; }
 .tile label { display: block; cursor: pointer; border-radius: 12px; border: 2px solid transparent; background: var(--sunken); overflow: hidden; }
 .tile img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: repeating-conic-gradient(var(--sunken) 0 25%, var(--surface) 0 50%) 0 0 / 12px 12px; }
