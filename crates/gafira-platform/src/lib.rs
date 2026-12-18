@@ -20,6 +20,7 @@ mod dirs;
 mod fonts;
 mod fs;
 mod ids;
+pub mod instance;
 mod library;
 mod locale;
 mod monitor;
