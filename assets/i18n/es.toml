@@ -3145,7 +3145,7 @@ done = "Listo"
 [freehand]
 tool = "Dibujo libre"
 tool_hint = "Dibujo libre: mantén pulsado y dibuja; se convierte en un trazado editable"
-hint = "Mantén pulsado y dibuja"
+hint = "Mantén pulsado y dibuja · Mayús traza una línea recta horizontal o vertical"
 smoothing = "Suavizado"
 low = "Bajo"
 medium = "Medio"

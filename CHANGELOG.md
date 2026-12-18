@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- «Dibujo libre» draws a straight horizontal or vertical line while Shift is held (spec 128, S128-15); what was drawn before stays, and letting go of Shift goes on by hand from the end of the line.
+
 ### Fixed
 
 - The devices of Elementos → Marcos and those of packages are one sealed group, like the picture frames: «Desagrupar» no longer takes them apart.

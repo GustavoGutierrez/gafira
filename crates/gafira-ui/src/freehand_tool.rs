@@ -1,7 +1,8 @@
 //! «Dibujo libre» (spec 128): hold the button and draw; let go, the stroke
 //! becomes an editable path of few curves, fitted to the hand within the
 //! chosen smoothing, open, or closed when it ends near its start and
-//! «Cerrar cerca del inicio» is on.
+//! «Cerrar cerca del inicio» is on. Shift held draws a horizontal or
+//! vertical line from where it was pressed (S128-15).
 //!
 //! Unlike Dibujo (spec 079), whose brush strokes are filled outlines, this
 //! one makes a path with an outline, whose points «Editar puntos» moves.
@@ -61,6 +62,51 @@ pub(super) struct Freehand {
     page: Option<PageId>,
     /// The samples, in page px.
     points: Vec<KPoint>,
+    /// While Shift is held (S128-15): how many samples were drawn when it
+    /// was pressed; the stroke runs straight from the last of them.
+    straight_from: Option<usize>,
+}
+
+/// `p` held to the horizontal or the vertical through `anchor`, whichever
+/// it is furthest along (S128-15).
+fn straightened(anchor: KPoint, p: KPoint) -> KPoint {
+    if (p.x - anchor.x).abs() >= (p.y - anchor.y).abs() {
+        KPoint::new(p.x, anchor.y)
+    } else {
+        KPoint::new(anchor.x, p.y)
+    }
+}
+
+impl Freehand {
+    /// Adds the sample `p` (page px) at `zoom`. With `straight` (Shift
+    /// held) the stroke after the point where Shift was pressed is a
+    /// horizontal or vertical line to `p`, sampled every few screen points
+    /// so the fit keeps it straight; without it, `p` joins the stroke when
+    /// it is far enough from the last sample.
+    fn sample(&mut self, p: KPoint, straight: bool, zoom: f64) {
+        if !straight {
+            self.straight_from = None;
+            let far = self
+                .points
+                .last()
+                .is_none_or(|q| (*q - p).hypot() * zoom > 0.75);
+            if far {
+                self.points.push(p);
+            }
+            return;
+        }
+        let kept = *self.straight_from.get_or_insert(self.points.len());
+        self.points.truncate(kept);
+        let Some(&anchor) = self.points.last() else {
+            return;
+        };
+        let end = straightened(anchor, p);
+        let length = (end - anchor).hypot();
+        let steps = (length * zoom / 4.0).ceil().max(1.0) as usize;
+        for k in 1..=steps {
+            self.points.push(anchor.lerp(end, k as f64 / steps as f64));
+        }
+    }
 }
 
 impl Editor {
@@ -95,12 +141,13 @@ impl Editor {
         let Some(tool) = self.freehand.as_mut() else {
             return;
         };
-        let (pointer, pressed, released, down) = ui.input(|i| {
+        let (pointer, pressed, released, down, shift) = ui.input(|i| {
             (
                 i.pointer.latest_pos(),
                 i.pointer.primary_pressed(),
                 i.pointer.primary_released(),
                 i.pointer.primary_down(),
+                i.modifiers.shift,
             )
         });
         let to_page = |rect: Rect, at: Pos2| {
@@ -114,6 +161,7 @@ impl Editor {
         {
             tool.page = Some(*page);
             tool.points = vec![to_page(*rect, at)];
+            tool.straight_from = None;
         }
         let rect = tool
             .page
@@ -122,14 +170,7 @@ impl Editor {
             && let (Some(at), Some(rect)) = (pointer, rect)
             && !tool.points.is_empty()
         {
-            let p = to_page(rect, at);
-            let far = tool
-                .points
-                .last()
-                .is_none_or(|q| (*q - p).hypot() * f64::from(zoom) > 0.75);
-            if far {
-                tool.points.push(p);
-            }
+            tool.sample(to_page(rect, at), shift, f64::from(zoom));
         }
         let reach = f64::from(CLOSE_REACH / zoom);
         let closes = |points: &[KPoint]| {
@@ -159,6 +200,7 @@ impl Editor {
         if released && tool.points.len() > 1 {
             let points = std::mem::take(&mut tool.points);
             let page = tool.page.take();
+            tool.straight_from = None;
             let closed = closes(&points);
             let tolerance = f64::from(prefs.smoothing.tolerance() / zoom);
             if let Some(page) = page
@@ -186,6 +228,7 @@ impl Editor {
         } else if released {
             tool.points.clear();
             tool.page = None;
+            tool.straight_from = None;
         }
         // The pencil as the pointer, its tip on the pointer.
         if (response.hovered() || down)
@@ -241,5 +284,62 @@ impl Editor {
                 .font(theme.font("ui-label"))
                 .color(theme.c("text.secondary")),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(points: &[(f64, f64)]) -> Freehand {
+        Freehand {
+            page: None,
+            points: points.iter().map(|(x, y)| KPoint::new(*x, *y)).collect(),
+            straight_from: None,
+        }
+    }
+
+    // S128-15: with Shift held the stroke runs straight from where Shift
+    // was pressed, along the axis the pointer has gone furthest:
+    // horizontal or vertical.
+    #[test]
+    fn s128_15_shift_draws_a_horizontal_or_vertical_line() {
+        let mut flat = tool(&[(10.0, 10.0)]);
+        flat.sample(KPoint::new(60.0, 14.0), true, 1.0);
+        flat.sample(KPoint::new(110.0, 18.0), true, 1.0);
+        assert!(flat.points.iter().all(|p| (p.y - 10.0).abs() < 1e-9));
+        assert_eq!(flat.points.last(), Some(&KPoint::new(110.0, 10.0)));
+        let mut tall = tool(&[(10.0, 10.0)]);
+        tall.sample(KPoint::new(13.0, 90.0), true, 1.0);
+        assert!(tall.points.iter().all(|p| (p.x - 10.0).abs() < 1e-9));
+        assert_eq!(tall.points.last(), Some(&KPoint::new(10.0, 90.0)));
+        // Back the other way, the line follows: it is not left behind.
+        tall.sample(KPoint::new(12.0, 40.0), true, 1.0);
+        assert_eq!(tall.points.last(), Some(&KPoint::new(10.0, 40.0)));
+        assert!(tall.points.iter().all(|p| p.y <= 40.0 + 1e-9));
+    }
+
+    // S128-15: Shift pressed in the middle of a stroke keeps what was drawn
+    // and goes straight from its end; let go, the hand draws on from the
+    // end of the line. The fitted path keeps the line straight.
+    #[test]
+    fn s128_15_shift_mid_stroke_keeps_the_hand_and_goes_straight() {
+        let mut t = tool(&[(0.0, 0.0), (5.0, 3.0), (10.0, 0.0)]);
+        t.sample(KPoint::new(60.0, 2.0), true, 1.0);
+        assert_eq!(
+            &t.points[..3],
+            &tool(&[(0.0, 0.0), (5.0, 3.0), (10.0, 0.0)]).points[..]
+        );
+        assert_eq!(t.points.last(), Some(&KPoint::new(60.0, 0.0)));
+        t.sample(KPoint::new(64.0, 6.0), false, 1.0);
+        assert_eq!(t.points.last(), Some(&KPoint::new(64.0, 6.0)));
+        assert!(t.points.iter().any(|p| *p == KPoint::new(60.0, 0.0)));
+        // A whole straight stroke fits to one line.
+        let mut line = tool(&[(0.0, 0.0)]);
+        line.sample(KPoint::new(200.0, 30.0), true, 1.0);
+        let path = crate::pen_fit::fit_freehand(&line.points, 2.5).expect("a path");
+        let segs: Vec<_> = path.segments().collect();
+        assert_eq!(segs.len(), 1);
+        assert!(matches!(segs[0], kurbo::PathSeg::Line(_)));
     }
 }

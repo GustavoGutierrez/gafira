@@ -3145,7 +3145,7 @@ done = "Done"
 [freehand]
 tool = "Freehand"
 tool_hint = "Freehand: hold and draw; it becomes an editable path"
-hint = "Hold and draw"
+hint = "Hold and draw · Shift draws a straight horizontal or vertical line"
 smoothing = "Smoothing"
 low = "Low"
 medium = "Medium"
