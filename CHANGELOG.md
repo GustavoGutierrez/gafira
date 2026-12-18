@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-18
+
+Six new drawing tools in Elementos → Formas, and device frames that behave like the other frames.
+
 ### Added
 
 - New drawing tools in Elementos → Formas (spec 142): «Curva» runs smoothly through the points you click, without handles; «Polilínea» joins them with straight segments (Shift turns in 45° steps); «Arco» is made by three clicks, its start, its end and a point it passes through; «Espiral» is a drag from its centre, with 1 to 10 turns; «Dibujo inteligente» turns a hand-drawn line, circle, ellipse, rectangle or triangle into the exact figure; «Pincel vectorial» paints filled strokes of varying width that taper to points. The tools of Formas sit in a grid of four, with their icon over their name.
@@ -13,7 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
-- After «Dibujo libre» or «Pluma», the brushes and the eraser of Dibujo work again: taking one of them puts the other tool down, which kept the canvas.
+- After «Dibujo libre» or «Pluma», the brushes and the eraser of Dibujo work again: taking one of them puts the other tool down, which kept the canvas. Taking a tool of Formas keeps the brush chosen in Dibujo.
 - The devices of Elementos → Marcos and those of packages are one sealed group, like the picture frames: «Desagrupar» no longer takes them apart.
 - «Propiedades» and Capas name a device or picture frame of Marcos «Marco» and a collage «Collage», instead of «Grupo».
 
