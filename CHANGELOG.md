@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-18
+
+Packages can now bring device frames with a photo frame in the screen, and SVGs brought in as they are keep their clip paths and even-odd holes.
+
 ### Added
 
 - Device frames in packages (spec 097, S97-15): a `gafira.device` asset brings a device drawing with a photo frame in its screen, inserted like the devices of Elementos → Marcos (one group that scales together, the sample photo until an image is dropped). `scripts/gafpack.py` builds and checks them; such packages need Gafira 1.8.0.
