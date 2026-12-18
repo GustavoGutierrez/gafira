@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Five more drawing styles for photos in «Estilos de dibujo» (spec 139): engraving (curved lines that follow the picture and cross in the shadows), scratchboard (white lines scraped out of black), woodcut (black masses with broad cuts), editorial halftone (a regular screen of dots) and noir comic ink (grouped black shadows and strong outlines), each with three settings of its own.
 - Opening a `.gaf`, `.gafpack` or `.gafkit` while Gafira is open now opens it in the window already open, in a new tab (or the tab it already has, or the package dialog), and brings that window to the front, instead of starting a second Gafira (spec 141). Starting Gafira again without a file brings the open one to the front; `--new-instance` still opens a separate one.
 
 - Gafira Clip, the browser extension for Chrome, Edge and Brave (spec 140): save images, SVG, PDF and 3D models from the web to Gafira with the context menu, a «Guardar» button on images or a scan of the page's images; capture the visible screen or a selected area (Alt+Shift+V, Alt+Shift+A). What you save lands in Biblioteca. Images in formats Gafira does not open (GIF, BMP, ICO) are converted to PNG.
