@@ -1,0 +1,209 @@
+{
+  "extName": {
+    "message": "Gafira Clip"
+  },
+  "extDescription": {
+    "message": "Guarda en Gafira lo que encuentres online."
+  },
+  "cmdCaptureVisible": {
+    "message": "Capturar pantalla visible"
+  },
+  "cmdCaptureArea": {
+    "message": "Capturar área seleccionada"
+  },
+  "menuSaveImage": {
+    "message": "Guardar imagen en Gafira"
+  },
+  "menuSaveLink": {
+    "message": "Guardar enlace en Gafira"
+  },
+  "menuCaptureVisible": {
+    "message": "Capturar pantalla visible"
+  },
+  "menuCaptureArea": {
+    "message": "Capturar área seleccionada"
+  },
+  "toastSaving": {
+    "message": "Guardando…"
+  },
+  "toastSaved": {
+    "message": "Guardado en Gafira"
+  },
+  "toastSavedDetail": {
+    "message": "$1 está en Biblioteca."
+  },
+  "toastFailed": {
+    "message": "No se pudo guardar"
+  },
+  "toastRetry": {
+    "message": "Reintentar"
+  },
+  "toastClose": {
+    "message": "Cerrar aviso"
+  },
+  "toastBatch": {
+    "message": "Guardando $1 de $2…"
+  },
+  "toastBatchDone": {
+    "message": "Guardadas $1 de $2 en Gafira"
+  },
+  "errHostMissing": {
+    "message": "No encontramos Gafira en este equipo. Instala Gafira y ejecuta gafira-bridge --install."
+  },
+  "errUnsupported": {
+    "message": "Gafira no abre este formato. Guarda una imagen PNG, JPEG, WebP, AVIF o SVG, un PDF o un modelo GLB u OBJ."
+  },
+  "errVideo": {
+    "message": "Gafira todavía no importa vídeos. Guarda una imagen o captura un área."
+  },
+  "errTooLarge": {
+    "message": "El archivo pesa más de 45 MB. Guarda una versión más pequeña."
+  },
+  "errFetch": {
+    "message": "No pudimos descargar la imagen. Inténtalo de nuevo o captura el área."
+  },
+  "errCapture": {
+    "message": "No pudimos capturar esta pestaña. Las páginas internas del navegador no se pueden capturar."
+  },
+  "errPage": {
+    "message": "Esta página no se puede leer. Prueba en otra pestaña."
+  },
+  "errTainted": {
+    "message": "El sitio protege este lienzo y no se puede guardar. Captura el área."
+  },
+  "errSave": {
+    "message": "Gafira no pudo guardar el archivo: $1"
+  },
+  "areaHint": {
+    "message": "Arrastra para elegir un área. Intro captura todo; Esc cancela."
+  },
+  "areaLabel": {
+    "message": "Elegir un área para capturar"
+  },
+  "hoverSave": {
+    "message": "Guardar"
+  },
+  "hoverSaveLabel": {
+    "message": "Guardar en Gafira"
+  },
+  "statusChecking": {
+    "message": "Comprobando la conexión…"
+  },
+  "statusConnected": {
+    "message": "Conectado con Gafira $1"
+  },
+  "statusMissing": {
+    "message": "Gafira no está conectado"
+  },
+  "statusMissingHelp": {
+    "message": "Instala Gafira y ejecuta gafira-bridge --install. Luego reinicia el navegador."
+  },
+  "statusRetry": {
+    "message": "Comprobar de nuevo"
+  },
+  "sectionCapture": {
+    "message": "Capturar"
+  },
+  "btnCaptureVisible": {
+    "message": "Pantalla visible"
+  },
+  "btnCaptureArea": {
+    "message": "Área seleccionada"
+  },
+  "btnScan": {
+    "message": "Escanear imágenes de la página"
+  },
+  "scanTitle": {
+    "message": "Imágenes de la página"
+  },
+  "scanEmpty": {
+    "message": "No encontramos imágenes que guardar en esta página."
+  },
+  "scanSelectAll": {
+    "message": "Elegir todas"
+  },
+  "scanClear": {
+    "message": "Quitar selección"
+  },
+  "scanSave": {
+    "message": "Guardar ($1)"
+  },
+  "scanBack": {
+    "message": "Volver"
+  },
+  "scanItem": {
+    "message": "$1, $2 × $3 px"
+  },
+  "scanKindImage": {
+    "message": "Imagen"
+  },
+  "scanKindSvg": {
+    "message": "SVG"
+  },
+  "scanKindCanvas": {
+    "message": "Lienzo"
+  },
+  "scanKindBackground": {
+    "message": "Fondo"
+  },
+  "recentTitle": {
+    "message": "Guardado recientemente"
+  },
+  "recentEmpty": {
+    "message": "Lo que guardes aparecerá aquí."
+  },
+  "recentClear": {
+    "message": "Vaciar la lista"
+  },
+  "kindImage": {
+    "message": "Imagen"
+  },
+  "kindDesign": {
+    "message": "Diseño"
+  },
+  "kindModel3d": {
+    "message": "Modelo 3D"
+  },
+  "settingsTitle": {
+    "message": "Ajustes"
+  },
+  "settingHover": {
+    "message": "Botón «Guardar» al pasar sobre imágenes"
+  },
+  "settingHoverHelp": {
+    "message": "Pide permiso para leer los sitios que visitas. Se aplica al recargar las páginas abiertas."
+  },
+  "settingMinSize": {
+    "message": "Tamaño mínimo de la imagen (px)"
+  },
+  "settingBlocked": {
+    "message": "Sitios sin botón"
+  },
+  "settingBlockedHelp": {
+    "message": "Un dominio por línea, por ejemplo ejemplo.com."
+  },
+  "settingBlockCurrent": {
+    "message": "Añadir este sitio"
+  },
+  "settingsSave": {
+    "message": "Guardar ajustes"
+  },
+  "settingsSaved": {
+    "message": "Ajustes guardados"
+  },
+  "privacyNote": {
+    "message": "Todo se queda en tu equipo: Gafira Clip no envía nada a internet."
+  },
+  "nameImage": {
+    "message": "imagen"
+  },
+  "nameCanvas": {
+    "message": "lienzo"
+  },
+  "nameCapture": {
+    "message": "Captura"
+  },
+  "justNow": {
+    "message": "ahora"
+  }
+}

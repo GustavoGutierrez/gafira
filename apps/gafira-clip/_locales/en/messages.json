@@ -1,0 +1,209 @@
+{
+  "extName": {
+    "message": "Gafira Clip"
+  },
+  "extDescription": {
+    "message": "Save what you find online to Gafira."
+  },
+  "cmdCaptureVisible": {
+    "message": "Capture visible screen"
+  },
+  "cmdCaptureArea": {
+    "message": "Capture selected area"
+  },
+  "menuSaveImage": {
+    "message": "Save image to Gafira"
+  },
+  "menuSaveLink": {
+    "message": "Save link to Gafira"
+  },
+  "menuCaptureVisible": {
+    "message": "Capture visible screen"
+  },
+  "menuCaptureArea": {
+    "message": "Capture selected area"
+  },
+  "toastSaving": {
+    "message": "Saving…"
+  },
+  "toastSaved": {
+    "message": "Saved to Gafira"
+  },
+  "toastSavedDetail": {
+    "message": "$1 is in Biblioteca."
+  },
+  "toastFailed": {
+    "message": "Could not save"
+  },
+  "toastRetry": {
+    "message": "Retry"
+  },
+  "toastClose": {
+    "message": "Close notice"
+  },
+  "toastBatch": {
+    "message": "Saving $1 of $2…"
+  },
+  "toastBatchDone": {
+    "message": "Saved $1 of $2 to Gafira"
+  },
+  "errHostMissing": {
+    "message": "Gafira was not found on this computer. Install Gafira and run gafira-bridge --install."
+  },
+  "errUnsupported": {
+    "message": "Gafira can't open this format. Save a PNG, JPEG, WebP, AVIF or SVG image, a PDF or a GLB or OBJ model."
+  },
+  "errVideo": {
+    "message": "Gafira can't import videos yet. Save an image or capture an area instead."
+  },
+  "errTooLarge": {
+    "message": "The file is over 45 MB. Save a smaller version."
+  },
+  "errFetch": {
+    "message": "We couldn't download the image. Try again or capture the area."
+  },
+  "errCapture": {
+    "message": "We couldn't capture this tab. The browser's own pages can't be captured."
+  },
+  "errPage": {
+    "message": "This page can't be read. Try another tab."
+  },
+  "errTainted": {
+    "message": "The site protects this canvas, so it can't be saved. Capture the area instead."
+  },
+  "errSave": {
+    "message": "Gafira couldn't save the file: $1"
+  },
+  "areaHint": {
+    "message": "Drag to choose an area. Enter captures everything; Esc cancels."
+  },
+  "areaLabel": {
+    "message": "Choose an area to capture"
+  },
+  "hoverSave": {
+    "message": "Save"
+  },
+  "hoverSaveLabel": {
+    "message": "Save to Gafira"
+  },
+  "statusChecking": {
+    "message": "Checking the connection…"
+  },
+  "statusConnected": {
+    "message": "Connected to Gafira $1"
+  },
+  "statusMissing": {
+    "message": "Gafira is not connected"
+  },
+  "statusMissingHelp": {
+    "message": "Install Gafira and run gafira-bridge --install. Then restart the browser."
+  },
+  "statusRetry": {
+    "message": "Check again"
+  },
+  "sectionCapture": {
+    "message": "Capture"
+  },
+  "btnCaptureVisible": {
+    "message": "Visible screen"
+  },
+  "btnCaptureArea": {
+    "message": "Selected area"
+  },
+  "btnScan": {
+    "message": "Scan the page's images"
+  },
+  "scanTitle": {
+    "message": "Images on the page"
+  },
+  "scanEmpty": {
+    "message": "We found no images to save on this page."
+  },
+  "scanSelectAll": {
+    "message": "Select all"
+  },
+  "scanClear": {
+    "message": "Clear selection"
+  },
+  "scanSave": {
+    "message": "Save ($1)"
+  },
+  "scanBack": {
+    "message": "Back"
+  },
+  "scanItem": {
+    "message": "$1, $2 × $3 px"
+  },
+  "scanKindImage": {
+    "message": "Image"
+  },
+  "scanKindSvg": {
+    "message": "SVG"
+  },
+  "scanKindCanvas": {
+    "message": "Canvas"
+  },
+  "scanKindBackground": {
+    "message": "Background"
+  },
+  "recentTitle": {
+    "message": "Recently saved"
+  },
+  "recentEmpty": {
+    "message": "What you save will show here."
+  },
+  "recentClear": {
+    "message": "Clear the list"
+  },
+  "kindImage": {
+    "message": "Image"
+  },
+  "kindDesign": {
+    "message": "Design"
+  },
+  "kindModel3d": {
+    "message": "3D model"
+  },
+  "settingsTitle": {
+    "message": "Settings"
+  },
+  "settingHover": {
+    "message": "«Save» button when hovering images"
+  },
+  "settingHoverHelp": {
+    "message": "Asks for permission to read the sites you visit. Applies when open pages reload."
+  },
+  "settingMinSize": {
+    "message": "Minimum image size (px)"
+  },
+  "settingBlocked": {
+    "message": "Sites without the button"
+  },
+  "settingBlockedHelp": {
+    "message": "One domain per line, for example example.com."
+  },
+  "settingBlockCurrent": {
+    "message": "Add this site"
+  },
+  "settingsSave": {
+    "message": "Save settings"
+  },
+  "settingsSaved": {
+    "message": "Settings saved"
+  },
+  "privacyNote": {
+    "message": "Everything stays on your computer: Gafira Clip sends nothing to the internet."
+  },
+  "nameImage": {
+    "message": "image"
+  },
+  "nameCanvas": {
+    "message": "canvas"
+  },
+  "nameCapture": {
+    "message": "Capture"
+  },
+  "justNow": {
+    "message": "just now"
+  }
+}

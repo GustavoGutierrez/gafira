@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
+# Spec 140: the browser extension is plain JavaScript, not a crate.
+exclude = ["apps/gafira-clip"]
 
 [workspace.package]
 version = "1.5.0"
