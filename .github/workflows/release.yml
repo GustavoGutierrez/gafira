@@ -137,10 +137,17 @@ jobs:
           $packIcon = (Get-ItemProperty "$classes\$pack\DefaultIcon").'(default)'
           if ($pack -ne 'Gafira.AssetPackage') { throw ".gafpack is '$pack'" }
           if ($packIcon -ne "$dir\gafira-gafpack.ico,0" -or -not (Test-Path "$dir\gafira-gafpack.ico")) { throw "pack icon '$packIcon'" }
+          # Spec 140: the Gafira Clip bridge, registered for this user.
+          if (-not (Test-Path "$dir\gafira-bridge.exe")) { throw 'no gafira-bridge.exe' }
+          $host_key = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.gafira.clip'
+          $manifest = (Get-ItemProperty $host_key).'(default)'
+          $points = (Get-Content $manifest -Raw | ConvertFrom-Json).path
+          if ($points -ne "$dir\gafira-bridge.exe") { throw "the bridge manifest points at '$points'" }
           Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
           # The uninstaller goes on from a copy of itself.
           foreach ($i in 1..30) { if (-not (Test-Path "$dir\Gafira.exe")) { break }; Start-Sleep 1 }
           Start-Sleep 2
+          if (Test-Path $host_key) { throw 'the bridge is still registered' }
           if ((Test-Path "$dir\Gafira.exe") -or (Test-Path "$classes\$class") -or (Test-Path "$classes\$kit") -or (Test-Path "$classes\$pack")) { throw 'it was not uninstalled' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

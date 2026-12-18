@@ -305,7 +305,10 @@ fn main() -> eframe::Result {
     // Spec 140 (S140-08): an AppImage brings the Gafira Clip bridge copy
     // the browsers launch up to date, if the user installed it; off the UI
     // thread, and a failure only leaves a note.
-    if std::env::var_os("APPIMAGE").is_some() {
+    // On Windows and macOS (S140-09) the first start also registers the
+    // bridge that ships with the app, once: a later `--uninstall` stays.
+    let first_start = cfg!(any(windows, target_os = "macos"));
+    if first_start || std::env::var_os("APPIMAGE").is_some() {
         let data_dir = data_dir.clone();
         std::thread::spawn(move || {
             let Some(bundled) = std::env::current_exe()
@@ -314,6 +317,11 @@ fn main() -> eframe::Result {
             else {
                 return;
             };
+            let registered = gafira_platform::registered_marker(&data_dir).exists();
+            if first_start && gafira_platform::should_register(registered, bundled.is_file()) {
+                register_bridge(&bundled);
+                return;
+            }
             match gafira_platform::refresh_bridge_copy(&data_dir, &bundled) {
                 Ok(gafira_platform::Refresh::Replace) => {
                     eprintln!("gafira-bridge: copy brought up to date");
@@ -494,4 +502,22 @@ fn settings_file(data_dir: &Path) -> PathBuf {
 
 fn store_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("store")
+}
+
+/// Run the bundled Gafira Clip bridge with `--install` (spec 140, S140-09),
+/// without a console window; a failure only leaves a note.
+fn register_bridge(bridge: &Path) {
+    let mut command = std::process::Command::new(bridge);
+    command
+        .arg("--install")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    match command.status() {
+        Ok(status) if status.success() => eprintln!("gafira-bridge: registered"),
+        Ok(status) => eprintln!("gafira-bridge: not registered ({status})"),
+        Err(error) => eprintln!("gafira-bridge: not registered: {error}"),
+    }
 }
