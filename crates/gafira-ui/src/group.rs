@@ -80,6 +80,20 @@ pub(crate) fn is_sealed(page: &Page, id: NodeId) -> bool {
         .is_some_and(|node| matches!(node.kind, NodeKind::Group(GroupNode { sealed: true })))
 }
 
+/// Whether `id` is a sealed collage (spec 066): a sealed group whose parts
+/// are all photo frames. A sealed group with a drawing or a picture (a
+/// device or a picture frame of Marcos) is a frame instead.
+pub(crate) fn is_collage(page: &Page, id: NodeId) -> bool {
+    is_sealed(page, id)
+        && page.node(id).is_some_and(|node| {
+            !node.children.is_empty()
+                && node.children.iter().all(|child| {
+                    page.node(*child)
+                        .is_some_and(|c| matches!(c.kind, NodeKind::Frame(_)))
+                })
+        })
+}
+
 /// What a click on the drawn element `leaf` selects when the canvas is in
 /// `scope` (the page roots for `None`, or the group entered with a double
 /// click): the ancestor of `leaf`, or `leaf` itself, whose parent is

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 
 - The devices of Elementos → Marcos and those of packages are one sealed group, like the picture frames: «Desagrupar» no longer takes them apart.
+- «Propiedades» and Capas name a device or picture frame of Marcos «Marco» and a collage «Collage», instead of «Grupo».
 
 ## [1.8.0] - 2026-12-18
 

@@ -4067,7 +4067,8 @@ impl Editor {
                     }
                 };
                 // What is selected, as the title of «Propiedades».
-                widgets::section_heading_top(ui, theme, plain(texts, kind_title(shape)));
+                let title = kind_title(shape, document.and_then(|d| d.page(shape.page)));
+                widgets::section_heading_top(ui, theme, plain(texts, title));
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -19348,9 +19349,14 @@ fn bar_mode(selection: &[Shape]) -> BarMode {
     }
 }
 
-/// The title of «Propiedades» for `shape`: what kind of element it is.
-fn kind_title(shape: &Shape) -> &'static str {
-    if shape.model3d.is_some() {
+/// The title of «Propiedades» for `shape` of `page`: what kind of element
+/// it is. A sealed group is a collage or a frame (a device or picture
+/// frame of Marcos), which is not ungrouped.
+fn kind_title(shape: &Shape, page: Option<&gafira_doc::Page>) -> &'static str {
+    let sealed = shape.group && page.is_some_and(|p| group::is_sealed(p, shape.node));
+    if sealed && page.is_some_and(|p| group::is_collage(p, shape.node)) {
+        "inspector.kind_collage"
+    } else if shape.model3d.is_some() {
         "model3d.title"
     } else if shape.table.is_some() {
         "layers.table"
@@ -19358,7 +19364,7 @@ fn kind_title(shape: &Shape) -> &'static str {
         "layers.chart"
     } else if shape.qr.is_some() {
         "layers.qr"
-    } else if shape.frame.is_some() {
+    } else if shape.frame.is_some() || sealed {
         "inspector.kind_frame"
     } else if shape.effect.is_some() {
         "inspector.kind_light"
@@ -23514,6 +23520,13 @@ pub(crate) mod tests {
         // The inspector lists it as a group, which shows «Colores».
         let shapes = chosen(on, &editor.selected);
         assert!(shapes.len() == 1 && shapes[0].group);
+        // Owner request: «Propiedades» calls it «Marco», not «Grupo».
+        assert_eq!(kind_title(&shapes[0], Some(on)), "inspector.kind_frame");
+        assert_eq!(kind_title(&shapes[0], None), "inspector.kind_group");
+        assert_eq!(
+            canvas::kind_key(&on.node(group).expect("group").kind),
+            "layers.frame"
+        );
         let colors = crate::recolor::colors(on, group);
         assert!(!colors.is_empty(), "the device has colours");
         let green = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 1.0, 0.0, 1.0));
@@ -23651,6 +23664,12 @@ pub(crate) mod tests {
         );
         assert_eq!(node.children.len(), 4);
         assert_eq!(undo_depth(&mut engine), depth + 1);
+        // Owner request: «Propiedades» and Capas call it «Collage».
+        let shapes = chosen(page, &editor.selected);
+        assert_eq!(kind_title(&shapes[0], Some(page)), "inspector.kind_collage");
+        let rows = canvas::layers(page, &std::collections::BTreeSet::new());
+        let row = rows.iter().find(|l| l.node == group).expect("a row");
+        assert_eq!(row.kind, "layers.collage");
     }
 
     // Spec 072: an illustration comes in as one selected group of vector
