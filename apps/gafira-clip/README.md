@@ -28,6 +28,7 @@ Gafira shows it in Biblioteca within a few seconds, even while it is open.
 
 2. **Extension:**
    - From a build of this folder: open `chrome://extensions` (or `edge://extensions`, `brave://extensions`), turn on developer mode, choose «Load unpacked» and pick `apps/gafira-clip`. The `key` in `manifest.json` keeps its ID fixed, the same one the bridge expects.
+   - From the Chrome Web Store, once published (see «Release»).
 
 3. Restart the browser if it was open. The popup shows «Conectado con Gafira» when the bridge answers.
 
@@ -55,6 +56,19 @@ The extension does not request access to every site at install time.
 ## Privacy
 
 Everything stays on your computer. Gafira Clip sends nothing to the internet: no analytics, no accounts, no remote code. It reads only the page you act on, downloads only the files you choose, and passes them to `gafira-bridge`, which writes them to your disk. The bridge opens no network connection.
+
+## Release
+
+The extension has its own version (`version` in `manifest.json`), separate from the app's, and its own tags, `extension-vX.Y.Z`.
+
+1. Set `version` in `manifest.json` to `X.Y.Z` and commit.
+2. Push the tag: `git tag extension-vX.Y.Z && git push origin extension-vX.Y.Z`.
+3. `.github/workflows/extension-release.yml` checks that the tag matches `manifest.json`, runs `package.sh` and creates the GitHub Release `extension-vX.Y.Z` with the zip attached (not marked as the latest release, so the app's downloads keep pointing at the app).
+4. Download `gafira-clip-vX.Y.Z.zip` from that release and upload it in the Chrome Web Store dashboard. Publishing stays manual; the repository holds no store credentials.
+
+App tags (`v*`, `release.yml`) never match `extension-v*`.
+
+To build the zip locally: `apps/gafira-clip/package.sh` writes `apps/gafira-clip/dist/gafira-clip-v<version>.zip` (gitignored). It validates every JSON file and script, copies only an allow-list (`manifest.json`, `background.js`, `content/`, `popup/`, `icons/`, `fonts/`, `_locales/`) plus the repository's `LICENSE`, removes `key` from the packaged manifest (the store rejects it; the source keeps it for the unpacked ID), and aborts if anything looks like a secret (`PRIVATE KEY`, `*.pem`, `*.key`, `.env*`, `*.crx`).
 
 ## Development
 
