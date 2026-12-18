@@ -2559,6 +2559,7 @@ impl Editor {
         if asked.freehand_toggle {
             self.toggle_freehand(texts);
         }
+        self.settle_drawing_tool(texts);
         if asked.gradient_adjust {
             self.gradient_start(false);
         }
@@ -16142,6 +16143,20 @@ type CanvasView<'a> = (&'a [Arc<Page>], &'a [(PageId, Rect)], f32);
 impl Editor {
     /// The tool that draws or erases on the canvas, when Dibujo is open
     /// with a brush or the eraser in hand (spec 079).
+    /// A tool of Dibujo in hand puts down «Pluma», «Dibujo libre» and
+    /// «Editar puntos»: they take the canvas before Dibujo, so the brush or
+    /// the eraser did nothing while one of them stayed in hand.
+    fn settle_drawing_tool(&mut self, texts: &Texts) {
+        if self.drawing_tool().is_none() {
+            return;
+        }
+        if self.pen.is_some() {
+            self.toggle_pen(texts);
+        }
+        self.freehand = None;
+        self.points = None;
+    }
+
     fn drawing_tool(&self) -> Option<crate::draw::Tool> {
         let open = self.rail.open && TABS[self.rail.tab].0 == "tab.drawing";
         let tool = self.draw.borrow().tool;
@@ -23495,6 +23510,40 @@ pub(crate) mod tests {
         let paper = crate::frames::picture_asset(Kind::Paper(0)).expect("asset");
         let document = engine.edit().document().expect("doc");
         assert!(document.asset(&paper).is_some());
+    }
+
+    // Owner bug: with «Dibujo libre» or «Pluma» in hand, a brush or the
+    // eraser of Dibujo did nothing, the other tool kept the canvas. A tool
+    // of Dibujo in hand now puts them down.
+    #[test]
+    fn a_dibujo_tool_puts_down_freehand_and_the_pen() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let drawing = TABS
+            .iter()
+            .position(|t| t.0 == "tab.drawing")
+            .expect("Dibujo");
+        for tool in [crate::draw::Tool::Brush(0), crate::draw::Tool::Eraser] {
+            for pen in [false, true] {
+                let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+                let mut editor = Editor::default();
+                if pen {
+                    editor.toggle_pen(&texts);
+                } else {
+                    editor.toggle_freehand(&texts);
+                }
+                assert!(editor.freehand.is_some() || editor.pen.is_some());
+                editor.rail.open = true;
+                editor.rail.tab = drawing;
+                editor.draw.borrow_mut().tool = tool;
+                editor.settle_drawing_tool(&texts);
+                assert!(
+                    editor.freehand.is_none() && editor.pen.is_none(),
+                    "{tool:?}"
+                );
+                assert_eq!(editor.drawing_tool(), Some(tool));
+            }
+        }
     }
 
     // Owner request: a device of Marcos is a sealed group, and its colours

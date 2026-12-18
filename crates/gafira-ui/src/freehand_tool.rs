@@ -123,6 +123,9 @@ impl Editor {
             self.points = None;
             self.lupa = false;
             self.freehand = Some(Freehand::default());
+            // Dibujo's tool goes back to selecting, or it would put this
+            // one down again.
+            self.draw.borrow_mut().tool = crate::draw::Tool::Select;
         }
     }
 

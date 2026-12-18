@@ -204,6 +204,9 @@ impl Editor {
             self.pen = None;
         } else {
             self.pen = Some(PenTool::default());
+            // Dibujo's tool goes back to selecting, or it would put this
+            // one down again.
+            self.draw.borrow_mut().tool = crate::draw::Tool::Select;
             self.points = None;
             self.freehand = None;
             self.lupa = false;
