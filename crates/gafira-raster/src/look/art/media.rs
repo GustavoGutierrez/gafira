@@ -8,7 +8,7 @@ use super::field::{
     Anchor, EPS, Lab, Plane, bilateral, broad_edges, edges, flow, gauss, gauss_by, gradient, hatch,
     mix, noise, planes, sat, smooth, strands,
 };
-use super::technical;
+use super::{print, technical};
 
 /// A colour plane by plane, in linear RGB.
 pub(super) type Rgb = [Plane; 3];
@@ -100,6 +100,11 @@ pub(super) fn draw(photo: &Photo, art: &ImageArt) -> Rgb {
         ImageArtMedium::Blueprint => technical::blueprint(photo, art),
         ImageArtMedium::TopographicLines => technical::topographic(photo, art),
         ImageArtMedium::MicroStipple => technical::stipple(photo, art),
+        ImageArtMedium::Engraving => print::engraving(photo, art),
+        ImageArtMedium::Scratchboard => print::scratchboard(photo, art),
+        ImageArtMedium::Woodcut => print::woodcut(photo, art),
+        ImageArtMedium::EditorialHalftone => print::halftone(photo, art),
+        ImageArtMedium::NoirInk => print::noir(photo, art),
     }
 }
 
