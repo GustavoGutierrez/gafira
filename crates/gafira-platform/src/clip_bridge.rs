@@ -22,6 +22,21 @@ pub fn bridge_copy(data_dir: &Path) -> PathBuf {
     data_dir.join("bridge").join(NAME)
 }
 
+/// The note `gafira-bridge --install` leaves once it has registered itself.
+/// The app registers the bridge at its first start only while the note is
+/// missing, so a later `--uninstall` is respected.
+#[must_use]
+pub fn registered_marker(data_dir: &Path) -> PathBuf {
+    data_dir.join("bridge").join("registered")
+}
+
+/// Whether the app registers the bridge at start (Windows and macOS,
+/// S140-09): only when it ships a bridge and it was never registered.
+#[must_use]
+pub fn should_register(registered: bool, bundled: bool) -> bool {
+    bundled && !registered
+}
+
 /// The bridge that ships next to the executable `exe`.
 #[must_use]
 pub fn bundled_bridge(exe: &Path) -> Option<PathBuf> {
@@ -109,6 +124,17 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a folder");
         dir
+    }
+
+    // S140-09: the first start registers a bundled bridge once, and never
+    // again after the user took it out.
+    #[test]
+    fn s140_09_first_start_registration() {
+        assert!(should_register(false, true));
+        assert!(!should_register(true, true));
+        assert!(!should_register(false, false));
+        assert!(!should_register(true, false));
+        assert!(registered_marker(Path::new("/d")).ends_with("bridge/registered"));
     }
 
     // S140-08: only an installed copy is refreshed, only from a bundled

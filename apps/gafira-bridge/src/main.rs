@@ -142,10 +142,17 @@ fn missing(what: &str) -> io::Error {
 }
 
 /// The bridge the manifests point at: this executable, or a copy in the
-/// data folder when it runs from an AppImage, whose mount goes away.
+/// data folder when it runs from an AppImage, whose mount goes away, or from
+/// a macOS bundle, which an unsigned app may run from a temporary place.
 fn bridge_path(data_dir: &Path) -> io::Result<PathBuf> {
-    let exe = std::env::current_exe()?.canonicalize()?;
-    if std::env::var_os("APPIMAGE").is_none() {
+    // Windows' canonical form starts with `\\?\`, which the browsers do not
+    // launch; `current_exe` is already absolute there.
+    let exe = if cfg!(windows) {
+        std::env::current_exe()?
+    } else {
+        std::env::current_exe()?.canonicalize()?
+    };
+    if std::env::var_os("APPIMAGE").is_none() && !cfg!(target_os = "macos") {
         return Ok(exe);
     }
     let copy = gafira_platform::bridge_copy(data_dir);
@@ -180,6 +187,13 @@ fn run_install(ids: &[String]) -> io::Result<Vec<String>> {
             lines.push(format!("{name}: {}", path.display()));
         }
     }
+    // The app registers the bridge at its first start only without this
+    // note (S140-09).
+    let marker = gafira_platform::registered_marker(&data_dir);
+    if let Some(folder) = marker.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(&marker, b"")?;
     lines.push("Restart the browser if Gafira Clip was already open.".into());
     Ok(lines)
 }

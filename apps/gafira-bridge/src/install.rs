@@ -166,6 +166,9 @@ pub fn registry(key: &str, value: Option<&Path>) -> io::Result<()> {
             .arg("/f"),
         None => command.args(["delete", &key, "/f"]),
     };
+    // CREATE_NO_WINDOW: no console flashes when the installer or the app
+    // runs the bridge.
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
     let status = command
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
