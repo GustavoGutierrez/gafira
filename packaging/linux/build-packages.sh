@@ -6,7 +6,7 @@
 #   packaging/linux/build-packages.sh --deb      only the .deb
 #   packaging/linux/build-packages.sh --appimage only the AppImage
 #
-# The .deb installs the binary to /usr/bin, the desktop entry, the .gaf MIME
+# The .deb installs the binary (and gafira-bridge, spec 140) to /usr/bin, the desktop entry, the .gaf MIME
 # type and the application and document icons of assets/app-icon/hicolor
 # (written by `cargo xtask gen-icons`); dpkg's triggers refresh the desktop,
 # MIME and icon caches. The AppImage is packed with appimagetool (see
@@ -27,6 +27,9 @@ sizes="16 24 32 48 64 128 256 512"
 dist=$repo/dist
 work=$repo/target/packaging
 binary=$repo/target/release/$app
+# Spec 140: the Gafira Clip native messaging host ships next to the app;
+# `gafira-bridge --install` registers it with the browsers.
+bridge=gafira-bridge
 maintainer=${GAFIRA_MAINTAINER:-Gustavo Gutierrez <noreply@gafira.invalid>}
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/Cargo.toml" | head -n 1)
@@ -36,13 +39,18 @@ deb_version=$(echo "$version" | sed 's/-/~/')
 
 build_binary() {
     (cd "$repo" && cargo xtask gen-icons --check && cargo build --release --locked -p gafira)
+    # A build of its own: built with the app, Cargo would unify features and
+    # link the updater's HTTP client into the bridge (D-141).
+    (cd "$repo" && cargo build --release --locked -p "$bridge")
     strip --strip-debug -o "$work/$app" "$binary"
+    strip --strip-debug -o "$work/$bridge" "$repo/target/release/$bridge"
 }
 
 # The files every package carries, under $1 (a /usr prefix).
 lay_out() {
     prefix=$1
     install -D -m 755 "$work/$app" "$prefix/bin/$app"
+    install -D -m 755 "$work/$bridge" "$prefix/bin/$bridge"
     install -D -m 644 "$here/gafira.desktop" "$prefix/share/applications/$app.desktop"
     install -D -m 644 "$here/gafira-mime.xml" "$prefix/share/mime/packages/$app.xml"
     icons=$repo/assets/app-icon/hicolor
@@ -117,6 +125,12 @@ build_appimage() {
     cat >"$appdir/AppRun" <<'RUN'
 #!/bin/sh
 here=$(dirname -- "$(readlink -f -- "$0")")
+# Spec 140: Gafira.AppImage --install-clip-bridge registers Gafira Clip's
+# bridge with the browsers (it copies itself out of the mount first).
+case "${1:-}" in
+    --install-clip-bridge) shift; exec "$here/usr/bin/gafira-bridge" --install "$@" ;;
+    --uninstall-clip-bridge) exec "$here/usr/bin/gafira-bridge" --uninstall ;;
+esac
 exec "$here/usr/bin/gafira" "$@"
 RUN
     chmod 755 "$appdir/AppRun"

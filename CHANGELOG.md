@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- Gafira Clip, the browser extension for Chrome, Edge and Brave (spec 140): save images, SVG, PDF and 3D models from the web to Gafira with the context menu, a «Guardar» button on images or a scan of the page's images; capture the visible screen or a selected area (Alt+Shift+V, Alt+Shift+A). What you save lands in Biblioteca. Images in formats Gafira does not open (GIF, BMP, ICO) are converted to PNG.
+- `gafira-bridge`, the native messaging host the extension talks to: it saves the files under the data folder's `clips/` and lists them in Biblioteca, with no network connection (D-141). `gafira-bridge --install` registers it with the browsers.
+- Gafira Clip has its own version (1.0.0) and is released from `extension-vX.Y.Z` tags: a workflow packages it and attaches the zip to a GitHub Release, to be uploaded to the Chrome Web Store by hand.
+
+### Changed
+
+- Biblioteca refreshes while it is open, so files saved from the browser show up without moving the mouse.
+- The Linux packages (AppImage and `.deb`) ship `gafira-bridge` next to `gafira`; with the AppImage, `--install-clip-bridge` registers it. When a newer AppImage starts, it brings the bridge copy the browsers launch up to date, if the bridge was installed; the Gafira Clip popup warns when the bridge is too old.
+
+### Fixed
+
+- Two programs adding to Biblioteca at the same time no longer lose an entry.
+
 ## [1.5.0] - 2026-12-03
 
 A photo can now be turned into a drawing: «Estilos de dibujo» in «Editar imagen» draws it as graphite, coloured pencil, watercolour, charcoal, architectural ink, technical illustration, a blueprint, topographic lines or stippling, and a filter can tint the drawing.

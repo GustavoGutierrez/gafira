@@ -1214,3 +1214,21 @@ Fecha: 1 de diciembre de 2026. Sustituye la primera regla de D-06.
   - **Clave:** perder la clave privada obliga a publicar una versión con otra clave pública que los usuarios tendrán que instalar a mano. Se guarda con copia de seguridad fuera del repositorio.
   - **Versiones anteriores:** las versiones hasta la 1.2.0 no comprueban nada; la primera con actualizador se instala a mano.
 
+
+## D-141 Gafira Clip habla con Gafira por mensajería nativa, no por red
+
+Fecha: 18 de diciembre de 2026. Precisa ARQ-04 y D-01.
+
+- **Decisión:**
+  - **Canal:** la extensión Gafira Clip (spec 140) entrega los archivos a `gafira-bridge`, un ejecutable que el navegador arranca como host de mensajería nativa (`com.gafira.clip`) y con el que habla por su entrada y salida estándar: 4 bytes de longitud y JSON.
+  - **Sin red:** `gafira-bridge` no abre sockets ni puertos, no escucha en `localhost` y no enlaza ningún cliente HTTP (usa `gafira-platform` sin la feature `updates`).
+  - **Quién puede hablarle:** solo las extensiones que nombra `allowed_origins` del manifiesto del host; por defecto, la de Gafira Clip, cuyo ID sale de la clave pública del `manifest.json` de la extensión.
+  - **Dónde deja los archivos:** en `<datos>/clips/<AAAA-MM>/`, con un `.clip.json` al lado con la página de origen, y los anota en Biblioteca (`library.json`) bajo un archivo de bloqueo, para no perder entradas si la app escribe a la vez.
+- **Por qué:**
+  - **Descartado un servidor local:** un puerto en `localhost` es una conexión de red que cualquier página o programa del equipo puede intentar usar; rompe ARQ-04 y obliga a autenticar.
+  - **Descartada una carpeta de entrada vigilada:** la extensión no puede escribir fuera de Descargas, y vigilar carpetas añade un proceso y retrasos.
+  - **Mensajería nativa:** es el mecanismo que el navegador ofrece para esto; el navegador arranca el proceso, comprueba el origen y cierra el canal.
+- **Consecuencia:**
+  - **ARQ-04 sigue cumpliéndose:** la mensajería nativa es comunicación entre procesos locales por tuberías, no una conexión de red. `cargo tree -p gafira-bridge` no muestra ningún cliente HTTP.
+  - **Instalación:** `gafira-bridge --install` escribe el manifiesto del host para Chrome, Chromium, Edge y Brave del usuario (en Windows, con claves en `HKCU`); `--uninstall` lo quita. Los instaladores deben llamarlo (pendiente en la spec 140).
+  - **Clave de la extensión:** la privada (`gafira-clip-2026.pem`) se guarda fuera del repositorio, junto a las de paquetes y versiones; perderla cambia el ID de la extensión y obliga a reinstalar el host con el ID nuevo.

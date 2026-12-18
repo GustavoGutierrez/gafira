@@ -1,0 +1,25 @@
+[package]
+name = "gafira-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Native messaging host of the Gafira Clip browser extension (spec 140)"
+
+[[bin]]
+name = "gafira-bridge"
+path = "src/main.rs"
+
+[dependencies]
+# Without the updater: the bridge links no network code (D-141).
+gafira-platform = { path = "../../crates/gafira-platform", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

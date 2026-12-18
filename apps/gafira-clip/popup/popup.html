@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta name="color-scheme" content="light dark">
+  <title>Gafira Clip</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <img class="logo" src="../icons/gafira-logo-primary.svg" alt="Gafira" width="112" height="36">
+    <span class="product">Clip</span>
+  </header>
+
+  <main id="main">
+    <section class="status" id="status" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <div class="status-body">
+        <p class="status-text" id="status-text" data-i18n="statusChecking"></p>
+        <div id="status-help" hidden>
+          <p class="help" id="status-help-text" data-i18n="statusMissingHelp"></p>
+          <code class="command">gafira-bridge --install</code>
+          <button type="button" class="link-button" id="status-retry" data-i18n="statusRetry"></button>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="capture-title">
+      <h2 id="capture-title" data-i18n="sectionCapture"></h2>
+      <div class="row">
+        <button type="button" class="secondary" id="capture-visible" data-i18n="btnCaptureVisible"></button>
+        <button type="button" class="secondary" id="capture-area" data-i18n="btnCaptureArea"></button>
+      </div>
+      <button type="button" class="primary wide" id="scan" data-i18n="btnScan"></button>
+      <p class="error" id="page-error" role="alert" hidden></p>
+    </section>
+
+    <section aria-labelledby="recent-title">
+      <div class="section-head">
+        <h2 id="recent-title" data-i18n="recentTitle"></h2>
+        <button type="button" class="link-button" id="recent-clear" data-i18n="recentClear" hidden></button>
+      </div>
+      <p class="empty" id="recent-empty" data-i18n="recentEmpty"></p>
+      <ul class="recent" id="recent"></ul>
+    </section>
+
+    <details class="settings" id="settings">
+      <summary data-i18n="settingsTitle"></summary>
+      <form id="settings-form">
+        <label class="switch">
+          <input type="checkbox" id="setting-hover" role="switch">
+          <span data-i18n="settingHover"></span>
+        </label>
+        <p class="help" id="setting-hover-help" data-i18n="settingHoverHelp"></p>
+        <label class="field">
+          <span data-i18n="settingMinSize"></span>
+          <input type="number" id="setting-min" min="16" max="2000" step="8" inputmode="numeric">
+        </label>
+        <label class="field">
+          <span data-i18n="settingBlocked"></span>
+          <textarea id="setting-blocked" rows="3" spellcheck="false" aria-describedby="setting-blocked-help"></textarea>
+        </label>
+        <p class="help" id="setting-blocked-help" data-i18n="settingBlockedHelp"></p>
+        <div class="row">
+          <button type="button" class="secondary" id="block-current" data-i18n="settingBlockCurrent"></button>
+          <button type="submit" class="primary" data-i18n="settingsSave"></button>
+        </div>
+        <p class="saved-note" id="settings-saved" role="status" hidden data-i18n="settingsSaved"></p>
+      </form>
+    </details>
+
+    <p class="privacy" data-i18n="privacyNote"></p>
+  </main>
+
+  <main id="scan-view" hidden>
+    <div class="section-head">
+      <button type="button" class="link-button" id="scan-back" data-i18n="scanBack"></button>
+      <h2 id="scan-title" data-i18n="scanTitle"></h2>
+    </div>
+    <div class="row tight">
+      <button type="button" class="link-button" id="scan-all" data-i18n="scanSelectAll"></button>
+      <button type="button" class="link-button" id="scan-none" data-i18n="scanClear"></button>
+    </div>
+    <p class="empty" id="scan-empty" data-i18n="scanEmpty" hidden></p>
+    <ul class="grid" id="scan-grid" aria-labelledby="scan-title"></ul>
+    <div class="scan-foot">
+      <p class="progress" id="scan-progress" role="status" aria-live="polite"></p>
+      <button type="button" class="primary" id="scan-save" disabled></button>
+    </div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

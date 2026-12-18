@@ -1,0 +1,49 @@
+name: Extension Release
+
+# Packages the Gafira Clip browser extension (apps/gafira-clip, spec 140) and attaches
+# the zip to its own GitHub Release. Only tags `extension-v*` trigger it; app releases
+# use `v*` tags (release.yml), which never match `extension-v*`.
+# Publishing to the Chrome Web Store stays manual: download the zip from the release and
+# upload it in the dashboard. No store credentials exist in this repository.
+
+on:
+  push:
+    tags: ["extension-v*"]
+
+permissions: {}
+
+concurrency:
+  group: extension-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Check that the tag matches manifest.json
+        run: |
+          tag_version="${GITHUB_REF_NAME#extension-v}"
+          manifest_version=$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('apps/gafira-clip/manifest.json','utf8')).version)")
+          if [ "$tag_version" != "$manifest_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest.json version $manifest_version"
+            exit 1
+          fi
+
+      # package.sh validates every JSON file and runs `node --check` on every script.
+      - name: Package extension
+        run: bash apps/gafira-clip/package.sh
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" apps/gafira-clip/dist/gafira-clip-v*.zip \
+            --verify-tag \
+            --title "Gafira Clip $GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest=false
