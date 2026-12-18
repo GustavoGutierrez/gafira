@@ -14,6 +14,7 @@
 )))]
 compile_error!("Gafira targets only x86_64 Windows, x86_64 Linux and aarch64 macOS (ARQ-03)");
 
+mod clip_bridge;
 mod clock;
 mod dirs;
 mod fonts;
@@ -28,8 +29,10 @@ mod processes;
 mod recent;
 mod reveal;
 mod settings;
+#[cfg(feature = "updates")]
 pub mod update;
 
+pub use clip_bridge::bridge_copy;
 pub use clock::SystemClock;
 pub use dirs::data_dir;
 pub use fonts::{SystemFace, face_of, faces_of_files, font_dirs, scan_fonts, system_fonts};

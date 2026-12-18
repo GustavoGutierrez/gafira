@@ -52,6 +52,8 @@ gafira-photos = { path = "crates/gafira-photos" }
 gafira-model3d = { path = "crates/gafira-model3d" }
 gafira-io-model3d = { path = "crates/gafira-io-model3d" }
 blake3 = "1"
+# Spec 140: the file bytes the Gafira Clip extension sends to its bridge.
+base64 = { version = "0.22", default-features = false, features = ["std"] }
 crossbeam-channel = "0.5"
 kurbo = { version = "0.13", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }

@@ -12432,6 +12432,10 @@ impl Editor {
                 view.1 = now;
             }
         }
+        // Files saved from the browser by Gafira Clip (spec 140) show up
+        // while the panel is open, even when nothing else moves.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs(3));
         let info = self.library_view.borrow().0.info.clone();
         if let Some(entry) = info {
             self.library_info(ui, theme, texts, &entry, asked);
