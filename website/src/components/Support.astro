@@ -32,6 +32,7 @@ import food2Cover from '../assets/packs/full-world-food-part-2.webp';
 import foodBundleCover from '../assets/packs/full-world-food-complete.webp';
 import cardsCover from '../assets/packs/full-cards-notes.webp';
 import papersCover from '../assets/packs/full-papers-backgrounds.webp';
+import deviceFramesCover from '../assets/packs/full-device-frames.webp';
 
 interface Props {
   locale: Locale;
@@ -46,7 +47,7 @@ interface FullPack {
   /** A bundle sold at a fixed price instead of "pay what you want". */
   fixed?: boolean;
   count: number;
-  /** Illustrations beyond the 30 of the free version. */
+  /** Items beyond the free version (30 illustrations unless it says otherwise). */
   added: number;
   tint: string;
   cover: ImageMetadata;
@@ -336,6 +337,25 @@ const packs: FullPack[] = [
       'paneles-piedra_04',
     ],
   },
+  {
+    id: 'device-frames',
+    url: 'https://gusdev.gumroad.com/l/device-frames-full',
+    price: 6,
+    count: 81,
+    added: 69,
+    tint: 'var(--mint)',
+    cover: deviceFramesCover,
+    samples: [
+      'portatil-ultrafino',
+      'telefono-verde-vertical',
+      'navegador-pestanas-redondeadas-escritorio-oscuro',
+      'reloj-redondo-dorado',
+      'consola-retro-naranja',
+      'ordenador-todo-en-uno',
+      'telefono-plegable-lavanda-horizontal',
+      'portatil-gaming-luces-moradas',
+    ],
+  },
 ];
 
 interface Slide {
@@ -451,7 +471,7 @@ const g = t.gallery;
                 <Icon name="arrows-out-simple" size={18} />
               </button>
               <span class="added">
-                +{pack.added} {t.added}
+                +{pack.added} {item.added ?? t.added}
               </span>
               <span class="dots" aria-hidden="true">
                 {slides.map((_, i) => (
@@ -463,7 +483,7 @@ const g = t.gallery;
               <h3 id={`support-${pack.id}`}>{item.name}</h3>
               <p class="count">
                 <strong>
-                  {pack.count} {t.illustrations}
+                  {pack.count} {item.unit ?? t.illustrations}
                 </strong>
                 , {item.includes ?? t.includes}
               </p>

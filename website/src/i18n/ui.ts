@@ -106,7 +106,8 @@ export interface Copy {
     download: string;
     started: string;
     upcoming: string;
-    items: { name: string; text: string; alt: string }[];
+    /** `unit` replaces `count` for a pack whose items are not illustrations. */
+    items: { name: string; text: string; alt: string; unit?: string }[];
     install: { title: string; steps: { title: string; text: string }[] };
     license: string;
   };
@@ -144,8 +145,19 @@ export interface Copy {
       zoomOut: string;
       slides: string;
     };
-    /** `includes` replaces the shared line for a pack that holds only part of the free version. */
-    items: { name: string; text: string; alt: string; samples: string[]; includes?: string }[];
+    /**
+     * `includes` replaces the shared line for a pack that holds only part of the free version.
+     * `unit` and `added` replace `illustrations` and `added` for a pack whose items are not illustrations.
+     */
+    items: {
+      name: string;
+      text: string;
+      alt: string;
+      samples: string[];
+      includes?: string;
+      unit?: string;
+      added?: string;
+    }[];
     points: string[];
     note: string;
   };
@@ -487,6 +499,12 @@ const es: Copy = {
         text: 'Plantas medicinales y aromáticas en estilo botánico: manzanilla, sábila, caléndula, romero, lavanda, jengibre, eucalipto y muchas más.',
         alt: 'Una rama de manzanilla en flor, una planta de ají con frutos rojos, una sábila, una caléndula y una rama de achiote con sus frutos',
       },
+      {
+        name: 'Marcos de dispositivos',
+        text: 'Teléfonos, portátiles, relojes, consolas portátiles y ventanas de navegador en SVG vectorial, con un marco de foto en la pantalla. Requiere Gafira 1.8.0 o posterior.',
+        alt: 'Un portátil plateado con un paisaje de montañas en la pantalla, un teléfono con la foto de una chef, un reloj con la foto de una mujer sonriente, una ventana de navegador con la foto de un hombre con gafas y una consola portátil azul y roja con un paisaje',
+        unit: '{n} dispositivos',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -634,6 +652,15 @@ const es: Copy = {
         text: 'Papeles vintage y antiguos con ornamentos, papeles y tarjetas con flores secas, papeles japoneses, fondos editoriales, formas geométricas, hojas botánicas para escribir, paneles de piedra, menús y diplomas.',
         alt: 'Un papel vintage con flores secas, una hoja con forma de corazón para escribir, una piedra rosa, un papel japonés con sakura, un corazón de papel lila, una tarjeta con flores secas, un diploma con borde azul, un pergamino y un menú con tomates',
         samples: ['Un papel vintage con flores secas', 'Una hoja con forma de corazón para escribir', 'Un panel de piedra rosa', 'Un papel japonés con flores de sakura', 'Un diploma con borde azul', 'Un pergamino', 'Un menú con tomates', 'Un panel de mármol'],
+      },
+      {
+        name: 'Marcos de dispositivos',
+        text: '26 teléfonos, 24 ventanas de navegador, 16 portátiles, una computadora todo en uno, 6 relojes y 8 consolas portátiles, genéricos y sin marcas, en SVG vectorial con un marco de foto en la pantalla. Requiere Gafira 1.8.0 o posterior.',
+        alt: 'Teléfonos, ventanas de navegador, un portátil, relojes y consolas portátiles con paisajes en sus pantallas',
+        samples: ['Un portátil ultrafino con un paisaje de montañas', 'Un teléfono verde con la foto de una mujer', 'Una ventana de navegador oscura con la foto de una mujer', 'Un reloj redondo dorado con la foto de una mujer', 'Una consola retro naranja con un paisaje', 'Una computadora todo en uno con la foto de un hombre', 'Un teléfono plegable lavanda en horizontal con un paisaje', 'Un portátil gamer con luces moradas y la foto de un hombre con gafas'],
+        includes: 'incluidos los 12 gratis',
+        unit: 'dispositivos',
+        added: 'nuevos',
       },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
@@ -991,6 +1018,12 @@ const en: Copy = {
         text: 'Medicinal and aromatic plants in a botanical style: chamomile, aloe vera, calendula, rosemary, lavender, ginger, eucalyptus and many more.',
         alt: 'A flowering chamomile sprig, a chili pepper plant with red fruits, an aloe vera, a calendula and an annatto branch with its pods',
       },
+      {
+        name: 'Device Frames',
+        text: 'Phones, laptops, watches, handheld consoles and browser windows in vector SVG, with a photo frame in the screen. Requires Gafira 1.8.0 or later.',
+        alt: 'A silver laptop with a mountain landscape on its screen, a phone with a photo of a chef, a watch with a photo of a smiling woman, a browser window with a photo of a man with glasses and a blue and red handheld console with a landscape',
+        unit: '{n} devices',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1138,6 +1171,14 @@ const en: Copy = {
         text: 'Vintage and antique ornamental papers, dried flower papers and cards, Japanese papers, editorial backgrounds, geometric shapes, botanical writing sheets, stone panels, menus and diplomas.',
         alt: 'A vintage paper with dried flowers, a heart-shaped writing sheet, a pink stone, a Japanese paper with sakura, a lilac paper heart, a dried flower card, a diploma with a blue border, a scroll and a menu with tomatoes',
         samples: ['A vintage paper with dried flowers', 'A heart-shaped writing sheet', 'A pink stone panel', 'A Japanese paper with sakura flowers', 'A diploma with a blue border', 'A scroll', 'A menu with tomatoes', 'A marble panel'],
+      },
+      {
+        name: 'Device Frames',
+        text: '26 phones, 24 browser windows, 16 laptops, an all-in-one desktop, 6 watches and 8 handheld consoles, generic and unbranded, in vector SVG with a photo frame in the screen. Requires Gafira 1.8.0 or later.',
+        alt: 'Phones, browser windows, a laptop, watches and handheld consoles with landscapes on their screens',
+        samples: ['A thin laptop with a mountain landscape', 'A green phone with a photo of a woman', 'A dark browser window with a photo of a woman', 'A round gold watch with a photo of a woman', 'An orange retro console with a landscape', 'An all-in-one desktop with a photo of a man', 'A lavender foldable phone held sideways with a landscape', 'A gaming laptop with purple lights and a photo of a man with glasses'],
+        includes: 'including the 12 free ones',
+        unit: 'devices',
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],
