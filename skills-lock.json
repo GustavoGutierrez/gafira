@@ -1,18 +1,25 @@
 {
-  "version": 2,
   "skills": {
     "git-workflow-and-versioning": {
-      "source": "addyosmani/agent-skills",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/git-workflow-and-versioning/SKILL.md",
-      "computedHash": ""
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
     },
     "impeccable": {
-      "source": "pbakaus/impeccable",
       "commit": "b49177d32788f2dc585c42831d845dacf1ebed2c",
-      "sourceType": "github",
+      "computedHash": "08bd5bf141cb507f46bd8347890cd985865606f15adf88295ed3a73bc9ad5d96",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "08bd5bf141cb507f46bd8347890cd985865606f15adf88295ed3a73bc9ad5d96"
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "nautaz-browser": {
+      "commit": "0797dd450d909eaf3614ae00afce95f163da426c",
+      "computedHash": "50781c2f2ebd0f196ebab6afdc7a0fe4b52e3110103b6fc7cd9f8e989b6c6a11",
+      "skillPath": "skills/nautaz-browser/SKILL.md",
+      "source": "GustavoGutierrez/nautaz",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
