@@ -110,6 +110,16 @@ export interface Copy {
     install: { title: string; steps: { title: string; text: string }[] };
     license: string;
   };
+  /** Gafira Clip, the browser extension (spec 140). */
+  clip: {
+    title: string;
+    lead: string;
+    points: Feature[];
+    cta: string;
+    soon: string;
+    requires: string;
+    requiresLink: string;
+  };
   support: {
     title: string;
     lead: string;
@@ -488,6 +498,31 @@ const es: Copy = {
     },
     license:
       'Puedes usarlas en diseños hechos con Gafira, también comerciales. No se pueden revender ni redistribuir como ilustraciones sueltas.',
+  },
+  clip: {
+    title: 'Guarda en Gafira lo que encuentres online',
+    lead: 'Gafira Clip es la extensión de Gafira para Chrome, Edge y Brave. Guarda imágenes, SVG, PDF, modelos 3D y capturas de pantalla directamente en la Biblioteca de Gafira. Todo se queda en tu equipo.',
+    points: [
+      {
+        icon: 'images',
+        title: 'Clic derecho y listo',
+        text: 'Guarda una imagen en su versión más grande, o escanea la página y guarda varias a la vez.',
+      },
+      {
+        icon: 'selection-plus',
+        title: 'Capturas de pantalla',
+        text: 'Captura la parte visible de la página o el área que elijas, también con atajos de teclado.',
+      },
+      {
+        icon: 'shield-check',
+        title: 'Nada sale de tu equipo',
+        text: 'Sin cuentas ni analítica. La extensión entrega cada archivo a Gafira en tu equipo y no envía nada a internet.',
+      },
+    ],
+    cta: 'Añadir a Chrome',
+    soon: 'Próximamente en Chrome Web Store',
+    requires: 'Necesita Gafira instalado en tu equipo: el puente gafira-bridge viene con la aplicación.',
+    requiresLink: 'Descargar Gafira',
   },
   support: {
     title: 'Llévate la colección completa y apoya a Gafira',
@@ -967,6 +1002,31 @@ const en: Copy = {
     },
     license:
       'You can use them in designs made with Gafira, including commercial ones. They may not be resold or redistributed as standalone illustrations.',
+  },
+  clip: {
+    title: 'Save what you find online to Gafira',
+    lead: 'Gafira Clip is the Gafira extension for Chrome, Edge and Brave. It saves images, SVG, PDF, 3D models and screen captures straight into Gafira\'s Library. Everything stays on your computer.',
+    points: [
+      {
+        icon: 'images',
+        title: 'Right click and done',
+        text: 'Save an image at its largest size, or scan the page and save several at once.',
+      },
+      {
+        icon: 'selection-plus',
+        title: 'Screen captures',
+        text: 'Capture the visible part of the page or an area you choose, with keyboard shortcuts too.',
+      },
+      {
+        icon: 'shield-check',
+        title: 'Nothing leaves your computer',
+        text: 'No accounts, no analytics. The extension hands each file to Gafira on your computer and sends nothing to the internet.',
+      },
+    ],
+    cta: 'Add to Chrome',
+    soon: 'Coming soon to the Chrome Web Store',
+    requires: 'Needs Gafira installed on your computer: the gafira-bridge helper comes with the app.',
+    requiresLink: 'Download Gafira',
   },
   support: {
     title: 'Get the full collection and support Gafira',
