@@ -33,16 +33,15 @@ pub(crate) enum Target {
     Shape(PageId, NodeId),
     /// The background of a page.
     Page(PageId),
-    /// The outline of a shape: solid colours only.
+    /// The outline of a shape: a colour or a gradient (spec 147).
     Outline(PageId, NodeId),
-    /// The colour of a line: solid colours only (owner request).
+    /// The colour of a line, or its gradient (spec 147).
     Line(PageId, NodeId),
 }
 
 /// What the preset sections of a field offer.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Options {
-    pub gradients: bool,
     pub see_all: bool,
 }
 
@@ -397,9 +396,6 @@ pub(crate) fn sections(
     }
     ui.add_space(4.0);
     chosen = grid(ui, theme, &solid_fills(&TEXT_PALETTE), in_use).or(chosen);
-    if !options.gradients {
-        return chosen;
-    }
     let gradients = "inspector.gradient_presets";
     if header(
         ui,

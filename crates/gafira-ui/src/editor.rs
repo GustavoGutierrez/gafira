@@ -1042,6 +1042,12 @@ struct Asked {
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
     /// The colour of the lines of the selection (owner request).
     line_color: Option<gafira_color::Color>,
+    /// The gradient of the lines of the selection; `Some(None)` takes it
+    /// off (spec 147).
+    line_gradient: Option<Option<gafira_doc::Gradient>>,
+    /// The gradient of the outline of the selected shapes; `Some(None)`
+    /// takes it off (spec 147).
+    stroke_gradient: Option<Option<gafira_doc::Gradient>>,
     /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
     artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
     /// «Convertir»: the shadows of earlier versions of these elements
@@ -4410,11 +4416,18 @@ impl Editor {
                             // The colour of a line, as the fill of a shape
                             // (owner request).
                             let design = design_fills(document, shape.page);
+                            // A colour or a gradient (spec 147).
+                            if let Some(changed) = paint_kind_fields(
+                                ui,
+                                texts,
+                                (line.stroke_gradient.as_ref(), line.color),
+                            ) {
+                                asked.line_gradient = Some(changed);
+                            }
                             let target = crate::presets::Target::Line(shape.page, shape.node);
-                            let now = Some(TextFill::Solid(line.color));
+                            let now = Some(line_fill(line));
                             let field =
                                 ColorField::new(plain(texts, "inspector.line_color"), target, now)
-                                    .solid_only()
                                     .design(&design);
                             if let Some(Picked::Fill(fill)) = field.show(ui, theme, texts) {
                                 apply_preset(target, fill, std::slice::from_ref(shape), asked);
@@ -11470,7 +11483,7 @@ impl Editor {
             set_finishes(engine, *page, stacks.clone());
         }
         // The colour of the selected lines, one undo step (owner request).
-        if let Some(color) = asked.line_color
+        if (asked.line_color.is_some() || asked.line_gradient.is_some())
             && let Some(page) = self.selected.page()
             && let Some(on) = engine
                 .edit()
@@ -11485,7 +11498,12 @@ impl Editor {
                 .filter_map(|id| match on.node(*id).map(|n| &n.kind) {
                     Some(gafira_doc::NodeKind::Line(line)) => {
                         let mut next = line.clone();
-                        next.color = color;
+                        if let Some(color) = asked.line_color {
+                            next.color = color;
+                        }
+                        if let Some(gradient) = &asked.line_gradient {
+                            next.stroke_gradient.clone_from(gradient);
+                        }
                         Some(Box::new(SetProperty::new(
                             page,
                             vec![*id],
@@ -11564,6 +11582,10 @@ impl Editor {
                 ),
                 ("frame fit", asked.frame_fit.map(Property::FrameFit)),
                 ("outline", asked.stroke.map(Property::Stroke)),
+                (
+                    "outline gradient",
+                    asked.stroke_gradient.clone().map(Property::StrokeGradient),
+                ),
                 (
                     "corner radius",
                     asked.corner_radius.map(Property::CornerRadius),
@@ -18154,7 +18176,9 @@ fn fill_field(
             }
         });
         if let Some(gradient) = &shape.gradient {
-            gradient_fields(ui, texts, gradient, asked);
+            if let Some(changed) = gradient_fields(ui, texts, gradient) {
+                asked.gradient = Some(changed);
+            }
             // Placing it by hand on the canvas, and a fade of its first
             // colour (spec 129).
             ui.horizontal(|ui| {
@@ -18207,6 +18231,58 @@ fn shape_fill(shape: &Shape) -> Option<TextFill> {
     }
 }
 
+/// The outline of a shape as a preset shows it (spec 147).
+fn outline_fill(shape: &Shape) -> Option<TextFill> {
+    let stroke = shape.stroke?;
+    Some(match &shape.stroke_gradient {
+        Some(g) => TextFill::Gradient(g.clone()),
+        None => TextFill::Solid(stroke.color),
+    })
+}
+
+/// The paint of a line as a preset shows it (spec 147).
+fn line_fill(line: &gafira_doc::LineNode) -> TextFill {
+    match &line.stroke_gradient {
+        Some(g) => TextFill::Gradient(g.clone()),
+        None => TextFill::Solid(line.color),
+    }
+}
+
+/// «Color sólido» and «Degradado» of an outline or a line (spec 147):
+/// the gradient asked for, `Some(None)` for back to solid, and the stop
+/// editor while it has one.
+fn paint_kind_fields(
+    ui: &mut egui::Ui,
+    texts: &Texts,
+    (gradient, color): (Option<&gafira_doc::Gradient>, gafira_color::Color),
+) -> Option<Option<gafira_doc::Gradient>> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        let solid = gradient.is_none();
+        if ui
+            .selectable_label(solid, plain(texts, "inspector.solid"))
+            .clicked()
+            && !solid
+        {
+            asked = Some(None);
+        }
+        if ui
+            .selectable_label(!solid, plain(texts, "inspector.gradient"))
+            .clicked()
+            && solid
+        {
+            asked = Some(Some(crate::gradients::start(Some(color))));
+        }
+    });
+    if let Some(gradient) = gradient {
+        if let Some(changed) = gradient_fields(ui, texts, gradient) {
+            asked = Some(changed);
+        }
+        ui.add_space(8.0);
+    }
+    asked
+}
+
 /// What `target` shows now, if it is still what is selected: `None` when
 /// the full view of presets no longer applies.
 fn preset_now(
@@ -18224,8 +18300,10 @@ fn preset_now(
             })
         }
         (Target::Shape(_, node), [shape]) if shape.node == node => Some(shape_fill(shape)),
-        (Target::Outline(_, node), [shape]) if shape.node == node => {
-            Some(shape.stroke.map(|stroke| TextFill::Solid(stroke.color)))
+        (Target::Outline(_, node), [shape]) if shape.node == node => Some(outline_fill(shape)),
+        (Target::Line(_, node), [shape]) if shape.node == node => {
+            let (line, _) = shape.line.as_ref()?;
+            Some(Some(line_fill(line)))
         }
         (Target::Page(page), []) => {
             let page = document?.page(page)?;
@@ -18271,11 +18349,34 @@ fn apply_preset(
                 |stroke| stroke.with(color, stroke.width),
             );
             asked.stroke = Some(Some(stroke));
+            if selection.iter().any(|s| s.stroke_gradient.is_some()) {
+                asked.stroke_gradient = Some(None);
+            }
         }
-        // An outline takes no gradient: its full view shows none.
-        (Target::Outline(..), TextFill::Gradient(_)) => {}
-        (Target::Line(..), TextFill::Solid(color)) => asked.line_color = Some(color),
-        (Target::Line(..), TextFill::Gradient(_)) => {}
+        // An outline painted by a gradient (spec 147); a shape with none
+        // gets one in the gradient's first colour.
+        (Target::Outline(..), TextFill::Gradient(g)) => {
+            if selection.iter().any(|s| s.stroke.is_none()) {
+                let first = g.stops[0].color;
+                let stroke = selection.first().and_then(|s| s.stroke).map_or(
+                    gafira_doc::ShapeStroke::new(first, canvas::NEW_OUTLINE_WIDTH),
+                    |stroke| stroke.with(first, stroke.width),
+                );
+                asked.stroke = Some(Some(stroke));
+            }
+            asked.stroke_gradient = Some(Some(g));
+        }
+        (Target::Line(..), TextFill::Solid(color)) => {
+            asked.line_color = Some(color);
+            if selection.iter().any(|s| {
+                s.line
+                    .as_ref()
+                    .is_some_and(|(l, _)| l.stroke_gradient.is_some())
+            }) {
+                asked.line_gradient = Some(None);
+            }
+        }
+        (Target::Line(..), TextFill::Gradient(g)) => asked.line_gradient = Some(Some(g)),
     }
 }
 
@@ -18298,14 +18399,14 @@ fn gradient_fields(
     ui: &mut egui::Ui,
     texts: &Texts,
     gradient: &gafira_doc::Gradient,
-    asked: &mut Asked,
-) {
+) -> Option<Option<gafira_doc::Gradient>> {
+    let mut asked: Option<Option<gafira_doc::Gradient>> = None;
     let label = |key| plain(texts, key);
     ui.label(label("inspector.gradient_colors"));
     ui.horizontal_wrapped(|ui| {
         for index in 0..gradient.stops.len() {
             if let Some(changed) = gradient_stop_button(ui, texts, gradient, index) {
-                asked.gradient = Some(changed);
+                asked = Some(changed);
             }
         }
         if let Some(more) = crate::gradients::with_stop_added(gradient)
@@ -18317,7 +18418,7 @@ fn gradient_fields(
             let added = more.stops.len() - 1;
             ui.ctx()
                 .data_mut(|d| d.insert_temp(gradient_pending_id(), added));
-            asked.gradient = Some(Some(more));
+            asked = Some(Some(more));
         }
     });
     ui.label(label("inspector.gradient_style"));
@@ -18344,10 +18445,11 @@ fn gradient_fields(
                 .on_hover_text(label(key))
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && kind != gradient.kind {
-                asked.gradient = Some(Some(styled));
+                asked = Some(Some(styled));
             }
         }
     });
+    asked
 }
 
 /// The button of colour `index` of `gradient` (spec 063): a click opens
@@ -19967,16 +20069,30 @@ fn outline_fields(
             value = Text(format!("{value:.1}"))
         ))
     };
-    // The colour field of the editor, solid colours only (spec 098).
+    // A colour or a gradient (spec 147), once it has an outline.
+    if let Some(stroke) = shape.stroke
+        && let Some(changed) =
+            paint_kind_fields(ui, texts, (shape.stroke_gradient.as_ref(), stroke.color))
+    {
+        asked.stroke_gradient = Some(changed);
+    }
+    // The colour field of the editor (spec 098), its gradients too.
     let target = crate::presets::Target::Outline(shape.page, shape.node);
-    let now = shape.stroke.map(|stroke| TextFill::Solid(stroke.color));
-    let field = ColorField::new(plain(texts, "inspector.outline"), target, now)
-        .solid_only()
-        .design(design)
-        .clear(plain(texts, "inspector.no_outline"));
+    let field = ColorField::new(
+        plain(texts, "inspector.outline"),
+        target,
+        outline_fill(shape),
+    )
+    .design(design)
+    .clear(plain(texts, "inspector.no_outline"));
     match field.show(ui, theme, texts) {
         Some(Picked::Fill(fill)) => apply_preset(target, fill, std::slice::from_ref(shape), asked),
-        Some(Picked::Clear) => asked.stroke = Some(None),
+        Some(Picked::Clear) => {
+            asked.stroke = Some(None);
+            if shape.stroke_gradient.is_some() {
+                asked.stroke_gradient = Some(None);
+            }
+        }
         None => {}
     }
     if let Some(stroke) = shape.stroke {
@@ -22399,7 +22515,9 @@ pub(crate) mod tests {
             let mut asked = Asked::default();
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    gradient_fields(ui, &texts, &gradient, &mut asked);
+                    if let Some(changed) = gradient_fields(ui, &texts, &gradient) {
+                        asked.gradient = Some(changed);
+                    }
                 });
             });
         };
@@ -25822,6 +25940,72 @@ pub(crate) mod tests {
             panic!("a line");
         };
         assert_eq!(line.color, red);
+    }
+
+    // S147-06: a preset gradient chosen for an outline paints it, giving a
+    // shape with no outline one; for a line, the line; «Color sólido» takes
+    // it off again.
+    #[test]
+    fn s147_06_a_preset_gradient_on_an_outline_and_a_line() {
+        use crate::presets::Target;
+        let gradient = crate::gradients::start(Some(gafira_color::Color::Srgb(
+            gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0),
+        )));
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let node = |engine: &mut Gafira, at: (PageId, NodeId)| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("the element")
+                .clone()
+        };
+        let selection = |engine: &mut Gafira, at: (PageId, NodeId)| {
+            let document = engine.edit().document().expect("doc");
+            canvas::shapes(document.page(at.0).expect("page"))
+                .into_iter()
+                .filter(|s| s.node == at.1)
+                .collect::<Vec<_>>()
+        };
+        for piece in [canvas::Piece::Square, canvas::Piece::LineArrow] {
+            let insert = Asked {
+                insert: Some(piece),
+                ..Asked::default()
+            };
+            ask(&mut engine, &mut editor, insert);
+            let at = editor.selected.single().expect("the element");
+            let target = if piece == canvas::Piece::Square {
+                Target::Outline(at.0, at.1)
+            } else {
+                Target::Line(at.0, at.1)
+            };
+            let mut asked = Asked::default();
+            let now = selection(&mut engine, at);
+            apply_preset(
+                target,
+                TextFill::Gradient(gradient.clone()),
+                &now,
+                &mut asked,
+            );
+            ask(&mut engine, &mut editor, asked);
+            let painted = |n: &gafira_doc::Node| match &n.kind {
+                gafira_doc::NodeKind::Shape(shape) => {
+                    assert!(shape.stroke.is_some(), "it got an outline");
+                    shape.stroke_gradient.clone()
+                }
+                gafira_doc::NodeKind::Line(line) => line.stroke_gradient.clone(),
+                _ => panic!("a shape or a line"),
+            };
+            assert_eq!(painted(&node(&mut engine, at)), Some(gradient.clone()));
+            let mut asked = Asked::default();
+            let now = selection(&mut engine, at);
+            let red = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0));
+            apply_preset(target, TextFill::Solid(red), &now, &mut asked);
+            ask(&mut engine, &mut editor, asked);
+            assert_eq!(painted(&node(&mut engine, at)), None, "back to solid");
+        }
     }
 
     // S121-06: «Convertir sombra de letras» gives the text its shadow and
