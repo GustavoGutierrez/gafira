@@ -254,6 +254,8 @@ struct CanArrange {
     order: [bool; 4],
     group: bool,
     ungroup: bool,
+    /// «Ajustar la página a la selección» can be done (spec 146).
+    fit_page: bool,
 }
 
 impl CanArrange {
@@ -275,6 +277,8 @@ impl CanArrange {
             ungroup: nodes
                 .iter()
                 .any(|id| group::ungroup_plan(page, *id).is_some()),
+            fit_page: document
+                .is_some_and(|d| crate::design_fit::can_fit_to_nodes(page, d.dpi(), nodes)),
         }
     }
 }
@@ -19266,6 +19270,18 @@ fn bar_one(
     if group_button(ui, theme, texts, (can, 1), asked) {
         bar_gap(ui, theme);
     }
+    // «Ajustar la página a la imagen» (spec 146).
+    if can.fit_page && (shape.image.is_some() || shape.frame.is_some()) {
+        fit_page_button(
+            ui,
+            theme,
+            texts,
+            "editor.fit_page_image",
+            (shape.page, vec![shape.node]),
+            asked,
+        );
+        bar_gap(ui, theme);
+    }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
     let mut placement = shape.placement;
@@ -19431,9 +19447,40 @@ fn bar_many(
     if group_button(ui, theme, texts, (can, shapes.len()), asked) {
         bar_gap(ui, theme);
     }
+    // «Ajustar la página a la selección» (spec 146).
+    if can.fit_page {
+        let nodes = shapes.iter().map(|s| s.node).collect();
+        fit_page_button(
+            ui,
+            theme,
+            texts,
+            "resize.fit_selection",
+            (primary.page, nodes),
+            asked,
+        );
+        bar_gap(ui, theme);
+    }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
     turn_menu(ui, theme, texts, asked);
+}
+
+/// The button of the context bar that fits the page to `nodes` (spec 146).
+fn fit_page_button(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    key: &'static str,
+    (page, nodes): (PageId, Vec<NodeId>),
+    asked: &mut Asked,
+) {
+    if IconButton::new(Icon::CategoryFrames, plain(texts, key))
+        .small()
+        .show(ui, theme)
+        .clicked()
+    {
+        asked.fit_page_to = Some((page, nodes));
+    }
 }
 
 /// Nothing selected in the context bar (S127-04): the page in view and its
@@ -21039,6 +21086,23 @@ impl Editor {
         let has_table = document.and_then(Document::data).is_some();
         let has_copy = self.painter.is_some();
         let framed = self.element_frame;
+        // «Ajustar la página a…» (spec 146): the selection when the
+        // element is in it, else the element; only when it can be done.
+        let chosen: Vec<NodeId> = if self.selected.contains(page, node) {
+            self.selected.nodes().to_vec()
+        } else {
+            vec![node]
+        };
+        let fits = document.is_some_and(|d| {
+            d.page(page)
+                .is_some_and(|p| crate::design_fit::can_fit_to_nodes(p, d.dpi(), &chosen))
+        });
+        let picture = what.image.is_some() || matches!(found.kind, gafira_doc::NodeKind::Frame(_));
+        let fit_key = if chosen.len() == 1 && picture {
+            "editor.fit_page_image"
+        } else {
+            "resize.fit_selection"
+        };
         let mut open = true;
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("element.menu"));
         egui::Popup::new(
@@ -21069,6 +21133,13 @@ impl Editor {
                 let text = plain(texts, "editor.separate_photo");
                 if menu_item(ui, theme, (Icon::CategoryPhotos, text), None, true) {
                     asked.separate_photo = Some((page, frame));
+                }
+            }
+            if fits {
+                ui.separator();
+                let text = plain(texts, fit_key);
+                if menu_item(ui, theme, (Icon::CategoryFrames, text), None, true) {
+                    asked.fit_page_to = Some((page, chosen.clone()));
                 }
             }
             if what.can.group || what.can.ungroup {

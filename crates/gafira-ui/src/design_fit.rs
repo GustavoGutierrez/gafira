@@ -1046,14 +1046,17 @@ pub fn fit_page(page: &Page, dpi: Dpi, request: &Request) -> Option<Fitted> {
     Some(Fitted { page: out, notices })
 }
 
-/// `page` cut to `nodes` (spec 135, «Ajustar la página a la selección»):
-/// its size is the box around them as they are drawn, with `padding` px
-/// around, and everything on the page moves the same so they sit in it.
-/// What is not among them stays on the page, even out of sight. `None`
-/// without nodes, or when the size is one a page cannot have.
-#[must_use]
-pub fn fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId], padding: f64) -> Option<Page> {
-    if !(padding.is_finite() && padding >= 0.0) {
+/// The box of `nodes`, the page size it gives and that size in px; `None`
+/// when [`fit_to_nodes`] cannot fit. Cheap: nothing is copied, so the
+/// menus can ask it every frame.
+fn fitted_box(
+    page: &Page,
+    dpi: Dpi,
+    nodes: &[NodeId],
+    padding: f64,
+) -> Option<(Bx, PageSize, (f64, f64))> {
+    // A locked page is not changed (S146-05).
+    if page.locked || !(padding.is_finite() && padding >= 0.0) {
         return None;
     }
     let mut bx: Option<Bx> = None;
@@ -1080,7 +1083,8 @@ pub fn fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId], padding: f64) -> Op
             bx = Some(bx.map_or(b, |all| all.union(&b)));
         }
     }
-    let bx = bx?;
+    // A box without width or height is no page (S146-05).
+    let bx = bx.filter(|b| b.w() > 0.0 && b.h() > 0.0)?;
     let (w, h) = (bx.w() + 2.0 * padding, bx.h() + 2.0 * padding);
     if !(w.is_finite() && h.is_finite()) {
         return None;
@@ -1093,6 +1097,25 @@ pub fn fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId], padding: f64) -> Op
         height: side(h)?,
     };
     size.check(dpi).ok()?;
+    Some((bx, size, (w, h)))
+}
+
+/// Whether [`fit_to_nodes`] can fit `page` to `nodes` (spec 146: the
+/// action is offered only then).
+#[must_use]
+pub fn can_fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId]) -> bool {
+    fitted_box(page, dpi, nodes, 0.0).is_some()
+}
+
+/// `page` cut to `nodes` (spec 135, «Ajustar la página a la selección»):
+/// its size is the box around them as they are drawn, with `padding` px
+/// around, and everything on the page moves the same so they sit in it.
+/// What is not among them stays on the page, even out of sight. `None`
+/// without nodes, or when the size is one a page cannot have.
+#[must_use]
+pub fn fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId], padding: f64) -> Option<Page> {
+    let (bx, size, (w, h)) = fitted_box(page, dpi, nodes, padding)?;
+    let ppi = f64::from(dpi.get());
     let (dx, dy) = (padding - bx.x0, padding - bx.y0);
     let mut out = page.clone();
     out.size = size;
@@ -1100,17 +1123,22 @@ pub fn fit_to_nodes(page: &Page, dpi: Dpi, nodes: &[NodeId], padding: f64) -> Op
     for node in out.nodes.values_mut() {
         map.apply(Arc::make_mut(node));
     }
-    for guide in &mut out.guides.0 {
+    // The guides move with the content; one left outside goes (S146-03).
+    let mut guides = Vec::with_capacity(out.guides.0.len());
+    for guide in &out.guides.0 {
         let at = guide.position.to_px(ppi).ok()?;
-        let at = match guide.axis {
-            GuideAxis::Vertical => at + dx,
-            GuideAxis::Horizontal => at + dy,
+        let (at, side) = match guide.axis {
+            GuideAxis::Vertical => (at + dx, w),
+            GuideAxis::Horizontal => (at + dy, h),
         };
-        *guide = Guide {
-            position: Length::new(at, Unit::Px),
-            ..*guide
-        };
+        if (0.0..=side).contains(&at) {
+            guides.push(Guide {
+                position: Length::new(at, Unit::Px),
+                ..*guide
+            });
+        }
     }
+    out.guides.0 = guides;
     Some(out)
 }
 
@@ -1597,7 +1625,8 @@ mod tests {
         // What is not selected moves the same and stays on the page.
         let other = one.node(NodeId::new(4)).expect("text").base.placement;
         assert_eq!((other.x, other.y), (705.0, 705.0));
-        assert_eq!(one.guides.0[0].position, px(405.0));
+        // The guide at 405 falls outside the 210 px page: it goes (S146-03).
+        assert!(one.guides.0.is_empty());
         // The turned one is 100 wide and 200 tall as drawn; with padding.
         let two = fit_to_nodes(&page, dpi, &[NodeId::new(3)], 20.0).expect("fitted");
         let side = |length: Length| length.to_px(96.0).expect("px");
@@ -1612,6 +1641,71 @@ mod tests {
         assert!(fit_to_nodes(&page, dpi, &[NodeId::new(2)], f64::NAN).is_none());
         // A size no page can have.
         assert!(fit_to_nodes(&page, dpi, &[NodeId::new(2)], 20_000.0).is_none());
+    }
+
+    // S146-02, S146-03: a guide that stays on the new page moves with the
+    // content; one left outside is taken away. A mirrored element keeps its
+    // box; the distances between elements do not change.
+    #[test]
+    fn s146_03_guides_outside_the_new_page_go() {
+        let mut mirrored = Placement::new(300.0, 100.0, 200.0, 100.0);
+        mirrored.flip.x = true;
+        let mut page = page(
+            1000.0,
+            1000.0,
+            vec![
+                (mirrored, rect()),
+                (Placement::new(800.0, 800.0, 100.0, 100.0), rect()),
+            ],
+        );
+        for (axis, at) in [
+            (GuideAxis::Vertical, 400.0),
+            (GuideAxis::Vertical, 900.0),
+            (GuideAxis::Horizontal, 150.0),
+            (GuideAxis::Horizontal, 50.0),
+        ] {
+            page.guides.0.push(Guide {
+                axis,
+                position: px(at),
+                locked: false,
+            });
+        }
+        let fitted = fit_to_nodes(&page, Dpi::new(96), &[NodeId::new(2)], 0.0).expect("fitted");
+        assert_eq!(fitted.size, size(200.0, 100.0));
+        let at: Vec<_> = fitted
+            .guides
+            .0
+            .iter()
+            .map(|g| (g.axis, g.position))
+            .collect();
+        assert_eq!(
+            at,
+            vec![
+                (GuideAxis::Vertical, px(100.0)),
+                (GuideAxis::Horizontal, px(50.0))
+            ]
+        );
+        let other = fitted.node(NodeId::new(3)).expect("other").base.placement;
+        assert_eq!((other.x, other.y), (500.0, 700.0));
+    }
+
+    // S146-05: no fit on a locked page, nor to a box without width or
+    // height.
+    #[test]
+    fn s146_05_no_fit_when_locked_or_flat() {
+        let mut page = page(
+            1000.0,
+            1000.0,
+            vec![
+                (Placement::new(100.0, 100.0, 200.0, 0.0), rect()),
+                (Placement::new(500.0, 500.0, 100.0, 100.0), rect()),
+            ],
+        );
+        let dpi = Dpi::new(96);
+        assert!(fit_to_nodes(&page, dpi, &[NodeId::new(2)], 0.0).is_none());
+        assert!(fit_to_nodes(&page, dpi, &[NodeId::new(3)], 0.0).is_some());
+        page.locked = true;
+        assert!(fit_to_nodes(&page, dpi, &[NodeId::new(3)], 0.0).is_none());
     }
 
     proptest::proptest! {
