@@ -81,6 +81,22 @@ fn property() -> impl Strategy<Value = Property> {
             }))
         }),
         fill().prop_map(Property::Fill),
+        // S147-03: an outline gradient, none, and one with a single stop
+        // the command must refuse.
+        (1..=3_usize, -360.0..360.0_f64).prop_map(|(stops, angle_deg)| {
+            Property::StrokeGradient((stops > 0).then(|| {
+                gafira_doc::Gradient {
+                    kind: gafira_doc::GradientKind::Linear { angle_deg },
+                    stops: (0..stops)
+                        .map(|i| gafira_doc::GradientStop {
+                            offset: i as f32 / 2.0,
+                            color: Color::Srgb(Rgba::new(0.2, 0.4, 0.6, 1.0)),
+                        })
+                        .collect(),
+                }
+            }))
+        }),
+        Just(Property::StrokeGradient(None)),
         prop_oneof![Just(ShapeGeometry::Rect), Just(ShapeGeometry::Ellipse)]
             .prop_map(Property::Geometry),
         finish().prop_map(|stack| Property::Finish(Box::new(stack))),
