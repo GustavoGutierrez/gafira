@@ -396,7 +396,7 @@ const cards = await Promise.all(
 // size in px, depth (how far they follow the pointer) and a tilt.
 const drift = [
   { image: sample('christmas', 'gouache_02_zorro-sueter'), x: 4, y: 12, size: 120, depth: 26, r: -10 },
-  { image: sample('occasions', 'cumple-boda_19_arco-boda'), x: 88, y: 8, size: 110, depth: 18, r: 8 },
+  { image: sample('occasions', 'emblemas_11_cafe'), x: 88, y: 8, size: 110, depth: 18, r: 8 },
   { image: sample('ornaments', 'festivos_05_corona-campanas'), x: 92, y: 62, size: 140, depth: 32, r: 6 },
   { image: sample('christmas', 'gouache_07_petirrojo-gorro'), x: 2, y: 70, size: 100, depth: 14, r: 10 },
   { image: sample('occasions', 'cumpleanos_03_cupcake'), x: 20, y: 90, size: 84, depth: 22, r: -6 },
@@ -420,7 +420,7 @@ const g = t.gallery;
           class="drift"
           style={`left:${d.x}%;top:${d.y}%;--size:${d.size}px;--depth:${d.depth};--r:${d.r}deg`}
         >
-          <Image src={d.image} alt="" widths={[120, 240]} sizes={`${d.size}px`} loading="lazy" />
+          <Image src={d.image} alt="" widths={[160, 320]} sizes={`${d.size}px`} loading="lazy" />
         </span>
       ))
     }
@@ -798,8 +798,9 @@ const g = t.gallery;
   .drift {
     position: absolute;
     width: var(--size);
-    opacity: 0.16;
-    filter: blur(calc((32px - var(--depth) * 1px) / 10)) saturate(0.85);
+    /* Sharp, not blurred: depth comes only from how far each one follows
+       the pointer, so the illustrations keep their real quality. */
+    opacity: 0.38;
     transform: translate(-50%, -50%) rotate(var(--r));
   }
 

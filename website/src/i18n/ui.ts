@@ -27,10 +27,16 @@ export interface Copy {
     download: string;
     packs: string;
     support: string;
+    /** The extension's name in the mobile menu. */
+    clip: string;
     skip: string;
     language: string;
     menu: string;
+    /** Closes the mobile menu. */
+    close: string;
     theme: string;
+    /** Short visible label of the theme switch in the mobile menu. */
+    themeShort: string;
     top: string;
   };
   hero: {
@@ -210,10 +216,13 @@ const es: Copy = {
     download: 'Descargar',
     packs: 'Paquetes gratis',
     support: 'Apóyanos',
+    clip: 'Gafira Clip',
     skip: 'Saltar al contenido',
     language: 'Idioma',
     menu: 'Menú',
+    close: 'Cerrar menú',
     theme: 'Cambiar entre modo claro y oscuro',
+    themeShort: 'Claro / oscuro',
     top: 'Volver arriba',
   },
   hero: {
@@ -759,10 +768,13 @@ const en: Copy = {
     download: 'Download',
     packs: 'Free packs',
     support: 'Support us',
+    clip: 'Gafira Clip',
     skip: 'Skip to content',
     language: 'Language',
     menu: 'Menu',
+    close: 'Close menu',
     theme: 'Switch between light and dark mode',
+    themeShort: 'Light / dark',
     top: 'Back to top',
   },
   hero: {
