@@ -882,6 +882,9 @@ struct Asked {
     data_link: Option<(PageId, NodeId, Option<String>)>,
     /// Open «Crear en lote» (spec 104).
     open_bulk: bool,
+    /// ... at «Conectar», where the rule «Mostrar cuando…» of the selected
+    /// element is written (spec 144).
+    bulk_rule: bool,
     /// The format painter (spec 105): copy a part of the selected element,
     /// paste it on the selection, paste it on the element clicked, stop.
     paint_copy: Option<crate::paint::Part>,
@@ -4748,6 +4751,11 @@ impl Editor {
                     // A row connected to a column of files names it (S143-13).
                     let label = match &node.base.data_link {
                         Some(key) => format!("{label}  ·  {{{{{key}}}}}"),
+                        None => label,
+                    };
+                    // And one with a rule «Mostrar cuando…» says so (S144-09).
+                    let label = match &node.base.show_when {
+                        Some(_) => format!("{label}  ·  {}", plain(texts, "bulk.rule_layer")),
                         None => label,
                     };
                     let width = ui.available_width();
@@ -9029,13 +9037,31 @@ impl Editor {
                             // wears the column's name on its top edge
                             // (spec 143, S143-13).
                             for node in page_doc.nodes.values() {
-                                let Some(key) = node.base.data_link.as_deref() else {
-                                    continue;
+                                let column_name = |key: &str| {
+                                    document
+                                        .and_then(Document::data)
+                                        .and_then(|set| set.column_by_key(key))
+                                        .map_or_else(|| key.to_owned(), |c| c.name.clone())
                                 };
-                                let name = document
-                                    .and_then(Document::data)
-                                    .and_then(|set| set.column_by_key(key))
-                                    .map_or_else(|| key.to_owned(), |c| c.name.clone());
+                                // A rule «Mostrar cuando…» (spec 144) shows its
+                                // first column, after the connected one.
+                                let rule = node.base.show_when.as_ref().map(|rule| {
+                                    let first = rule
+                                        .conditions
+                                        .first()
+                                        .map(|c| column_name(&c.column))
+                                        .unwrap_or_default();
+                                    texts.t(&gafira_doc::msg!(
+                                        "bulk.rule_chip",
+                                        column = Text(first)
+                                    ))
+                                });
+                                let name = match (node.base.data_link.as_deref(), rule) {
+                                    (Some(key), Some(rule)) => format!("{}  ·  {rule}", column_name(key)),
+                                    (Some(key), None) => column_name(key),
+                                    (None, Some(rule)) => rule,
+                                    (None, None) => continue,
+                                };
                                 let rect = canvas::on_screen(page, zoom, &node.base.placement);
                                 let font = theme.font("caption");
                                 let galley = painter.layout_no_wrap(
@@ -20619,6 +20645,7 @@ impl Editor {
             drop_point: &drop_point,
             link_kind,
             linked,
+            single: self.selected.single(),
         };
         let mut asks = self.bulk.borrow_mut().show(ui, theme, texts, &view);
         // A field comes in as a text of the panel Texto does (spec 061).
@@ -20749,6 +20776,9 @@ impl Editor {
         {
             self.rail.click_tab(tab);
         }
+        if asked.bulk_rule {
+            self.bulk.get_mut().step = crate::bulk::Step::Connect;
+        }
         if let Some((page, node, link)) = &asked.data_link {
             let command = gafira_edit::SetProperty::new(
                 *page,
@@ -20789,6 +20819,17 @@ impl Editor {
         }
         if let Some(link) = &asks.link {
             self.link_selection(engine, link.clone());
+        }
+        if let Some((page, node, rule)) = &asks.show_when {
+            let command = gafira_edit::SetProperty::new(
+                *page,
+                vec![*node],
+                gafira_edit::Property::ShowWhen(rule.clone().map(Box::new)),
+                None,
+            );
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("show when: {error}");
+            }
         }
     }
 
@@ -20983,6 +21024,7 @@ impl Editor {
             })
             .unwrap_or_default();
         let linked = found.base.data_link.clone();
+        let has_table = document.and_then(Document::data).is_some();
         let has_copy = self.painter.is_some();
         let framed = self.element_frame;
         let mut open = true;
@@ -21123,6 +21165,15 @@ impl Editor {
                     if menu_item(ui, theme, (Icon::Stack, text), None, true) {
                         asked.data_link = Some((page, node, None));
                     }
+                }
+            }
+            // «Mostrar cuando…» (spec 144): the rule is written in the panel.
+            if has_table {
+                ui.separator();
+                let text = plain(texts, "bulk.menu_rule");
+                if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                    asked.open_bulk = true;
+                    asked.bulk_rule = true;
                 }
             }
         });

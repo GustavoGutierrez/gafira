@@ -1,6 +1,6 @@
 # 144 — Creación en lote: «Mostrar cuando…»
 
-> **Estado:** in-progress — 2026-12-19 — en implementación en `feat/144-mostrar-cuando`: modelo, comparación, resolución y comando hechos (`s144_01`–`07`, `s144_09`); falta la interfaz.
+> **Estado:** in-progress — 2026-12-19 — en implementación en `feat/144-mostrar-cuando`: modelo, comparación, resolución, comando e interfaz hechos (`s144_01`–`07`, `s144_09`; tarjeta «Mostrar cuando…» en «Conectar», menú contextual, etiqueta en lienzo y Capas, conteos y bloqueo en «Revisar»); faltan las capturas y la aceptación del titular.
 
 ## Objetivo
 

@@ -19,6 +19,8 @@ use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
 
+mod rule;
+
 pub(crate) fn plain(texts: &Texts, key: &'static str) -> String {
     crate::charts::plain(texts, key)
 }
@@ -109,6 +111,9 @@ pub(crate) struct Asks {
     /// Connect the selected frame or shape to this column; `None`
     /// disconnects it (spec 143).
     pub link: Option<Option<String>>,
+    /// The rule «Mostrar cuando…» of this element; `None` takes it away
+    /// (spec 144).
+    pub show_when: Option<(PageId, NodeId, Option<gafira_doc::ShowWhen>)>,
 }
 
 /// What the panel sees of the editor.
@@ -125,6 +130,8 @@ pub(crate) struct View<'a> {
     pub link_kind: Option<gafira_doc::FileKind>,
     /// The column it is connected to.
     pub linked: Option<String>,
+    /// The only selected element, for its rule «Mostrar cuando…» (spec 144).
+    pub single: Option<(PageId, NodeId)>,
 }
 
 /// The files of the table, found once per table (spec 143).
@@ -139,6 +146,8 @@ struct FilesCache {
 #[derive(Default)]
 pub(crate) struct Panel {
     pub step: Step,
+    /// The rule «Mostrar cuando…» being written (spec 144).
+    rule: rule::Draft,
     /// The row shown, from 0.
     pub row: usize,
     /// The template page shown in the preview.
@@ -550,6 +559,18 @@ impl Panel {
                     .color(theme.c(color)),
             );
         });
+        if let Some(single) = view.single {
+            ui.add_space(8.0);
+            rule::rule_card(
+                &mut self.rule,
+                ui,
+                (theme, texts),
+                (view.doc, set),
+                single,
+                self.row.min(set.rows.len().saturating_sub(1)),
+                asks,
+            );
+        }
         ui.add_space(8.0);
         ui.add(widgets::field(
             &mut self.search,
@@ -946,6 +967,7 @@ impl Panel {
         let blocked = problems(ui, theme, texts, view.doc, set, &pages, asks);
         empty_values(ui, theme, texts, view.doc, set, &pages, &all);
         self.files_review(ui, theme, texts, view, set, &pages);
+        let blocked = rules_review(ui, theme, texts, view.doc, set, &pages, asks) || blocked;
         ui.add_space(12.0);
         let width = ui.available_width();
         let export =
@@ -1754,6 +1776,69 @@ fn problems(
     blocked
 }
 
+/// The elements with a rule «Mostrar cuando…» (spec 144, S144-09): in how
+/// many rows each is shown, the rows whose cell is not the number a rule
+/// wants, and the rules that name a column the table no longer has, which
+/// block the run like an unknown field.
+fn rules_review(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &Texts,
+    doc: &Document,
+    set: &DataSet,
+    pages: &[PageId],
+    asks: &mut Asks,
+) -> bool {
+    let rows: Vec<usize> = (0..set.rows.len()).collect();
+    let name_of = |page: PageId, node: NodeId| {
+        doc.page(page)
+            .and_then(|p| p.node(node))
+            .map(crate::bulk_run::element_name)
+            .unwrap_or_default()
+    };
+    for (page, node, shown, wrong) in gafira_bulk::rule_counts(doc, set, pages, &rows) {
+        let element = name_of(page, node);
+        ui.label(
+            RichText::new(texts.t(&gafira_doc::msg!(
+                "bulk.rule_review",
+                total = Count(rows.len() as u64),
+                shown = Count(shown as u64),
+                element = Text(element.clone())
+            )))
+            .font(theme.font("caption"))
+            .color(theme.c("text.secondary")),
+        );
+        if wrong > 0 {
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.rule_not_number",
+                    count = Count(wrong as u64),
+                    element = Text(element)
+                )))
+                .font(theme.font("caption"))
+                .color(theme.c("warning.fg")),
+            );
+        }
+    }
+    let unknown = gafira_bulk::rule_columns_unknown(doc, set, pages);
+    for (page, node, column) in &unknown {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.rule_unknown",
+                    element = Text(name_of(*page, *node)),
+                    column = Text(column.clone())
+                )))
+                .color(theme.c("error.fg")),
+            );
+            if ui.add(small(theme, plain(texts, "bulk.go_to"))).clicked() {
+                asks.go_to = Some((*page, *node));
+            }
+        });
+    }
+    !unknown.is_empty()
+}
+
 /// The rows with an empty value in a field the design uses: a warning,
 /// not a block (§6: an empty value stays empty).
 pub(crate) fn empty_values(
@@ -2419,6 +2504,7 @@ mod tests {
                                 drop_point: &none,
                                 link_kind: None,
                                 linked: None,
+                                single: None,
                             };
                             let _ = panel.show(ui, &theme, &texts, &view);
                         });
