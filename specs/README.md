@@ -185,5 +185,6 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 066 | [Marcos y Foto collage](066-marcos-y-cuadriculas.md) | in-progress: fase 1 hecha, marcos con una foto recortada (FD-18, D-107); fases 2 (reencuadre, Foto collage) y 3 (SVG, PDF) pendientes |
 | 107 | [Creación en lote: ampliaciones](backlog/107-creacion-en-lote-ampliaciones.md) | Lo que quedó fuera de la 104: imágenes conectadas, texto que no cabe, formatos, pausar y reanudar, filtros, mediciones; falta priorizar |
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
+| 143 | [Creación en lote: imágenes y SVG conectados a columnas](backlog/143-lote-imagenes-y-svg-conectados.md) | Marcos con la foto de cada fila y formas reemplazadas por SVG; nombre de archivo con carpeta, extensión, espacios, mayúsculas y tildes; falta el visto bueno del titular |
 
-Siguiente ID libre: **142**.
+Siguiente ID libre: **144**.

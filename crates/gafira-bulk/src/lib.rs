@@ -10,12 +10,14 @@
 
 #![forbid(unsafe_code)]
 
+mod files;
 mod import;
 mod keys;
 mod names;
 mod resolve;
 mod syntax;
 
+pub use files::{Found, NameError, file_names, find_in};
 pub use import::{Grid, Imported, from_grid, guess_header};
 pub use keys::{column_letter, key_for};
 pub use names::{Names, sanitize};

@@ -37,6 +37,11 @@ pub struct ElementBase {
     /// Additive to schema 1: written only when not empty.
     #[serde(default, skip_serializing_if = "crate::ThemeLinks::is_empty")]
     pub theme: crate::ThemeLinks,
+    /// The key of the data column the element takes its file from in bulk
+    /// create (spec 143): a frame its photo, a shape its SVG. Written only
+    /// when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_link: Option<String>,
 }
 
 fn one() -> f32 {
@@ -60,6 +65,7 @@ impl ElementBase {
             locked: false,
             finish: FinishStack::default(),
             theme: crate::ThemeLinks::default(),
+            data_link: None,
         }
     }
 }
@@ -114,6 +120,18 @@ mod tests {
                 r#""opacity":0.5,"blend":"normal","visible":true,"locked":false}"#
             )
         );
+        assert_eq!(serde_json::from_str::<ElementBase>(&json).unwrap(), e);
+    }
+
+    // S143-08: the column an element is connected to travels with it, and
+    // an element without one writes nothing new.
+    #[test]
+    fn s143_08_data_link_round_trip() {
+        let mut e = ElementBase::new(NodeId::new(4), Placement::new(0.0, 0.0, 1.0, 1.0));
+        assert!(!serde_json::to_string(&e).unwrap().contains("data_link"));
+        e.data_link = Some("foto".to_owned());
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains(r#""data_link":"foto""#), "{json}");
         assert_eq!(serde_json::from_str::<ElementBase>(&json).unwrap(), e);
     }
 

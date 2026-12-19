@@ -1124,6 +1124,7 @@ fn new_table(texts: &Texts) -> DataSet {
                 id: i as u64 + 1,
                 name: name.clone(),
                 key,
+                source: None,
             }
         })
         .collect();
@@ -1577,6 +1578,7 @@ impl Cells for DataCells<'_> {
                 id: set.next_id,
                 name,
                 key,
+                source: None,
             });
             set.next_id += 1;
             for r in &mut set.rows {

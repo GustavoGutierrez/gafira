@@ -144,6 +144,8 @@ impl InsertNodes {
                 // An inserted element is of fixed colours: it follows a
                 // theme once its roles are assigned (spec 136).
                 theme: gafira_doc::ThemeLinks::default(),
+                // A copy is not connected to the data (spec 143).
+                data_link: None,
             };
             match parent {
                 Some(at) => nodes[at].children.push(id),

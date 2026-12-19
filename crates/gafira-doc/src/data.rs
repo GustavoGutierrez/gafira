@@ -21,6 +21,10 @@ pub struct DataColumn {
     pub name: String,
     /// The simple key, `[A-Za-z_][A-Za-z0-9_]*`, unique in the table.
     pub key: String,
+    /// The column names files: the photo of a frame or the SVG of a shape
+    /// connected to it (spec 143). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<FileSource>,
 }
 
 impl DataColumn {
@@ -30,7 +34,123 @@ impl DataColumn {
             id,
             name: name.to_owned(),
             key: key.to_owned(),
+            source: None,
         }
+    }
+}
+
+/// What files a column names (spec 143).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    /// A bitmap for a frame.
+    Image,
+    /// An SVG that replaces a shape.
+    Svg,
+}
+
+impl FileKind {
+    /// The extensions of the kind, in the order «any» tries them.
+    #[must_use]
+    pub const fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Image => &["png", "jpg", "jpeg", "webp", "avif"],
+            Self::Svg => &["svg"],
+        }
+    }
+}
+
+/// Where the extension of the file comes from (S143-02).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileExtension {
+    /// The cell already ends with it: `ana.jpg`.
+    InCell,
+    /// Add this one, without the dot: `png`.
+    Add(String),
+    /// Try every extension of the kind, in order.
+    Any,
+}
+
+/// What the spaces of the cell become (S143-03).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileSpaces {
+    #[default]
+    Keep,
+    Underscore,
+    Hyphen,
+    Remove,
+}
+
+/// The letter case of the name (S143-04).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileCase {
+    #[default]
+    Keep,
+    Lower,
+    Upper,
+}
+
+/// What a connected element shows when its file is missing (S143-09).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingFile {
+    /// Keep what the template shows.
+    #[default]
+    Template,
+    /// An empty frame; a shape stays as drawn.
+    Empty,
+}
+
+/// How a column's cells become the names of files in a folder (spec 143).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileSource {
+    pub kind: FileKind,
+    /// The folder the files are in.
+    #[serde(default)]
+    pub folder: String,
+    pub extension: FileExtension,
+    #[serde(default)]
+    pub spaces: FileSpaces,
+    #[serde(default)]
+    pub case: FileCase,
+    /// Remove accents and symbols (S143-05).
+    #[serde(default)]
+    pub plain: bool,
+    #[serde(default)]
+    pub missing: MissingFile,
+}
+
+impl FileSource {
+    /// The longest folder path, in bytes.
+    pub const MAX_FOLDER: usize = 4096;
+
+    /// A source for `kind` with the defaults: the cell holds the name with
+    /// its extension, nothing is changed.
+    #[must_use]
+    pub const fn new(kind: FileKind) -> Self {
+        Self {
+            kind,
+            folder: String::new(),
+            extension: FileExtension::InCell,
+            spaces: FileSpaces::Keep,
+            case: FileCase::Keep,
+            plain: false,
+            missing: MissingFile::Template,
+        }
+    }
+
+    /// Whether the source keeps its rules: an added extension of its kind
+    /// and a folder of a sane length.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let extension = match &self.extension {
+            FileExtension::Add(ext) => self.kind.extensions().contains(&ext.as_str()),
+            FileExtension::InCell | FileExtension::Any => true,
+        };
+        extension && self.folder.len() <= Self::MAX_FOLDER
     }
 }
 
@@ -160,6 +280,8 @@ pub enum DataProblem {
     LongValue,
     /// The version of the block is not one this build reads.
     Version,
+    /// A column's file source breaks its rules (spec 143).
+    FileSource,
 }
 
 impl DataSet {
@@ -216,6 +338,13 @@ impl DataSet {
             .any(|r| r.values.len() != self.columns.len())
         {
             return Some(DataProblem::RowWidth);
+        }
+        if self
+            .columns
+            .iter()
+            .any(|c| c.source.as_ref().is_some_and(|s| !s.is_valid()))
+        {
+            return Some(DataProblem::FileSource);
         }
         let long = |r: &Arc<DataRow>| r.values.iter().any(|v| v.len() > Self::MAX_CELL_TEXT);
         if self.rows.iter().any(long) {

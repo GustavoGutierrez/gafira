@@ -50,7 +50,10 @@ pub use background::{BackgroundFit, PageBackground, PatternKind};
 pub use blend::BlendMode;
 pub use chart::{ChartCombine, ChartKind, ChartLabels, ChartNode, ChartText, MAX_CHART_COLORS};
 pub use content_hash::ContentHash;
-pub use data::{BulkProfile, DataColumn, DataProblem, DataRow, DataSet, DataSource};
+pub use data::{
+    BulkProfile, DataColumn, DataProblem, DataRow, DataSet, DataSource, FileCase, FileExtension,
+    FileKind, FileSource, FileSpaces, MissingFile,
+};
 pub use document::Document;
 pub use dpi::Dpi;
 pub use edit::{DocMut, EditToken};
