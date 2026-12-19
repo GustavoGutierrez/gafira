@@ -144,7 +144,7 @@ pub(crate) fn rule_card(
                                 }
                             });
                         if ui
-                            .small_button("✕")
+                            .small_button("×")
                             .on_hover_text(plain(texts, "bulk.rule_remove_condition"))
                             .clicked()
                         {
