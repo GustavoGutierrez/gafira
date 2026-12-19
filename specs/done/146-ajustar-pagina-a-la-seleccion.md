@@ -1,6 +1,6 @@
 # 146 — Ajustar la página a la selección
 
-> **Estado:** in-progress — 2026-12-19 — implementada en `feat/145-poster-varias-hojas` sobre `design_fit::fit_to_nodes` (spec 135): menú del elemento y barra contextual, guías fuera quitadas, sin ajuste en página bloqueada o caja plana (`s146_03`, `s146_05`); faltan las capturas y la aceptación del titular.
+> **Estado:** done — 2026-12-19 — aceptada por el titular en la app; menú del elemento y barra contextual sobre `fit_to_nodes` (`s146_03`, `s146_05`).
 
 ## Objetivo
 

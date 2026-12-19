@@ -1,6 +1,6 @@
 # 145 — Póster en varias hojas
 
-> **Estado:** in-progress — 2026-12-19 — implementada en `feat/145-poster-varias-hojas`: motor (`gafira_geom::poster`), PDF por hoja (`gafira_io_pdf::poster`, vectorial y aplanado sin costuras) y diálogo «Archivo → Póster en varias hojas…»; faltan las capturas y la aceptación del titular en la app.
+> **Estado:** done — 2026-12-19 — aceptada por el titular en la app; motor `gafira_geom::poster`, PDF `gafira_io_pdf::poster` y diálogo «Póster en varias hojas…» (Ctrl+Mayús+P, menú de la página).
 
 ## Objetivo
 
