@@ -1,6 +1,6 @@
 # 143 — Creación en lote: imágenes y SVG conectados a columnas
 
-> **Estado:** in-progress — 2026-12-19 — modelo, reglas del nombre, resolución e interfaz hechos en `feat/143-lote-imagenes-svg` (`git grep s143_`); fmt, clippy y suite del workspace en verde; faltan las capturas y la exportación de prueba revisada a mano.
+> **Estado:** in-progress — 2026-12-19 — implementada, falta la aceptación del titular en la app: fuentes de archivos por columna, reglas del nombre, marcos y formas conectados, resolución por fila, panel «Conectar», «Revisar», menú contextual e indicadores en lienzo y Capas; pruebas `s143_*` y gates del workspace en verde; exportación de prueba de tres filas revisada.
 
 ## Objetivo
 
@@ -80,3 +80,17 @@ Integración (sin TDD estricto): panel «Conectar», indicador en lienzo y Capas
 - **Carpeta en otro equipo:** se guarda la ruta absoluta; si no existe, «Revisar» pide elegirla. Una ruta relativa al `.gaf` sería más portable cuando el documento está guardado.
 - **Transliteración:** una tabla propia pequeña (latín con diacríticos) o una dependencia (`deunicode`, licencia a revisar con `cargo deny`). Escrituras no latinas sin tabla se quitan con «Quitar tildes y símbolos».
 - **Formas de un trazo abierto** (líneas) no tienen relleno: el SVG hereda solo el contorno.
+
+## Evidencia
+
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` y `cargo test --workspace --locked --no-fail-fast`: en verde el 2026-12-19.
+- Pruebas: `gafira-doc` (`s143_01`, `s143_08`), `gafira-edit` (`s143_08` y la prueba de propiedades V14 de `Property::DataLink`), `gafira-bulk` (`tests/files.rs` `s143_02`–`07`, `tests/media.rs` `s143_09`, `s143_12`, `s143_15`) y `gafira-ui` (`s143_07`, `s143_14`).
+- Exportación de prueba (PNG, tres filas, celdas «Ana Pérez», «Luis Gómez», «Marta Ruiz» con reglas «Añadir .png», guion bajo, minúsculas, sin tildes): las dos primeras toman `ana_perez.png` y `luis_gomez.png`; la tercera conserva el marco de la plantilla y el estado avisa «Falta el archivo de la columna «Foto» en 1 fila: 3». La forma conectada a SVG con «colores del SVG» muestra estrella, corazón y anillo en su caja.
+- Capturas en la app (Xephyr): etiquetas «Foto» e «Icono» sobre el marco y la forma, Capas con `{{foto}}` y `{{icono}}`, tarjetas de columna en «Conectar» (archivo de la fila, encontrados/faltan/duplicados, elementos conectados), «Revisar» con la vista previa y el conteo, y el menú contextual con «Desconectar de los datos».
+- La prueba encontró dos fallos que se corrigieron: el aviso nombraba la clave de la columna en vez de su nombre, y «Revisar» no contaba los archivos.
+
+## Limitaciones y seguimiento
+
+- Copiar o duplicar un marco conectado da una copia sin conexión.
+- Arrastrar una columna sobre un marco del lienzo no está hecho (opcional en el alcance).
+- La carpeta se guarda como ruta absoluta; en otro equipo hay que elegirla de nuevo en «Conectar».
