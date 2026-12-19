@@ -1,6 +1,6 @@
 # 145 — Póster en varias hojas
 
-> **Estado:** backlog — 2026-12-19 — pedida por el titular; se ejecuta después de las specs 143 y 144.
+> **Estado:** in-progress — 2026-12-19 — primera entrega en `feat/145-poster-varias-hojas`: motor geométrico hecho (`gafira_geom::poster`, `s145_01`–`05`, `s145_11` y propiedades); faltan el PDF y el diálogo.
 
 ## Objetivo
 
