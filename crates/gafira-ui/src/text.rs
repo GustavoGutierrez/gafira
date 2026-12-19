@@ -620,6 +620,7 @@ mod tests {
         "resize.anchor_br",
         "resize.fit_selection",
         "editor.fit_page_image",
+        "editor.copy_image",
         "resize.fit_selection_hint",
         "resize.fit_selection_none",
         "resize.same_size",

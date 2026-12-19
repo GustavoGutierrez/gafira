@@ -409,6 +409,14 @@ pub(crate) struct Editor {
     clip: Option<Arc<Clip>>,
     /// A copy waits for its plain text on the system clipboard.
     copied: bool,
+    /// The picture a copy puts on the system clipboard, and whether it
+    /// stands for the copied elements (a plain «Copiar» of pictures).
+    picture: Option<(crate::picture::Picture, bool)>,
+    /// The system clipboard that serves the picture, kept while it lives.
+    system_clip: Option<arboard::Clipboard>,
+    /// The mark of the picture on the system clipboard that stands for
+    /// the copied elements: pasted back, it is the elements.
+    clip_picture: Option<u64>,
     /// Ver → Reglas, Guías and Imán (spec 044), read from the settings on
     /// the first frame.
     shown: ViewSettings,
@@ -770,6 +778,9 @@ impl Default for Editor {
             open: BTreeSet::new(),
             clip: None,
             copied: false,
+            picture: None,
+            system_clip: None,
+            clip_picture: None,
             shown: ViewSettings::default(),
             shown_loaded: false,
             guide_drag: None,
@@ -1007,6 +1018,9 @@ struct Asked {
     copy: bool,
     cut: bool,
     paste: bool,
+    /// «Copiar como imagen»: the selection as a picture on the system
+    /// clipboard.
+    copy_image: bool,
     /// Enter a group or leave one: the new scope of the canvas (spec 043).
     scope: Option<Option<(PageId, NodeId)>>,
     /// Esc inside a group: select the group and leave it (spec 043).
@@ -1991,13 +2005,28 @@ impl Editor {
             self.finish_pages = Some(Arc::clone(&engine.ports().pages));
         }
         let go = self.frame(ctx, engine, theme, texts, notice, window);
+        let picture = self.picture.take();
+        let mut text = None;
         if std::mem::take(&mut self.copied)
             && let Some(clip) = self.clip.as_mut()
         {
             let clip = Arc::make_mut(clip);
             clip.text =
                 clipboard::plain_text(&clip.specs, |kind| plain(texts, canvas::kind_key(kind)));
-            ctx.copy_text(clip.text.clone());
+            text = Some(clip.text.clone());
+            self.clip_picture = None;
+        }
+        // A picture goes instead of the text, so other applications paste
+        // an image; without one, or when it cannot go, the text does.
+        let went = picture.and_then(|(picture, ours)| {
+            let mark = crate::picture::put(&mut self.system_clip, picture)?;
+            self.clip_picture = ours.then_some(mark);
+            Some(())
+        });
+        if went.is_none()
+            && let Some(text) = text
+        {
+            ctx.copy_text(text);
         }
         clipboard.clone_from(&self.clip);
         go
@@ -2777,6 +2806,11 @@ impl Editor {
                         *flag = true;
                         ui.close();
                     }
+                }
+                let item = egui::Button::new(plain(texts, "editor.copy_image"));
+                if ui.add_enabled(some, item).clicked() {
+                    asked.copy_image = true;
+                    ui.close();
                 }
                 let delete = egui::Button::new(texts.t(&gafira_doc::msg!("editor.delete")));
                 if ui.add_enabled(!self.selected.is_empty(), delete).clicked() {
@@ -11730,6 +11764,21 @@ impl Editor {
                     self.selected = Selection::of(page.id, copies);
                 }
             }
+            // Pictures copied go as a picture too, for other applications;
+            // «Copiar como imagen» draws whatever is chosen.
+            let pictures = nodes.iter().all(|id| {
+                page.node(*id).is_some_and(|n| {
+                    matches!(
+                        n.kind,
+                        gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Frame(_)
+                    )
+                })
+            });
+            if (asked.copy_image || ((asked.copy || asked.cut) && pictures))
+                && let Some(picture) = crate::picture::render(engine, &document, page.id, &nodes)
+            {
+                self.picture = Some((picture, !asked.copy_image));
+            }
             if (asked.copy || asked.cut)
                 && let Some(clip) = clipboard::copy(&document, page.id, &nodes)
             {
@@ -11748,18 +11797,27 @@ impl Editor {
         }
         // Pegar goes on top of the page of the selection, or the first
         // page; inside the group entered when there is one.
-        if asked.paste
-            && let Some(clip) = &self.clip
-            && let Some(target) = self.current_page(&document)
+        if asked.paste {
+            self.paste_clip(engine);
+        }
+    }
+
+    /// Pegar the elements of the session clipboard (spec 043), one undo
+    /// step.
+    fn paste_clip(&mut self, engine: &mut Gafira) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let (Some(clip), Some(target)) = (self.clip.clone(), self.current_page(&document)) else {
+            return;
+        };
+        let target = target.id;
+        let parent = self.scope_on(target);
+        if let Some((command, pasted)) = clipboard::paste_command(&document, target, parent, &clip)
         {
-            let parent = self.scope_on(target.id);
-            if let Some((command, pasted)) =
-                clipboard::paste_command(&document, target.id, parent, clip)
-            {
-                let target = target.id;
-                if run(engine, "paste", command) {
-                    self.selected = Selection::of(target, pasted);
-                }
+            match engine.edit().execute(command) {
+                Ok(_) => self.selected = Selection::of(target, pasted),
+                Err(error) => eprintln!("paste: {error}"),
             }
         }
     }
@@ -13540,12 +13598,20 @@ impl Editor {
     /// An image pasted from the system clipboard (spec 067): stored as a
     /// PNG and placed in the middle of the current page.
     fn paste_image(&mut self, engine: &mut Gafira) {
-        let Ok(mut clipboard) = arboard::Clipboard::new() else {
+        if self.system_clip.is_none() {
+            self.system_clip = arboard::Clipboard::new().ok();
+        }
+        let Some(clipboard) = self.system_clip.as_mut() else {
             return;
         };
         let Ok(data) = clipboard.get_image() else {
             return;
         };
+        // The picture of a «Copiar» of pictures: the elements themselves.
+        if self.clip_picture == Some(crate::picture::mark(data.width, data.height, &data.bytes)) {
+            self.paste_clip(engine);
+            return;
+        }
         let (Ok(w), Ok(h)) = (u32::try_from(data.width), u32::try_from(data.height)) else {
             return;
         };
@@ -18521,6 +18587,15 @@ fn layer_menu(
         true,
     ) {
         asked.copy = true;
+    }
+    if menu_item(
+        ui,
+        theme,
+        (Icon::CategoryPhotos, plain(texts, "editor.copy_image")),
+        None,
+        true,
+    ) {
+        asked.copy_image = true;
     }
     if menu_item(
         ui,

@@ -441,6 +441,7 @@ notice_outside = "Elementos que quedan fuera de la página: {count}"
 notice_small_text = "Textos que quedan muy pequeños para leerse: {count}"
 
 [editor]
+copy_image = "Copiar como imagen"
 fit_page_image = "Ajustar la página a la imagen"
 fold_panel = "Ocultar el panel"
 unfold_panel = "Mostrar el panel"

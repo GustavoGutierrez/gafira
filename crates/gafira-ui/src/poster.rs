@@ -104,7 +104,11 @@ fn bounds(page: &Page, nodes: &[NodeId]) -> Option<kurbo::Rect> {
 
 /// `document` with `page` keeping only `nodes` and what is inside them, on
 /// a white page: the selection alone (§3: only the objects chosen).
-fn selection_only(document: &Document, page: PageId, nodes: &[NodeId]) -> Option<Document> {
+pub(crate) fn selection_only(
+    document: &Document,
+    page: PageId,
+    nodes: &[NodeId],
+) -> Option<Document> {
     let source = document.page(page)?;
     let mut keep = std::collections::BTreeSet::new();
     let mut stack: Vec<NodeId> = nodes.to_vec();

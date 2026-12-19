@@ -195,6 +195,23 @@ impl ExportService {
         self.picture_of(document, page, false, Some(fit))
     }
 
+    /// `page` of `document`, not the open one, drawn as large as fits in
+    /// `fit` pixels, small pages enlarged, at most [`PRESENT_MAX_SIDE`]
+    /// on its long side; on its background or transparent («Copiar como
+    /// imagen»).
+    ///
+    /// # Errors
+    /// As [`Self::preview`], without a session.
+    pub fn picture_document(
+        &self,
+        document: &Document,
+        page: PageId,
+        transparent: bool,
+        fit: (u32, u32),
+    ) -> Result<PagePreview, EngineError> {
+        self.picture_of(document, page, transparent, Some(fit))
+    }
+
     /// `page` drawn as large as fits in `fit` pixels, keeping its proportions and
     /// enlarging a small page (spec 101, presenting on a full screen); its long side is at
     /// most [`PRESENT_MAX_SIDE`].

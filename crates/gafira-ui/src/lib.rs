@@ -83,6 +83,7 @@ mod pen_fit;
 mod people_panel;
 mod perspective;
 mod photos;
+mod picture;
 mod poster;
 mod present;
 mod presets;
