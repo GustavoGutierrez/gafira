@@ -1418,6 +1418,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         stroke: None,
         corner_radius: 0.0,
         gradient: None,
+        stroke_gradient: None,
         effect: None,
         opacity: page.node(node)?.base.opacity,
         inherited: 1.0,
@@ -5804,6 +5805,7 @@ impl Editor {
                     stroke: None,
                     corner_radius: 0.0,
                     gradient: None,
+                    stroke_gradient: None,
                     effect: None,
                     opacity: f32::from(color.a()) / 255.0,
                     inherited: 1.0,
@@ -17655,11 +17657,12 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     format!(
-        "{:?}{:?}{:?}{:?}{}{}{}{}",
+        "{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
         shape.geometry,
         shape.fill,
         shape.stroke,
         shape.gradient,
+        shape.stroke_gradient,
         shape.corner_radius,
         shape.placement.w,
         shape.placement.h,

@@ -28,6 +28,9 @@ pub(crate) struct Shape {
     pub(crate) corner_radius: f64,
     /// The gradient that fills a shape instead of `fill` (spec 063).
     pub(crate) gradient: Option<gafira_doc::Gradient>,
+    /// The gradient that paints the outline instead of its colour (spec
+    /// 147).
+    pub(crate) stroke_gradient: Option<gafira_doc::Gradient>,
     /// A light drawn instead of the shape (spec 065).
     pub(crate) effect: Option<gafira_doc::ShapeEffect>,
     /// A frame: its photo is drawn cut out by the shape (spec 066).
@@ -115,6 +118,7 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                 stroke: shape.stroke,
                 corner_radius: shape.corner_radius,
                 gradient: shape.gradient,
+                stroke_gradient: shape.stroke_gradient,
                 effect: shape.effect,
                 opacity: node.base.opacity,
                 inherited,
@@ -437,7 +441,23 @@ pub(crate) fn line_shapes(
     if width <= 0.0 || length <= f32::EPSILON {
         return Vec::new();
     }
-    let stroke = egui::Stroke::new(width, color);
+    // The colour at a point: the line's, or its gradient over the box the
+    // line covers (spec 147), faded as `color` is.
+    let fade = f32::from(color.a()) / 255.0;
+    let corner = a.min(b) - Vec2::splat(width / 2.0);
+    let span = (b - a).abs() + Vec2::splat(width);
+    let ink = |p: Pos2| match &line.stroke_gradient {
+        Some(gradient) => {
+            let c = gradient.color_at(
+                f64::from(p.x - corner.x),
+                f64::from(p.y - corner.y),
+                f64::from(span.x),
+                f64::from(span.y),
+            );
+            screen_color(Color::Srgb(c)).gamma_multiply(fade)
+        }
+        None => color,
+    };
     let dir = (b - a) / length;
     let size = (line.width as f32 * 2.5).max(5.0) * zoom;
     let reach = |cap: LineCap| match cap {
@@ -454,20 +474,31 @@ pub(crate) fn line_shapes(
         for (s, e) in pieces {
             let (s, e) = (s as f32, e as f32);
             if line.dash == gafira_doc::LineDash::Dotted {
-                out.push(egui::Shape::circle_filled(
-                    from + dir * ((s + e) / 2.0),
-                    width / 2.0,
-                    color,
-                ));
+                let centre = from + dir * ((s + e) / 2.0);
+                out.push(egui::Shape::circle_filled(centre, width / 2.0, ink(centre)));
             } else {
-                out.push(egui::Shape::line_segment(
-                    [from + dir * s, from + dir * e],
-                    stroke,
-                ));
+                // A gradient is drawn in short pieces, each in its colour.
+                let steps = if line.stroke_gradient.is_some() {
+                    ((e - s) / 6.0).ceil().clamp(1.0, 96.0) as usize
+                } else {
+                    1
+                };
+                let step = (e - s) / steps as f32;
+                for i in 0..steps {
+                    let (p, q) = (s + step * i as f32, s + step * (i + 1) as f32);
+                    let mid = from + dir * ((p + q) / 2.0);
+                    out.push(egui::Shape::line_segment(
+                        [from + dir * p, from + dir * q],
+                        egui::Stroke::new(width, ink(mid)),
+                    ));
+                }
             }
         }
     }
     for (at, cap, out_dir) in [(a, line.start.cap, -dir), (b, line.end.cap, dir)] {
+        // Each mark in the colour of its end.
+        let color = ink(at);
+        let stroke = egui::Stroke::new(width, color);
         let normal = Vec2::new(-out_dir.y, out_dir.x);
         let centre = at - out_dir * size;
         match cap {
@@ -1441,8 +1472,20 @@ pub(crate) fn path_image(shape: &Shape, zoom: f32) -> Option<(egui::ColorImage, 
         );
     }
     if let Some(stroke) = stroke {
-        // The same areas as the render (spec 128): body, dashes and marks.
-        let color = paint(screen_color(stroke.color));
+        // The same areas as the render (spec 128): body, dashes and marks,
+        // in the outline's gradient when it has one (spec 147).
+        let color = shape
+            .stroke_gradient
+            .as_ref()
+            .and_then(|gradient| gradient_shader(gradient, (w, h), (margin, scale)))
+            .map_or_else(
+                || paint(screen_color(stroke.color)),
+                |shader| tiny_skia::Paint {
+                    shader,
+                    anti_alias: true,
+                    ..tiny_skia::Paint::default()
+                },
+            );
         for layer in gafira_render::stroke_layers(&local, &stroke) {
             if let Some(area) = skia_path(&(at * layer)) {
                 pixmap.fill_path(
@@ -1569,7 +1612,9 @@ pub(crate) fn textured(shape: &Shape) -> bool {
         && shape.text.is_none()
         && shape.image.is_none()
         && !shape.group
-        && (matches!(shape.geometry, ShapeGeometry::Path(_)) || shape.gradient.is_some())
+        && (matches!(shape.geometry, ShapeGeometry::Path(_))
+            || shape.gradient.is_some()
+            || shape.stroke_gradient.is_some())
 }
 
 /// The outline of a shape in its local box, as the render draws it: the
@@ -2532,6 +2577,7 @@ mod s41_tests {
             stroke: None,
             corner_radius: 0.0,
             gradient: None,
+            stroke_gradient: None,
             effect: None,
             opacity: 1.0,
             inherited: 1.0,
