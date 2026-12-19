@@ -1,9 +1,14 @@
 ---
-// Gafira Clip, the browser extension (spec 140). The store button stays a
-// disabled control until `storeUrl` in src/data/clip.json holds the
-// extension's store page; then it becomes a plain link to it.
+// Gafira Clip, the browser extension (spec 140). The section sits on the brand
+// mint (a deep teal in dark mode) so it reads apart from the white Download
+// band before it and the ink Support band after it. The browser mock repeats
+// the extension's own context-menu and toast labels; it is decoration with a
+// text alternative. The store button links to `storeUrl` in
+// src/data/clip.json; while that is null it stays a disabled control.
+import { Picture } from 'astro:assets';
 import Icon from './Icon.astro';
 import clip from '../data/clip.json';
+import flowers from '../assets/packs/flowers-2.webp';
 import { copy, homePath, type Locale } from '../i18n/ui';
 
 interface Props {
@@ -15,7 +20,7 @@ const t = copy[locale].clip;
 const storeUrl: string | null = clip.storeUrl;
 ---
 
-<section class="section section--white clip" id="gafira-clip" aria-labelledby="clip-title">
+<section class="section clip" id="gafira-clip" aria-labelledby="clip-title">
   <div class="container clip__inner">
     <div class="clip__head reveal">
       <h2 id="clip-title">{t.title}</h2>
@@ -23,154 +28,490 @@ const storeUrl: string | null = clip.storeUrl;
       <div class="clip__actions">
         {
           storeUrl ? (
-            <a class="button button--primary" href={storeUrl} target="_blank" rel="noopener">
-              <Icon name="puzzle-piece" size={20} />
+            <a class="button clip__store" href={storeUrl} target="_blank" rel="noopener">
+              <Icon name="google-chrome-logo" size={22} />
               {t.cta}
+              <span class="sr-only">{t.newTab}</span>
             </a>
           ) : (
-            <>
-              <button class="button clip__soon" type="button" disabled aria-disabled="true" aria-describedby="clip-soon">
-                <Icon name="puzzle-piece" size={20} />
-                {t.cta}
-              </button>
-              <p class="clip__note" id="clip-soon">
-                <Icon name="hourglass" size={18} />
-                {t.soon}
-              </p>
-            </>
+            <button class="button clip__store" type="button" disabled aria-disabled="true">
+              <Icon name="google-chrome-logo" size={22} />
+              {t.cta}
+            </button>
           )
         }
+        <p class="clip__note">{t.store}</p>
       </div>
+
+      <ul class="clip__points">
+        {
+          t.points.map((point) => (
+            <li>
+              <span class="clip__icon">
+                <Icon name={point.icon} size={22} />
+              </span>
+              <div>
+                <h3>{point.title}</h3>
+                <p>{point.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+
       <p class="clip__requires">
         {t.requires} <a href={`${homePath(locale)}#download`}>{t.requiresLink}</a>
       </p>
     </div>
-    <ul class="clip__points">
-      {
-        t.points.map((point, index) => (
-          <li class="reveal" style={`--delay:${index * 100}ms`}>
-            <span class="clip__icon">
-              <Icon name={point.icon} size={24} />
+
+    <figure class="clip__mock reveal" role="img" aria-label={t.mock.label} style="--delay:120ms">
+      <div class="browser" aria-hidden="true">
+        <div class="browser__bar">
+          <span class="browser__dots"><i></i><i></i><i></i></span>
+          <span class="browser__address"></span>
+          <img class="browser__ext" src="/favicon.svg" alt="" width="20" height="20" />
+        </div>
+        <div class="browser__page">
+          <div class="page__text">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="page__photo">
+            <Picture src={flowers} formats={['avif', 'webp']} widths={[320, 520]} sizes="(max-width: 860px) 70vw, 320px" alt="" />
+          </div>
+          <div class="page__text page__text--short">
+            <span></span><span></span>
+          </div>
+
+          <ul class="menu">
+            {
+              t.mock.menu.map((item, index) => (
+                <li class={index === 0 ? 'is-active' : undefined}>
+                  <img src="/favicon.svg" alt="" width="16" height="16" />
+                  {item}
+                </li>
+              ))
+            }
+          </ul>
+          <span class="cursor"><Icon name="cursor-click" size={26} /></span>
+
+          <div class="toast">
+            <span class="toast__icon"><Icon name="check-circle" size={22} /></span>
+            <span>
+              <strong>{t.mock.saved}</strong>
+              <small>{t.mock.savedDetail}</small>
             </span>
-            <div>
-              <h3>{point.title}</h3>
-              <p>{point.text}</p>
-            </div>
-          </li>
-        ))
-      }
-    </ul>
+          </div>
+        </div>
+      </div>
+    </figure>
   </div>
 </section>
 
 <style>
+  /* Light: ink on brand mint (6.82:1). Secondary text mixes ink into the mint
+     instead of a grey. Dark: a deep teal band with canvas text. */
+  .clip {
+    --clip-bg: var(--mint);
+    --clip-text: var(--ink);
+    --clip-soft: color-mix(in srgb, var(--ink) 84%, var(--mint));
+    --clip-line: rgb(24 36 59 / 0.18);
+    --clip-chip: rgb(255 255 255 / 0.42);
+    background: var(--clip-bg);
+    color: var(--clip-text);
+    overflow: hidden;
+  }
+
+  :global(:root[data-theme='dark']) .clip {
+    --clip-bg: #123b37;
+    --clip-text: var(--canvas);
+    --clip-soft: #c4e6df;
+    --clip-line: rgb(196 230 223 / 0.2);
+    --clip-chip: rgb(63 191 169 / 0.2);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .clip {
+      --clip-bg: #123b37;
+      --clip-text: var(--canvas);
+      --clip-soft: #c4e6df;
+      --clip-line: rgb(196 230 223 / 0.2);
+      --clip-chip: rgb(63 191 169 / 0.2);
+    }
+  }
+
   .clip__inner {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: clamp(40px, 6vw, 96px);
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: clamp(40px, 6vw, 88px);
     align-items: center;
   }
 
   h2 {
     margin-top: 0;
-    font-size: clamp(30px, 4vw, 40px);
-    line-height: 1.2;
-    font-weight: 700;
+    font-size: clamp(32px, 4.4vw, 46px);
+    line-height: 1.12;
+    font-weight: 800;
   }
 
   .clip__lead {
-    margin-top: 16px;
+    margin-top: 18px;
+    max-width: 58ch;
     font-size: 18px;
     line-height: 29px;
-    color: var(--text-secondary);
+    color: var(--clip-soft);
   }
 
   .clip__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 20px;
-    margin-top: 32px;
+    gap: 12px 18px;
+    margin-top: 30px;
   }
 
-  /* Not published yet: the coming-soon look of the packs, not a dimmed coral. */
-  .clip__soon {
-    border: 2px dashed var(--border);
-    background: transparent;
-    color: var(--text-secondary);
+  /* Ink on mint in light mode, coral in dark mode where ink would sink. */
+  .clip__store {
+    background: var(--ink);
+    color: #fff;
+    box-shadow: 0 10px 24px rgb(24 36 59 / 0.24);
+  }
+
+  .clip__store:hover {
+    box-shadow: 0 14px 30px rgb(24 36 59 / 0.3);
+  }
+
+  :global(:root[data-theme='dark']) .clip__store {
+    background: var(--coral);
+    color: var(--ink);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .clip__store {
+      background: var(--coral);
+      color: var(--ink);
+    }
+  }
+
+  .clip__store:disabled {
+    opacity: 0.6;
     cursor: not-allowed;
-  }
-
-  .clip__soon:hover {
     transform: none;
   }
 
   .clip__note {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
     font-size: 15px;
     line-height: 24px;
     font-weight: 600;
-    color: var(--text-secondary);
-  }
-
-  .clip__requires {
-    margin-top: 20px;
-    font-size: 15px;
-    line-height: 24px;
-    color: var(--text-secondary);
-  }
-
-  .clip__requires a {
-    color: var(--text);
-    font-weight: 600;
+    color: var(--clip-soft);
   }
 
   .clip__points {
     display: grid;
-    gap: 16px;
-    margin: 0;
-    padding: 0;
+    gap: 22px;
+    margin: 40px 0 0;
+    padding: 28px 0 0;
+    border-top: 1px solid var(--clip-line);
     list-style: none;
   }
 
-  li {
+  .clip__points li {
     display: flex;
-    gap: 18px;
-    padding: 24px;
-    border-radius: var(--radius-lg);
-    background: var(--bg);
-    border: 1px solid var(--muted);
+    gap: 16px;
   }
 
   .clip__icon {
     flex: none;
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
-    border-radius: var(--radius-md);
-    background: var(--mint);
-    color: var(--ink);
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: var(--clip-chip);
+    color: var(--clip-text);
   }
 
   h3 {
-    font-size: 18px;
-    line-height: 28px;
+    font-size: 17px;
+    line-height: 26px;
     font-weight: 700;
   }
 
-  li p {
-    margin-top: 4px;
+  .clip__points p {
+    margin-top: 2px;
     font-size: 15px;
     line-height: 24px;
-    color: var(--text-secondary);
+    color: var(--clip-soft);
+  }
+
+  .clip__requires {
+    margin-top: 28px;
+    font-size: 15px;
+    line-height: 24px;
+    color: var(--clip-soft);
+  }
+
+  .clip__requires a {
+    color: var(--clip-text);
+    font-weight: 700;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Browser mock: drawn geometry around one real pack illustration. */
+  .clip__mock {
+    margin: 0;
+  }
+
+  .browser {
+    position: relative;
+    border-radius: 16px;
+    background: #fff;
+    color: var(--ink);
+    box-shadow:
+      0 40px 80px rgb(10 40 36 / 0.32),
+      0 12px 24px rgb(10 40 36 / 0.16);
+    transform: rotate(-1.5deg);
+  }
+
+  .browser__bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--mist);
+  }
+
+  .browser__dots {
+    display: flex;
+    gap: 6px;
+  }
+
+  .browser__dots i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--mist);
+  }
+
+  .browser__address {
+    flex: 1;
+    height: 26px;
+    border-radius: 999px;
+    background: #f1f3f8;
+  }
+
+  .browser__ext {
+    width: 20px;
+    height: 20px;
+    padding: 3px;
+    box-sizing: content-box;
+    border-radius: 6px;
+    background: #e3f5f1;
+  }
+
+  .browser__page {
+    position: relative;
+    display: grid;
+    gap: 16px;
+    padding: 24px 24px 28px;
+  }
+
+  .page__text {
+    display: grid;
+    gap: 8px;
+  }
+
+  .page__text span {
+    height: 9px;
+    border-radius: 999px;
+    background: #eceff5;
+  }
+
+  .page__text span:first-child {
+    width: 46%;
+    height: 14px;
+    background: #dfe3ec;
+  }
+
+  .page__text span:nth-child(3) {
+    width: 72%;
+  }
+
+  .page__text--short span:first-child {
+    width: 88%;
+    height: 9px;
+    background: #eceff5;
+  }
+
+  .page__text--short span:last-child {
+    width: 60%;
+  }
+
+  .page__photo {
+    width: 66%;
+    aspect-ratio: 4 / 3;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f4f1ea;
+    outline: 3px solid var(--mint);
+    outline-offset: 3px;
+  }
+
+  .page__photo :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .menu {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    min-width: 236px;
+    border-radius: 10px;
+    background: #fff;
+    border: 1px solid var(--mist);
+    box-shadow:
+      0 18px 36px rgb(24 36 59 / 0.18),
+      0 4px 10px rgb(24 36 59 / 0.08);
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+
+  .menu li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    color: #46526b;
+    white-space: nowrap;
+  }
+
+  .menu li:nth-child(2) {
+    margin-bottom: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--mist);
+    border-radius: 6px 6px 0 0;
+  }
+
+  .menu li.is-active {
+    background: #e3f5f1;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .cursor {
+    position: absolute;
+    left: calc(50% - 18px);
+    top: calc(46% - 14px);
+    color: var(--ink);
+    filter: drop-shadow(0 2px 2px rgb(255 255 255 / 0.9));
+  }
+
+  .toast {
+    position: absolute;
+    right: -18px;
+    top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px 12px 12px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: #fff;
+    box-shadow: 0 18px 36px rgb(10 20 36 / 0.3);
+    transform: rotate(1.5deg);
+  }
+
+  .toast__icon {
+    display: grid;
+    place-items: center;
+    color: var(--mint);
+  }
+
+  .toast strong {
+    display: block;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .toast small {
+    display: block;
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--mist);
+  }
+
+  /* One authored moment: once the mock is in view the menu opens and the
+     saved toast follows. Reduced motion shows the end state. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.js) .clip__mock .menu,
+    :global(.js) .clip__mock .toast {
+      opacity: 0;
+      transition:
+        opacity 420ms var(--ease),
+        transform 520ms var(--ease);
+    }
+
+    :global(.js) .clip__mock .menu {
+      transform: translateY(-8px) scale(0.97);
+      transform-origin: top left;
+    }
+
+    :global(.js) .clip__mock .toast {
+      transform: translateY(-12px) rotate(1.5deg);
+    }
+
+    :global(.js) .clip__mock:global(.is-visible) .menu {
+      opacity: 1;
+      transform: none;
+      transition-delay: 500ms;
+    }
+
+    :global(.js) .clip__mock:global(.is-visible) .toast {
+      opacity: 1;
+      transform: rotate(1.5deg);
+      transition-delay: 1300ms;
+    }
   }
 
   @media (max-width: 860px) {
     .clip__inner {
       grid-template-columns: 1fr;
+    }
+
+    .clip__mock {
+      max-width: 520px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .menu {
+      left: auto;
+      right: 10px;
+      min-width: 0;
+      font-size: 12px;
+    }
+
+    .menu li {
+      gap: 8px;
+      padding: 6px 8px;
+    }
+
+    .toast {
+      right: 6px;
+      top: 40px;
     }
   }
 </style>

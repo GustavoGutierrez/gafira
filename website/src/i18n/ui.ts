@@ -117,9 +117,18 @@ export interface Copy {
     lead: string;
     points: Feature[];
     cta: string;
-    soon: string;
+    /** Under the store button: where the extension is and what it costs. */
+    store: string;
     requires: string;
     requiresLink: string;
+    newTab: string;
+    /** The browser mock: the extension's own context-menu and toast labels. */
+    mock: {
+      label: string;
+      menu: string[];
+      saved: string;
+      savedDetail: string;
+    };
   };
   support: {
     title: string;
@@ -538,9 +547,16 @@ const es: Copy = {
       },
     ],
     cta: 'Añadir a Chrome',
-    soon: 'Próximamente en Chrome Web Store',
+    store: 'Gratis en Chrome Web Store',
     requires: 'Necesita Gafira instalado en tu equipo: el puente gafira-bridge viene con la aplicación.',
     requiresLink: 'Descargar Gafira',
+    newTab: '(se abre en una pestaña nueva)',
+    mock: {
+      label: 'Ejemplo: clic derecho sobre una imagen y «Guardar imagen en Gafira»',
+      menu: ['Guardar imagen en Gafira', 'Guardar enlace en Gafira', 'Capturar pantalla visible', 'Capturar área seleccionada'],
+      saved: 'Guardado en Gafira',
+      savedDetail: 'flores.webp está en Biblioteca.',
+    },
   },
   support: {
     title: 'Llévate la colección completa y apoya a Gafira',
@@ -1057,9 +1073,16 @@ const en: Copy = {
       },
     ],
     cta: 'Add to Chrome',
-    soon: 'Coming soon to the Chrome Web Store',
+    store: 'Free on the Chrome Web Store',
     requires: 'Needs Gafira installed on your computer: the gafira-bridge helper comes with the app.',
     requiresLink: 'Download Gafira',
+    newTab: '(opens in a new tab)',
+    mock: {
+      label: 'Example: right click an image and choose “Save image to Gafira”',
+      menu: ['Save image to Gafira', 'Save link to Gafira', 'Capture visible screen', 'Capture selected area'],
+      saved: 'Saved to Gafira',
+      savedDetail: 'flowers.webp is in Biblioteca.',
+    },
   },
   support: {
     title: 'Get the full collection and support Gafira',
