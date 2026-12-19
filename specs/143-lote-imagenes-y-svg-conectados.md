@@ -1,6 +1,6 @@
 # 143 — Creación en lote: imágenes y SVG conectados a columnas
 
-> **Estado:** in-progress — 2026-12-19 — aprobada por el titular; en implementación en `feat/143-lote-imagenes-svg`.
+> **Estado:** in-progress — 2026-12-19 — modelo, reglas del nombre, resolución e interfaz hechos en `feat/143-lote-imagenes-svg` (`git grep s143_`); fmt, clippy y suite del workspace en verde; faltan las capturas y la exportación de prueba revisada a mano.
 
 ## Objetivo
 
