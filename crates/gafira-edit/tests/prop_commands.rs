@@ -53,6 +53,13 @@ fn property() -> impl Strategy<Value = Property> {
         prop_oneof![Just(BlendMode::Normal), Just(BlendMode::Multiply)].prop_map(Property::Blend),
         any::<bool>().prop_map(Property::Visible),
         any::<bool>().prop_map(Property::Locked),
+        // S143-08: valid keys, and one the command must refuse.
+        prop_oneof![
+            Just(None),
+            "[a-z]{1,6}".prop_map(Some),
+            Just(Some("1 x".to_owned()))
+        ]
+        .prop_map(Property::DataLink),
         fill().prop_map(Property::Fill),
         prop_oneof![Just(ShapeGeometry::Rect), Just(ShapeGeometry::Ellipse)]
             .prop_map(Property::Geometry),

@@ -121,6 +121,10 @@ pub struct FileSource {
     pub plain: bool,
     #[serde(default)]
     pub missing: MissingFile,
+    /// An SVG keeps its own colours as a group, instead of taking the fill
+    /// and outline of the shape it replaces (S143-12).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub svg_colors: bool,
 }
 
 impl FileSource {
@@ -139,6 +143,7 @@ impl FileSource {
             case: FileCase::Keep,
             plain: false,
             missing: MissingFile::Template,
+            svg_colors: false,
         }
     }
 

@@ -23,6 +23,9 @@ use crate::{Applied, Command, CommandError, DirtySet, GestureId, MergeKey};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Property {
     Name(Option<String>),
+    /// The key of the data column a frame or shape takes its file from in
+    /// bulk create (spec 143); `None` disconnects it.
+    DataLink(Option<String>),
     Placement(Placement),
     Opacity(f32),
     Blend(BlendMode),
@@ -106,6 +109,7 @@ impl Property {
     fn kind(&self) -> &'static str {
         match self {
             Self::Name(_) => "set_property.name",
+            Self::DataLink(_) => "set_property.data_link",
             Self::Placement(_) => "set_property.placement",
             Self::Opacity(_) => "set_property.opacity",
             Self::Blend(_) => "set_property.blend",
@@ -188,6 +192,7 @@ impl Property {
                     },
             ),
             Self::Opacity(o) => ("opacity", unit(f64::from(*o))),
+            Self::DataLink(Some(key)) => ("data_link", gafira_doc::DataSet::is_key(key)),
             Self::Finish(stack) => ("finish", stack.value_problem().is_none()),
             Self::Fill(Some(c)) => ("fill", c.is_finite() && unit(f64::from(c.alpha()))),
             Self::Stroke(Some(stroke)) => (
@@ -261,6 +266,7 @@ impl Property {
         let base = &node.base;
         Some(match (self, &node.kind) {
             (Self::Name(_), _) => Self::Name(base.name.clone()),
+            (Self::DataLink(_), _) => Self::DataLink(base.data_link.clone()),
             (Self::Placement(_), _) => Self::Placement(base.placement),
             (Self::Opacity(_), _) => Self::Opacity(base.opacity),
             (Self::Blend(_), _) => Self::Blend(base.blend),
@@ -310,6 +316,7 @@ impl Property {
         let base = &mut node.base;
         match (self, &mut node.kind) {
             (Self::Name(v), _) => base.name.clone_from(v),
+            (Self::DataLink(v), _) => base.data_link.clone_from(v),
             (Self::Placement(v), _) => base.placement = *v,
             (Self::Opacity(v), _) => base.opacity = *v,
             (Self::Blend(v), _) => base.blend = *v,
@@ -802,6 +809,16 @@ mod tests {
         assert_eq!(doc, original);
     }
 
+    // S143-08: a link names a column by a simple key.
+    #[test]
+    fn s143_08_data_link_needs_a_key() {
+        let mut doc = fixture();
+        let mut command = set(&[A], Property::DataLink(Some("1 foto".into())));
+        assert!(apply(&mut command, &mut doc).is_err());
+        let mut command = set(&[A], Property::DataLink(None));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Unchanged));
+    }
+
     #[test]
     fn every_property_is_set_and_restored() {
         let rgba = Color::Srgb(Rgba::new(0.1, 0.2, 0.3, 0.4));
@@ -814,6 +831,8 @@ mod tests {
             Property::Locked(true),
             Property::Fill(Some(rgba)),
             Property::Geometry(ShapeGeometry::Ellipse),
+            // S143-08: the column a frame or shape takes its file from.
+            Property::DataLink(Some("foto".into())),
         ];
         for value in values {
             let original = fixture();

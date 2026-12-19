@@ -116,6 +116,7 @@ fn photo_source() -> FileSource {
         case: FileCase::Lower,
         plain: true,
         missing: MissingFile::Template,
+        svg_colors: false,
     }
 }
 
