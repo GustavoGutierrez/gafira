@@ -1,6 +1,6 @@
 # 145 — Póster en varias hojas
 
-> **Estado:** in-progress — 2026-12-19 — primera entrega en `feat/145-poster-varias-hojas`: motor geométrico hecho (`gafira_geom::poster`, `s145_01`–`05`, `s145_11` y propiedades); faltan el PDF y el diálogo.
+> **Estado:** in-progress — 2026-12-19 — implementada en `feat/145-poster-varias-hojas`: motor (`gafira_geom::poster`), PDF por hoja (`gafira_io_pdf::poster`, vectorial y aplanado sin costuras) y diálogo «Archivo → Póster en varias hojas…»; faltan las capturas y la aceptación del titular en la app.
 
 ## Objetivo
 

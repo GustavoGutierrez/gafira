@@ -1,6 +1,6 @@
 # 146 — Ajustar la página a la selección
 
-> **Estado:** backlog — 2026-12-19 — pedida por el titular; se ejecuta después de la spec 143.
+> **Estado:** in-progress — 2026-12-19 — implementada en `feat/145-poster-varias-hojas` sobre `design_fit::fit_to_nodes` (spec 135): menú del elemento y barra contextual, guías fuera quitadas, sin ajuste en página bloqueada o caja plana (`s146_03`, `s146_05`); faltan las capturas y la aceptación del titular.
 
 ## Objetivo
 
@@ -53,3 +53,9 @@ Casos que deben fallar primero (geometría y comando):
 
 - **Unidad y redondeo:** una página en mm con una foto de 1000 px a 96 ppp da medidas con decimales; se redondea a 0,01 mm, que no cambia lo exportado.
 - **Elementos fuera de la nueva página:** se conservan (propuesta) en vez de borrarlos, para que deshacer no sea la única salida.
+
+## Notas de implementación
+
+- El cálculo ya existía (`fit_to_nodes`, spec 135, ofrecido en «Redimensionar»); la spec 146 lo lleva al menú contextual y a la barra, y añade S146-03 y S146-05. `can_fit_to_nodes` decide si se ofrece sin copiar la página.
+- Los márgenes son distancias a los bordes: no se desplazan, se conservan como están. Una línea tiene el alto de su trazo, así que una línea horizontal sola sí se puede ajustar; lo que no se ofrece es una caja de alto o ancho cero.
+- El deshacer en un paso y su prueba de propiedades V14 vienen de `ResizePages` (spec 108).
