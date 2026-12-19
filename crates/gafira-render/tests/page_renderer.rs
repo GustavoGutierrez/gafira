@@ -62,6 +62,7 @@ fn page() -> Page {
     let shape = Node::new(
         ElementBase::new(NodeId::new(2), Placement::new(0.0, 0.0, 10.0, 10.0)),
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(Color::Srgb(Rgba::new(0.2, 0.4, 0.6, 1.0))),
             stroke: None,

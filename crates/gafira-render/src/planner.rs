@@ -458,6 +458,7 @@ mod tests {
         );
         let base = ElementBase::new(NodeId::new(1), Placement::new(0.0, 0.0, 10.0, 10.0));
         let kind = NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(Color::Srgb(Rgba::new(0.2, 0.4, 0.6, 1.0))),
             stroke: None,
@@ -477,6 +478,7 @@ mod tests {
     fn add_root(page: &mut Page, id: u64, x: f64, y: f64, fill: Color) {
         let base = ElementBase::new(NodeId::new(id), Placement::new(x, y, 10.0, 10.0));
         let kind = NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(fill),
             stroke: None,

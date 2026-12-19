@@ -299,6 +299,11 @@ pub struct ShapeNode {
     /// Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gradient: Option<crate::Gradient>,
+    /// A gradient that paints the outline instead of its colour (spec
+    /// 147), over the box of the shape as the fill's is. Written only when
+    /// set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_gradient: Option<crate::Gradient>,
     /// A light drawn instead of the shape (spec 065, D-103). Written only
     /// when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -325,6 +330,7 @@ impl ShapeNode {
             corner_radius: 0.0,
             text: None,
             gradient: None,
+            stroke_gradient: None,
             effect: None,
             drawn_with: None,
         }

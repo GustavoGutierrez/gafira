@@ -721,6 +721,7 @@ pub(crate) fn new_shape(page_px: Vec2, piece: Piece, fill: Color) -> NodeSpec {
     if let Some((start, end)) = piece.line_caps() {
         let side = f64::from(page_px.x.min(page_px.y)) / 3.0;
         let line = gafira_doc::LineNode {
+            stroke_gradient: None,
             start: gafira_doc::LineEnd::new([0.0, 0.5], start),
             end: gafira_doc::LineEnd::new([1.0, 0.5], end),
             color: Color::Srgb(Rgba::new(0.1, 0.1, 0.1, 1.0)),
@@ -767,6 +768,7 @@ pub(crate) fn new_piece(page_px: Vec2, geometry: ShapeGeometry, fill: Color) -> 
     );
     NodeSpec::new(
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry,
             fill: Some(fill),
             stroke: None,
@@ -1959,6 +1961,7 @@ mod tests {
             Arc::new(Node::new(
                 base,
                 NodeKind::Shape(ShapeNode {
+                    stroke_gradient: None,
                     geometry,
                     fill: None,
                     stroke: None,

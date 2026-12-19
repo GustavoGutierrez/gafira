@@ -386,6 +386,7 @@ fn build_node(id: NodeId, spec: &NodeSpec) -> Node {
     let kind = match &spec.kind {
         KindSpec::Group => NodeKind::Group(GroupNode::default()),
         KindSpec::Shape(geometry, fill) => NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: geometry.clone(),
             fill: *fill,
             stroke: None,
@@ -743,6 +744,7 @@ pub fn corrupt(mut doc: Document, kind: Corruption, pick: usize) -> Corrupted {
                 let alpha = [1.0001, -0.0001, 2.0, -1.0, f32::MAX][pick % 5];
                 let fill = Color::Srgb(Rgba::new(0.0, 0.0, 0.0, alpha));
                 let kind = NodeKind::Shape(ShapeNode {
+                    stroke_gradient: None,
                     geometry: ShapeGeometry::Rect,
                     fill: Some(fill),
                     stroke: None,

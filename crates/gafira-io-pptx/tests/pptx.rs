@@ -128,6 +128,7 @@ fn document() -> Document {
             5,
             Placement::new(100.0, 600.0, 1000.0, 50.0),
             NodeKind::Line(LineNode {
+                stroke_gradient: None,
                 start: LineEnd::new([0.0, 0.5], LineCap::None),
                 end: LineEnd::new([1.0, 0.5], LineCap::Arrow),
                 color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),

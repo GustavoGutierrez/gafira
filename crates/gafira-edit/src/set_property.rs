@@ -1404,6 +1404,7 @@ mod tests {
         let mut doc = fixture();
         let black = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0));
         let line = |width: f64| LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 1.0], LineCap::Arrow),
             color: black,

@@ -5765,6 +5765,7 @@ impl Editor {
         // A line: across the tile with its caps (spec 058).
         if let Some((start, end)) = piece.line_caps() {
             let line = gafira_doc::LineNode {
+                stroke_gradient: None,
                 start: gafira_doc::LineEnd::new([0.0, 0.5], start),
                 end: gafira_doc::LineEnd::new([1.0, 0.5], end),
                 color: canvas::document_color(color),
@@ -28161,6 +28162,7 @@ pub(crate) mod tests {
         let (page, rect, _) = two_pieces(&mut engine, &mut editor);
         let target = placements(&mut engine, &[rect])[0];
         let line = LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 0.0], LineCap::Arrow),
             color: gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0)),

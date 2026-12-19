@@ -2614,6 +2614,7 @@ mod tests {
     /// A filled shape.
     fn shape() -> NodeKind {
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(Color::Srgb(Rgba::new(0.2, 0.4, 0.6, 1.0))),
             stroke: None,
@@ -3045,6 +3046,7 @@ mod tests {
             let mut end = LineEnd::new([1.0, 1.0], LineCap::None);
             end.attached = Some(Attachment::anchor(NodeId::new(1), Anchor::Left));
             let line = LineNode {
+                stroke_gradient: None,
                 start: LineEnd::new([0.0, 0.0], LineCap::None),
                 end,
                 color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
@@ -3087,6 +3089,7 @@ mod tests {
         use gafira_doc::{LineCap, LineDash, LineEnd, LineNode};
         use kurbo::Shape as _;
         let make = |dash, start, end| LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], start),
             end: LineEnd::new([1.0, 1.0], end),
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),

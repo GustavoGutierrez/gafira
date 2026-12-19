@@ -616,6 +616,7 @@ mod tests {
         );
         let base = ElementBase::new(node, Placement::new(0.0, 0.0, 10.0, 10.0));
         let kind = NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(Color::Srgb(Rgba::new(0.2, 0.4, 0.6, 1.0))),
             stroke: None,

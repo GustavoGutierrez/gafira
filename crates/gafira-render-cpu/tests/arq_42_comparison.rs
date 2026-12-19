@@ -286,6 +286,7 @@ fn shape(
     Node::new(
         element(id, rect[0], rect[1], rect[2], rect[3], opacity, blend),
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry,
             fill: Some(fill),
             stroke: None,
