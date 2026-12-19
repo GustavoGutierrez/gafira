@@ -150,37 +150,37 @@ fn art() -> Arc<SvgArt> {
 /// and «dos», nothing for «eva» and «nada».
 fn media(key: &str, row: usize) -> Media {
     match (key, row) {
-        ("foto", 0) => Media::Image(FrameContent {
-            asset: asset(1),
-            natural: (640, 480),
-        }),
+        ("foto", 0) => Media::Image(
+            FrameContent {
+                asset: asset(1),
+                natural: (640, 480),
+            },
+            entry("ana.png"),
+        ),
         // Luis has the same photo as Ana: one asset for both.
-        ("foto", 1) => Media::Image(FrameContent {
-            asset: asset(1),
-            natural: (640, 480),
-        }),
+        ("foto", 1) => Media::Image(
+            FrameContent {
+                asset: asset(1),
+                natural: (640, 480),
+            },
+            entry("luis.png"),
+        ),
         ("logo", 0 | 1) => Media::Svg(art()),
         _ => Media::Missing,
     }
 }
 
-/// The template's assets and the photos the rows bring.
-fn assets(doc: &Document) -> AssetTable {
-    let mut table: AssetTable = doc.assets().clone();
-    table.insert(
-        asset(1),
-        AssetEntry {
-            name: "ana.png".into(),
-            storage: AssetStorage::Embedded,
-        },
-    );
-    table
+fn entry(name: &str) -> AssetEntry {
+    AssetEntry {
+        name: name.into(),
+        storage: AssetStorage::Embedded,
+    }
 }
 
 fn run(doc: &Document, set: &DataSet) -> gafira_bulk::Resolved {
     let files = Files {
         media: &media,
-        assets: assets(doc),
+        assets: doc.assets().clone(),
     };
     let mut go_on = |_: usize| true;
     resolve_files(
@@ -330,11 +330,15 @@ fn s143_12_svg_colours() {
 }
 
 // S143-15: the result holds the assets of the template and the new photos,
-// each once, however many rows share them.
+// each once, however many rows share them; the first entry stays.
 #[test]
 fn s143_15_assets_once() {
     let (doc, set) = template(MissingFile::Template, false);
     let out = run(&doc, &set);
     let keys: Vec<_> = out.document.assets().keys().copied().collect();
     assert_eq!(keys, [asset(1), asset(9)]);
+    assert_eq!(
+        out.document.asset(&asset(1)).map(|e| e.name.as_str()),
+        Some("ana.png")
+    );
 }

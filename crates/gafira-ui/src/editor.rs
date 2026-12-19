@@ -877,6 +877,9 @@ struct Asked {
     /// selected text, or goes after them (spec 104 §7.2).
     field_replace: Option<String>,
     field_append: Option<String>,
+    /// A frame or shape connected to a column of files, or disconnected
+    /// (spec 143).
+    data_link: Option<(PageId, NodeId, Option<String>)>,
     /// Open «Crear en lote» (spec 104).
     open_bulk: bool,
     /// The format painter (spec 105): copy a part of the selected element,
@@ -4742,6 +4745,11 @@ impl Editor {
                     // locked group, is dimmed (03 «Lista con arrastre»).
                     let dim = layers::locked(page, row.node) || layers::hidden(page, row.node);
                     let label = label_of(row);
+                    // A row connected to a column of files names it (S143-13).
+                    let label = match &node.base.data_link {
+                        Some(key) => format!("{label}  ·  {{{{{key}}}}}"),
+                        None => label,
+                    };
                     let width = ui.available_width();
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(width, ROW_HEIGHT),
@@ -9016,6 +9024,32 @@ impl Editor {
                                 {
                                     grabbed = Some(Hold::Resize(handle));
                                 }
+                            }
+                            // A frame or shape connected to a column of files
+                            // wears the column's name on its top edge
+                            // (spec 143, S143-13).
+                            for node in page_doc.nodes.values() {
+                                let Some(key) = node.base.data_link.as_deref() else {
+                                    continue;
+                                };
+                                let name = document
+                                    .and_then(Document::data)
+                                    .and_then(|set| set.column_by_key(key))
+                                    .map_or_else(|| key.to_owned(), |c| c.name.clone());
+                                let rect = canvas::on_screen(page, zoom, &node.base.placement);
+                                let font = theme.font("caption");
+                                let galley = painter.layout_no_wrap(
+                                    name,
+                                    font,
+                                    theme.c("accent.fg"),
+                                );
+                                let size = galley.size() + Vec2::new(10.0, 4.0);
+                                let chip = Rect::from_min_size(
+                                    rect.left_top() + Vec2::new(4.0, 4.0),
+                                    size,
+                                );
+                                painter.rect_filled(chip, 4.0, theme.c("accent"));
+                                painter.galley(chip.min + Vec2::new(5.0, 2.0), galley, theme.c("accent.fg"));
                             }
                             // The light dial of «Relieve» around the element,
                             // while the section is open (spec 118): drag its
@@ -20564,6 +20598,17 @@ impl Editor {
             .then(|| crate::bulk_run::element_name(found))
         });
         let can_fill = filled.is_some();
+        // What files the selection can take (spec 143).
+        let chosen = self
+            .selected
+            .single()
+            .and_then(|(page, node)| document.page(page)?.node(node));
+        let link_kind = chosen.and_then(|node| match node.kind {
+            gafira_doc::NodeKind::Frame(_) => Some(gafira_doc::FileKind::Image),
+            gafira_doc::NodeKind::Shape(_) => Some(gafira_doc::FileKind::Svg),
+            _ => None,
+        });
+        let linked = chosen.and_then(|node| node.base.data_link.clone());
         let rects = self.page_rects.clone();
         let zoom = self.zoom;
         let drop_point = move |at: Pos2| canvas::drop_point(&rects, zoom, at);
@@ -20572,6 +20617,8 @@ impl Editor {
             can_fill,
             selected: filled,
             drop_point: &drop_point,
+            link_kind,
+            linked,
         };
         let mut asks = self.bulk.borrow_mut().show(ui, theme, texts, &view);
         // A field comes in as a text of the panel Texto does (spec 061).
@@ -20702,6 +20749,17 @@ impl Editor {
         {
             self.rail.click_tab(tab);
         }
+        if let Some((page, node, link)) = &asked.data_link {
+            let command = gafira_edit::SetProperty::new(
+                *page,
+                vec![*node],
+                gafira_edit::Property::DataLink(link.clone()),
+                None,
+            );
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("data link: {error}");
+            }
+        }
         if let Some(document) = document {
             for (token, append) in [(&asked.field_replace, false), (&asked.field_append, true)] {
                 if let Some(token) = token {
@@ -20723,6 +20781,47 @@ impl Editor {
         }
         if let Some(wanted) = asks.preview {
             self.bulk_picture(engine, document, wanted);
+        }
+        if let Some(key) = &asks.pick_folder
+            && let Some(folder) = crate::files::picker(window).pick_folder()
+        {
+            Self::set_folder(engine, document, key, &folder);
+        }
+        if let Some(link) = &asks.link {
+            self.link_selection(engine, link.clone());
+        }
+    }
+
+    /// The folder of the column `key` (spec 143), one undo step.
+    fn set_folder(engine: &mut Gafira, document: &Document, key: &str, folder: &std::path::Path) {
+        let Some(set) = document.data() else { return };
+        let mut next = set.clone();
+        let Some(source) = next
+            .columns
+            .iter_mut()
+            .find(|c| c.key == key)
+            .and_then(|c| c.source.as_mut())
+        else {
+            return;
+        };
+        source.folder = folder.to_string_lossy().into_owned();
+        let command = gafira_edit::SetData::new(Some(Arc::new(next)));
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("set data folder: {error}");
+        }
+    }
+
+    /// The selected elements connected to the column `link`, or
+    /// disconnected (spec 143), one undo step.
+    fn link_selection(&mut self, engine: &mut Gafira, link: Option<String>) {
+        let Some((page, node)) = self.selected.single() else {
+            return;
+        };
+        let nodes = vec![node];
+        let command =
+            gafira_edit::SetProperty::new(page, nodes, gafira_edit::Property::DataLink(link), None);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("data link: {error}");
         }
     }
 
@@ -20867,6 +20966,23 @@ impl Editor {
                     .collect()
             })
             .unwrap_or_default();
+        // The columns of files this element can take (spec 143).
+        let wanted = match found.kind {
+            gafira_doc::NodeKind::Frame(_) => Some(gafira_doc::FileKind::Image),
+            gafira_doc::NodeKind::Shape(_) => Some(gafira_doc::FileKind::Svg),
+            _ => None,
+        };
+        let file_columns: Vec<(String, String)> = document
+            .and_then(Document::data)
+            .map(|set| {
+                set.columns
+                    .iter()
+                    .filter(|c| c.source.as_ref().map(|s| s.kind) == wanted && wanted.is_some())
+                    .map(|c| (c.key.clone(), c.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let linked = found.base.data_link.clone();
         let has_copy = self.painter.is_some();
         let framed = self.element_frame;
         let mut open = true;
@@ -20985,6 +21101,27 @@ impl Editor {
                                 }
                             }
                         });
+                    }
+                }
+            }
+            if !file_columns.is_empty() || linked.is_some() {
+                ui.separator();
+                for (key, name) in &file_columns {
+                    if linked.as_deref() == Some(key.as_str()) {
+                        continue;
+                    }
+                    let text = texts.t(&gafira_doc::msg!(
+                        "bulk.menu_link",
+                        name = Text(name.clone())
+                    ));
+                    if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                        asked.data_link = Some((page, node, Some(key.clone())));
+                    }
+                }
+                if linked.is_some() {
+                    let text = plain(texts, "bulk.menu_unlink");
+                    if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                        asked.data_link = Some((page, node, None));
                     }
                 }
             }

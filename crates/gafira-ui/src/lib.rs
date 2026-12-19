@@ -20,6 +20,7 @@ mod brand_screen;
 mod brushes;
 mod bulk;
 mod bulk_export;
+mod bulk_files;
 mod bulk_run;
 mod canvas;
 mod chart_templates;

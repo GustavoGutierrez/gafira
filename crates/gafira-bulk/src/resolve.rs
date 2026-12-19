@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use gafira_color::Color;
 use gafira_doc::{
-    AssetTable, DataSet, Document, FileKind, FrameContent, Gradient, GroupNode, MissingFile, Node,
-    NodeId, NodeKind, Page, PageId, Paragraph, PathCommand, Placement, RichText, ShapeGeometry,
-    ShapeNode, ShapePath, ShapeStroke, Span, ValidationError,
+    AssetEntry, AssetTable, DataSet, Document, FileKind, FrameContent, Gradient, GroupNode,
+    MissingFile, Node, NodeId, NodeKind, Page, PageId, Paragraph, PathCommand, Placement, RichText,
+    ShapeGeometry, ShapeNode, ShapePath, ShapeStroke, Span, ValidationError,
 };
 
 use crate::syntax::{FieldRef, Piece, parse};
@@ -337,8 +337,9 @@ impl SvgArt {
 /// The file of a column for a row, read by the interface (spec 143).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Media {
-    /// A photo for a frame, already in [`Files::assets`].
-    Image(FrameContent),
+    /// A photo for a frame, its bytes already in the content store; the
+    /// entry goes into the asset table of the result.
+    Image(FrameContent, AssetEntry),
     /// An SVG for a shape.
     Svg(Arc<SvgArt>),
     /// No file, or one that could not be read.
@@ -346,7 +347,8 @@ pub enum Media {
 }
 
 /// The files of a run: what each connected column gives for a row, and the
-/// asset table of the result (the template's and every photo given).
+/// asset table the result starts from (the template's); the photos given
+/// are added to it, each once.
 pub struct Files<'a> {
     pub media: &'a dyn Fn(&str, usize) -> Media,
     pub assets: AssetTable,
@@ -423,6 +425,7 @@ pub fn resolve_files(
     let mut filled = Vec::new();
     let mut overflow = Vec::new();
     let mut files_missing = Vec::new();
+    let mut assets = files.assets.clone();
     let mut last = None;
     let mut done = 0;
     for (row, page_id) in plan(rows, pages) {
@@ -461,7 +464,7 @@ pub fn resolve_files(
             .map(|(old, node)| {
                 let mut node = Node::clone(node);
                 if let Some(key) = node.base.data_link.take() {
-                    match connect(&mut node, set, &key, row, files) {
+                    match connect(&mut node, set, &key, row, files, &mut assets) {
                         Connected::Done => {}
                         Connected::Missing => files_missing.push((id, map(old), key)),
                         Connected::Pieces(pieces) => {
@@ -499,8 +502,7 @@ pub fn resolve_files(
         out_pages.push(Arc::new(page));
         out_rows.push(row);
     }
-    let document =
-        Document::from_parts_with_assets(counter, doc.dpi(), out_pages, files.assets.clone())?;
+    let document = Document::from_parts_with_assets(counter, doc.dpi(), out_pages, assets)?;
     Ok(Some(Resolved {
         document,
         rows: out_rows,
@@ -523,13 +525,21 @@ enum Connected {
 
 /// `node`, connected to the column `key`, with the file of the row `row`
 /// (S143-09, S143-11, S143-12).
-fn connect(node: &mut Node, set: &DataSet, key: &str, row: usize, files: &Files<'_>) -> Connected {
+fn connect(
+    node: &mut Node,
+    set: &DataSet,
+    key: &str,
+    row: usize,
+    files: &Files<'_>,
+    assets: &mut AssetTable,
+) -> Connected {
     let Some(source) = set.column_by_key(key).and_then(|c| c.source.as_ref()) else {
         return Connected::Done;
     };
     match (&mut node.kind, source.kind) {
         (NodeKind::Frame(frame), FileKind::Image) => match (files.media)(key, row) {
-            Media::Image(content) => {
+            Media::Image(content, entry) => {
+                assets.entry(content.asset).or_insert(entry);
                 frame.content = Some(content);
                 Connected::Done
             }

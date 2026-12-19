@@ -681,6 +681,8 @@ pub(crate) fn finished(
 fn notes(ui: &mut Ui, theme: &Theme, texts: &Texts, notes: &[Note]) {
     let mut overflows: std::collections::BTreeMap<String, Vec<usize>> =
         std::collections::BTreeMap::new();
+    let mut missing: std::collections::BTreeMap<String, Vec<usize>> =
+        std::collections::BTreeMap::new();
     for note in notes {
         match note {
             Note::Failed { row, file, why } => {
@@ -698,7 +700,23 @@ fn notes(ui: &mut Ui, theme: &Theme, texts: &Texts, notes: &[Note]) {
             Note::Overflow { row, element } => {
                 overflows.entry(element.clone()).or_default().push(*row);
             }
+            Note::MissingFile { row, column } => {
+                missing.entry(column.clone()).or_default().push(*row);
+            }
         }
+    }
+    for (column, rows) in missing {
+        let first: Vec<String> = rows.iter().take(8).map(ToString::to_string).collect();
+        ui.label(
+            RichText::new(texts.t(&gafira_doc::msg!(
+                "bulk.files_missing_rows",
+                column = Text(column),
+                count = Count(rows.len() as u64),
+                rows = Text(first.join(", "))
+            )))
+            .font(theme.font("caption"))
+            .color(theme.c("warning.fg")),
+        );
     }
     for (element, rows) in overflows {
         let first: Vec<String> = rows.iter().take(8).map(ToString::to_string).collect();
