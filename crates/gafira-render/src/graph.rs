@@ -699,13 +699,18 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                             continue;
                         }
                         let line_transform = Affine::scale(self.scale);
-                        let canonical = format!(
+                        let mut canonical = format!(
                             "{:?}{:?}{:?}{:016x}",
                             ends,
                             line.start.cap,
                             line.end.cap,
                             line.width.to_bits()
                         );
+                        // The line's gradient (spec 147); a line without one
+                        // keeps its key.
+                        if let Some(gradient) = &line.stroke_gradient {
+                            canonical.push_str(&format!(" stroke gradient {gradient:?}"));
+                        }
                         let key = content_key(
                             NodeType::Shape,
                             self.params.lod,
@@ -734,12 +739,36 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         if let Some(frame) = stack.last_mut() {
                             frame.inputs.push(node_id);
                         }
-                        for path in layers {
-                            sub.ops.push(RenderOp::FillPath {
-                                path: Arc::new(path),
-                                color: line.color,
-                                transform: line_transform,
-                            });
+                        match &line.stroke_gradient {
+                            // Over the box the line covers, its width
+                            // included (spec 147).
+                            Some(gradient) => {
+                                let bounds = layers
+                                    .iter()
+                                    .map(|path| path.bounding_box())
+                                    .reduce(|a, b| a.union(b))
+                                    .unwrap_or_default();
+                                let shift = Affine::translate((-bounds.x0, -bounds.y0));
+                                let gradient = Arc::new(gradient.clone());
+                                for mut path in layers {
+                                    path.apply_affine(shift);
+                                    sub.ops.push(RenderOp::FillGradient {
+                                        path: Arc::new(path),
+                                        gradient: Arc::clone(&gradient),
+                                        size: (bounds.width(), bounds.height()),
+                                        transform: line_transform * shift.inverse(),
+                                    });
+                                }
+                            }
+                            None => {
+                                for path in layers {
+                                    sub.ops.push(RenderOp::FillPath {
+                                        path: Arc::new(path),
+                                        color: line.color,
+                                        transform: line_transform,
+                                    });
+                                }
+                            }
                         }
                         sub.ops.push(RenderOp::PopLayer {
                             blend: record.base.blend,
@@ -1783,6 +1812,9 @@ struct DrawnShape {
     /// The gradient that fills the outline instead of the colour, laid in
     /// the shape's box (spec 063).
     gradient: Option<(gafira_doc::Gradient, (f64, f64))>,
+    /// The gradient that paints the areas of the outline instead of its
+    /// colour, laid in the shape's box as the fill's (spec 147).
+    stroke_gradient: Option<(gafira_doc::Gradient, (f64, f64))>,
     /// The radius the rectangle is drawn with; 0 for an ellipse.
     radius: f64,
 }
@@ -1825,6 +1857,12 @@ impl DrawnShape {
             .gradient
             .clone()
             .map(|gradient| (gradient, (rect.width(), rect.height())));
+        // The outline's gradient, only with an outline to paint (spec 147).
+        let stroke_gradient = shape
+            .stroke_gradient
+            .clone()
+            .filter(|_| stroke.is_some())
+            .map(|gradient| (gradient, (rect.width(), rect.height())));
         let fill = match &gradient {
             Some(_) => Some((
                 outline,
@@ -1846,6 +1884,7 @@ impl DrawnShape {
                 stroke,
                 text,
                 gradient,
+                stroke_gradient,
                 radius,
             }),
         )
@@ -1862,6 +1901,9 @@ impl DrawnShape {
         if let Some((gradient, _)) = &self.gradient {
             // Every number of the gradient, in a canonical string.
             params.push(KeyParam::Text(format!("gradient {gradient:?}")));
+        }
+        if let Some((gradient, _)) = &self.stroke_gradient {
+            params.push(KeyParam::Text(format!("stroke gradient {gradient:?}")));
         }
         if let Some((_, stroke)) = &self.stroke {
             params.push(KeyParam::Stroke(stroke.color, stroke.width));
@@ -1909,11 +1951,35 @@ impl DrawnShape {
                 },
             });
         }
-        let outline = self
+        let layers = self
             .stroke
             .into_iter()
             .flat_map(|(layers, stroke)| layers.into_iter().map(move |path| (path, stroke.color)));
-        for (path, color) in outline.chain(self.text.map(|(path, color, _)| (path, color))) {
+        match self.stroke_gradient {
+            // Every area of the outline, painted by the gradient over the
+            // shape's box (spec 147).
+            Some((gradient, size)) => {
+                let gradient = Arc::new(gradient);
+                for (path, _) in layers {
+                    out.push(RenderOp::FillGradient {
+                        path: Arc::new(path),
+                        gradient: Arc::clone(&gradient),
+                        size,
+                        transform,
+                    });
+                }
+            }
+            None => {
+                for (path, color) in layers {
+                    out.push(RenderOp::FillPath {
+                        path: Arc::new(path),
+                        color,
+                        transform,
+                    });
+                }
+            }
+        }
+        for (path, color) in self.text.map(|(path, color, _)| (path, color)) {
             out.push(RenderOp::FillPath {
                 path: Arc::new(path),
                 color,

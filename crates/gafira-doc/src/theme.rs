@@ -160,7 +160,10 @@ impl PaintSlot {
     pub fn color(self, node: &Node) -> Option<Color> {
         match (self, &node.kind) {
             (Self::Fill, NodeKind::Shape(shape)) if shape.gradient.is_none() => shape.fill,
-            (Self::Stroke, NodeKind::Shape(shape)) => shape.stroke.map(|s| s.color),
+            // An outline painted by a gradient is not a plain colour (spec 147).
+            (Self::Stroke, NodeKind::Shape(shape)) if shape.stroke_gradient.is_none() => {
+                shape.stroke.map(|s| s.color)
+            }
             (Self::Stroke, NodeKind::Frame(frame)) => frame.stroke.map(|s| s.color),
             (Self::Text, NodeKind::Text(text)) if text.gradient.is_none() => {
                 first_color(&text.content)
@@ -168,7 +171,9 @@ impl PaintSlot {
             (Self::InnerText, NodeKind::Shape(shape)) => {
                 shape.text.as_ref().and_then(|t| first_color(&t.content))
             }
-            (Self::Line, NodeKind::Line(line)) => Some(line.color),
+            (Self::Line, NodeKind::Line(line)) if line.stroke_gradient.is_none() => {
+                Some(line.color)
+            }
             _ => None,
         }
     }
