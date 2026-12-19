@@ -15,6 +15,7 @@ mod import;
 mod keys;
 mod names;
 mod resolve;
+mod rules;
 mod syntax;
 
 pub use files::{Found, NameError, file_names, find_in};
@@ -25,4 +26,5 @@ pub use resolve::{
     Files, Media, Resolved, SvgArt, SvgPart, lookup, plan, resolve, resolve_files, resolve_plain,
     resolve_rich, resolve_with, template_pages, unknown, usage,
 };
+pub use rules::{Decimal, Shown, decimal_mark, number, rule_columns_unknown, rule_counts, shows};
 pub use syntax::{FieldRef, Piece, fields, parse, token};

@@ -38,6 +38,7 @@ mod people;
 mod placement;
 mod project_id;
 mod qr;
+mod show_when;
 mod table;
 mod text;
 mod text_effect;
@@ -96,6 +97,7 @@ pub use qr::{
     QrBody, QrCoin, QrContact, QrContactFormat, QrContent, QrEcc, QrEyeBall, QrEyeFrame, QrFill,
     QrLogo, QrNode, QrStyle, QrWifiSecurity,
 };
+pub use show_when::{Compare, Condition, ShowWhen};
 pub use table::{CellBorders, CellMerge, CellStyle, TableCell, TableNode};
 pub use text::{
     Paragraph, RichText, Span, SpanStyle, TextAlign, TextNode, TextSizing, face_key, nearest_face,

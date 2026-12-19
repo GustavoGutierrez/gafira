@@ -26,6 +26,9 @@ pub enum Property {
     /// The key of the data column a frame or shape takes its file from in
     /// bulk create (spec 143); `None` disconnects it.
     DataLink(Option<String>),
+    /// The rule «Mostrar cuando…» of an element in bulk create (spec 144);
+    /// `None` takes it away.
+    ShowWhen(Option<Box<gafira_doc::ShowWhen>>),
     Placement(Placement),
     Opacity(f32),
     Blend(BlendMode),
@@ -110,6 +113,7 @@ impl Property {
         match self {
             Self::Name(_) => "set_property.name",
             Self::DataLink(_) => "set_property.data_link",
+            Self::ShowWhen(_) => "set_property.show_when",
             Self::Placement(_) => "set_property.placement",
             Self::Opacity(_) => "set_property.opacity",
             Self::Blend(_) => "set_property.blend",
@@ -193,6 +197,7 @@ impl Property {
             ),
             Self::Opacity(o) => ("opacity", unit(f64::from(*o))),
             Self::DataLink(Some(key)) => ("data_link", gafira_doc::DataSet::is_key(key)),
+            Self::ShowWhen(Some(rule)) => ("show_when", rule.keeps_limits()),
             Self::Finish(stack) => ("finish", stack.value_problem().is_none()),
             Self::Fill(Some(c)) => ("fill", c.is_finite() && unit(f64::from(c.alpha()))),
             Self::Stroke(Some(stroke)) => (
@@ -267,6 +272,7 @@ impl Property {
         Some(match (self, &node.kind) {
             (Self::Name(_), _) => Self::Name(base.name.clone()),
             (Self::DataLink(_), _) => Self::DataLink(base.data_link.clone()),
+            (Self::ShowWhen(_), _) => Self::ShowWhen(base.show_when.clone().map(Box::new)),
             (Self::Placement(_), _) => Self::Placement(base.placement),
             (Self::Opacity(_), _) => Self::Opacity(base.opacity),
             (Self::Blend(_), _) => Self::Blend(base.blend),
@@ -317,6 +323,7 @@ impl Property {
         match (self, &mut node.kind) {
             (Self::Name(v), _) => base.name.clone_from(v),
             (Self::DataLink(v), _) => base.data_link.clone_from(v),
+            (Self::ShowWhen(v), _) => base.show_when = v.as_deref().cloned(),
             (Self::Placement(v), _) => base.placement = *v,
             (Self::Opacity(v), _) => base.opacity = *v,
             (Self::Blend(v), _) => base.blend = *v,
@@ -819,6 +826,30 @@ mod tests {
         assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Unchanged));
     }
 
+    fn rule(column: &str) -> gafira_doc::ShowWhen {
+        gafira_doc::ShowWhen {
+            all: true,
+            conditions: vec![gafira_doc::Condition {
+                column: column.to_owned(),
+                compare: gafira_doc::Compare::Equals,
+                value: "sí".to_owned(),
+                upto: String::new(),
+            }],
+            otherwise: None,
+        }
+    }
+
+    // S144-07: a rule «Mostrar cuando…» is set and undone in one step; one
+    // that breaks its limits is refused.
+    #[test]
+    fn s144_07_show_when_needs_a_valid_rule() {
+        let mut doc = fixture();
+        let mut command = set(&[A], Property::ShowWhen(Some(Box::new(rule("1 x")))));
+        assert!(apply(&mut command, &mut doc).is_err());
+        let mut command = set(&[A], Property::ShowWhen(None));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Unchanged));
+    }
+
     #[test]
     fn every_property_is_set_and_restored() {
         let rgba = Color::Srgb(Rgba::new(0.1, 0.2, 0.3, 0.4));
@@ -833,6 +864,8 @@ mod tests {
             Property::Geometry(ShapeGeometry::Ellipse),
             // S143-08: the column a frame or shape takes its file from.
             Property::DataLink(Some("foto".into())),
+            // S144-07: the rule «Mostrar cuando…».
+            Property::ShowWhen(Some(Box::new(rule("aprobado")))),
         ];
         for value in values {
             let original = fixture();

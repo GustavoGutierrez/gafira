@@ -60,6 +60,26 @@ fn property() -> impl Strategy<Value = Property> {
             Just(Some("1 x".to_owned()))
         ]
         .prop_map(Property::DataLink),
+        // S144-07: a rule, none, and one the command must refuse.
+        prop_oneof![
+            Just(None),
+            "[a-z]{1,6}".prop_map(Some),
+            Just(Some("1 x".to_owned()))
+        ]
+        .prop_map(|column| {
+            Property::ShowWhen(column.map(|column| {
+                Box::new(gafira_doc::ShowWhen {
+                    all: true,
+                    conditions: vec![gafira_doc::Condition {
+                        column,
+                        compare: gafira_doc::Compare::Greater,
+                        value: "9".to_owned(),
+                        upto: String::new(),
+                    }],
+                    otherwise: None,
+                })
+            }))
+        }),
         fill().prop_map(Property::Fill),
         prop_oneof![Just(ShapeGeometry::Rect), Just(ShapeGeometry::Ellipse)]
             .prop_map(Property::Geometry),

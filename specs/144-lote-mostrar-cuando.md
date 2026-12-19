@@ -1,6 +1,6 @@
 # 144 — Creación en lote: «Mostrar cuando…»
 
-> **Estado:** backlog — 2026-12-19 — pedida por el titular; se ejecuta después de la spec 143.
+> **Estado:** in-progress — 2026-12-19 — en implementación en `feat/144-mostrar-cuando`: modelo, comparación, resolución y comando hechos (`s144_01`–`07`, `s144_09`); falta la interfaz.
 
 ## Objetivo
 

@@ -426,6 +426,7 @@ pub fn resolve_files(
     let mut overflow = Vec::new();
     let mut files_missing = Vec::new();
     let mut assets = files.assets.clone();
+    let mark = crate::rules::decimal_mark(set);
     let mut last = None;
     let mut done = 0;
     for (row, page_id) in plan(rows, pages) {
@@ -456,13 +457,20 @@ pub fn resolve_files(
         } else {
             format!("{} #{}", source.name, row + 1)
         };
-        page.roots = source.roots.iter().map(map).collect();
+        // «Mostrar cuando…» (spec 144): what this row does not show is not
+        // on its page.
+        let hidden = crate::rules::hidden(source, set, row, mark);
+        let gone = |old: &NodeId| hidden.contains(old);
+        page.roots = source.roots.iter().filter(|r| !gone(r)).map(map).collect();
         let mut extra: Vec<(NodeId, Arc<Node>)> = Vec::new();
         page.nodes = source
             .nodes
             .iter()
+            .filter(|(old, _)| !gone(old))
             .map(|(old, node)| {
                 let mut node = Node::clone(node);
+                node.base.show_when = None;
+                node.children.retain(|c| !gone(c));
                 if let Some(key) = node.base.data_link.take() {
                     match connect(&mut node, set, &key, row, files, &mut assets) {
                         Connected::Done => {}
@@ -482,6 +490,9 @@ pub fn resolve_files(
                 node.children = node.children.iter().map(map).collect();
                 if let NodeKind::Line(line) = &mut node.kind {
                     for end in [&mut line.start, &mut line.end] {
+                        if end.attached.as_ref().is_some_and(|a| gone(&a.node)) {
+                            end.attached = None;
+                        }
                         if let Some(attached) = &mut end.attached {
                             attached.node = map(&attached.node);
                         }

@@ -108,7 +108,7 @@ fn leaves_folder(name: &str) -> bool {
 
 /// A letter as plain ASCII: the base letter of an accented Latin one, the
 /// letters of a ligature, or the character itself.
-fn plain_letters(c: char) -> Vec<char> {
+pub(crate) fn plain_letters(c: char) -> Vec<char> {
     let base = match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
         'À' | 'Á' | 'Â' | 'Ã' | 'Ä' | 'Å' | 'Ā' | 'Ă' | 'Ą' => "A",
