@@ -187,4 +187,8 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 107 | [Creación en lote: ampliaciones](backlog/107-creacion-en-lote-ampliaciones.md) | Lo que quedó fuera de la 104: imágenes conectadas, texto que no cabe, formatos, pausar y reanudar, filtros, mediciones; falta priorizar |
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
-Siguiente ID libre: **144**.
+| 144 | [Creación en lote: «Mostrar cuando…»](backlog/144-lote-mostrar-cuando.md) | Elementos y grupos que se muestran según los datos de su fila, con operadores de texto y número, Y/O y «mostrar otro»; después de la 143 |
+| 145 | [Póster en varias hojas](backlog/145-poster-en-varias-hojas.md) | Exportar un diseño repartido en hojas Carta o A4 con márgenes, solape y PDF multipágina; motor geométrico con pruebas; después de la 144 |
+| 146 | [Ajustar la página a la selección](backlog/146-ajustar-pagina-a-la-seleccion.md) | La página toma el tamaño de la imagen o de la selección, sin escalar; menú contextual y barra superior; un paso de deshacer |
+
+Siguiente ID libre: **147**.
