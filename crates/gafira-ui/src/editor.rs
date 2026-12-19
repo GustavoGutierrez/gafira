@@ -4389,12 +4389,6 @@ impl Editor {
                             text_fields(ui, theme, texts, text, asked);
                             ui.add_space(16.0);
                         }
-                        // A light shows its own settings instead of the fill,
-                        // outline and text (spec 065).
-                        let plain_shape = shape.text.is_none()
-                            && shape.image.is_none()
-                            && !shape.group
-                            && shape.line.is_none();
                         // The colours of a group (an SVG brought in as shapes),
                         // each one changed everywhere in it (spec 067).
                         if shape.group
@@ -4408,12 +4402,9 @@ impl Editor {
                             effect_fields(ui, theme, texts, effect, asked);
                         } else if shape.text.is_none() && !shape.group && shape.line.is_none() {
                             let design = design_fills(document, shape.page);
+                            // Any shape can become a light (spec 065, S65-06):
+                            // from «Luz» in the context bar (owner request).
                             fill_field(ui, (theme, texts), (shape, &design), true, asked);
-                            // Any shape can become a light (spec 065, S65-06).
-                            if plain_shape {
-                                ui.add_space(8.0);
-                                light_kind_row(ui, (theme, texts), None, asked);
-                            }
                         } else if let Some((line, _)) = &shape.line {
                             // The colour of a line, as the fill of a shape
                             // (owner request).
@@ -19361,6 +19352,19 @@ fn bar_one(
         stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
         bar_gap(ui, theme);
     }
+    // «Luz»: any plain shape can become a light (spec 065), from the bar
+    // so the panel keeps only its colours (owner request).
+    if shape.text.is_none()
+        && shape.image.is_none()
+        && !shape.group
+        && shape.line.is_none()
+        && shape.frame.is_none()
+        && shape.effect.is_none()
+        && !shape.locked
+    {
+        bar_light(ui, theme, texts, asked);
+        bar_gap(ui, theme);
+    }
     // «Editar imagen» of a picture, as in its panel (owner request).
     if shape.image.is_some() && !shape.locked {
         if ui.button(plain(texts, "image.title")).clicked() {
@@ -19819,6 +19823,25 @@ fn light_kind_row(
             None => kind.effect(),
         }));
     }
+}
+
+/// «Luz» in the context bar of a shape: the lights it can become.
+fn bar_light(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
+    use elements::LightItem;
+    let button = IconButton::new(Icon::Light, plain(texts, "effect.light"))
+        .small()
+        .show(ui, theme);
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            crate::widgets::menu_style(ui, theme);
+            ui.set_width(220.0);
+            for kind in LightItem::ALL {
+                if ui.button(plain(texts, kind.key())).clicked() {
+                    asked.effect = Some(Some(kind.effect()));
+                }
+            }
+        });
 }
 
 /// The settings of a light (spec 065, S65-05), one under the other: the
