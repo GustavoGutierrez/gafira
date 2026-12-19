@@ -104,8 +104,72 @@ const storeUrl: string | null = clip.storeUrl;
         </div>
       </div>
     </figure>
+
+    <div class="setup reveal" id="gafira-clip-setup">
+      <h3 class="setup__title">{t.setup.title}</h3>
+      <ol class="setup__steps">
+        {
+          t.setup.steps.map((step, index) => (
+            <li>
+              <span class="setup__num" aria-hidden="true">{index + 1}</span>
+              <div>
+                <h4>{step.title}</h4>
+                <p>{step.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="setup__linux">
+        <div class="setup__linux-head">
+          <Icon name="linux-logo" size={22} />
+          <div>
+            <h4>{t.setup.linuxTitle}</h4>
+            <p>{t.setup.linuxText}</p>
+          </div>
+        </div>
+        <dl class="setup__commands">
+          {
+            [
+              { label: t.setup.appimage, command: './Gafira.AppImage --install-clip-bridge' },
+              { label: t.setup.deb, command: 'gafira-bridge --install' },
+            ].map((row) => (
+              <div>
+                <dt>{row.label}</dt>
+                <dd>
+                  <code>{row.command}</code>
+                  <button class="copy" type="button" data-copy={row.command} data-copied={t.setup.copied}>
+                    <Icon name="copy" size={18} />
+                    <span>{t.setup.copy}</span>
+                  </button>
+                </dd>
+              </div>
+            ))
+          }
+        </dl>
+      </div>
+    </div>
   </div>
 </section>
+
+<script>
+  // Copy a setup command; the label says «Copied» for a moment.
+  document.querySelectorAll<HTMLButtonElement>('.clip [data-copy]').forEach((button) => {
+    const label = button.querySelector('span');
+    const idle = label?.textContent ?? '';
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy ?? '');
+      } catch {
+        return;
+      }
+      if (label) label.textContent = button.dataset.copied ?? idle;
+      setTimeout(() => {
+        if (label) label.textContent = idle;
+      }, 1800);
+    });
+  });
+</script>
 
 <style>
   /* Light: ink on brand mint (6.82:1). Secondary text mixes ink into the mint
@@ -483,6 +547,151 @@ const storeUrl: string | null = clip.storeUrl;
       opacity: 1;
       transform: rotate(1.5deg);
       transition-delay: 1300ms;
+    }
+  }
+
+  /* Setup: a full-width row under both columns. */
+  .setup {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 28px clamp(32px, 5vw, 64px);
+    padding-top: clamp(36px, 5vw, 56px);
+    border-top: 1px solid var(--clip-line);
+  }
+
+  .setup__title {
+    grid-column: 1 / -1;
+    font-size: clamp(22px, 2.6vw, 28px);
+    line-height: 1.25;
+    font-weight: 800;
+  }
+
+  .setup__steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .setup__steps li {
+    display: grid;
+    gap: 12px;
+    align-content: start;
+  }
+
+  .setup__num {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--clip-text);
+    color: var(--clip-bg);
+    font-family: var(--font-head);
+    font-weight: 800;
+    font-size: 16px;
+  }
+
+  h4 {
+    margin: 0;
+    font-family: var(--font-head);
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 700;
+  }
+
+  .setup p {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 23px;
+    color: var(--clip-soft);
+  }
+
+  .setup__linux {
+    padding: 22px;
+    border-radius: 14px;
+    background: var(--clip-chip);
+  }
+
+  .setup__linux-head {
+    display: flex;
+    gap: 12px;
+  }
+
+  .setup__linux-head > :global(svg) {
+    flex: none;
+    margin-top: 1px;
+  }
+
+  .setup__commands {
+    display: grid;
+    gap: 14px;
+    margin: 18px 0 0;
+  }
+
+  dt {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--clip-soft);
+  }
+
+  dd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 0 0;
+    padding: 6px 6px 6px 14px;
+    border-radius: 10px;
+    background: var(--ink);
+    color: #fff;
+  }
+
+  code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 13.5px;
+    line-height: 20px;
+  }
+
+  .copy {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: rgb(255 255 255 / 0.12);
+    color: #fff;
+    font: 600 13px/18px var(--font-body);
+    cursor: pointer;
+    transition: background-color 160ms var(--ease);
+  }
+
+  .copy:hover {
+    background: rgb(255 255 255 / 0.22);
+  }
+
+  @media (max-width: 980px) {
+    .setup {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .setup__steps {
+      grid-template-columns: 1fr;
+    }
+
+    .setup__steps li {
+      grid-template-columns: auto 1fr;
+      gap: 14px;
     }
   }
 

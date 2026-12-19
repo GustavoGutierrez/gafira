@@ -122,6 +122,17 @@ export interface Copy {
     requires: string;
     requiresLink: string;
     newTab: string;
+    /** How to connect the extension to Gafira, step by step. */
+    setup: {
+      title: string;
+      steps: { title: string; text: string }[];
+      linuxTitle: string;
+      linuxText: string;
+      appimage: string;
+      deb: string;
+      copy: string;
+      copied: string;
+    };
     /** The browser mock: the extension's own context-menu and toast labels. */
     mock: {
       label: string;
@@ -551,6 +562,29 @@ const es: Copy = {
     requires: 'Necesita Gafira instalado en tu equipo: el puente gafira-bridge viene con la aplicación.',
     requiresLink: 'Descargar Gafira',
     newTab: '(se abre en una pestaña nueva)',
+    setup: {
+      title: 'Cómo conectarla',
+      steps: [
+        {
+          title: 'Instala Gafira y ábrelo una vez',
+          text: 'Con Gafira 1.7 o posterior, en Windows y macOS ese primer inicio conecta la extensión.',
+        },
+        {
+          title: 'Añade Gafira Clip',
+          text: 'Desde Chrome Web Store. Funciona en Chrome, Edge y Brave.',
+        },
+        {
+          title: 'Reinicia el navegador',
+          text: 'Cierra todas sus ventanas y vuelve a abrirlo. Gafira no tiene que estar abierto para guardar.',
+        },
+      ],
+      linuxTitle: 'En Linux, un paso más',
+      linuxText: 'Abre una terminal en la carpeta donde guardaste Gafira y ejecuta esta orden una sola vez:',
+      appimage: 'Con el AppImage',
+      deb: 'Con el paquete .deb',
+      copy: 'Copiar',
+      copied: 'Copiado',
+    },
     mock: {
       label: 'Ejemplo: clic derecho sobre una imagen y «Guardar imagen en Gafira»',
       menu: ['Guardar imagen en Gafira', 'Guardar enlace en Gafira', 'Capturar pantalla visible', 'Capturar área seleccionada'],
@@ -1077,6 +1111,29 @@ const en: Copy = {
     requires: 'Needs Gafira installed on your computer: the gafira-bridge helper comes with the app.',
     requiresLink: 'Download Gafira',
     newTab: '(opens in a new tab)',
+    setup: {
+      title: 'How to connect it',
+      steps: [
+        {
+          title: 'Install Gafira and open it once',
+          text: 'With Gafira 1.7 or later, on Windows and macOS that first start connects the extension.',
+        },
+        {
+          title: 'Add Gafira Clip',
+          text: 'From the Chrome Web Store. It works in Chrome, Edge and Brave.',
+        },
+        {
+          title: 'Restart the browser',
+          text: 'Close all its windows and open it again. Gafira does not need to be open to save.',
+        },
+      ],
+      linuxTitle: 'On Linux, one more step',
+      linuxText: 'Open a terminal in the folder where you saved Gafira and run this command once:',
+      appimage: 'With the AppImage',
+      deb: 'With the .deb package',
+      copy: 'Copy',
+      copied: 'Copied',
+    },
     mock: {
       label: 'Example: right click an image and choose “Save image to Gafira”',
       menu: ['Save image to Gafira', 'Save link to Gafira', 'Capture visible screen', 'Capture selected area'],
