@@ -147,6 +147,9 @@ const RULERS: KeyboardShortcut =
 const GUIDES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon);
 /// Archivo → Imprimir… (spec 124).
 const PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
+/// «Póster en varias hojas» (spec 145), next to Imprimir.
+const POSTER: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
 /// Presentar en pantalla completa (spec 101).
 const PRESENT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::P);
@@ -2280,6 +2283,10 @@ impl Editor {
                 if i.modifiers.matches_exact(Modifiers::COMMAND) && i.key_pressed(egui::Key::P) {
                     asked.print = true;
                 }
+                if i.modifiers.matches_exact(POSTER.modifiers) && i.key_pressed(POSTER.logical_key)
+                {
+                    asked.poster = true;
+                }
                 // The window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard
                 // events. A paste carries the system clipboard: it pastes the
                 // clip only when that text is the one the copy put there;
@@ -2750,10 +2757,9 @@ impl Editor {
                     ui.close();
                 }
                 // Spec 145: larger than the paper, over several sheets.
-                if ui
-                    .button(texts.t(&gafira_doc::msg!("file.poster")))
-                    .clicked()
-                {
+                let poster = egui::Button::new(texts.t(&gafira_doc::msg!("file.poster")))
+                    .shortcut_text(keys(ui, POSTER));
+                if ui.add(poster).clicked() {
                     asked.poster = true;
                     ui.close();
                 }
@@ -18880,6 +18886,7 @@ fn shortcut_groups() -> Vec<crate::help::Group> {
                 ("file.open", OPEN),
                 ("file.save", SAVE),
                 ("file.save_as", SAVE_AS),
+                ("file.poster", POSTER),
                 ("settings.title", SETTINGS),
             ],
         ),

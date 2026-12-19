@@ -1183,9 +1183,12 @@ impl Shell {
             self.export(ctx, window);
             return true;
         }
+        if self.poster.is_some() {
+            self.poster_dialog(ctx, window);
+            return true;
+        }
         if self.print.is_some() {
             self.print_dialog(ctx);
-            self.poster_dialog(ctx, window);
             return true;
         }
         if let Some(to) = self.leaving.clone() {
