@@ -1979,7 +1979,7 @@ impl DrawnShape {
                 }
             }
         }
-        for (path, color) in self.text.map(|(path, color, _)| (path, color)) {
+        if let Some((path, color, _)) = self.text {
             out.push(RenderOp::FillPath {
                 path: Arc::new(path),
                 color,

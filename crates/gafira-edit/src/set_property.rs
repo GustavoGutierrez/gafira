@@ -66,7 +66,7 @@ pub enum Property {
     ShapeText(Option<ShapeText>),
     /// A whole line: its ends, caps, connections, colour and width (spec
     /// 058).
-    Line(gafira_doc::LineNode),
+    Line(Box<gafira_doc::LineNode>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
@@ -307,7 +307,7 @@ impl Property {
             }
             (Self::TextGradient(_), NodeKind::Text(t)) => Self::TextGradient(t.gradient.clone()),
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
-            (Self::Line(_), NodeKind::Line(l)) => Self::Line(l.clone()),
+            (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
             (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
                 Self::StrokeGradient(s.stroke_gradient.clone())
@@ -363,7 +363,7 @@ impl Property {
             }
             (Self::TextGradient(v), NodeKind::Text(t)) => t.gradient.clone_from(v),
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
-            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(v),
+            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
@@ -1459,14 +1459,14 @@ mod tests {
         };
         doc.edit(&token).node_mut(PAGE, B).expect("a node").kind = NodeKind::Line(line(2.0));
         let original = doc.clone();
-        let mut thick = set(&[B], Property::Line(line(6.0)));
+        let mut thick = set(&[B], Property::Line(Box::new(line(6.0))));
         assert_eq!(apply(&mut thick, &mut doc), Ok(Applied::Changed));
         assert!(matches!(&node(&doc, B).kind, NodeKind::Line(l) if l.width == 6.0));
         revert(&mut thick, &mut doc).unwrap();
         assert_eq!(doc, original);
-        let mut wide = set(&[B], Property::Line(line(1001.0)));
+        let mut wide = set(&[B], Property::Line(Box::new(line(1001.0))));
         assert!(apply(&mut wide, &mut doc).is_err());
-        let mut on_group = set(&[GROUP], Property::Line(line(1.0)));
+        let mut on_group = set(&[GROUP], Property::Line(Box::new(line(1.0))));
         assert!(apply(&mut on_group, &mut doc).is_err());
         assert_eq!(doc, original);
     }

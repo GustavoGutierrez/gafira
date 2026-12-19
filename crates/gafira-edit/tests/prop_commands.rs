@@ -614,7 +614,7 @@ fn restore_version_obeys_the_command_laws() {
 /// law 5 cannot accept (the rollback is covered by the `Transaction` unit tests).
 #[derive(Clone, Debug)]
 enum Step {
-    Set(SetProperty),
+    Set(Box<SetProperty>),
     Insert(InsertPage),
 }
 
@@ -628,10 +628,20 @@ fn step(first: Option<PageId>) -> BoxedStrategy<Step> {
     let Some(page) = first else {
         return insert.boxed();
     };
-    let rename = "[a-z]{0,6}"
-        .prop_map(move |n| Step::Set(SetProperty::page(page, Property::PageName(n), None)));
-    let hide = any::<bool>()
-        .prop_map(move |h| Step::Set(SetProperty::page(page, Property::PageHidden(h), None)));
+    let rename = "[a-z]{0,6}".prop_map(move |n| {
+        Step::Set(Box::new(SetProperty::page(
+            page,
+            Property::PageName(n),
+            None,
+        )))
+    });
+    let hide = any::<bool>().prop_map(move |h| {
+        Step::Set(Box::new(SetProperty::page(
+            page,
+            Property::PageHidden(h),
+            None,
+        )))
+    });
     prop_oneof![insert, rename, hide].boxed()
 }
 
@@ -649,7 +659,7 @@ impl Batch {
         let boxed = steps
             .iter()
             .map(|s| match s {
-                Step::Set(c) => Box::new(c.clone()) as Box<dyn Command>,
+                Step::Set(c) => Box::new((**c).clone()) as Box<dyn Command>,
                 Step::Insert(c) => Box::new(c.clone()),
             })
             .collect();

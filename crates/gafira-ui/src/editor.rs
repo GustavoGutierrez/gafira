@@ -6754,7 +6754,7 @@ impl Editor {
             Box::new(SetProperty::new(
                 drag.page,
                 vec![node],
-                Property::Line(next),
+                Property::Line(Box::new(next)),
                 drag.gesture,
             )),
         ];
@@ -11487,7 +11487,7 @@ impl Editor {
                         Some(Box::new(SetProperty::new(
                             page,
                             vec![*id],
-                            Property::Line(next),
+                            Property::Line(Box::new(next)),
                             None,
                         )) as Box<dyn Command>)
                     }
