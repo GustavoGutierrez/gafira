@@ -67,6 +67,8 @@ pub(crate) fn formats(engine: &Gafira) -> Vec<Format> {
     engine
         .export()
         .exporters()
+        // The poster has its own dialog (spec 145).
+        .filter(|exporter| exporter.descriptor().id != crate::poster::FORMAT)
         .map(|exporter| Format::of(exporter.as_ref()))
         .collect()
 }
@@ -1264,6 +1266,7 @@ pub(crate) mod tests {
             Arc::new(WebpExporter::new()),
             Arc::new(AvifExporter::new()),
             Arc::new(PdfExporter::new()),
+            Arc::new(gafira_io_pdf::poster::PosterExporter::new()),
             Arc::new(gafira_io_svg::SvgExporter::new()),
             Arc::new(gafira_io_pptx::PptxExporter::new()),
             Arc::new(gafira_io_xlsx::XlsxExporter::new()),

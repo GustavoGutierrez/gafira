@@ -1285,6 +1285,8 @@ struct Asked {
     export: bool,
     /// Archivo → Imprimir… (spec 124).
     print: bool,
+    /// «Póster en varias hojas» (spec 145).
+    poster: bool,
     /// A zoom button, menu item or shortcut (spec 037).
     zoom: Option<ZoomAsk>,
 }
@@ -2712,6 +2714,14 @@ impl Editor {
                     .shortcut_text(keys(ui, PRINT));
                 if ui.add(print).clicked() {
                     asked.print = true;
+                    ui.close();
+                }
+                // Spec 145: larger than the paper, over several sheets.
+                if ui
+                    .button(texts.t(&gafira_doc::msg!("file.poster")))
+                    .clicked()
+                {
+                    asked.poster = true;
                     ui.close();
                 }
                 // Spec 093: the design as a template of a brand kit.
@@ -11589,6 +11599,8 @@ impl Editor {
             Go::Export(self.selected.page())
         } else if asked.print {
             Go::Print(self.selected.page())
+        } else if asked.poster {
+            Go::Poster(self.selected.page(), self.selected.nodes().to_vec())
         } else if asked.bulk.as_ref().is_some_and(|asks| asks.export) {
             Go::BulkExport
         } else if asked.home {

@@ -173,6 +173,8 @@ pub(crate) enum Go {
     BulkExport,
     /// Open «Imprimir» for the page of the selection, if any (spec 124).
     Print(Option<gafira_doc::PageId>),
+    /// Open «Póster en varias hojas» for the page and selection (spec 145).
+    Poster(Option<gafira_doc::PageId>, Vec<gafira_doc::NodeId>),
     /// Save a named version (spec 031), on its thread (spec 036).
     SaveVersion(String),
     /// «Copiar y redimensionar» (spec 108): open the copy saved at this
@@ -259,6 +261,8 @@ struct Shell {
     exporting: Option<export::Running>,
     /// «Imprimir», while its dialog is open (spec 124).
     print: Option<crate::print::Dialog>,
+    /// «Póster en varias hojas» (spec 145).
+    poster: Option<crate::poster::Dialog>,
     /// The PDF of a print being made, then sent (spec 124).
     printing: Option<Printing>,
     /// The first file of the last export that ended well, while its card
@@ -393,6 +397,7 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 export: None,
                 exporting: None,
                 print: None,
+                poster: None,
                 printing: None,
                 exported: None,
                 bulk_dialog: None,
@@ -815,6 +820,73 @@ impl Shell {
         }
     }
 
+    /// «Póster en varias hojas» (spec 145): the dialog, then the save
+    /// dialog and the PDF on its thread, as an export.
+    fn poster_dialog(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
+        let Some(dialog) = self.poster.as_mut() else {
+            return;
+        };
+        match crate::poster::show(ctx, &self.theme, &self.texts, &mut self.engine, dialog) {
+            crate::poster::Answer::Open => {}
+            crate::poster::Answer::Cancel => self.poster = None,
+            crate::poster::Answer::Export => {
+                let Some(dialog) = self.poster.take() else {
+                    return;
+                };
+                if self.exporting.is_some() || self.printing.is_some() {
+                    self.notice = Some(self.texts.t(&gafira_doc::msg!("export.busy")));
+                    return;
+                }
+                let Some(document) = self.engine.edit().document() else {
+                    return;
+                };
+                let Some((doc, request)) = dialog.request(&document) else {
+                    return;
+                };
+                let start = self.engine.projects().path();
+                let mut picker = rfd::FileDialog::new()
+                    .set_parent(window)
+                    .add_filter("PDF", &["pdf"]);
+                if let Some(folder) = start.as_deref().and_then(std::path::Path::parent) {
+                    picker = picker.set_directory(folder);
+                }
+                let name = start
+                    .as_deref()
+                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| "Gafira".to_owned());
+                let Some(path) = picker
+                    .set_file_name(format!("{name}-poster.pdf"))
+                    .save_file()
+                else {
+                    return;
+                };
+                let path = if path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+                {
+                    path
+                } else {
+                    path.with_extension("pdf")
+                };
+                match self.engine.export().prepare_document(doc, request, path) {
+                    Ok(job) => {
+                        let waker = ctx.clone();
+                        self.notice = None;
+                        self.exported = None;
+                        self.exporting = Some(export::spawn(
+                            job,
+                            Arc::new(move || waker.request_repaint()),
+                        ));
+                    }
+                    Err(error) => {
+                        eprintln!("poster: {error}");
+                        self.notice = Some(self.texts.t(&gafira_doc::msg!("export.failed")));
+                    }
+                }
+            }
+        }
+    }
+
     /// «Imprimir» (spec 124): the dialog; «Imprimir» makes the PDF of the
     /// pages on its thread, as an export does, and the system prints it.
     fn print_dialog(&mut self, ctx: &egui::Context) {
@@ -1113,6 +1185,7 @@ impl Shell {
         }
         if self.print.is_some() {
             self.print_dialog(ctx);
+            self.poster_dialog(ctx, window);
             return true;
         }
         if let Some(to) = self.leaving.clone() {
@@ -1637,6 +1710,12 @@ impl eframe::App for Shell {
                         self.export_presets.as_ref(),
                         set,
                     ));
+                }
+            }
+            Go::Poster(page, nodes) => {
+                self.notice = None;
+                if let Some(document) = self.engine.edit().document() {
+                    self.poster = crate::poster::Dialog::new(&document, page, &nodes);
                 }
             }
             Go::Print(page) => {
