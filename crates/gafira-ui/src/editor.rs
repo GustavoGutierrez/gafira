@@ -550,6 +550,8 @@ pub(crate) struct Editor {
     field_hint: Option<usize>,
     /// The menu of an element right-clicked on the canvas, where (spec 105).
     element_menu: Option<(PageId, NodeId, Pos2)>,
+    /// The menu of a page, opened by a right click where no element is.
+    page_menu: Option<(PageId, Pos2)>,
     /// The menu has not been drawn yet: the click that opened it is not a
     /// click outside it.
     element_menu_new: bool,
@@ -833,6 +835,7 @@ impl Default for Editor {
             field_keys: Vec::new(),
             field_hint: None,
             element_menu: None,
+            page_menu: None,
             element_menu_new: false,
             element_frame: None,
             right_in_drag: false,
@@ -2486,6 +2489,7 @@ impl Editor {
         self.rail(ctx, theme, texts);
         self.bulk_frame(ctx, (theme, texts), document.as_deref(), &mut asked);
         self.element_menu_of(ctx, (theme, texts), document.as_deref(), &mut asked);
+        self.page_menu_of(ctx, (theme, texts), document.as_deref(), &mut asked);
         self.painter_hint(ctx, (theme, texts), &mut asked);
         let editing = !self.font_panel
             && self.chart_panel_of(ctx, theme, texts, document.as_deref(), &mut asked);
@@ -9497,6 +9501,27 @@ impl Editor {
                             self.active =
                                 active_after(&page_rects, at, picked.map(|(page, _)| page));
                         }
+                        // A right click on a page where no element is: the
+                        // menu of the page.
+                        if response.secondary_clicked()
+                            && picked.is_none()
+                            && self.drag.is_none()
+                            && !self.right_in_drag
+                            && self.drawing_tool().is_none()
+                            && !self.pen_on()
+                            && self.freehand.is_none()
+                            && let Some(at) = pointer
+                            && let Some(page) = page_rects
+                                .iter()
+                                .find(|(_, rect)| rect.contains(at))
+                                .map(|(page, _)| *page)
+                        {
+                            asked.select = Some(Selection::default());
+                            self.active = Some(page);
+                            self.element_menu = None;
+                            self.page_menu = Some((page, at));
+                            self.element_menu_new = true;
+                        }
                         // A right-click on an element selects it and opens
                         // its menu (spec 105).
                         // Not the right click that drops a move as a copy
@@ -9513,6 +9538,7 @@ impl Editor {
                                 asked.select = Some(Selection::one(page, node));
                             }
                             self.element_menu = Some((page, node, at));
+                            self.page_menu = None;
                             self.element_menu_new = true;
                             // The frame with a photo under the click, in the
                             // element: a picture frame has several.
@@ -21348,6 +21374,170 @@ impl Editor {
         let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if (!open && !fresh) || escaped {
             self.element_menu = None;
+        }
+    }
+
+    /// The menu of a page: paste, the page itself, its guides and the ways
+    /// out (export, poster, print).
+    fn page_menu_of(
+        &mut self,
+        ctx: &egui::Context,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        asked: &mut Asked,
+    ) {
+        let Some((page, at)) = self.page_menu else {
+            return;
+        };
+        let Some((found, count)) = document.and_then(|d| Some((d.page(page)?, d.pages().len())))
+        else {
+            self.page_menu = None;
+            return;
+        };
+        let (locked, hidden) = (found.locked, found.hidden);
+        let paste = self.clip.is_some();
+        let now = self.shown;
+        let mut open = true;
+        let mut chosen = false;
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("page.menu"));
+        egui::Popup::new(
+            egui::Id::new("page.menu"),
+            ctx.clone(),
+            egui::PopupAnchor::Position(at),
+            layer,
+        )
+        .kind(egui::PopupKind::Menu)
+        .style(egui::containers::menu::menu_style)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_bool(&mut open)
+        .show(|ui| {
+            crate::widgets::menu_style(ui, theme);
+            ui.set_width(300.0);
+            let keys = |ui: &egui::Ui, k: &KeyboardShortcut| Some(keys_text(ui.ctx(), k));
+            let mut item = |ui: &mut egui::Ui, icon, key: &'static str, shortcut, enabled| {
+                let hit = menu_item(ui, theme, (icon, plain(texts, key)), shortcut, enabled);
+                chosen |= hit;
+                hit
+            };
+            if item(ui, Icon::Paste, "editor.paste", keys(ui, &PASTE), paste) {
+                asked.paste = true;
+            }
+            if item(
+                ui,
+                Icon::Stack,
+                "editor.select_all",
+                keys(ui, &SELECT_ALL),
+                true,
+            ) {
+                asked.select_all = true;
+            }
+            ui.separator();
+            if item(ui, Icon::PageAdd, "page.add", None, true) {
+                asked.page_action = Some(PageAction::AddAfter(page));
+            }
+            if item(ui, Icon::PageCopy, "page.duplicate", None, true) {
+                asked.page_action = Some(PageAction::Duplicate(page));
+            }
+            if item(ui, Icon::Delete, "page.delete", None, count > 1) {
+                asked.page_action = Some(PageAction::Delete(page));
+            }
+            let (icon, key) = if locked {
+                (Icon::Unlocked, "page.unlock")
+            } else {
+                (Icon::Locked, "page.lock")
+            };
+            if item(ui, icon, key, None, true) {
+                asked.page_action = Some(PageAction::Lock(page, !locked));
+            }
+            let (icon, key) = if hidden {
+                (Icon::Visible, "page.show")
+            } else {
+                (Icon::Hidden, "page.hide")
+            };
+            if item(ui, icon, key, None, true) {
+                asked.page_action = Some(PageAction::Hide(page, !hidden));
+            }
+            ui.separator();
+            if item(ui, Icon::CategoryFrames, "menu.resize", None, true) {
+                egui::Popup::open_id(ui.ctx(), egui::Id::new("editor.resize"));
+            }
+            submenu(
+                ui,
+                theme,
+                (Icon::CategoryCollage, plain(texts, "view.guides")),
+                |ui| {
+                    ui.set_width(220.0);
+                    if menu_item(
+                        ui,
+                        theme,
+                        (Icon::PageAdd, plain(texts, "view.add_guides")),
+                        None,
+                        true,
+                    ) {
+                        asked.guide_card = true;
+                        chosen = true;
+                    }
+                    ui.separator();
+                    for (key, on, flip) in [
+                        (
+                            "view.rulers",
+                            now.rulers,
+                            ViewSettings::new(!now.rulers, now.guides, now.magnet),
+                        ),
+                        (
+                            "view.guides",
+                            now.guides,
+                            ViewSettings::new(now.rulers, !now.guides, now.magnet),
+                        ),
+                        (
+                            "view.magnet",
+                            now.magnet,
+                            ViewSettings::new(now.rulers, now.guides, !now.magnet),
+                        ),
+                    ] {
+                        if widgets::check_item(ui, on, plain(texts, key), None).clicked() {
+                            asked.shown = Some(flip.with_margins(now.margins));
+                            chosen = true;
+                        }
+                    }
+                },
+            );
+            ui.separator();
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Export, plain(texts, "editor.export")),
+                None,
+                true,
+            ) {
+                asked.export = true;
+                chosen = true;
+            }
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Pages, plain(texts, "file.poster")),
+                keys(ui, &POSTER),
+                true,
+            ) {
+                asked.poster = true;
+                chosen = true;
+            }
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Export, plain(texts, "file.print")),
+                keys(ui, &PRINT),
+                true,
+            ) {
+                asked.print = true;
+                chosen = true;
+            }
+        });
+        let fresh = std::mem::take(&mut self.element_menu_new);
+        let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if (!open && !fresh) || escaped || chosen {
+            self.page_menu = None;
         }
     }
 
