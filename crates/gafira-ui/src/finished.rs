@@ -47,12 +47,43 @@ pub(crate) fn cover(node: &Node, scale: f32) -> [f64; 4] {
             .map_or(0.0, |shadow| shadow.reach() * p.w.max(p.h) + 1.0 / px),
         _ => 0.0,
     };
+    // The element's own outline reaches past its box, and a finish such as
+    // the outline effect is drawn around it (owner report: a circle's
+    // outline effect was cut).
+    let own = own_reach(node);
     [
-        x0 - f64::from(bleed.left) / px - shadow,
-        y0 - f64::from(bleed.top) / px - shadow,
-        x1 + f64::from(bleed.right) / px + shadow,
-        y1 + f64::from(bleed.bottom) / px + shadow,
+        x0 - f64::from(bleed.left) / px - shadow - own,
+        y0 - f64::from(bleed.top) / px - shadow - own,
+        x1 + f64::from(bleed.right) / px + shadow + own,
+        y1 + f64::from(bleed.bottom) / px + shadow + own,
     ]
+}
+
+/// How far the element's own outline or line reaches past its box, in
+/// document px: half of it, room for mitred corners, and the marks at the
+/// ends of an open path or a line.
+fn own_reach(node: &Node) -> f64 {
+    use gafira_doc::{LineCap, NodeKind};
+    let width = |w: f64| if w.is_finite() { w.max(0.0) } else { 0.0 };
+    match &node.kind {
+        NodeKind::Shape(shape) => shape.stroke.map_or(0.0, |s| {
+            let w = width(s.width);
+            let marks = s.start != LineCap::None || s.end != LineCap::None;
+            // A mitre reaches at most twice the half width at the corners
+            // the render draws; a mark about three widths.
+            w + if marks {
+                3.0 * w * width(s.mark_size)
+            } else {
+                0.0
+            }
+        }),
+        NodeKind::Frame(frame) => frame.stroke.map_or(0.0, |s| width(s.width)),
+        NodeKind::Line(line) => {
+            let w = width(line.width);
+            w / 2.0 + (w * 2.5).max(5.0)
+        }
+        _ => 0.0,
+    }
 }
 
 /// The region of `cover` at `scale`, in device px, whole pixels around it.
@@ -637,6 +668,39 @@ mod tests {
 
     // S123-09: an outline on the canvas has the pixels of the export of its
     // page over the same region (1/255).
+    // Owner report: the outline effect of a circle with a thick outline
+    // of its own was cut; the box the canvas draws in holds the shape's
+    // outline, half of it past the box, and the effect around it.
+    #[test]
+    fn the_cover_holds_the_shapes_own_outline() {
+        let outline = gafira_doc::OutlineFinish::for_kind(gafira_doc::OutlineKind::Solid);
+        let reach = gafira_raster::outline::reach(&outline);
+        let (doc, page, node) = document_in(
+            FinishStack {
+                outline: Some(outline),
+                ..FinishStack::default()
+            },
+            (400.0, 300.0),
+            Placement::new(150.0, 100.0, 90.0, 90.0),
+        );
+        let mut element = doc
+            .page(page)
+            .and_then(|p| p.node(node))
+            .expect("node")
+            .clone();
+        if let NodeKind::Shape(shape) = &mut element.kind {
+            shape.geometry = ShapeGeometry::Ellipse;
+            shape.stroke = Some(gafira_doc::ShapeStroke::new(
+                gafira_color::Color::Srgb(gafira_color::Rgba::new(0.1, 0.5, 0.5, 1.0)),
+                20.0,
+            ));
+        }
+        let [x0, y0, x1, y1] = cover(&element, 1.0);
+        let need = 10.0 + reach;
+        assert!(x0 <= 150.0 - need && y0 <= 100.0 - need, "{x0} {y0} {need}");
+        assert!(x1 >= 240.0 + need && y1 >= 190.0 + need, "{x1} {y1} {need}");
+    }
+
     #[test]
     fn s123_09_canvas_and_export_match() {
         let pages = crate::export::tests::pages();
