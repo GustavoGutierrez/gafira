@@ -2620,6 +2620,7 @@ files_empty_cell = "Esta fila no tiene nombre de archivo."
 files_no_extension = "La celda no termina en una extensión compatible."
 files_bad_name = "El nombre no puede llevar barras ni salir de la carpeta."
 files_missing_rows = { one = "Falta el archivo de la columna «{column}» en {count} fila: {rows}.", many = "Falta el archivo de la columna «{column}» en {count} de filas: {rows}.", other = "Falta el archivo de la columna «{column}» en {count} filas: {rows}." }
+files_review = "Archivos de «{column}» · encontrados: {found} · sin archivo: {missing} · duplicados: {duplicate}"
 files_counts = "Encontrados: {found} · Faltan: {missing} · Duplicados: {duplicate}"
 files_linked = { one = "Conectada a {count} elemento", many = "Conectada a {count} de elementos", other = "Conectada a {count} elementos" }
 files_link_frame = "Conectar al marco seleccionado"

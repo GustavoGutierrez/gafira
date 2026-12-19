@@ -2585,6 +2585,7 @@ mod tests {
         "bulk.files_no_extension",
         "bulk.files_bad_name",
         "bulk.files_counts",
+        "bulk.files_review",
         "bulk.files_missing_rows",
         "bulk.files_linked",
         "bulk.files_link_frame",

@@ -363,7 +363,7 @@ impl Worker<'_> {
         let resolved = resolve_job(job, &job.rows, &mut go_on);
         match resolved {
             Ok(Some(resolved)) => {
-                self.note_overflow(&resolved);
+                self.note_overflow(&resolved, &job.set);
                 Some(resolved)
             }
             Ok(None) => {
@@ -377,7 +377,7 @@ impl Worker<'_> {
         }
     }
 
-    fn note_overflow(&self, resolved: &Resolved) {
+    fn note_overflow(&self, resolved: &Resolved, set: &DataSet) {
         let row_of = |page: &PageId| {
             let at = resolved
                 .document
@@ -392,7 +392,9 @@ impl Worker<'_> {
             .filter_map(|(page, _, column)| {
                 Some(Note::MissingFile {
                     row: row_of(page)?,
-                    column: column.clone(),
+                    column: set
+                        .column_by_key(column)
+                        .map_or_else(|| column.clone(), |c| c.name.clone()),
                 })
             })
             .collect();
@@ -480,7 +482,7 @@ impl Worker<'_> {
                     continue;
                 }
             };
-            self.note_overflow(&resolved);
+            self.note_overflow(&resolved, &job.set);
             let stem = stem(&job.file_name, &job.set, row);
             let document = Arc::new(resolved.document);
             let pages: Vec<PageId> = document.pages().iter().map(|p| p.id).collect();

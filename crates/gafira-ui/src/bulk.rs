@@ -945,6 +945,7 @@ impl Panel {
         let all: Vec<usize> = (0..set.rows.len()).collect();
         let blocked = problems(ui, theme, texts, view.doc, set, &pages, asks);
         empty_values(ui, theme, texts, view.doc, set, &pages, &all);
+        self.files_review(ui, theme, texts, view, set, &pages);
         ui.add_space(12.0);
         let width = ui.available_width();
         let export =
@@ -955,6 +956,56 @@ impl Panel {
             .clicked()
         {
             asks.export = true;
+        }
+    }
+
+    /// How many files each connected column finds, is missing and finds
+    /// twice (spec 143, S143-14). A missing file does not block the run:
+    /// its frame keeps the template's picture or goes empty.
+    fn files_review(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        texts: &Texts,
+        view: &View<'_>,
+        set: &DataSet,
+        pages: &[PageId],
+    ) {
+        let rows = set.rows.len();
+        for column in &set.columns {
+            if column.source.is_none() {
+                continue;
+            }
+            let linked = pages
+                .iter()
+                .filter_map(|id| view.doc.page(*id))
+                .flat_map(|page| page.nodes.values())
+                .any(|node| node.base.data_link.as_deref() == Some(column.key.as_str()));
+            if !linked {
+                continue;
+            }
+            let cache = self.files_of(set);
+            let reader = std::sync::Arc::clone(&cache.reader);
+            let tally = *cache
+                .tallies
+                .entry(column.key.clone())
+                .or_insert_with(|| reader.tally(&column.key, 0..rows));
+            let colour = if tally.missing + tally.duplicate > 0 {
+                "warning.fg"
+            } else {
+                "text.secondary"
+            };
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.files_review",
+                    column = Text(column.name.clone()),
+                    found = Count(tally.found as u64),
+                    missing = Count(tally.missing as u64),
+                    duplicate = Count(tally.duplicate as u64)
+                )))
+                .font(theme.font("caption"))
+                .color(theme.c(colour)),
+            );
         }
     }
 

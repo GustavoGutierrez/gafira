@@ -2620,6 +2620,7 @@ files_empty_cell = "This row has no file name."
 files_no_extension = "The cell does not end with a supported extension."
 files_bad_name = "The name cannot have slashes or leave the folder."
 files_missing_rows = { one = "The file of the column “{column}” is missing in {count} row: {rows}.", other = "The file of the column “{column}” is missing in {count} rows: {rows}." }
+files_review = "Files of “{column}” · found: {found} · missing: {missing} · duplicated: {duplicate}"
 files_counts = "Found: {found} · Missing: {missing} · Duplicates: {duplicate}"
 files_linked = { one = "Connected to {count} element", other = "Connected to {count} elements" }
 files_link_frame = "Connect the selected frame"
