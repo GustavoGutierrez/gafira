@@ -237,10 +237,31 @@ impl Writer<'_, '_, '_> {
                     return;
                 }
                 let id = self.id();
-                let fill = match (&shape.gradient, shape.fill) {
-                    (Some(gradient), _) => grad_fill(gradient, opacity),
-                    (None, Some(color)) => solid_fill(color, opacity),
-                    (None, None) => "<a:noFill/>".to_owned(),
+                let fill = match (&shape.pattern, &shape.gradient, shape.fill) {
+                    // PowerPoint's own pattern in two colours (S149-05): the
+                    // first of a gradient, over the fill or nothing.
+                    (Some(pattern), gradient, fill) => {
+                        let ink = pattern
+                            .gradient
+                            .as_ref()
+                            .and_then(|g| g.stops.first())
+                            .map_or(pattern.color, |stop| stop.color);
+                        let back = gradient
+                            .as_ref()
+                            .and_then(|g| g.stops.first())
+                            .map(|stop| stop.color)
+                            .or(fill);
+                        let back =
+                            back.map_or_else(|| srgb(ink, 0.0), |color| srgb(color, opacity));
+                        format!(
+                            "<a:pattFill prst=\"{}\"><a:fgClr>{}</a:fgClr><a:bgClr>{back}</a:bgClr></a:pattFill>",
+                            pattern_preset(pattern.kind),
+                            srgb(ink, opacity)
+                        )
+                    }
+                    (None, Some(gradient), _) => grad_fill(gradient, opacity),
+                    (None, None, Some(color)) => solid_fill(color, opacity),
+                    (None, None, None) => "<a:noFill/>".to_owned(),
                 };
                 let text = shape
                     .text

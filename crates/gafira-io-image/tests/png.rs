@@ -130,6 +130,7 @@ fn square_document() -> Document {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }),
     );
     Document::from_parts(3, Dpi::default(), vec![page(1, 100.0, 50.0, vec![square])])

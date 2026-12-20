@@ -52,6 +52,8 @@ mod gradient_tool;
 use gradient_tool::{GradientAsk, GradientEdit};
 #[path = "pen_tool.rs"]
 mod pen_tool;
+#[path = "shape_pattern.rs"]
+mod shape_pattern;
 #[path = "stroke_bar.rs"]
 mod stroke_bar;
 use freehand_tool::{FreeKind, Freehand, FreehandPrefs};
@@ -1064,6 +1066,9 @@ struct Asked {
     /// A gradient set in the Inspector (`Some(None)` goes back to the
     /// solid colour, spec 063).
     gradient: Option<Option<gafira_doc::Gradient>>,
+    /// A pattern set in the Inspector (`Some(None)` takes it off, spec
+    /// 149).
+    pattern: Option<Option<gafira_doc::ShapePattern>>,
     /// A light set in the Inspector (`Some(None)` takes it off, spec 065).
     effect: Option<Option<gafira_doc::ShapeEffect>>,
     /// An opacity set in the Inspector, 0 to 1.
@@ -1428,6 +1433,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         corner_radius: 0.0,
         gradient: None,
         stroke_gradient: None,
+        pattern: None,
         effect: None,
         opacity: page.node(node)?.base.opacity,
         inherited: 1.0,
@@ -5823,6 +5829,7 @@ impl Editor {
                     corner_radius: 0.0,
                     gradient: None,
                     stroke_gradient: None,
+                    pattern: None,
                     effect: None,
                     opacity: f32::from(color.a()) / 255.0,
                     inherited: 1.0,
@@ -11628,6 +11635,7 @@ impl Editor {
             let values = [
                 ("fill", asked.fill.map(Property::Fill)),
                 ("gradient", asked.gradient.clone().map(Property::Gradient)),
+                ("pattern", asked.pattern.clone().map(Property::Pattern)),
                 ("effect", asked.effect.clone().map(Property::Effect)),
                 ("frame fit", asked.frame_fit.map(Property::FrameFit)),
                 ("outline", asked.stroke.map(Property::Stroke)),
@@ -17835,12 +17843,13 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     format!(
-        "{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
+        "{:?}{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
         shape.geometry,
         shape.fill,
         shape.stroke,
         shape.gradient,
         shape.stroke_gradient,
+        shape.pattern,
         shape.corner_radius,
         shape.placement.w,
         shape.placement.h,
@@ -18313,8 +18322,10 @@ fn fill_field(
     asked: &mut Asked,
 ) {
     if shape.image.is_none() {
+        // A colour, a gradient or a pattern over the fill (spec 149).
         ui.horizontal(|ui| {
-            let solid = shape.gradient.is_none();
+            let patterned = shape.pattern.is_some();
+            let solid = shape.gradient.is_none() && !patterned;
             let label = |key| plain(texts, key);
             if ui
                 .selectable_label(solid, label("inspector.solid"))
@@ -18322,16 +18333,36 @@ fn fill_field(
                 && !solid
             {
                 asked.gradient = Some(None);
+                asked.pattern = Some(None);
+            }
+            let gradient = shape.gradient.is_some() && !patterned;
+            if ui
+                .selectable_label(gradient, label("inspector.gradient"))
+                .clicked()
+                && !gradient
+            {
+                if shape.gradient.is_none() {
+                    asked.gradient = Some(Some(crate::gradients::start(shape.fill)));
+                }
+                asked.pattern = Some(None);
             }
             if ui
-                .selectable_label(!solid, label("inspector.gradient"))
+                .selectable_label(patterned, label("inspector.pattern"))
                 .clicked()
-                && solid
+                && !patterned
             {
-                asked.gradient = Some(Some(crate::gradients::start(shape.fill)));
+                asked.pattern = Some(Some(shape_pattern::start()));
+                // A white paper under it, unless it has a fill already.
+                if shape.fill.is_none() && shape.gradient.is_none() {
+                    asked.fill = Some(Some(crate::colors::hex(0xFFFFFF)));
+                }
             }
         });
-        if let Some(gradient) = &shape.gradient {
+        if let Some(pattern) = &shape.pattern {
+            ui.add_space(6.0);
+            shape_pattern::pattern_fields(ui, (theme, texts), pattern, asked);
+            ui.add_space(8.0);
+        } else if let Some(gradient) = &shape.gradient {
             if let Some(changed) = gradient_fields(ui, texts, gradient) {
                 asked.gradient = Some(changed);
             }
@@ -18361,7 +18392,13 @@ fn fill_field(
     // The colour field of the editor (spec 098); for several shapes at
     // once, without «Ver todo».
     let target = crate::presets::Target::Shape(shape.page, shape.node);
-    let mut field = ColorField::new(plain(texts, "inspector.fill"), target, shape_fill(shape))
+    // Under a pattern, the fill is its background (spec 149).
+    let name = if shape.pattern.is_some() {
+        "background.pattern_back"
+    } else {
+        "inspector.fill"
+    };
+    let mut field = ColorField::new(plain(texts, name), target, shape_fill(shape))
         .design(design)
         .clear(plain(texts, "inspector.no_fill"));
     if !single {
@@ -22894,6 +22931,56 @@ pub(crate) mod tests {
         assert_eq!(engine.projects().path(), Some(path.clone()));
         assert!(!engine.projects().is_modified());
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S149-06: «Patrón» puts a pattern on the shape in one step and
+    // «Color sólido» takes it off in another; the canvas draws the shape
+    // from a texture while it has one.
+    #[test]
+    fn s149_06_the_pattern_is_put_and_taken_off() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert: Some(canvas::Piece::Square),
+                ..Asked::default()
+            },
+        );
+        let at = editor.selected.single().expect("the shape");
+        let shape = |engine: &mut Gafira| {
+            the_shapes(engine)
+                .into_iter()
+                .find(|s| s.node == at.1)
+                .expect("the shape")
+        };
+        let depth = undo_depth(&mut engine);
+        let pattern = shape_pattern::start();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pattern: Some(Some(pattern.clone())),
+                ..Asked::default()
+            },
+        );
+        let patterned = shape(&mut engine);
+        assert_eq!(patterned.pattern, Some(pattern));
+        assert!(canvas::textured(&patterned));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pattern: Some(None),
+                gradient: Some(None),
+                ..Asked::default()
+            },
+        );
+        assert!(shape(&mut engine).pattern.is_none());
+        assert_eq!(undo_depth(&mut engine), depth + 2);
     }
 
     fn the_shapes(engine: &mut Gafira) -> Vec<Shape> {

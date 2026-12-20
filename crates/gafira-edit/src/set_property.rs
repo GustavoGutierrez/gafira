@@ -67,6 +67,9 @@ pub enum Property {
     /// A whole line: its ends, caps, connections, colour and width (spec
     /// 058).
     Line(Box<gafira_doc::LineNode>),
+    /// The pattern over the fill of a shape; `None` takes it off (spec
+    /// 149).
+    Pattern(Option<gafira_doc::ShapePattern>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
@@ -138,6 +141,7 @@ impl Property {
             Self::ShapeText(_) => "set_property.shape_text",
             Self::Line(_) => "set_property.line",
             Self::Gradient(_) => "set_property.gradient",
+            Self::Pattern(_) => "set_property.pattern",
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
@@ -238,6 +242,7 @@ impl Property {
             ),
             Self::ShapeText(Some(text)) => ("shape_text", spans_valid(&text.content)),
             Self::Gradient(Some(gradient)) => ("gradient", gradient.problem().is_none()),
+            Self::Pattern(Some(pattern)) => ("pattern", pattern.is_valid()),
             Self::StrokeGradient(Some(gradient)) => {
                 ("stroke_gradient", gradient.problem().is_none())
             }
@@ -322,6 +327,7 @@ impl Property {
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
             (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
+            (Self::Pattern(_), NodeKind::Shape(s)) => Self::Pattern(s.pattern.as_deref().cloned()),
             (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
                 Self::StrokeGradient(s.stroke_gradient.clone())
             }
@@ -381,6 +387,7 @@ impl Property {
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
             (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
+            (Self::Pattern(v), NodeKind::Shape(s)) => s.pattern = v.clone().map(Box::new),
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
@@ -976,6 +983,38 @@ mod tests {
         let mut broken = gradient;
         broken.stops.truncate(1);
         let mut refused = set(&[A], Property::Gradient(Some(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
+    // S149-03: a pattern is put on a shape and taken off in one step each;
+    // one that is not valid is refused and changes nothing.
+    #[test]
+    fn s149_03_the_pattern_is_set_and_removed() {
+        use gafira_doc::{PatternKind, ShapePattern};
+        let original = fixture();
+        let mut doc = original.clone();
+        let pattern = ShapePattern::new(
+            PatternKind::Dots,
+            Color::Srgb(Rgba::new(1.0, 0.0, 0.0, 1.0)),
+        );
+        let mut command = set(&[A], Property::Pattern(Some(pattern.clone())));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Changed));
+        let NodeKind::Shape(shape) = &node(&doc, A).kind else {
+            panic!("a shape")
+        };
+        assert_eq!(shape.pattern.as_deref(), Some(&pattern));
+        let mut off = set(&[A], Property::Pattern(None));
+        assert_eq!(apply(&mut off, &mut doc), Ok(Applied::Changed));
+        assert_eq!(doc, original);
+        revert(&mut off, &mut doc).unwrap();
+        revert(&mut command, &mut doc).unwrap();
+        assert_eq!(doc, original, "one step back each");
+        let broken = ShapePattern {
+            cell: 0.0,
+            ..pattern
+        };
+        let mut refused = set(&[A], Property::Pattern(Some(broken)));
         assert!(apply(&mut refused, &mut doc).is_err());
         assert_eq!(doc, original);
     }

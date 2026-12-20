@@ -1907,6 +1907,8 @@ mod tests {
         "inspector.opacity",
         "inspector.no_fill",
         "inspector.solid",
+        "inspector.pattern",
+        "inspector.pattern_size",
         "inspector.gradient",
         "inspector.gradient_colors",
         "inspector.gradient_style",

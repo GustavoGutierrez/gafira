@@ -66,6 +66,8 @@ fn style(from: &Node, to: &Node) -> Vec<Property> {
         (NodeKind::Shape(a), NodeKind::Shape(b)) => {
             out.push(Property::Fill(a.fill));
             out.push(Property::Gradient(a.gradient.clone()));
+            // The pattern over the fill too (spec 149).
+            out.push(Property::Pattern(a.pattern.as_deref().cloned()));
             out.push(Property::Stroke(a.stroke));
             out.push(Property::CornerRadius(a.corner_radius));
             if let (Some(style), Some(text)) = (words, &b.text) {
@@ -227,6 +229,25 @@ mod tests {
         let inside = inside.expect("the words inside");
         assert_eq!(inside.plain_text(), "Dentro");
         assert_eq!(inside.first_style(), Some(&span("Lora", 30.0, true)));
+    }
+
+    // S149: «Copiar estilo» takes the pattern over the fill too.
+    #[test]
+    fn s149_the_pattern_goes_with_the_style() {
+        let mut from = shape(1);
+        let pattern = gafira_doc::ShapePattern::new(
+            gafira_doc::PatternKind::Hexagons,
+            Color::Srgb(Rgba::new(0.0, 0.0, 1.0, 1.0)),
+        );
+        if let NodeKind::Shape(s) = &mut from.kind {
+            s.pattern = Some(Box::new(pattern.clone()));
+        }
+        let copied = Copied {
+            part: Part::Style,
+            from,
+        };
+        let changes = pasted(&copied, &shape(2));
+        assert!(changes.contains(&Property::Pattern(Some(pattern))));
     }
 
     // S105-04: effects go between elements of a kind; across kinds, nothing.

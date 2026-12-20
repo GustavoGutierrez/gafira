@@ -313,6 +313,9 @@ pub struct ShapeNode {
     /// most [`ShapeNode::MAX_BRUSH_ID`] bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn_with: Option<String>,
+    /// A pattern drawn over the fill (spec 149). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Box<crate::ShapePattern>>,
 }
 
 /// Whether `value` is `+0.0`, the default radius.
@@ -333,6 +336,7 @@ impl ShapeNode {
             stroke_gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }
     }
 

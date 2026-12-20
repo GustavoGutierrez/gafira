@@ -31,6 +31,8 @@ pub(crate) struct Shape {
     /// The gradient that paints the outline instead of its colour (spec
     /// 147).
     pub(crate) stroke_gradient: Option<gafira_doc::Gradient>,
+    /// The pattern over the fill of a shape (spec 149).
+    pub(crate) pattern: Option<gafira_doc::ShapePattern>,
     /// A light drawn instead of the shape (spec 065).
     pub(crate) effect: Option<gafira_doc::ShapeEffect>,
     /// A frame: its photo is drawn cut out by the shape (spec 066).
@@ -119,6 +121,7 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                 corner_radius: shape.corner_radius,
                 gradient: shape.gradient,
                 stroke_gradient: shape.stroke_gradient,
+                pattern: shape.pattern.map(|pattern| *pattern),
                 effect: shape.effect,
                 opacity: node.base.opacity,
                 inherited,
@@ -378,6 +381,7 @@ pub(crate) fn editable_path(shape: &Shape) -> bool {
 fn hollow(shape: &Shape) -> bool {
     shape.fill.is_none()
         && shape.gradient.is_none()
+        && shape.pattern.is_none()
         && shape.effect.is_none()
         && shape.image.is_none()
         && shape.frame.is_none()
@@ -808,6 +812,7 @@ pub(crate) fn new_piece(page_px: Vec2, geometry: ShapeGeometry, fill: Color) -> 
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }),
         placement,
     )
@@ -1471,6 +1476,41 @@ pub(crate) fn path_image(shape: &Shape, zoom: f32) -> Option<(egui::ColorImage, 
             None,
         );
     }
+    // The pattern over the fill, cut to the outline as the render cuts it
+    // (S149-04).
+    if let Some(pattern) = &shape.pattern
+        && let Some(mut mask) = tiny_skia::Mask::new(pw, ph)
+    {
+        mask.fill_path(
+            &outline,
+            tiny_skia::FillRule::Winding,
+            true,
+            tiny_skia::Transform::identity(),
+        );
+        let cell = pattern.drawn_cell(w, h);
+        let shapes = gafira_raster::pattern_path(pattern.kind, w, h, cell);
+        let ink = pattern
+            .gradient
+            .as_ref()
+            .and_then(|gradient| gradient_shader(gradient, (w, h), (margin, scale)))
+            .map_or_else(
+                || paint(screen_color(pattern.color)),
+                |shader| tiny_skia::Paint {
+                    shader,
+                    anti_alias: true,
+                    ..tiny_skia::Paint::default()
+                },
+            );
+        if let Some(shapes) = skia_path(&(at * shapes)) {
+            pixmap.fill_path(
+                &shapes,
+                &ink,
+                tiny_skia::FillRule::Winding,
+                tiny_skia::Transform::identity(),
+                Some(&mask),
+            );
+        }
+    }
     if let Some(stroke) = stroke {
         // The same areas as the render (spec 128): body, dashes and marks,
         // in the outline's gradient when it has one (spec 147).
@@ -1614,7 +1654,8 @@ pub(crate) fn textured(shape: &Shape) -> bool {
         && !shape.group
         && (matches!(shape.geometry, ShapeGeometry::Path(_))
             || shape.gradient.is_some()
-            || shape.stroke_gradient.is_some())
+            || shape.stroke_gradient.is_some()
+            || shape.pattern.is_some())
 }
 
 /// The outline of a shape in its local box, as the render draws it: the
@@ -2015,6 +2056,7 @@ mod tests {
                     gradient: None,
                     effect: None,
                     drawn_with: None,
+                    pattern: None,
                 }),
             ))
         };
@@ -2578,6 +2620,7 @@ mod s41_tests {
             corner_radius: 0.0,
             gradient: None,
             stroke_gradient: None,
+            pattern: None,
             effect: None,
             opacity: 1.0,
             inherited: 1.0,

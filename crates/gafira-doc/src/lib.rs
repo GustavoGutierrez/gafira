@@ -47,7 +47,7 @@ pub mod timeline;
 mod validate;
 pub mod visit;
 
-pub use background::{BackgroundFit, PageBackground, PatternKind};
+pub use background::{BackgroundFit, PageBackground, PatternKind, ShapePattern};
 pub use blend::BlendMode;
 pub use chart::{ChartCombine, ChartKind, ChartLabels, ChartNode, ChartText, MAX_CHART_COLORS};
 pub use content_hash::ContentHash;

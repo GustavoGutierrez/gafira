@@ -467,6 +467,7 @@ mod tests {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         });
         page.nodes
             .insert(NodeId::new(1), Arc::new(Node::new(base, kind)));
@@ -487,6 +488,7 @@ mod tests {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         });
         page.nodes
             .insert(NodeId::new(id), Arc::new(Node::new(base, kind)));
