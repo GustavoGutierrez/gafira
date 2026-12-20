@@ -147,6 +147,9 @@ const RULERS: KeyboardShortcut =
 const GUIDES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon);
 /// Archivo → Imprimir… (spec 124).
 const PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
+/// «Póster en varias hojas» (spec 145), next to Imprimir.
+const POSTER: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
 /// Presentar en pantalla completa (spec 101).
 const PRESENT: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::P);
@@ -254,6 +257,8 @@ struct CanArrange {
     order: [bool; 4],
     group: bool,
     ungroup: bool,
+    /// «Ajustar la página a la selección» can be done (spec 146).
+    fit_page: bool,
 }
 
 impl CanArrange {
@@ -275,6 +280,8 @@ impl CanArrange {
             ungroup: nodes
                 .iter()
                 .any(|id| group::ungroup_plan(page, *id).is_some()),
+            fit_page: document
+                .is_some_and(|d| crate::design_fit::can_fit_to_nodes(page, d.dpi(), nodes)),
         }
     }
 }
@@ -405,6 +412,14 @@ pub(crate) struct Editor {
     clip: Option<Arc<Clip>>,
     /// A copy waits for its plain text on the system clipboard.
     copied: bool,
+    /// The picture a copy puts on the system clipboard, and whether it
+    /// stands for the copied elements (a plain «Copiar» of pictures).
+    picture: Option<(crate::picture::Picture, bool)>,
+    /// The system clipboard that serves the picture, kept while it lives.
+    system_clip: Option<arboard::Clipboard>,
+    /// The mark of the picture on the system clipboard that stands for
+    /// the copied elements: pasted back, it is the elements.
+    clip_picture: Option<u64>,
     /// Ver → Reglas, Guías and Imán (spec 044), read from the settings on
     /// the first frame.
     shown: ViewSettings,
@@ -535,6 +550,8 @@ pub(crate) struct Editor {
     field_hint: Option<usize>,
     /// The menu of an element right-clicked on the canvas, where (spec 105).
     element_menu: Option<(PageId, NodeId, Pos2)>,
+    /// The menu of a page, opened by a right click where no element is.
+    page_menu: Option<(PageId, Pos2)>,
     /// The menu has not been drawn yet: the click that opened it is not a
     /// click outside it.
     element_menu_new: bool,
@@ -766,6 +783,9 @@ impl Default for Editor {
             open: BTreeSet::new(),
             clip: None,
             copied: false,
+            picture: None,
+            system_clip: None,
+            clip_picture: None,
             shown: ViewSettings::default(),
             shown_loaded: false,
             guide_drag: None,
@@ -815,6 +835,7 @@ impl Default for Editor {
             field_keys: Vec::new(),
             field_hint: None,
             element_menu: None,
+            page_menu: None,
             element_menu_new: false,
             element_frame: None,
             right_in_drag: false,
@@ -877,8 +898,14 @@ struct Asked {
     /// selected text, or goes after them (spec 104 §7.2).
     field_replace: Option<String>,
     field_append: Option<String>,
+    /// A frame or shape connected to a column of files, or disconnected
+    /// (spec 143).
+    data_link: Option<(PageId, NodeId, Option<String>)>,
     /// Open «Crear en lote» (spec 104).
     open_bulk: bool,
+    /// ... at «Conectar», where the rule «Mostrar cuando…» of the selected
+    /// element is written (spec 144).
+    bulk_rule: bool,
     /// The format painter (spec 105): copy a part of the selected element,
     /// paste it on the selection, paste it on the element clicked, stop.
     paint_copy: Option<crate::paint::Part>,
@@ -997,6 +1024,9 @@ struct Asked {
     copy: bool,
     cut: bool,
     paste: bool,
+    /// «Copiar como imagen»: the selection as a picture on the system
+    /// clipboard.
+    copy_image: bool,
     /// Enter a group or leave one: the new scope of the canvas (spec 043).
     scope: Option<Option<(PageId, NodeId)>>,
     /// Esc inside a group: select the group and leave it (spec 043).
@@ -1012,6 +1042,15 @@ struct Asked {
     set_finish: Option<(PageId, Vec<(NodeId, gafira_doc::FinishStack)>)>,
     /// The colour of the lines of the selection (owner request).
     line_color: Option<gafira_color::Color>,
+    /// The gradient of the lines of the selection; `Some(None)` takes it
+    /// off (spec 147).
+    line_gradient: Option<Option<gafira_doc::Gradient>>,
+    /// The width of the lines of the selection, from their bar (owner
+    /// request).
+    line_width: Option<f64>,
+    /// The gradient of the outline of the selected shapes; `Some(None)`
+    /// takes it off (spec 147).
+    stroke_gradient: Option<Option<gafira_doc::Gradient>>,
     /// «Aplicar a toda la página» of the artistic finish (spec 120 §9).
     artistic_page: Option<(PageId, gafira_doc::ArtisticFinish)>,
     /// «Convertir»: the shadows of earlier versions of these elements
@@ -1279,6 +1318,8 @@ struct Asked {
     export: bool,
     /// Archivo → Imprimir… (spec 124).
     print: bool,
+    /// «Póster en varias hojas» (spec 145).
+    poster: bool,
     /// A zoom button, menu item or shortcut (spec 037).
     zoom: Option<ZoomAsk>,
 }
@@ -1386,6 +1427,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         stroke: None,
         corner_radius: 0.0,
         gradient: None,
+        stroke_gradient: None,
         effect: None,
         opacity: page.node(node)?.base.opacity,
         inherited: 1.0,
@@ -1979,13 +2021,28 @@ impl Editor {
             self.finish_pages = Some(Arc::clone(&engine.ports().pages));
         }
         let go = self.frame(ctx, engine, theme, texts, notice, window);
+        let picture = self.picture.take();
+        let mut text = None;
         if std::mem::take(&mut self.copied)
             && let Some(clip) = self.clip.as_mut()
         {
             let clip = Arc::make_mut(clip);
             clip.text =
                 clipboard::plain_text(&clip.specs, |kind| plain(texts, canvas::kind_key(kind)));
-            ctx.copy_text(clip.text.clone());
+            text = Some(clip.text.clone());
+            self.clip_picture = None;
+        }
+        // A picture goes instead of the text, so other applications paste
+        // an image; without one, or when it cannot go, the text does.
+        let went = picture.and_then(|(picture, ours)| {
+            let mark = crate::picture::put(&mut self.system_clip, picture)?;
+            self.clip_picture = ours.then_some(mark);
+            Some(())
+        });
+        if went.is_none()
+            && let Some(text) = text
+        {
+            ctx.copy_text(text);
         }
         clipboard.clone_from(&self.clip);
         go
@@ -2239,6 +2296,10 @@ impl Editor {
                 if i.modifiers.matches_exact(Modifiers::COMMAND) && i.key_pressed(egui::Key::P) {
                     asked.print = true;
                 }
+                if i.modifiers.matches_exact(POSTER.modifiers) && i.key_pressed(POSTER.logical_key)
+                {
+                    asked.poster = true;
+                }
                 // The window turns Ctrl+C, Ctrl+X and Ctrl+V into clipboard
                 // events. A paste carries the system clipboard: it pastes the
                 // clip only when that text is the one the copy put there;
@@ -2438,6 +2499,7 @@ impl Editor {
         self.rail(ctx, theme, texts);
         self.bulk_frame(ctx, (theme, texts), document.as_deref(), &mut asked);
         self.element_menu_of(ctx, (theme, texts), document.as_deref(), &mut asked);
+        self.page_menu_of(ctx, (theme, texts), document.as_deref(), &mut asked);
         self.painter_hint(ctx, (theme, texts), &mut asked);
         let editing = !self.font_panel
             && self.chart_panel_of(ctx, theme, texts, document.as_deref(), &mut asked);
@@ -2708,6 +2770,13 @@ impl Editor {
                     asked.print = true;
                     ui.close();
                 }
+                // Spec 145: larger than the paper, over several sheets.
+                let poster = egui::Button::new(texts.t(&gafira_doc::msg!("file.poster")))
+                    .shortcut_text(keys(ui, POSTER));
+                if ui.add(poster).clicked() {
+                    asked.poster = true;
+                    ui.close();
+                }
                 // Spec 093: the design as a template of a brand kit.
                 if self.brand.is_some()
                     && ui
@@ -2757,6 +2826,11 @@ impl Editor {
                         *flag = true;
                         ui.close();
                     }
+                }
+                let item = egui::Button::new(plain(texts, "editor.copy_image"));
+                if ui.add_enabled(some, item).clicked() {
+                    asked.copy_image = true;
+                    ui.close();
                 }
                 let delete = egui::Button::new(texts.t(&gafira_doc::msg!("editor.delete")));
                 if ui.add_enabled(!self.selected.is_empty(), delete).clicked() {
@@ -4325,12 +4399,6 @@ impl Editor {
                             text_fields(ui, theme, texts, text, asked);
                             ui.add_space(16.0);
                         }
-                        // A light shows its own settings instead of the fill,
-                        // outline and text (spec 065).
-                        let plain_shape = shape.text.is_none()
-                            && shape.image.is_none()
-                            && !shape.group
-                            && shape.line.is_none();
                         // The colours of a group (an SVG brought in as shapes),
                         // each one changed everywhere in it (spec 067).
                         if shape.group
@@ -4344,21 +4412,25 @@ impl Editor {
                             effect_fields(ui, theme, texts, effect, asked);
                         } else if shape.text.is_none() && !shape.group && shape.line.is_none() {
                             let design = design_fills(document, shape.page);
+                            // Any shape can become a light (spec 065, S65-06):
+                            // from «Luz» in the context bar (owner request).
                             fill_field(ui, (theme, texts), (shape, &design), true, asked);
-                            // Any shape can become a light (spec 065, S65-06).
-                            if plain_shape {
-                                ui.add_space(8.0);
-                                light_kind_row(ui, (theme, texts), None, asked);
-                            }
                         } else if let Some((line, _)) = &shape.line {
                             // The colour of a line, as the fill of a shape
                             // (owner request).
                             let design = design_fills(document, shape.page);
+                            // A colour or a gradient (spec 147).
+                            if let Some(changed) = paint_kind_fields(
+                                ui,
+                                texts,
+                                (line.stroke_gradient.as_ref(), line.color),
+                            ) {
+                                asked.line_gradient = Some(changed);
+                            }
                             let target = crate::presets::Target::Line(shape.page, shape.node);
-                            let now = Some(TextFill::Solid(line.color));
+                            let now = Some(line_fill(line));
                             let field =
                                 ColorField::new(plain(texts, "inspector.line_color"), target, now)
-                                    .solid_only()
                                     .design(&design);
                             if let Some(Picked::Fill(fill)) = field.show(ui, theme, texts) {
                                 apply_preset(target, fill, std::slice::from_ref(shape), asked);
@@ -4742,6 +4814,16 @@ impl Editor {
                     // locked group, is dimmed (03 «Lista con arrastre»).
                     let dim = layers::locked(page, row.node) || layers::hidden(page, row.node);
                     let label = label_of(row);
+                    // A row connected to a column of files names it (S143-13).
+                    let label = match &node.base.data_link {
+                        Some(key) => format!("{label}  ·  {{{{{key}}}}}"),
+                        None => label,
+                    };
+                    // And one with a rule «Mostrar cuando…» says so (S144-09).
+                    let label = match &node.base.show_when {
+                        Some(_) => format!("{label}  ·  {}", plain(texts, "bulk.rule_layer")),
+                        None => label,
+                    };
                     let width = ui.available_width();
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(width, ROW_HEIGHT),
@@ -5691,6 +5773,7 @@ impl Editor {
         // A line: across the tile with its caps (spec 058).
         if let Some((start, end)) = piece.line_caps() {
             let line = gafira_doc::LineNode {
+                stroke_gradient: None,
                 start: gafira_doc::LineEnd::new([0.0, 0.5], start),
                 end: gafira_doc::LineEnd::new([1.0, 0.5], end),
                 color: canvas::document_color(color),
@@ -5738,6 +5821,7 @@ impl Editor {
                     stroke: None,
                     corner_radius: 0.0,
                     gradient: None,
+                    stroke_gradient: None,
                     effect: None,
                     opacity: f32::from(color.a()) / 255.0,
                     inherited: 1.0,
@@ -6688,7 +6772,7 @@ impl Editor {
             Box::new(SetProperty::new(
                 drag.page,
                 vec![node],
-                Property::Line(next),
+                Property::Line(Box::new(next)),
                 drag.gesture,
             )),
         ];
@@ -9017,6 +9101,50 @@ impl Editor {
                                     grabbed = Some(Hold::Resize(handle));
                                 }
                             }
+                            // A frame or shape connected to a column of files
+                            // wears the column's name on its top edge
+                            // (spec 143, S143-13).
+                            for node in page_doc.nodes.values() {
+                                let column_name = |key: &str| {
+                                    document
+                                        .and_then(Document::data)
+                                        .and_then(|set| set.column_by_key(key))
+                                        .map_or_else(|| key.to_owned(), |c| c.name.clone())
+                                };
+                                // A rule «Mostrar cuando…» (spec 144) shows its
+                                // first column, after the connected one.
+                                let rule = node.base.show_when.as_ref().map(|rule| {
+                                    let first = rule
+                                        .conditions
+                                        .first()
+                                        .map(|c| column_name(&c.column))
+                                        .unwrap_or_default();
+                                    texts.t(&gafira_doc::msg!(
+                                        "bulk.rule_chip",
+                                        column = Text(first)
+                                    ))
+                                });
+                                let name = match (node.base.data_link.as_deref(), rule) {
+                                    (Some(key), Some(rule)) => format!("{}  ·  {rule}", column_name(key)),
+                                    (Some(key), None) => column_name(key),
+                                    (None, Some(rule)) => rule,
+                                    (None, None) => continue,
+                                };
+                                let rect = canvas::on_screen(page, zoom, &node.base.placement);
+                                let font = theme.font("caption");
+                                let galley = painter.layout_no_wrap(
+                                    name,
+                                    font,
+                                    theme.c("accent.fg"),
+                                );
+                                let size = galley.size() + Vec2::new(10.0, 4.0);
+                                let chip = Rect::from_min_size(
+                                    rect.left_top() + Vec2::new(4.0, 4.0),
+                                    size,
+                                );
+                                painter.rect_filled(chip, 4.0, theme.c("accent"));
+                                painter.galley(chip.min + Vec2::new(5.0, 2.0), galley, theme.c("accent.fg"));
+                            }
                             // The light dial of «Relieve» around the element,
                             // while the section is open (spec 118): drag its
                             // point to turn the light; a double click goes
@@ -9383,6 +9511,27 @@ impl Editor {
                             self.active =
                                 active_after(&page_rects, at, picked.map(|(page, _)| page));
                         }
+                        // A right click on a page where no element is: the
+                        // menu of the page.
+                        if response.secondary_clicked()
+                            && picked.is_none()
+                            && self.drag.is_none()
+                            && !self.right_in_drag
+                            && self.drawing_tool().is_none()
+                            && !self.pen_on()
+                            && self.freehand.is_none()
+                            && let Some(at) = pointer
+                            && let Some(page) = page_rects
+                                .iter()
+                                .find(|(_, rect)| rect.contains(at))
+                                .map(|(page, _)| *page)
+                        {
+                            asked.select = Some(Selection::default());
+                            self.active = Some(page);
+                            self.element_menu = None;
+                            self.page_menu = Some((page, at));
+                            self.element_menu_new = true;
+                        }
                         // A right-click on an element selects it and opens
                         // its menu (spec 105).
                         // Not the right click that drops a move as a copy
@@ -9399,6 +9548,7 @@ impl Editor {
                                 asked.select = Some(Selection::one(page, node));
                             }
                             self.element_menu = Some((page, node, at));
+                            self.page_menu = None;
                             self.element_menu_new = true;
                             // The frame with a photo under the click, in the
                             // element: a picture frame has several.
@@ -11336,7 +11486,9 @@ impl Editor {
             set_finishes(engine, *page, stacks.clone());
         }
         // The colour of the selected lines, one undo step (owner request).
-        if let Some(color) = asked.line_color
+        if (asked.line_color.is_some()
+            || asked.line_gradient.is_some()
+            || asked.line_width.is_some())
             && let Some(page) = self.selected.page()
             && let Some(on) = engine
                 .edit()
@@ -11351,11 +11503,19 @@ impl Editor {
                 .filter_map(|id| match on.node(*id).map(|n| &n.kind) {
                     Some(gafira_doc::NodeKind::Line(line)) => {
                         let mut next = line.clone();
-                        next.color = color;
+                        if let Some(color) = asked.line_color {
+                            next.color = color;
+                        }
+                        if let Some(width) = asked.line_width {
+                            next.width = width;
+                        }
+                        if let Some(gradient) = &asked.line_gradient {
+                            next.stroke_gradient.clone_from(gradient);
+                        }
                         Some(Box::new(SetProperty::new(
                             page,
                             vec![*id],
-                            Property::Line(next),
+                            Property::Line(Box::new(next)),
                             None,
                         )) as Box<dyn Command>)
                     }
@@ -11430,6 +11590,10 @@ impl Editor {
                 ),
                 ("frame fit", asked.frame_fit.map(Property::FrameFit)),
                 ("outline", asked.stroke.map(Property::Stroke)),
+                (
+                    "outline gradient",
+                    asked.stroke_gradient.clone().map(Property::StrokeGradient),
+                ),
                 (
                     "corner radius",
                     asked.corner_radius.map(Property::CornerRadius),
@@ -11529,6 +11693,8 @@ impl Editor {
             Go::Export(self.selected.page())
         } else if asked.print {
             Go::Print(self.selected.page())
+        } else if asked.poster {
+            Go::Poster(self.selected.page(), self.selected.nodes().to_vec())
         } else if asked.bulk.as_ref().is_some_and(|asks| asks.export) {
             Go::BulkExport
         } else if asked.home {
@@ -11654,6 +11820,21 @@ impl Editor {
                     self.selected = Selection::of(page.id, copies);
                 }
             }
+            // Pictures copied go as a picture too, for other applications;
+            // «Copiar como imagen» draws whatever is chosen.
+            let pictures = nodes.iter().all(|id| {
+                page.node(*id).is_some_and(|n| {
+                    matches!(
+                        n.kind,
+                        gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Frame(_)
+                    )
+                })
+            });
+            if (asked.copy_image || ((asked.copy || asked.cut) && pictures))
+                && let Some(picture) = crate::picture::render(engine, &document, page.id, &nodes)
+            {
+                self.picture = Some((picture, !asked.copy_image));
+            }
             if (asked.copy || asked.cut)
                 && let Some(clip) = clipboard::copy(&document, page.id, &nodes)
             {
@@ -11672,18 +11853,27 @@ impl Editor {
         }
         // Pegar goes on top of the page of the selection, or the first
         // page; inside the group entered when there is one.
-        if asked.paste
-            && let Some(clip) = &self.clip
-            && let Some(target) = self.current_page(&document)
+        if asked.paste {
+            self.paste_clip(engine);
+        }
+    }
+
+    /// Pegar the elements of the session clipboard (spec 043), one undo
+    /// step.
+    fn paste_clip(&mut self, engine: &mut Gafira) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let (Some(clip), Some(target)) = (self.clip.clone(), self.current_page(&document)) else {
+            return;
+        };
+        let target = target.id;
+        let parent = self.scope_on(target);
+        if let Some((command, pasted)) = clipboard::paste_command(&document, target, parent, &clip)
         {
-            let parent = self.scope_on(target.id);
-            if let Some((command, pasted)) =
-                clipboard::paste_command(&document, target.id, parent, clip)
-            {
-                let target = target.id;
-                if run(engine, "paste", command) {
-                    self.selected = Selection::of(target, pasted);
-                }
+            match engine.edit().execute(command) {
+                Ok(_) => self.selected = Selection::of(target, pasted),
+                Err(error) => eprintln!("paste: {error}"),
             }
         }
     }
@@ -13464,12 +13654,20 @@ impl Editor {
     /// An image pasted from the system clipboard (spec 067): stored as a
     /// PNG and placed in the middle of the current page.
     fn paste_image(&mut self, engine: &mut Gafira) {
-        let Ok(mut clipboard) = arboard::Clipboard::new() else {
+        if self.system_clip.is_none() {
+            self.system_clip = arboard::Clipboard::new().ok();
+        }
+        let Some(clipboard) = self.system_clip.as_mut() else {
             return;
         };
         let Ok(data) = clipboard.get_image() else {
             return;
         };
+        // The picture of a «Copiar» of pictures: the elements themselves.
+        if self.clip_picture == Some(crate::picture::mark(data.width, data.height, &data.bytes)) {
+            self.paste_clip(engine);
+            return;
+        }
         let (Ok(w), Ok(h)) = (u32::try_from(data.width), u32::try_from(data.height)) else {
             return;
         };
@@ -17489,11 +17687,12 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     format!(
-        "{:?}{:?}{:?}{:?}{}{}{}{}",
+        "{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
         shape.geometry,
         shape.fill,
         shape.stroke,
         shape.gradient,
+        shape.stroke_gradient,
         shape.corner_radius,
         shape.placement.w,
         shape.placement.h,
@@ -17985,7 +18184,9 @@ fn fill_field(
             }
         });
         if let Some(gradient) = &shape.gradient {
-            gradient_fields(ui, texts, gradient, asked);
+            if let Some(changed) = gradient_fields(ui, texts, gradient) {
+                asked.gradient = Some(changed);
+            }
             // Placing it by hand on the canvas, and a fade of its first
             // colour (spec 129).
             ui.horizontal(|ui| {
@@ -18038,6 +18239,58 @@ fn shape_fill(shape: &Shape) -> Option<TextFill> {
     }
 }
 
+/// The outline of a shape as a preset shows it (spec 147).
+fn outline_fill(shape: &Shape) -> Option<TextFill> {
+    let stroke = shape.stroke?;
+    Some(match &shape.stroke_gradient {
+        Some(g) => TextFill::Gradient(g.clone()),
+        None => TextFill::Solid(stroke.color),
+    })
+}
+
+/// The paint of a line as a preset shows it (spec 147).
+fn line_fill(line: &gafira_doc::LineNode) -> TextFill {
+    match &line.stroke_gradient {
+        Some(g) => TextFill::Gradient(g.clone()),
+        None => TextFill::Solid(line.color),
+    }
+}
+
+/// «Color sólido» and «Degradado» of an outline or a line (spec 147):
+/// the gradient asked for, `Some(None)` for back to solid, and the stop
+/// editor while it has one.
+fn paint_kind_fields(
+    ui: &mut egui::Ui,
+    texts: &Texts,
+    (gradient, color): (Option<&gafira_doc::Gradient>, gafira_color::Color),
+) -> Option<Option<gafira_doc::Gradient>> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        let solid = gradient.is_none();
+        if ui
+            .selectable_label(solid, plain(texts, "inspector.solid"))
+            .clicked()
+            && !solid
+        {
+            asked = Some(None);
+        }
+        if ui
+            .selectable_label(!solid, plain(texts, "inspector.gradient"))
+            .clicked()
+            && solid
+        {
+            asked = Some(Some(crate::gradients::start(Some(color))));
+        }
+    });
+    if let Some(gradient) = gradient {
+        if let Some(changed) = gradient_fields(ui, texts, gradient) {
+            asked = Some(changed);
+        }
+        ui.add_space(8.0);
+    }
+    asked
+}
+
 /// What `target` shows now, if it is still what is selected: `None` when
 /// the full view of presets no longer applies.
 fn preset_now(
@@ -18055,8 +18308,10 @@ fn preset_now(
             })
         }
         (Target::Shape(_, node), [shape]) if shape.node == node => Some(shape_fill(shape)),
-        (Target::Outline(_, node), [shape]) if shape.node == node => {
-            Some(shape.stroke.map(|stroke| TextFill::Solid(stroke.color)))
+        (Target::Outline(_, node), [shape]) if shape.node == node => Some(outline_fill(shape)),
+        (Target::Line(_, node), [shape]) if shape.node == node => {
+            let (line, _) = shape.line.as_ref()?;
+            Some(Some(line_fill(line)))
         }
         (Target::Page(page), []) => {
             let page = document?.page(page)?;
@@ -18102,11 +18357,34 @@ fn apply_preset(
                 |stroke| stroke.with(color, stroke.width),
             );
             asked.stroke = Some(Some(stroke));
+            if selection.iter().any(|s| s.stroke_gradient.is_some()) {
+                asked.stroke_gradient = Some(None);
+            }
         }
-        // An outline takes no gradient: its full view shows none.
-        (Target::Outline(..), TextFill::Gradient(_)) => {}
-        (Target::Line(..), TextFill::Solid(color)) => asked.line_color = Some(color),
-        (Target::Line(..), TextFill::Gradient(_)) => {}
+        // An outline painted by a gradient (spec 147); a shape with none
+        // gets one in the gradient's first colour.
+        (Target::Outline(..), TextFill::Gradient(g)) => {
+            if selection.iter().any(|s| s.stroke.is_none()) {
+                let first = g.stops[0].color;
+                let stroke = selection.first().and_then(|s| s.stroke).map_or(
+                    gafira_doc::ShapeStroke::new(first, canvas::NEW_OUTLINE_WIDTH),
+                    |stroke| stroke.with(first, stroke.width),
+                );
+                asked.stroke = Some(Some(stroke));
+            }
+            asked.stroke_gradient = Some(Some(g));
+        }
+        (Target::Line(..), TextFill::Solid(color)) => {
+            asked.line_color = Some(color);
+            if selection.iter().any(|s| {
+                s.line
+                    .as_ref()
+                    .is_some_and(|(l, _)| l.stroke_gradient.is_some())
+            }) {
+                asked.line_gradient = Some(None);
+            }
+        }
+        (Target::Line(..), TextFill::Gradient(g)) => asked.line_gradient = Some(Some(g)),
     }
 }
 
@@ -18129,14 +18407,14 @@ fn gradient_fields(
     ui: &mut egui::Ui,
     texts: &Texts,
     gradient: &gafira_doc::Gradient,
-    asked: &mut Asked,
-) {
+) -> Option<Option<gafira_doc::Gradient>> {
+    let mut asked: Option<Option<gafira_doc::Gradient>> = None;
     let label = |key| plain(texts, key);
     ui.label(label("inspector.gradient_colors"));
     ui.horizontal_wrapped(|ui| {
         for index in 0..gradient.stops.len() {
             if let Some(changed) = gradient_stop_button(ui, texts, gradient, index) {
-                asked.gradient = Some(changed);
+                asked = Some(changed);
             }
         }
         if let Some(more) = crate::gradients::with_stop_added(gradient)
@@ -18148,7 +18426,7 @@ fn gradient_fields(
             let added = more.stops.len() - 1;
             ui.ctx()
                 .data_mut(|d| d.insert_temp(gradient_pending_id(), added));
-            asked.gradient = Some(Some(more));
+            asked = Some(Some(more));
         }
     });
     ui.label(label("inspector.gradient_style"));
@@ -18175,10 +18453,11 @@ fn gradient_fields(
                 .on_hover_text(label(key))
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.clicked() && kind != gradient.kind {
-                asked.gradient = Some(Some(styled));
+                asked = Some(Some(styled));
             }
         }
     });
+    asked
 }
 
 /// The button of colour `index` of `gradient` (spec 063): a click opens
@@ -18445,6 +18724,15 @@ fn layer_menu(
         true,
     ) {
         asked.copy = true;
+    }
+    if menu_item(
+        ui,
+        theme,
+        (Icon::CategoryPhotos, plain(texts, "editor.copy_image")),
+        None,
+        true,
+    ) {
+        asked.copy_image = true;
     }
     if menu_item(
         ui,
@@ -18729,6 +19017,7 @@ fn shortcut_groups() -> Vec<crate::help::Group> {
                 ("file.open", OPEN),
                 ("file.save", SAVE),
                 ("file.save_as", SAVE_AS),
+                ("file.poster", POSTER),
                 ("settings.title", SETTINGS),
             ],
         ),
@@ -19176,6 +19465,24 @@ fn bar_one(
         stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
         bar_gap(ui, theme);
     }
+    // The width of a line (owner request).
+    if shape.line.is_some() && !shape.locked {
+        stroke_bar::line_bar(ui, theme, texts, shape, asked);
+        bar_gap(ui, theme);
+    }
+    // «Luz»: any plain shape can become a light (spec 065), from the bar
+    // so the panel keeps only its colours (owner request).
+    if shape.text.is_none()
+        && shape.image.is_none()
+        && !shape.group
+        && shape.line.is_none()
+        && shape.frame.is_none()
+        && shape.effect.is_none()
+        && !shape.locked
+    {
+        bar_light(ui, theme, texts, asked);
+        bar_gap(ui, theme);
+    }
     // «Editar imagen» of a picture, as in its panel (owner request).
     if shape.image.is_some() && !shape.locked {
         if ui.button(plain(texts, "image.title")).clicked() {
@@ -19192,6 +19499,18 @@ fn bar_one(
     bar_opacity(ui, theme, texts, shape.opacity, asked);
     bar_gap(ui, theme);
     if group_button(ui, theme, texts, (can, 1), asked) {
+        bar_gap(ui, theme);
+    }
+    // «Ajustar la página a la imagen» (spec 146).
+    if can.fit_page && (shape.image.is_some() || shape.frame.is_some()) {
+        fit_page_button(
+            ui,
+            theme,
+            texts,
+            "editor.fit_page_image",
+            (shape.page, vec![shape.node]),
+            asked,
+        );
         bar_gap(ui, theme);
     }
     arrange_row(ui, theme, texts, can, asked);
@@ -19359,9 +19678,40 @@ fn bar_many(
     if group_button(ui, theme, texts, (can, shapes.len()), asked) {
         bar_gap(ui, theme);
     }
+    // «Ajustar la página a la selección» (spec 146).
+    if can.fit_page {
+        let nodes = shapes.iter().map(|s| s.node).collect();
+        fit_page_button(
+            ui,
+            theme,
+            texts,
+            "resize.fit_selection",
+            (primary.page, nodes),
+            asked,
+        );
+        bar_gap(ui, theme);
+    }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
     turn_menu(ui, theme, texts, asked);
+}
+
+/// The button of the context bar that fits the page to `nodes` (spec 146).
+fn fit_page_button(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    key: &'static str,
+    (page, nodes): (PageId, Vec<NodeId>),
+    asked: &mut Asked,
+) {
+    if IconButton::new(Icon::CategoryFrames, plain(texts, key))
+        .small()
+        .show(ui, theme)
+        .clicked()
+    {
+        asked.fit_page_to = Some((page, nodes));
+    }
 }
 
 /// Nothing selected in the context bar (S127-04): the page in view and its
@@ -19593,6 +19943,25 @@ fn light_kind_row(
     }
 }
 
+/// «Luz» in the context bar of a shape: the lights it can become.
+fn bar_light(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
+    use elements::LightItem;
+    let button = IconButton::new(Icon::Light, plain(texts, "effect.light"))
+        .small()
+        .show(ui, theme);
+    egui::Popup::menu(&button)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            crate::widgets::menu_style(ui, theme);
+            ui.set_width(220.0);
+            for kind in LightItem::ALL {
+                if ui.button(plain(texts, kind.key())).clicked() {
+                    asked.effect = Some(Some(kind.effect()));
+                }
+            }
+        });
+}
+
 /// The settings of a light (spec 065, S65-05), one under the other: the
 /// name of each setting over its slider, the slider the width of the
 /// Inspector, so nothing is cut or crowded.
@@ -19713,16 +20082,30 @@ fn outline_fields(
             value = Text(format!("{value:.1}"))
         ))
     };
-    // The colour field of the editor, solid colours only (spec 098).
+    // A colour or a gradient (spec 147), once it has an outline.
+    if let Some(stroke) = shape.stroke
+        && let Some(changed) =
+            paint_kind_fields(ui, texts, (shape.stroke_gradient.as_ref(), stroke.color))
+    {
+        asked.stroke_gradient = Some(changed);
+    }
+    // The colour field of the editor (spec 098), its gradients too.
     let target = crate::presets::Target::Outline(shape.page, shape.node);
-    let now = shape.stroke.map(|stroke| TextFill::Solid(stroke.color));
-    let field = ColorField::new(plain(texts, "inspector.outline"), target, now)
-        .solid_only()
-        .design(design)
-        .clear(plain(texts, "inspector.no_outline"));
+    let field = ColorField::new(
+        plain(texts, "inspector.outline"),
+        target,
+        outline_fill(shape),
+    )
+    .design(design)
+    .clear(plain(texts, "inspector.no_outline"));
     match field.show(ui, theme, texts) {
         Some(Picked::Fill(fill)) => apply_preset(target, fill, std::slice::from_ref(shape), asked),
-        Some(Picked::Clear) => asked.stroke = Some(None),
+        Some(Picked::Clear) => {
+            asked.stroke = Some(None);
+            if shape.stroke_gradient.is_some() {
+                asked.stroke_gradient = Some(None);
+            }
+        }
         None => {}
     }
     if let Some(stroke) = shape.stroke {
@@ -20564,6 +20947,17 @@ impl Editor {
             .then(|| crate::bulk_run::element_name(found))
         });
         let can_fill = filled.is_some();
+        // What files the selection can take (spec 143).
+        let chosen = self
+            .selected
+            .single()
+            .and_then(|(page, node)| document.page(page)?.node(node));
+        let link_kind = chosen.and_then(|node| match node.kind {
+            gafira_doc::NodeKind::Frame(_) => Some(gafira_doc::FileKind::Image),
+            gafira_doc::NodeKind::Shape(_) => Some(gafira_doc::FileKind::Svg),
+            _ => None,
+        });
+        let linked = chosen.and_then(|node| node.base.data_link.clone());
         let rects = self.page_rects.clone();
         let zoom = self.zoom;
         let drop_point = move |at: Pos2| canvas::drop_point(&rects, zoom, at);
@@ -20572,6 +20966,9 @@ impl Editor {
             can_fill,
             selected: filled,
             drop_point: &drop_point,
+            link_kind,
+            linked,
+            single: self.selected.single(),
         };
         let mut asks = self.bulk.borrow_mut().show(ui, theme, texts, &view);
         // A field comes in as a text of the panel Texto does (spec 061).
@@ -20702,6 +21099,20 @@ impl Editor {
         {
             self.rail.click_tab(tab);
         }
+        if asked.bulk_rule {
+            self.bulk.get_mut().step = crate::bulk::Step::Connect;
+        }
+        if let Some((page, node, link)) = &asked.data_link {
+            let command = gafira_edit::SetProperty::new(
+                *page,
+                vec![*node],
+                gafira_edit::Property::DataLink(link.clone()),
+                None,
+            );
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("data link: {error}");
+            }
+        }
         if let Some(document) = document {
             for (token, append) in [(&asked.field_replace, false), (&asked.field_append, true)] {
                 if let Some(token) = token {
@@ -20723,6 +21134,58 @@ impl Editor {
         }
         if let Some(wanted) = asks.preview {
             self.bulk_picture(engine, document, wanted);
+        }
+        if let Some(key) = &asks.pick_folder
+            && let Some(folder) = crate::files::picker(window).pick_folder()
+        {
+            Self::set_folder(engine, document, key, &folder);
+        }
+        if let Some(link) = &asks.link {
+            self.link_selection(engine, link.clone());
+        }
+        if let Some((page, node, rule)) = &asks.show_when {
+            let command = gafira_edit::SetProperty::new(
+                *page,
+                vec![*node],
+                gafira_edit::Property::ShowWhen(rule.clone().map(Box::new)),
+                None,
+            );
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("show when: {error}");
+            }
+        }
+    }
+
+    /// The folder of the column `key` (spec 143), one undo step.
+    fn set_folder(engine: &mut Gafira, document: &Document, key: &str, folder: &std::path::Path) {
+        let Some(set) = document.data() else { return };
+        let mut next = set.clone();
+        let Some(source) = next
+            .columns
+            .iter_mut()
+            .find(|c| c.key == key)
+            .and_then(|c| c.source.as_mut())
+        else {
+            return;
+        };
+        source.folder = folder.to_string_lossy().into_owned();
+        let command = gafira_edit::SetData::new(Some(Arc::new(next)));
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("set data folder: {error}");
+        }
+    }
+
+    /// The selected elements connected to the column `link`, or
+    /// disconnected (spec 143), one undo step.
+    fn link_selection(&mut self, engine: &mut Gafira, link: Option<String>) {
+        let Some((page, node)) = self.selected.single() else {
+            return;
+        };
+        let nodes = vec![node];
+        let command =
+            gafira_edit::SetProperty::new(page, nodes, gafira_edit::Property::DataLink(link), None);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("data link: {error}");
         }
     }
 
@@ -20867,8 +21330,43 @@ impl Editor {
                     .collect()
             })
             .unwrap_or_default();
+        // The columns of files this element can take (spec 143).
+        let wanted = match found.kind {
+            gafira_doc::NodeKind::Frame(_) => Some(gafira_doc::FileKind::Image),
+            gafira_doc::NodeKind::Shape(_) => Some(gafira_doc::FileKind::Svg),
+            _ => None,
+        };
+        let file_columns: Vec<(String, String)> = document
+            .and_then(Document::data)
+            .map(|set| {
+                set.columns
+                    .iter()
+                    .filter(|c| c.source.as_ref().map(|s| s.kind) == wanted && wanted.is_some())
+                    .map(|c| (c.key.clone(), c.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let linked = found.base.data_link.clone();
+        let has_table = document.and_then(Document::data).is_some();
         let has_copy = self.painter.is_some();
         let framed = self.element_frame;
+        // «Ajustar la página a…» (spec 146): the selection when the
+        // element is in it, else the element; only when it can be done.
+        let chosen: Vec<NodeId> = if self.selected.contains(page, node) {
+            self.selected.nodes().to_vec()
+        } else {
+            vec![node]
+        };
+        let fits = document.is_some_and(|d| {
+            d.page(page)
+                .is_some_and(|p| crate::design_fit::can_fit_to_nodes(p, d.dpi(), &chosen))
+        });
+        let picture = what.image.is_some() || matches!(found.kind, gafira_doc::NodeKind::Frame(_));
+        let fit_key = if chosen.len() == 1 && picture {
+            "editor.fit_page_image"
+        } else {
+            "resize.fit_selection"
+        };
         let mut open = true;
         let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("element.menu"));
         egui::Popup::new(
@@ -20899,6 +21397,13 @@ impl Editor {
                 let text = plain(texts, "editor.separate_photo");
                 if menu_item(ui, theme, (Icon::CategoryPhotos, text), None, true) {
                     asked.separate_photo = Some((page, frame));
+                }
+            }
+            if fits {
+                ui.separator();
+                let text = plain(texts, fit_key);
+                if menu_item(ui, theme, (Icon::CategoryFrames, text), None, true) {
+                    asked.fit_page_to = Some((page, chosen.clone()));
                 }
             }
             if what.can.group || what.can.ungroup {
@@ -20988,6 +21493,36 @@ impl Editor {
                     }
                 }
             }
+            if !file_columns.is_empty() || linked.is_some() {
+                ui.separator();
+                for (key, name) in &file_columns {
+                    if linked.as_deref() == Some(key.as_str()) {
+                        continue;
+                    }
+                    let text = texts.t(&gafira_doc::msg!(
+                        "bulk.menu_link",
+                        name = Text(name.clone())
+                    ));
+                    if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                        asked.data_link = Some((page, node, Some(key.clone())));
+                    }
+                }
+                if linked.is_some() {
+                    let text = plain(texts, "bulk.menu_unlink");
+                    if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                        asked.data_link = Some((page, node, None));
+                    }
+                }
+            }
+            // «Mostrar cuando…» (spec 144): the rule is written in the panel.
+            if has_table {
+                ui.separator();
+                let text = plain(texts, "bulk.menu_rule");
+                if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                    asked.open_bulk = true;
+                    asked.bulk_rule = true;
+                }
+            }
         });
         // Only the click that opened it is not one outside it: any later
         // click outside closes it, as Esc does (owner report).
@@ -20995,6 +21530,170 @@ impl Editor {
         let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         if (!open && !fresh) || escaped {
             self.element_menu = None;
+        }
+    }
+
+    /// The menu of a page: paste, the page itself, its guides and the ways
+    /// out (export, poster, print).
+    fn page_menu_of(
+        &mut self,
+        ctx: &egui::Context,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        asked: &mut Asked,
+    ) {
+        let Some((page, at)) = self.page_menu else {
+            return;
+        };
+        let Some((found, count)) = document.and_then(|d| Some((d.page(page)?, d.pages().len())))
+        else {
+            self.page_menu = None;
+            return;
+        };
+        let (locked, hidden) = (found.locked, found.hidden);
+        let paste = self.clip.is_some();
+        let now = self.shown;
+        let mut open = true;
+        let mut chosen = false;
+        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("page.menu"));
+        egui::Popup::new(
+            egui::Id::new("page.menu"),
+            ctx.clone(),
+            egui::PopupAnchor::Position(at),
+            layer,
+        )
+        .kind(egui::PopupKind::Menu)
+        .style(egui::containers::menu::menu_style)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .open_bool(&mut open)
+        .show(|ui| {
+            crate::widgets::menu_style(ui, theme);
+            ui.set_width(300.0);
+            let keys = |ui: &egui::Ui, k: &KeyboardShortcut| Some(keys_text(ui.ctx(), k));
+            let mut item = |ui: &mut egui::Ui, icon, key: &'static str, shortcut, enabled| {
+                let hit = menu_item(ui, theme, (icon, plain(texts, key)), shortcut, enabled);
+                chosen |= hit;
+                hit
+            };
+            if item(ui, Icon::Paste, "editor.paste", keys(ui, &PASTE), paste) {
+                asked.paste = true;
+            }
+            if item(
+                ui,
+                Icon::Stack,
+                "editor.select_all",
+                keys(ui, &SELECT_ALL),
+                true,
+            ) {
+                asked.select_all = true;
+            }
+            ui.separator();
+            if item(ui, Icon::PageAdd, "page.add", None, true) {
+                asked.page_action = Some(PageAction::AddAfter(page));
+            }
+            if item(ui, Icon::PageCopy, "page.duplicate", None, true) {
+                asked.page_action = Some(PageAction::Duplicate(page));
+            }
+            if item(ui, Icon::Delete, "page.delete", None, count > 1) {
+                asked.page_action = Some(PageAction::Delete(page));
+            }
+            let (icon, key) = if locked {
+                (Icon::Unlocked, "page.unlock")
+            } else {
+                (Icon::Locked, "page.lock")
+            };
+            if item(ui, icon, key, None, true) {
+                asked.page_action = Some(PageAction::Lock(page, !locked));
+            }
+            let (icon, key) = if hidden {
+                (Icon::Visible, "page.show")
+            } else {
+                (Icon::Hidden, "page.hide")
+            };
+            if item(ui, icon, key, None, true) {
+                asked.page_action = Some(PageAction::Hide(page, !hidden));
+            }
+            ui.separator();
+            if item(ui, Icon::CategoryFrames, "menu.resize", None, true) {
+                egui::Popup::open_id(ui.ctx(), egui::Id::new("editor.resize"));
+            }
+            submenu(
+                ui,
+                theme,
+                (Icon::CategoryCollage, plain(texts, "view.guides")),
+                |ui| {
+                    ui.set_width(220.0);
+                    if menu_item(
+                        ui,
+                        theme,
+                        (Icon::PageAdd, plain(texts, "view.add_guides")),
+                        None,
+                        true,
+                    ) {
+                        asked.guide_card = true;
+                        chosen = true;
+                    }
+                    ui.separator();
+                    for (key, on, flip) in [
+                        (
+                            "view.rulers",
+                            now.rulers,
+                            ViewSettings::new(!now.rulers, now.guides, now.magnet),
+                        ),
+                        (
+                            "view.guides",
+                            now.guides,
+                            ViewSettings::new(now.rulers, !now.guides, now.magnet),
+                        ),
+                        (
+                            "view.magnet",
+                            now.magnet,
+                            ViewSettings::new(now.rulers, now.guides, !now.magnet),
+                        ),
+                    ] {
+                        if widgets::check_item(ui, on, plain(texts, key), None).clicked() {
+                            asked.shown = Some(flip.with_margins(now.margins));
+                            chosen = true;
+                        }
+                    }
+                },
+            );
+            ui.separator();
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Export, plain(texts, "editor.export")),
+                None,
+                true,
+            ) {
+                asked.export = true;
+                chosen = true;
+            }
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Pages, plain(texts, "file.poster")),
+                keys(ui, &POSTER),
+                true,
+            ) {
+                asked.poster = true;
+                chosen = true;
+            }
+            if menu_item(
+                ui,
+                theme,
+                (Icon::Export, plain(texts, "file.print")),
+                keys(ui, &PRINT),
+                true,
+            ) {
+                asked.print = true;
+                chosen = true;
+            }
+        });
+        let fresh = std::mem::take(&mut self.element_menu_new);
+        let escaped = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if (!open && !fresh) || escaped || chosen {
+            self.page_menu = None;
         }
     }
 
@@ -21829,7 +22528,9 @@ pub(crate) mod tests {
             let mut asked = Asked::default();
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    gradient_fields(ui, &texts, &gradient, &mut asked);
+                    if let Some(changed) = gradient_fields(ui, &texts, &gradient) {
+                        asked.gradient = Some(changed);
+                    }
                 });
             });
         };
@@ -25254,6 +25955,102 @@ pub(crate) mod tests {
         assert_eq!(line.color, red);
     }
 
+    // Owner request: the width of a line, from its bar, in one undo step.
+    #[test]
+    fn a_line_takes_a_width_from_its_bar() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert: Some(canvas::Piece::LineArrow),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the line");
+        let depth = undo_depth(&mut engine);
+        let thick = Asked {
+            line_width: Some(9.0),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, thick);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let Some(gafira_doc::NodeKind::Line(line)) = document
+            .page(at.0)
+            .and_then(|p| p.node(at.1))
+            .map(|n| &n.kind)
+        else {
+            panic!("a line");
+        };
+        assert!((line.width - 9.0).abs() < 1e-9);
+    }
+
+    // S147-06: a preset gradient chosen for an outline paints it, giving a
+    // shape with no outline one; for a line, the line; «Color sólido» takes
+    // it off again.
+    #[test]
+    fn s147_06_a_preset_gradient_on_an_outline_and_a_line() {
+        use crate::presets::Target;
+        let gradient = crate::gradients::start(Some(gafira_color::Color::Srgb(
+            gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0),
+        )));
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let node = |engine: &mut Gafira, at: (PageId, NodeId)| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("the element")
+                .clone()
+        };
+        let selection = |engine: &mut Gafira, at: (PageId, NodeId)| {
+            let document = engine.edit().document().expect("doc");
+            canvas::shapes(document.page(at.0).expect("page"))
+                .into_iter()
+                .filter(|s| s.node == at.1)
+                .collect::<Vec<_>>()
+        };
+        for piece in [canvas::Piece::Square, canvas::Piece::LineArrow] {
+            let insert = Asked {
+                insert: Some(piece),
+                ..Asked::default()
+            };
+            ask(&mut engine, &mut editor, insert);
+            let at = editor.selected.single().expect("the element");
+            let target = if piece == canvas::Piece::Square {
+                Target::Outline(at.0, at.1)
+            } else {
+                Target::Line(at.0, at.1)
+            };
+            let mut asked = Asked::default();
+            let now = selection(&mut engine, at);
+            apply_preset(
+                target,
+                TextFill::Gradient(gradient.clone()),
+                &now,
+                &mut asked,
+            );
+            ask(&mut engine, &mut editor, asked);
+            let painted = |n: &gafira_doc::Node| match &n.kind {
+                gafira_doc::NodeKind::Shape(shape) => {
+                    assert!(shape.stroke.is_some(), "it got an outline");
+                    shape.stroke_gradient.clone()
+                }
+                gafira_doc::NodeKind::Line(line) => line.stroke_gradient.clone(),
+                _ => panic!("a shape or a line"),
+            };
+            assert_eq!(painted(&node(&mut engine, at)), Some(gradient.clone()));
+            let mut asked = Asked::default();
+            let now = selection(&mut engine, at);
+            let red = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.9, 0.1, 0.1, 1.0));
+            apply_preset(target, TextFill::Solid(red), &now, &mut asked);
+            ask(&mut engine, &mut editor, asked);
+            assert_eq!(painted(&node(&mut engine, at)), None, "back to solid");
+        }
+    }
+
     // S121-06: «Convertir sombra de letras» gives the text its shadow and
     // takes the letter shadow off, so it is not drawn twice, in one undo.
     #[test]
@@ -27618,6 +28415,7 @@ pub(crate) mod tests {
         let (page, rect, _) = two_pieces(&mut engine, &mut editor);
         let target = placements(&mut engine, &[rect])[0];
         let line = LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 0.0], LineCap::Arrow),
             color: gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0)),

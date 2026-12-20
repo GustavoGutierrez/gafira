@@ -239,3 +239,42 @@ fn s80_12_a_qr_code_reads_back_from_the_svg() {
     });
     assert_eq!(found.as_deref(), Some(text));
 }
+
+// S147-05: an outline painted by a gradient goes to SVG as the gradient,
+// its areas filled with `url(#…)`, not as one colour.
+#[test]
+fn s147_05_an_outline_gradient_in_the_svg() {
+    let mut page = Page::new(
+        PageId::new(1),
+        "P".to_owned(),
+        PageSize {
+            width: Length::new(100.0, Unit::Px),
+            height: Length::new(100.0, Unit::Px),
+        },
+    );
+    let node = NodeId::new(2);
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    let green = Color::Srgb(Rgba::new(0.0, 1.0, 0.0, 1.0));
+    shape.stroke = Some(gafira_doc::ShapeStroke::new(green, 6.0));
+    let stop = |offset, r, b| gafira_doc::GradientStop {
+        offset,
+        color: Color::Srgb(Rgba::new(r, 0.0, b, 1.0)),
+    };
+    shape.stroke_gradient = Some(gafira_doc::Gradient {
+        kind: gafira_doc::GradientKind::Linear { angle_deg: 0.0 },
+        stops: vec![stop(0.0, 1.0, 0.0), stop(1.0, 0.0, 1.0)],
+    });
+    page.nodes.insert(
+        node,
+        Arc::new(Node::new(
+            ElementBase::new(node, Placement::new(20.0, 20.0, 60.0, 60.0)),
+            NodeKind::Shape(shape),
+        )),
+    );
+    page.roots.push(node);
+    let document = Document::from_parts(3, Dpi::default(), vec![Arc::new(page)]).expect("valid");
+    let svg = svg_of_document(&document, &[(TRANSPARENT, true)]);
+    assert!(svg.contains("Gradient"), "{svg}");
+    assert!(svg.contains("fill=\"url(#"), "{svg}");
+    assert!(!svg.contains("fill=\"#00ff00\""), "{svg}");
+}

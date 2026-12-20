@@ -101,6 +101,7 @@ pub fn from_grid(
                 id: next_id,
                 name,
                 key,
+                source: None,
             };
             next_id += 1;
             column

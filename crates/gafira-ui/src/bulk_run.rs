@@ -47,6 +47,8 @@ pub(crate) enum Note {
     },
     /// A text of the row does not fit its box (§9).
     Overflow { row: usize, element: String },
+    /// The file of a connected frame or shape is missing (spec 143).
+    MissingFile { row: usize, column: String },
 }
 
 /// What the window shows of a run.
@@ -146,6 +148,8 @@ impl Written {
 
 /// Everything a run needs, taken on the window thread.
 pub(crate) struct Job {
+    /// The files of the connected columns (spec 143).
+    pub(crate) files: Arc<crate::bulk_files::FileReader>,
     pub template: Arc<Document>,
     pub set: Arc<DataSet>,
     pub rows: Vec<usize>,
@@ -356,17 +360,10 @@ impl Worker<'_> {
             });
             !self.cancel.is_cancelled()
         };
-        let resolved = gafira_bulk::resolve_with(
-            &job.template,
-            &job.set,
-            &job.rows,
-            &job.pages,
-            &mut go_on,
-            &fit_node,
-        );
+        let resolved = resolve_job(job, &job.rows, &mut go_on);
         match resolved {
             Ok(Some(resolved)) => {
-                self.note_overflow(&resolved);
+                self.note_overflow(&resolved, &job.set);
                 Some(resolved)
             }
             Ok(None) => {
@@ -380,7 +377,30 @@ impl Worker<'_> {
         }
     }
 
-    fn note_overflow(&self, resolved: &Resolved) {
+    fn note_overflow(&self, resolved: &Resolved, set: &DataSet) {
+        let row_of = |page: &PageId| {
+            let at = resolved
+                .document
+                .pages()
+                .iter()
+                .position(|p| p.id == *page)?;
+            resolved.rows.get(at).map(|r| r + 1)
+        };
+        let missing: Vec<Note> = resolved
+            .files_missing
+            .iter()
+            .filter_map(|(page, _, column)| {
+                Some(Note::MissingFile {
+                    row: row_of(page)?,
+                    column: set
+                        .column_by_key(column)
+                        .map_or_else(|| column.clone(), |c| c.name.clone()),
+                })
+            })
+            .collect();
+        if !missing.is_empty() {
+            self.update(|s| s.notes.extend(missing));
+        }
         if resolved.overflow.is_empty() {
             return;
         }
@@ -452,14 +472,7 @@ impl Worker<'_> {
             if self.cancelled() {
                 return false;
             }
-            let resolved = gafira_bulk::resolve_with(
-                &job.template,
-                &job.set,
-                &[row],
-                &job.pages,
-                &mut |_| true,
-                &fit_node,
-            );
+            let resolved = resolve_job(job, &[row], &mut |_| true);
             let resolved = match resolved {
                 Ok(Some(resolved)) => resolved,
                 Ok(None) => return false,
@@ -469,7 +482,7 @@ impl Worker<'_> {
                     continue;
                 }
             };
-            self.note_overflow(&resolved);
+            self.note_overflow(&resolved, &job.set);
             let stem = stem(&job.file_name, &job.set, row);
             let document = Arc::new(resolved.document);
             let pages: Vec<PageId> = document.pages().iter().map(|p| p.id).collect();
@@ -671,6 +684,29 @@ impl Reading {
     }
 }
 
+/// `rows` of the job resolved, the frames and shapes of its connected
+/// columns given their files (spec 143).
+fn resolve_job(
+    job: &Job,
+    rows: &[usize],
+    go_on: &mut dyn FnMut(usize) -> bool,
+) -> Result<Option<Resolved>, gafira_doc::ValidationError> {
+    let media = |key: &str, row: usize| job.files.media(key, row);
+    let files = gafira_bulk::Files {
+        media: &media,
+        assets: job.template.assets().clone(),
+    };
+    gafira_bulk::resolve_files(
+        &job.template,
+        &job.set,
+        rows,
+        &job.pages,
+        go_on,
+        &fit_node,
+        &files,
+    )
+}
+
 /// The run of the connected data of `document` over `rows`, writing to
 /// `target` in `format` with `options` (none: only the `.gaf`) and, if
 /// asked, the editable `.gaf` at `gaf`; the export checked by the engine.
@@ -705,7 +741,12 @@ pub(crate) fn job(
         None => (None, None),
     };
     let saver = (gaf.is_some() || written.is_none()).then(|| engine.projects().document_saver());
+    let files = Arc::new(crate::bulk_files::FileReader::new(
+        Arc::clone(&set),
+        Some(engine.assets().store()),
+    ));
     Ok(Job {
+        files,
         template: Arc::clone(document),
         file_name: set.profile.file_name.clone(),
         set,
@@ -728,8 +769,22 @@ pub(crate) fn row_picture(
     (row, page): (usize, PageId),
     fit: (u32, u32),
 ) -> egui::ColorImage {
-    let resolved =
-        gafira_bulk::resolve_with(document, set, &[row], &[page], &mut |_| true, &fit_node);
+    let reader =
+        crate::bulk_files::FileReader::new(Arc::new(set.clone()), Some(engine.assets().store()));
+    let media = |key: &str, row: usize| reader.media(key, row);
+    let files = gafira_bulk::Files {
+        media: &media,
+        assets: document.assets().clone(),
+    };
+    let resolved = gafira_bulk::resolve_files(
+        document,
+        set,
+        &[row],
+        &[page],
+        &mut |_| true,
+        &fit_node,
+        &files,
+    );
     let picture = match resolved {
         Ok(Some(resolved)) => resolved.document.pages().first().and_then(|first| {
             engine

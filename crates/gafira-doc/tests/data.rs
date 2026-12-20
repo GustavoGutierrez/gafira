@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use gafira_doc::{DataColumn, DataProblem, DataRow, DataSet, Document, ValidationError};
+use gafira_doc::{
+    DataColumn, DataProblem, DataRow, DataSet, Document, FileCase, FileExtension, FileKind,
+    FileSource, FileSpaces, MissingFile, ValidationError,
+};
 
 fn set() -> DataSet {
     DataSet {
@@ -102,4 +105,72 @@ fn s104_06_lookups() {
     assert_eq!(set.value(0, 2), Some("Rust"));
     assert_eq!(set.value(1, 1), Some("00125"));
     assert_eq!(set.value(2, 1), None);
+}
+
+fn photo_source() -> FileSource {
+    FileSource {
+        kind: FileKind::Image,
+        folder: "/home/ana/fotos".to_owned(),
+        extension: FileExtension::Add("png".to_owned()),
+        spaces: FileSpaces::Underscore,
+        case: FileCase::Lower,
+        plain: true,
+        missing: MissingFile::Template,
+        svg_colors: false,
+    }
+}
+
+// S143-01: a column can carry a file source; it travels inside the
+// document and comes back the same.
+#[test]
+fn s143_01_file_source_round_trip() {
+    let mut data = set();
+    data.columns[0].source = Some(photo_source());
+    assert_eq!(data.problem(), None);
+    let doc = Document::default().with_data(Some(Arc::new(data))).unwrap();
+    let json = doc.to_json().unwrap();
+    assert!(json.contains("\"source\""), "{json}");
+    let back = Document::from_json(json.as_bytes()).unwrap();
+    assert_eq!(back, doc);
+    assert_eq!(back.data().unwrap().columns[0].source, Some(photo_source()));
+}
+
+// S143-01: a column without a source writes nothing new, so a table of
+// spec 104 keeps its bytes and loads with no source.
+#[test]
+fn s143_01_no_source_by_default() {
+    let doc = Document::default()
+        .with_data(Some(Arc::new(set())))
+        .unwrap();
+    let json = doc.to_json().unwrap();
+    assert!(!json.contains("\"source\""), "{json}");
+    let back = Document::from_json(json.as_bytes()).unwrap();
+    assert!(
+        back.data()
+            .unwrap()
+            .columns
+            .iter()
+            .all(|c| c.source.is_none())
+    );
+}
+
+// S143-01: an extension outside the list of the kind is refused.
+#[test]
+fn s143_01_extension_must_match_the_kind() {
+    let mut data = set();
+    let mut source = photo_source();
+    source.extension = FileExtension::Add("svg".to_owned());
+    data.columns[0].source = Some(source);
+    assert_eq!(data.problem(), Some(DataProblem::FileSource));
+    let mut data = set();
+    let mut source = photo_source();
+    source.kind = FileKind::Svg;
+    source.extension = FileExtension::Add("svg".to_owned());
+    data.columns[0].source = Some(source);
+    assert_eq!(data.problem(), None);
+    assert_eq!(
+        FileKind::Image.extensions(),
+        ["png", "jpg", "jpeg", "webp", "avif"]
+    );
+    assert_eq!(FileKind::Svg.extensions(), ["svg"]);
 }

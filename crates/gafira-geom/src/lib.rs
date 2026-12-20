@@ -6,6 +6,7 @@
 
 mod irect;
 mod length;
+pub mod poster;
 mod size;
 mod transform;
 

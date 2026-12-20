@@ -166,6 +166,10 @@ pub struct LineNode {
     /// Solid, dashed or dotted (spec 096). Additive to schema 1.
     #[serde(default, skip_serializing_if = "LineDash::is_solid")]
     pub dash: LineDash,
+    /// A gradient that paints the line instead of its colour (spec 147),
+    /// over the box of the line. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_gradient: Option<crate::Gradient>,
 }
 
 impl LineNode {

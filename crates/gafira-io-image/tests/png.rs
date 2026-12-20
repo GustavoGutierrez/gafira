@@ -121,6 +121,7 @@ fn square_document() -> Document {
         2,
         Placement::new(10.0, 10.0, 20.0, 20.0),
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(RED),
             stroke: None,

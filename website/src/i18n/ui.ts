@@ -27,10 +27,16 @@ export interface Copy {
     download: string;
     packs: string;
     support: string;
+    /** The extension's name in the mobile menu. */
+    clip: string;
     skip: string;
     language: string;
     menu: string;
+    /** Closes the mobile menu. */
+    close: string;
     theme: string;
+    /** Short visible label of the theme switch in the mobile menu. */
+    themeShort: string;
     top: string;
   };
   hero: {
@@ -106,7 +112,8 @@ export interface Copy {
     download: string;
     started: string;
     upcoming: string;
-    items: { name: string; text: string; alt: string }[];
+    /** `unit` replaces `count` for a pack whose items are not illustrations. */
+    items: { name: string; text: string; alt: string; unit?: string }[];
     install: { title: string; steps: { title: string; text: string }[] };
     license: string;
   };
@@ -116,9 +123,29 @@ export interface Copy {
     lead: string;
     points: Feature[];
     cta: string;
-    soon: string;
+    /** Under the store button: where the extension is and what it costs. */
+    store: string;
     requires: string;
     requiresLink: string;
+    newTab: string;
+    /** How to connect the extension to Gafira, step by step. */
+    setup: {
+      title: string;
+      steps: { title: string; text: string }[];
+      linuxTitle: string;
+      linuxText: string;
+      appimage: string;
+      deb: string;
+      copy: string;
+      copied: string;
+    };
+    /** The browser mock: the extension's own context-menu and toast labels. */
+    mock: {
+      label: string;
+      menu: string[];
+      saved: string;
+      savedDetail: string;
+    };
   };
   support: {
     title: string;
@@ -144,8 +171,19 @@ export interface Copy {
       zoomOut: string;
       slides: string;
     };
-    /** `includes` replaces the shared line for a pack that holds only part of the free version. */
-    items: { name: string; text: string; alt: string; samples: string[]; includes?: string }[];
+    /**
+     * `includes` replaces the shared line for a pack that holds only part of the free version.
+     * `unit` and `added` replace `illustrations` and `added` for a pack whose items are not illustrations.
+     */
+    items: {
+      name: string;
+      text: string;
+      alt: string;
+      samples: string[];
+      includes?: string;
+      unit?: string;
+      added?: string;
+    }[];
     points: string[];
     note: string;
   };
@@ -178,10 +216,13 @@ const es: Copy = {
     download: 'Descargar',
     packs: 'Paquetes gratis',
     support: 'Apóyanos',
+    clip: 'Gafira Clip',
     skip: 'Saltar al contenido',
     language: 'Idioma',
     menu: 'Menú',
+    close: 'Cerrar menú',
     theme: 'Cambiar entre modo claro y oscuro',
+    themeShort: 'Claro / oscuro',
     top: 'Volver arriba',
   },
   hero: {
@@ -487,6 +528,12 @@ const es: Copy = {
         text: 'Plantas medicinales y aromáticas en estilo botánico: manzanilla, sábila, caléndula, romero, lavanda, jengibre, eucalipto y muchas más.',
         alt: 'Una rama de manzanilla en flor, una planta de ají con frutos rojos, una sábila, una caléndula y una rama de achiote con sus frutos',
       },
+      {
+        name: 'Marcos de dispositivos',
+        text: 'Teléfonos, portátiles, relojes, consolas portátiles y ventanas de navegador en SVG vectorial, con un marco de foto en la pantalla. Requiere Gafira 1.8.0 o posterior.',
+        alt: 'Un portátil plateado con un paisaje de montañas en la pantalla, un teléfono con la foto de una chef, un reloj con la foto de una mujer sonriente, una ventana de navegador con la foto de un hombre con gafas y una consola portátil azul y roja con un paisaje',
+        unit: '{n} dispositivos',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -520,9 +567,39 @@ const es: Copy = {
       },
     ],
     cta: 'Añadir a Chrome',
-    soon: 'Próximamente en Chrome Web Store',
+    store: 'Gratis en Chrome Web Store',
     requires: 'Necesita Gafira instalado en tu equipo: el puente gafira-bridge viene con la aplicación.',
     requiresLink: 'Descargar Gafira',
+    newTab: '(se abre en una pestaña nueva)',
+    setup: {
+      title: 'Cómo conectarla',
+      steps: [
+        {
+          title: 'Instala Gafira y ábrelo una vez',
+          text: 'Con Gafira 1.7 o posterior, en Windows y macOS ese primer inicio conecta la extensión.',
+        },
+        {
+          title: 'Añade Gafira Clip',
+          text: 'Desde Chrome Web Store. Funciona en Chrome, Edge y Brave.',
+        },
+        {
+          title: 'Reinicia el navegador',
+          text: 'Cierra todas sus ventanas y vuelve a abrirlo. Gafira no tiene que estar abierto para guardar.',
+        },
+      ],
+      linuxTitle: 'En Linux, un paso más',
+      linuxText: 'Abre una terminal en la carpeta donde guardaste Gafira y ejecuta esta orden una sola vez:',
+      appimage: 'Con el AppImage',
+      deb: 'Con el paquete .deb',
+      copy: 'Copiar',
+      copied: 'Copiado',
+    },
+    mock: {
+      label: 'Ejemplo: clic derecho sobre una imagen y «Guardar imagen en Gafira»',
+      menu: ['Guardar imagen en Gafira', 'Guardar enlace en Gafira', 'Capturar pantalla visible', 'Capturar área seleccionada'],
+      saved: 'Guardado en Gafira',
+      savedDetail: 'flores.webp está en Biblioteca.',
+    },
   },
   support: {
     title: 'Llévate la colección completa y apoya a Gafira',
@@ -635,6 +712,15 @@ const es: Copy = {
         alt: 'Un papel vintage con flores secas, una hoja con forma de corazón para escribir, una piedra rosa, un papel japonés con sakura, un corazón de papel lila, una tarjeta con flores secas, un diploma con borde azul, un pergamino y un menú con tomates',
         samples: ['Un papel vintage con flores secas', 'Una hoja con forma de corazón para escribir', 'Un panel de piedra rosa', 'Un papel japonés con flores de sakura', 'Un diploma con borde azul', 'Un pergamino', 'Un menú con tomates', 'Un panel de mármol'],
       },
+      {
+        name: 'Marcos de dispositivos',
+        text: '26 teléfonos, 24 ventanas de navegador, 16 portátiles, una computadora todo en uno, 6 relojes y 8 consolas portátiles, genéricos y sin marcas, en SVG vectorial con un marco de foto en la pantalla. Requiere Gafira 1.8.0 o posterior.',
+        alt: 'Teléfonos, ventanas de navegador, un portátil, relojes y consolas portátiles con paisajes en sus pantallas',
+        samples: ['Un portátil ultrafino con un paisaje de montañas', 'Un teléfono verde con la foto de una mujer', 'Una ventana de navegador oscura con la foto de una mujer', 'Un reloj redondo dorado con la foto de una mujer', 'Una consola retro naranja con un paisaje', 'Una computadora todo en uno con la foto de un hombre', 'Un teléfono plegable lavanda en horizontal con un paisaje', 'Un portátil gamer con luces moradas y la foto de un hombre con gafas'],
+        includes: 'incluidos los 12 gratis',
+        unit: 'dispositivos',
+        added: 'nuevos',
+      },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
     note: 'Cada compra financia nuevas funciones, correcciones y más paquetes para todos.',
@@ -682,10 +768,13 @@ const en: Copy = {
     download: 'Download',
     packs: 'Free packs',
     support: 'Support us',
+    clip: 'Gafira Clip',
     skip: 'Skip to content',
     language: 'Language',
     menu: 'Menu',
+    close: 'Close menu',
     theme: 'Switch between light and dark mode',
+    themeShort: 'Light / dark',
     top: 'Back to top',
   },
   hero: {
@@ -991,6 +1080,12 @@ const en: Copy = {
         text: 'Medicinal and aromatic plants in a botanical style: chamomile, aloe vera, calendula, rosemary, lavender, ginger, eucalyptus and many more.',
         alt: 'A flowering chamomile sprig, a chili pepper plant with red fruits, an aloe vera, a calendula and an annatto branch with its pods',
       },
+      {
+        name: 'Device Frames',
+        text: 'Phones, laptops, watches, handheld consoles and browser windows in vector SVG, with a photo frame in the screen. Requires Gafira 1.8.0 or later.',
+        alt: 'A silver laptop with a mountain landscape on its screen, a phone with a photo of a chef, a watch with a photo of a smiling woman, a browser window with a photo of a man with glasses and a blue and red handheld console with a landscape',
+        unit: '{n} devices',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1024,9 +1119,39 @@ const en: Copy = {
       },
     ],
     cta: 'Add to Chrome',
-    soon: 'Coming soon to the Chrome Web Store',
+    store: 'Free on the Chrome Web Store',
     requires: 'Needs Gafira installed on your computer: the gafira-bridge helper comes with the app.',
     requiresLink: 'Download Gafira',
+    newTab: '(opens in a new tab)',
+    setup: {
+      title: 'How to connect it',
+      steps: [
+        {
+          title: 'Install Gafira and open it once',
+          text: 'With Gafira 1.7 or later, on Windows and macOS that first start connects the extension.',
+        },
+        {
+          title: 'Add Gafira Clip',
+          text: 'From the Chrome Web Store. It works in Chrome, Edge and Brave.',
+        },
+        {
+          title: 'Restart the browser',
+          text: 'Close all its windows and open it again. Gafira does not need to be open to save.',
+        },
+      ],
+      linuxTitle: 'On Linux, one more step',
+      linuxText: 'Open a terminal in the folder where you saved Gafira and run this command once:',
+      appimage: 'With the AppImage',
+      deb: 'With the .deb package',
+      copy: 'Copy',
+      copied: 'Copied',
+    },
+    mock: {
+      label: 'Example: right click an image and choose “Save image to Gafira”',
+      menu: ['Save image to Gafira', 'Save link to Gafira', 'Capture visible screen', 'Capture selected area'],
+      saved: 'Saved to Gafira',
+      savedDetail: 'flowers.webp is in Biblioteca.',
+    },
   },
   support: {
     title: 'Get the full collection and support Gafira',
@@ -1138,6 +1263,14 @@ const en: Copy = {
         text: 'Vintage and antique ornamental papers, dried flower papers and cards, Japanese papers, editorial backgrounds, geometric shapes, botanical writing sheets, stone panels, menus and diplomas.',
         alt: 'A vintage paper with dried flowers, a heart-shaped writing sheet, a pink stone, a Japanese paper with sakura, a lilac paper heart, a dried flower card, a diploma with a blue border, a scroll and a menu with tomatoes',
         samples: ['A vintage paper with dried flowers', 'A heart-shaped writing sheet', 'A pink stone panel', 'A Japanese paper with sakura flowers', 'A diploma with a blue border', 'A scroll', 'A menu with tomatoes', 'A marble panel'],
+      },
+      {
+        name: 'Device Frames',
+        text: '26 phones, 24 browser windows, 16 laptops, an all-in-one desktop, 6 watches and 8 handheld consoles, generic and unbranded, in vector SVG with a photo frame in the screen. Requires Gafira 1.8.0 or later.',
+        alt: 'Phones, browser windows, a laptop, watches and handheld consoles with landscapes on their screens',
+        samples: ['A thin laptop with a mountain landscape', 'A green phone with a photo of a woman', 'A dark browser window with a photo of a woman', 'A round gold watch with a photo of a woman', 'An orange retro console with a landscape', 'An all-in-one desktop with a photo of a man', 'A lavender foldable phone held sideways with a landscape', 'A gaming laptop with purple lights and a photo of a man with glasses'],
+        includes: 'including the 12 free ones',
+        unit: 'devices',
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],

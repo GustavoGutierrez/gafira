@@ -12,6 +12,17 @@ const { locale, otherPath } = Astro.props;
 const t = copy[locale];
 const other: Locale = locale === 'es' ? 'en' : 'es';
 const home = homePath(locale);
+const langHref = otherPath ?? homePath(other);
+const langName = other === 'en' ? 'English' : 'Español';
+// The sections the mobile menu lists, in page order.
+const sections = [
+  { id: 'how', label: t.nav.how, icon: 'play-circle' },
+  { id: 'features', label: t.nav.features, icon: 'sparkle' },
+  { id: 'download', label: t.nav.download, icon: 'download-simple' },
+  { id: 'packs', label: t.nav.packs, icon: 'package' },
+  { id: 'gafira-clip', label: t.nav.clip, icon: 'puzzle-piece' },
+  { id: 'support', label: t.nav.support, icon: 'heart' },
+];
 ---
 
 <header class="header">
@@ -44,21 +55,79 @@ const home = homePath(locale);
       </button>
       <a
         class="header__lang"
-        href={otherPath ?? homePath(other)}
+        href={langHref}
         hreflang={other}
         lang={other}
-        aria-label={`${t.nav.language}: ${other === 'en' ? 'English' : 'Español'}`}
+        aria-label={`${t.nav.language}: ${langName}`}
       >
         <Icon name="globe-simple" size={20} />
         <span>{other === 'en' ? 'EN' : 'ES'}</span>
       </a>
-      <a class="button button--primary button--small" href={`${home}#download`}>
+      <a class="button button--primary button--small header__download" href={`${home}#download`}>
         <Icon name="download-simple" size={18} />
+        {t.nav.download}
+      </a>
+      <button class="header__menu" type="button" data-menu-open aria-haspopup="dialog" aria-controls="site-menu">
+        <span class="burger" aria-hidden="true"><i></i><i></i></span>
+        <span>{t.nav.menu}</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Mobile menu: a modal sheet in ink. The native dialog traps focus, closes
+     on Escape and makes the page behind it inert. -->
+<dialog class="sheet" id="site-menu" aria-label={t.nav.menu} data-menu>
+  <div class="sheet__inner">
+    <div class="sheet__top">
+      <a class="sheet__logo" href={home}>
+        <img src="/logo-dark.svg" alt="Gafira" width="132" height="42" />
+      </a>
+      <button class="sheet__close" type="button" data-menu-close autofocus>
+        <span>{t.nav.close}</span>
+        <Icon name="x" size={22} />
+      </button>
+    </div>
+
+    <nav class="sheet__nav" aria-label={t.nav.menu}>
+      <ul>
+        {
+          sections.map((section, index) => (
+            <li style={`--i:${index}`}>
+              <a href={`${home}#${section.id}`} data-spy={section.id} data-menu-link>
+                <span class="sheet__icon">
+                  <Icon name={section.icon} size={22} />
+                </span>
+                <span class="sheet__label">{section.label}</span>
+                <span class="sheet__arrow">
+                  <Icon name="arrow-right" size={20} />
+                </span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="sheet__foot" style={`--i:${sections.length}`}>
+      <div class="sheet__prefs">
+        <button class="sheet__pref" type="button" data-theme-toggle aria-label={t.nav.theme}>
+          <span class="header__sun"><Icon name="sun" size={20} /></span>
+          <span class="header__moon"><Icon name="moon" size={20} /></span>
+          <span class="sheet__pref-text">{t.nav.themeShort}</span>
+        </button>
+        <a class="sheet__pref" href={langHref} hreflang={other} lang={other} aria-label={`${t.nav.language}: ${langName}`}>
+          <Icon name="globe-simple" size={20} />
+          <span class="sheet__pref-text">{langName}</span>
+        </a>
+      </div>
+      <a class="button button--primary sheet__download" href={`${home}#download`} data-menu-link>
+        <Icon name="download-simple" size={20} />
         {t.nav.download}
       </a>
     </div>
   </div>
-</header>
+</dialog>
 
 <script>
   // The menu marks the section in view: the last one whose top has passed a
@@ -87,6 +156,29 @@ const home = homePath(locale);
     mark();
     window.addEventListener('scroll', () => (frame ||= requestAnimationFrame(mark)), { passive: true });
     window.addEventListener('resize', mark);
+  }
+
+  // Mobile menu. Opening grows the sheet out of the Menu button; a link
+  // closes it first, then the page scrolls to its section.
+  const menu = document.querySelector<HTMLDialogElement>('[data-menu]');
+  const opener = document.querySelector<HTMLButtonElement>('[data-menu-open]');
+  if (menu && opener) {
+    opener.addEventListener('click', () => {
+      const box = opener.getBoundingClientRect();
+      menu.style.setProperty('--ox', `${box.left + box.width / 2}px`);
+      menu.style.setProperty('--oy', `${box.top + box.height / 2}px`);
+      menu.showModal();
+      opener.setAttribute('aria-expanded', 'true');
+    });
+    menu.addEventListener('close', () => opener.setAttribute('aria-expanded', 'false'));
+    menu.querySelector('[data-menu-close]')?.addEventListener('click', () => menu.close());
+    for (const link of menu.querySelectorAll('[data-menu-link]')) {
+      link.addEventListener('click', () => menu.close());
+    }
+    // A wide window has the inline menu again: never keep the sheet open.
+    window.matchMedia('(min-width: 1121px)').addEventListener('change', (query) => {
+      if (query.matches && menu.open) menu.close();
+    });
   }
 
   // The toggle flips the theme in use and remembers it.
@@ -300,8 +392,292 @@ const home = homePath(locale);
     }
   }
 
-  /* Five links plus the actions need about 1120 px; below that the menu
-     hides and the page sections stay one scroll away. */
+  /* ---------- Menu button ---------- */
+  .header__menu {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 14px 8px 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: 600 15px/20px var(--font-body);
+    cursor: pointer;
+    transition:
+      background-color 160ms var(--ease),
+      border-color 160ms var(--ease);
+  }
+
+  .header__menu:hover {
+    background: var(--muted);
+    border-color: var(--text);
+  }
+
+  .burger {
+    display: grid;
+    gap: 5px;
+    width: 18px;
+  }
+
+  .burger i {
+    display: block;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+    transition: width 220ms var(--ease);
+  }
+
+  .burger i:last-child {
+    width: 12px;
+  }
+
+  .header__menu:hover .burger i:last-child {
+    width: 18px;
+  }
+
+  /* ---------- Sheet ---------- */
+  .sheet {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--deep);
+    color: #fff;
+    overscroll-behavior: contain;
+  }
+
+  .sheet::backdrop {
+    background: transparent;
+  }
+
+  :global(html:has(.sheet[open])) {
+    overflow: hidden;
+  }
+
+  .sheet__inner {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+    width: min(100% - 48px, 640px);
+    margin-inline: auto;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .sheet__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 76px;
+  }
+
+  .sheet__logo img {
+    width: 132px;
+    height: auto;
+  }
+
+  .sheet__close {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px 8px 16px;
+    border: 1.5px solid rgb(231 234 242 / 0.28);
+    border-radius: 999px;
+    background: transparent;
+    color: #fff;
+    font: 600 15px/20px var(--font-body);
+    cursor: pointer;
+    transition: background-color 160ms var(--ease);
+  }
+
+  .sheet__close:hover {
+    background: rgb(255 255 255 / 0.08);
+  }
+
+  .sheet__nav {
+    flex: 1;
+    padding-block: 12px 28px;
+  }
+
+  .sheet__nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .sheet__nav li + li {
+    border-top: 1px solid rgb(231 234 242 / 0.12);
+  }
+
+  .sheet__nav a {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-height: 68px;
+    padding-block: 10px;
+    color: #fff;
+    text-decoration: none;
+  }
+
+  .sheet__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.07);
+    color: var(--mint);
+    transition:
+      background-color 200ms var(--ease),
+      color 200ms var(--ease);
+  }
+
+  .sheet__label {
+    flex: 1;
+    font-family: var(--font-head);
+    font-size: clamp(24px, 6.4vw, 30px);
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .sheet__arrow {
+    flex: none;
+    display: grid;
+    color: var(--mist);
+    opacity: 0.5;
+    transition:
+      transform 220ms var(--ease),
+      opacity 220ms var(--ease);
+  }
+
+  .sheet__nav a:hover .sheet__arrow,
+  .sheet__nav a:focus-visible .sheet__arrow {
+    opacity: 1;
+    transform: translateX(4px);
+  }
+
+  .sheet__nav a:hover .sheet__icon {
+    background: rgb(63 191 169 / 0.18);
+  }
+
+  /* The section in view: a filled mint tile and a mint label. */
+  .sheet__nav a[aria-current] .sheet__icon {
+    background: var(--mint);
+    color: var(--ink);
+  }
+
+  .sheet__nav a[aria-current] .sheet__label {
+    color: var(--mint);
+  }
+
+  .sheet__foot {
+    display: grid;
+    gap: 14px;
+  }
+
+  .sheet__prefs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .sheet__pref {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    justify-content: center;
+    column-gap: 10px;
+    min-height: 52px;
+    padding: 10px 14px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: rgb(255 255 255 / 0.07);
+    color: #fff;
+    font: 600 15px/20px var(--font-body);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease);
+  }
+
+  .sheet__pref:hover {
+    background: rgb(255 255 255 / 0.13);
+  }
+
+  .sheet__pref :global(svg) {
+    flex: none;
+  }
+
+  /* Sun and moon share one slot, as in the header. */
+  .sheet__pref .header__sun,
+  .sheet__pref .header__moon {
+    display: grid;
+    grid-area: 1 / 1;
+    transition:
+      opacity 220ms var(--ease),
+      transform 220ms var(--ease);
+  }
+
+  .sheet__pref .sheet__pref-text {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .sheet__download {
+    min-height: 56px;
+    font-size: 17px;
+  }
+
+  /* One authored moment: the sheet grows out of the Menu button as a circle,
+     then the rows rise in order. Reduced motion only fades. */
+  @media (prefers-reduced-motion: no-preference) {
+    .sheet[open] {
+      animation: sheet-in 520ms var(--ease) both;
+    }
+
+    .sheet[open] li,
+    .sheet[open] .sheet__foot {
+      animation: row-in 460ms var(--ease) both;
+      animation-delay: calc(140ms + var(--i) * 45ms);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sheet[open] {
+      animation: fade-in 160ms linear both;
+    }
+  }
+
+  @keyframes sheet-in {
+    from {
+      clip-path: circle(0 at var(--ox, 100%) var(--oy, 0));
+    }
+    to {
+      clip-path: circle(150vmax at var(--ox, 100%) var(--oy, 0));
+    }
+  }
+
+  @keyframes row-in {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Five links plus the actions need about 1120 px; below that the inline
+     menu gives way to the Menu button and its sheet. */
   @media (max-width: 1120px) {
     .header__nav {
       display: none;
@@ -309,6 +685,24 @@ const home = homePath(locale);
 
     .header__actions {
       margin-left: auto;
+    }
+
+    .header__menu {
+      display: inline-flex;
+    }
+  }
+
+  @media (min-width: 1121px) {
+    .sheet {
+      display: none;
+    }
+  }
+
+  /* On a phone the theme and language move into the sheet. */
+  @media (max-width: 640px) {
+    .header__theme,
+    .header__lang {
+      display: none;
     }
   }
 
@@ -328,14 +722,14 @@ const home = homePath(locale);
     }
 
     .header__actions {
-      gap: 4px;
-    }
-
-    .header__lang {
-      padding-inline: 10px;
+      gap: 8px;
     }
 
     .header__actions .button {
+      padding-inline: 12px;
+    }
+
+    .header__menu {
       padding-inline: 12px;
     }
   }

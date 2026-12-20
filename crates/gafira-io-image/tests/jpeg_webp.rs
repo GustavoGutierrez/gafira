@@ -94,6 +94,7 @@ fn square_document(fill: Color) -> Document {
     let square = Arc::new(Node::new(
         ElementBase::new(NodeId::new(2), Placement::new(10.0, 10.0, 20.0, 20.0)),
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(fill),
             stroke: None,
@@ -335,6 +336,7 @@ fn standing_bar() -> Document {
     let bar = Arc::new(Node::new(
         ElementBase::new(NodeId::new(2), at),
         NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Rect,
             fill: Some(RED),
             stroke: None,

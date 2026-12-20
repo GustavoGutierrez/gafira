@@ -19,6 +19,8 @@ use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
 
+mod rule;
+
 pub(crate) fn plain(texts: &Texts, key: &'static str) -> String {
     crate::charts::plain(texts, key)
 }
@@ -104,6 +106,14 @@ pub(crate) struct Asks {
     pub go_to: Option<(PageId, NodeId)>,
     /// A picture of a row for the preview: its key, the row and the page.
     pub preview: Option<(u64, usize, PageId)>,
+    /// «Elegir carpeta…» for the column with this key (spec 143).
+    pub pick_folder: Option<String>,
+    /// Connect the selected frame or shape to this column; `None`
+    /// disconnects it (spec 143).
+    pub link: Option<Option<String>>,
+    /// The rule «Mostrar cuando…» of this element; `None` takes it away
+    /// (spec 144).
+    pub show_when: Option<(PageId, NodeId, Option<gafira_doc::ShowWhen>)>,
 }
 
 /// What the panel sees of the editor.
@@ -115,12 +125,29 @@ pub(crate) struct View<'a> {
     pub selected: Option<String>,
     /// The page and point under a screen point, if it is over a page.
     pub drop_point: &'a dyn Fn(Pos2) -> Option<(PageId, (f64, f64))>,
+    /// What files the only selected element can take: a frame photos, a
+    /// shape an SVG (spec 143).
+    pub link_kind: Option<gafira_doc::FileKind>,
+    /// The column it is connected to.
+    pub linked: Option<String>,
+    /// The only selected element, for its rule «Mostrar cuando…» (spec 144).
+    pub single: Option<(PageId, NodeId)>,
+}
+
+/// The files of the table, found once per table (spec 143).
+struct FilesCache {
+    /// The table they were found for.
+    at: usize,
+    reader: std::sync::Arc<crate::bulk_files::FileReader>,
+    tallies: std::collections::HashMap<String, crate::bulk_files::Tally>,
 }
 
 /// The panel «Crear en lote».
 #[derive(Default)]
 pub(crate) struct Panel {
     pub step: Step,
+    /// The rule «Mostrar cuando…» being written (spec 144).
+    rule: rule::Draft,
     /// The row shown, from 0.
     pub row: usize,
     /// The template page shown in the preview.
@@ -148,6 +175,7 @@ pub(crate) struct Panel {
     pub zoom: bool,
     big: Option<(u64, egui::TextureHandle)>,
     pub big_picture: Option<(u64, egui::ColorImage)>,
+    files: Option<FilesCache>,
 }
 
 impl Panel {
@@ -531,6 +559,18 @@ impl Panel {
                     .color(theme.c(color)),
             );
         });
+        if let Some(single) = view.single {
+            ui.add_space(8.0);
+            rule::rule_card(
+                &mut self.rule,
+                ui,
+                (theme, texts),
+                (view.doc, set),
+                single,
+                self.row.min(set.rows.len().saturating_sub(1)),
+                asks,
+            );
+        }
         ui.add_space(8.0);
         ui.add(widgets::field(
             &mut self.search,
@@ -552,6 +592,11 @@ impl Panel {
                     .get(&FieldRef::Name(column.name.clone()))
                     .copied()
                     .unwrap_or(0);
+            if let Some(source) = &column.source {
+                self.files_card(ui, (theme, texts), view, set, (column, source), row, asks);
+                ui.add_space(6.0);
+                continue;
+            }
             let example = set.value(row, column.id).unwrap_or_default();
             let copied = self.copied.as_deref() == Some(column.key.as_str());
             if chip(
@@ -565,6 +610,7 @@ impl Panel {
             ) {
                 self.copied = Some(column.key.clone());
             }
+            use_for_files(ui, (theme, texts), set, column, asks);
             ui.add_space(6.0);
         }
         // The row number is a field too.
@@ -593,6 +639,314 @@ impl Panel {
         }
     }
 
+    /// The files of the table, found again when the table changed.
+    fn files_of(&mut self, set: &DataSet) -> &mut FilesCache {
+        let at = std::ptr::from_ref(set) as usize;
+        if self.files.as_ref().is_none_or(|f| f.at != at) {
+            self.files = Some(FilesCache {
+                at,
+                reader: std::sync::Arc::new(crate::bulk_files::FileReader::new(
+                    std::sync::Arc::new(set.clone()),
+                    None,
+                )),
+                tallies: std::collections::HashMap::new(),
+            });
+        }
+        self.files.as_mut().expect("just set")
+    }
+
+    /// A column of files (spec 143): its folder, the rules that make a
+    /// cell a file name, the name of the row shown, how many are found, and
+    /// connecting the selected frame or shape.
+    #[allow(clippy::too_many_arguments)]
+    fn files_card(
+        &mut self,
+        ui: &mut Ui,
+        (theme, texts): (&Theme, &Texts),
+        view: &View<'_>,
+        set: &DataSet,
+        (column, source): (&DataColumn, &gafira_doc::FileSource),
+        row: usize,
+        asks: &mut Asks,
+    ) {
+        use gafira_doc::{FileCase, FileExtension, FileKind, FileSpaces, MissingFile};
+        let pages = gafira_bulk::template_pages(view.doc, set);
+        let linked = pages
+            .iter()
+            .filter_map(|id| view.doc.page(*id))
+            .flat_map(|page| page.nodes.values())
+            .filter(|node| node.base.data_link.as_deref() == Some(column.key.as_str()))
+            .count();
+        let rows = set.rows.len();
+        let cache = self.files_of(set);
+        let lookup = cache.reader.lookup(&column.key, row);
+        let reader = std::sync::Arc::clone(&cache.reader);
+        let tally = *cache
+            .tallies
+            .entry(column.key.clone())
+            .or_insert_with(|| reader.tally(&column.key, 0..rows));
+        let mut changed = source.clone();
+        let width = ui.available_width();
+        egui::Frame::NONE
+            .fill(theme.c("surface"))
+            .stroke(egui::Stroke::new(1.0, theme.c("accent")))
+            .corner_radius(theme.radius_md())
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_width(width - 18.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&column.name).font(theme.font("ui-label")));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let kind = match source.kind {
+                            FileKind::Image => "bulk.files_images",
+                            FileKind::Svg => "bulk.files_svg",
+                        };
+                        ui.label(
+                            RichText::new(plain(texts, kind))
+                                .font(theme.font("caption"))
+                                .color(theme.c("accent")),
+                        );
+                    });
+                });
+                ui.add_space(6.0);
+                // The folder.
+                let folder = if source.folder.is_empty() {
+                    plain(texts, "bulk.files_no_folder")
+                } else {
+                    source.folder.clone()
+                };
+                ui.label(
+                    RichText::new(folder)
+                        .font(theme.font("body-sm"))
+                        .color(theme.c("text.secondary")),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(small(theme, plain(texts, "bulk.files_pick_folder")))
+                        .clicked()
+                    {
+                        asks.pick_folder = Some(column.key.clone());
+                    }
+                    if ui
+                        .add(small(theme, plain(texts, "bulk.files_refresh")))
+                        .on_hover_text(plain(texts, "bulk.files_refresh_hint"))
+                        .clicked()
+                    {
+                        self.files = None;
+                    }
+                });
+                ui.add_space(6.0);
+                let combo_width = ui.available_width() - 16.0;
+                let setting = |ui: &mut Ui, key: &'static str| {
+                    ui.label(
+                        RichText::new(plain(texts, key))
+                            .font(theme.font("caption"))
+                            .color(theme.c("text.secondary")),
+                    );
+                };
+                // The extension.
+                setting(ui, "bulk.files_extension");
+                let ext_label = |ext: &FileExtension| match ext {
+                    FileExtension::InCell => plain(texts, "bulk.files_ext_in_cell"),
+                    FileExtension::Any => plain(texts, "bulk.files_ext_any"),
+                    FileExtension::Add(e) => texts.t(&gafira_doc::msg!(
+                        "bulk.files_ext_add",
+                        ext = Text(format!(".{e}"))
+                    )),
+                };
+                egui::ComboBox::from_id_salt(("bulk.files.ext", &column.key))
+                    .width(combo_width)
+                    .selected_text(ext_label(&changed.extension))
+                    .show_ui(ui, |ui| {
+                        let mut options = vec![FileExtension::InCell];
+                        options.extend(
+                            source
+                                .kind
+                                .extensions()
+                                .iter()
+                                .map(|e| FileExtension::Add((*e).to_owned())),
+                        );
+                        if source.kind == FileKind::Image {
+                            options.push(FileExtension::Any);
+                        }
+                        for option in options {
+                            let label = ext_label(&option);
+                            ui.selectable_value(&mut changed.extension, option, label);
+                        }
+                    });
+                // Spaces.
+                setting(ui, "bulk.files_spaces");
+                let spaces = [
+                    (FileSpaces::Keep, "bulk.files_spaces_keep"),
+                    (FileSpaces::Underscore, "bulk.files_spaces_underscore"),
+                    (FileSpaces::Hyphen, "bulk.files_spaces_hyphen"),
+                    (FileSpaces::Remove, "bulk.files_spaces_remove"),
+                ];
+                let shown = spaces
+                    .iter()
+                    .find(|(v, _)| *v == changed.spaces)
+                    .map_or("bulk.files_spaces_keep", |(_, k)| k);
+                egui::ComboBox::from_id_salt(("bulk.files.spaces", &column.key))
+                    .width(combo_width)
+                    .selected_text(plain(texts, shown))
+                    .show_ui(ui, |ui| {
+                        for (value, key) in spaces {
+                            ui.selectable_value(&mut changed.spaces, value, plain(texts, key));
+                        }
+                    });
+                // Case.
+                setting(ui, "bulk.files_case");
+                let cases = [
+                    (FileCase::Keep, "bulk.files_case_keep"),
+                    (FileCase::Lower, "bulk.files_case_lower"),
+                    (FileCase::Upper, "bulk.files_case_upper"),
+                ];
+                let shown = cases
+                    .iter()
+                    .find(|(v, _)| *v == changed.case)
+                    .map_or("bulk.files_case_keep", |(_, k)| k);
+                egui::ComboBox::from_id_salt(("bulk.files.case", &column.key))
+                    .width(combo_width)
+                    .selected_text(plain(texts, shown))
+                    .show_ui(ui, |ui| {
+                        for (value, key) in cases {
+                            ui.selectable_value(&mut changed.case, value, plain(texts, key));
+                        }
+                    });
+                ui.add_space(4.0);
+                ui.checkbox(&mut changed.plain, plain(texts, "bulk.files_plain"))
+                    .on_hover_text(plain(texts, "bulk.files_plain_hint"));
+                match source.kind {
+                    FileKind::Image => {
+                        let mut empty = changed.missing == MissingFile::Empty;
+                        ui.checkbox(&mut empty, plain(texts, "bulk.files_missing_empty"))
+                            .on_hover_text(plain(texts, "bulk.files_missing_hint"));
+                        changed.missing = if empty {
+                            MissingFile::Empty
+                        } else {
+                            MissingFile::Template
+                        };
+                    }
+                    FileKind::Svg => {
+                        ui.checkbox(
+                            &mut changed.svg_colors,
+                            plain(texts, "bulk.files_svg_colors"),
+                        )
+                        .on_hover_text(plain(texts, "bulk.files_svg_colors_hint"));
+                    }
+                }
+                ui.add_space(6.0);
+                // The file of the row shown, and the counts.
+                let (name, colour) = match &lookup {
+                    crate::bulk_files::Lookup::Found(path) => (
+                        texts.t(&gafira_doc::msg!(
+                            "bulk.files_found",
+                            row = Count(row as u64 + 1),
+                            name = Text(
+                                path.file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_default()
+                            )
+                        )),
+                        "success.fg",
+                    ),
+                    crate::bulk_files::Lookup::Missing(name) => (
+                        texts.t(&gafira_doc::msg!(
+                            "bulk.files_missing",
+                            row = Count(row as u64 + 1),
+                            name = Text(name.clone())
+                        )),
+                        "error.fg",
+                    ),
+                    crate::bulk_files::Lookup::Duplicate(names) => (
+                        texts.t(&gafira_doc::msg!(
+                            "bulk.files_duplicate",
+                            names = Text(names.join(", "))
+                        )),
+                        "warning.fg",
+                    ),
+                    crate::bulk_files::Lookup::NoFolder => {
+                        (plain(texts, "bulk.files_choose_folder"), "text.secondary")
+                    }
+                    crate::bulk_files::Lookup::NoName(gafira_bulk::NameError::Empty) => {
+                        (plain(texts, "bulk.files_empty_cell"), "text.secondary")
+                    }
+                    crate::bulk_files::Lookup::NoName(gafira_bulk::NameError::Extension) => {
+                        (plain(texts, "bulk.files_no_extension"), "error.fg")
+                    }
+                    crate::bulk_files::Lookup::NoName(gafira_bulk::NameError::Path) => {
+                        (plain(texts, "bulk.files_bad_name"), "error.fg")
+                    }
+                };
+                ui.label(
+                    RichText::new(name)
+                        .font(theme.font("body-sm"))
+                        .color(theme.c(colour)),
+                );
+                if !source.folder.is_empty() {
+                    ui.label(
+                        RichText::new(texts.t(&gafira_doc::msg!(
+                            "bulk.files_counts",
+                            found = Count(tally.found as u64),
+                            missing = Count(tally.missing as u64),
+                            duplicate = Count(tally.duplicate as u64)
+                        )))
+                        .font(theme.font("caption"))
+                        .color(theme.c("text.secondary")),
+                    );
+                }
+                ui.label(
+                    RichText::new(texts.t(&gafira_doc::msg!(
+                        "bulk.files_linked",
+                        count = Count(linked as u64)
+                    )))
+                    .font(theme.font("caption"))
+                    .color(theme.c("text.secondary")),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    let fits = view.link_kind == Some(source.kind);
+                    let is_linked = view.linked.as_deref() == Some(column.key.as_str());
+                    let (key, hint) = match source.kind {
+                        FileKind::Image => ("bulk.files_link_frame", "bulk.files_select_frame"),
+                        FileKind::Svg => ("bulk.files_link_shape", "bulk.files_select_shape"),
+                    };
+                    if is_linked {
+                        if ui
+                            .add(small(theme, plain(texts, "bulk.files_unlink")))
+                            .clicked()
+                        {
+                            asks.link = Some(None);
+                        }
+                    } else if ui
+                        .add_enabled(fits, small(theme, plain(texts, key)))
+                        .on_disabled_hover_text(plain(texts, hint))
+                        .clicked()
+                    {
+                        asks.link = Some(Some(column.key.clone()));
+                    }
+                    if ui
+                        .add(small(theme, plain(texts, "bulk.files_stop")))
+                        .on_hover_text(plain(texts, "bulk.files_stop_hint"))
+                        .clicked()
+                    {
+                        let mut next = set.clone();
+                        if let Some(c) = next.columns.iter_mut().find(|c| c.key == column.key) {
+                            c.source = None;
+                        }
+                        asks.data = Some(Some(next));
+                    }
+                });
+            });
+        if changed != *source {
+            let mut next = set.clone();
+            if let Some(c) = next.columns.iter_mut().find(|c| c.key == column.key) {
+                c.source = Some(changed);
+            }
+            asks.data = Some(Some(next));
+        }
+    }
+
     // ---- Step 3: Revisar -----------------------------------------------
 
     /// A row as it will look, what stops an export or deserves a look, and
@@ -612,6 +966,8 @@ impl Panel {
         let all: Vec<usize> = (0..set.rows.len()).collect();
         let blocked = problems(ui, theme, texts, view.doc, set, &pages, asks);
         empty_values(ui, theme, texts, view.doc, set, &pages, &all);
+        self.files_review(ui, theme, texts, view, set, &pages);
+        let blocked = rules_review(ui, theme, texts, view.doc, set, &pages, asks) || blocked;
         ui.add_space(12.0);
         let width = ui.available_width();
         let export =
@@ -622,6 +978,56 @@ impl Panel {
             .clicked()
         {
             asks.export = true;
+        }
+    }
+
+    /// How many files each connected column finds, is missing and finds
+    /// twice (spec 143, S143-14). A missing file does not block the run:
+    /// its frame keeps the template's picture or goes empty.
+    fn files_review(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        texts: &Texts,
+        view: &View<'_>,
+        set: &DataSet,
+        pages: &[PageId],
+    ) {
+        let rows = set.rows.len();
+        for column in &set.columns {
+            if column.source.is_none() {
+                continue;
+            }
+            let linked = pages
+                .iter()
+                .filter_map(|id| view.doc.page(*id))
+                .flat_map(|page| page.nodes.values())
+                .any(|node| node.base.data_link.as_deref() == Some(column.key.as_str()));
+            if !linked {
+                continue;
+            }
+            let cache = self.files_of(set);
+            let reader = std::sync::Arc::clone(&cache.reader);
+            let tally = *cache
+                .tallies
+                .entry(column.key.clone())
+                .or_insert_with(|| reader.tally(&column.key, 0..rows));
+            let colour = if tally.missing + tally.duplicate > 0 {
+                "warning.fg"
+            } else {
+                "text.secondary"
+            };
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.files_review",
+                    column = Text(column.name.clone()),
+                    found = Count(tally.found as u64),
+                    missing = Count(tally.missing as u64),
+                    duplicate = Count(tally.duplicate as u64)
+                )))
+                .font(theme.font("caption"))
+                .color(theme.c(colour)),
+            );
         }
     }
 
@@ -1124,6 +1530,7 @@ fn new_table(texts: &Texts) -> DataSet {
                 id: i as u64 + 1,
                 name: name.clone(),
                 key,
+                source: None,
             }
         })
         .collect();
@@ -1282,6 +1689,43 @@ fn chip(
     copy
 }
 
+/// «Usar para fotos» and «Usar para SVG» under a text column (spec 143).
+fn use_for_files(
+    ui: &mut Ui,
+    (theme, texts): (&Theme, &Texts),
+    set: &DataSet,
+    column: &DataColumn,
+    asks: &mut Asks,
+) {
+    use gafira_doc::{FileKind, FileSource};
+    ui.horizontal_wrapped(|ui| {
+        for (kind, key, hint) in [
+            (
+                FileKind::Image,
+                "bulk.files_use_images",
+                "bulk.files_use_images_hint",
+            ),
+            (
+                FileKind::Svg,
+                "bulk.files_use_svg",
+                "bulk.files_use_svg_hint",
+            ),
+        ] {
+            if ui
+                .add(small(theme, plain(texts, key)))
+                .on_hover_text(plain(texts, hint))
+                .clicked()
+            {
+                let mut next = set.clone();
+                if let Some(c) = next.columns.iter_mut().find(|c| c.key == column.key) {
+                    c.source = Some(FileSource::new(kind));
+                }
+                asks.data = Some(Some(next));
+            }
+        }
+    });
+}
+
 /// The fields with no column: they stop a run (§9). Whether there is any.
 fn problems(
     ui: &mut Ui,
@@ -1330,6 +1774,69 @@ fn problems(
         });
     }
     blocked
+}
+
+/// The elements with a rule «Mostrar cuando…» (spec 144, S144-09): in how
+/// many rows each is shown, the rows whose cell is not the number a rule
+/// wants, and the rules that name a column the table no longer has, which
+/// block the run like an unknown field.
+fn rules_review(
+    ui: &mut Ui,
+    theme: &Theme,
+    texts: &Texts,
+    doc: &Document,
+    set: &DataSet,
+    pages: &[PageId],
+    asks: &mut Asks,
+) -> bool {
+    let rows: Vec<usize> = (0..set.rows.len()).collect();
+    let name_of = |page: PageId, node: NodeId| {
+        doc.page(page)
+            .and_then(|p| p.node(node))
+            .map(crate::bulk_run::element_name)
+            .unwrap_or_default()
+    };
+    for (page, node, shown, wrong) in gafira_bulk::rule_counts(doc, set, pages, &rows) {
+        let element = name_of(page, node);
+        ui.label(
+            RichText::new(texts.t(&gafira_doc::msg!(
+                "bulk.rule_review",
+                total = Count(rows.len() as u64),
+                shown = Count(shown as u64),
+                element = Text(element.clone())
+            )))
+            .font(theme.font("caption"))
+            .color(theme.c("text.secondary")),
+        );
+        if wrong > 0 {
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.rule_not_number",
+                    count = Count(wrong as u64),
+                    element = Text(element)
+                )))
+                .font(theme.font("caption"))
+                .color(theme.c("warning.fg")),
+            );
+        }
+    }
+    let unknown = gafira_bulk::rule_columns_unknown(doc, set, pages);
+    for (page, node, column) in &unknown {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!(
+                    "bulk.rule_unknown",
+                    element = Text(name_of(*page, *node)),
+                    column = Text(column.clone())
+                )))
+                .color(theme.c("error.fg")),
+            );
+            if ui.add(small(theme, plain(texts, "bulk.go_to"))).clicked() {
+                asks.go_to = Some((*page, *node));
+            }
+        });
+    }
+    !unknown.is_empty()
 }
 
 /// The rows with an empty value in a field the design uses: a warning,
@@ -1577,6 +2084,7 @@ impl Cells for DataCells<'_> {
                 id: set.next_id,
                 name,
                 key,
+                source: None,
             });
             set.next_id += 1;
             for r in &mut set.rows {
@@ -1994,6 +2502,9 @@ mod tests {
                                 can_fill: false,
                                 selected: None,
                                 drop_point: &none,
+                                link_kind: None,
+                                linked: None,
+                                single: None,
                             };
                             let _ = panel.show(ui, &theme, &texts, &view);
                         });

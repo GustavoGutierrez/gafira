@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod poster;
 mod vector;
 
 use std::io::{self, Write};

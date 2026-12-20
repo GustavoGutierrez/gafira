@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-19
+
+Bulk create connects images and SVGs to your data and shows elements only when their row meets a rule; posters print over several sheets; outlines and lines take gradients; and a selection copies as an image into other applications.
+
+### Added
+
+- Bulk create connects frames and shapes to file columns (spec 143): a column can name an image or SVG file, a folder and a naming rule find each row's file, and «Revisar» counts the files found before the designs are made.
+- «Mostrar cuando…» in bulk create (spec 144): an element is shown only when its row meets a rule (is equal to, is not, contains, starts or ends with, is empty, greater than, less than, between…), all or any of several, with what to show otherwise.
+- «Exportar póster en varias hojas» in the File menu, Ctrl+Shift+P (spec 145): a page printed large over several sheets of paper, with overlap and cut marks, as one PDF.
+- «Ajustar la página a la imagen» and «Ajustar la página a la selección» (spec 146): the page takes the size of the selected image or of what is selected, from the context bar and «Redimensionar».
+- Outlines and lines in a gradient (spec 147): the outline of a shape, of what is drawn with the shape tools and of a line can be «Color sólido» or «Degradado», with the preset gradients and the colour editor of the fill; the canvas, PNG, PDF and SVG draw it.
+- «Copiar como imagen» in the right-click menu and the Edit menu: what is selected goes to the clipboard as a picture, to paste into chats, documents and other applications.
+- A right click on the page opens its menu: paste, select all, add, duplicate, delete, lock or hide the page, resize, guides and rulers, export, poster and print.
+- The width of a line in its context bar.
+
+### Changed
+
+- «Luz» moves from the shape's panel to its context bar, so the panel keeps only the fill and outline colours.
+
+### Fixed
+
+- The outline effect of a shape with a thick outline of its own is no longer cut off on the canvas.
+- «Exportar póster» opens its dialog.
+
 ## [1.9.0] - 2026-12-18
 
 Six new drawing tools in Elementos → Formas, and device frames that behave like the other frames.

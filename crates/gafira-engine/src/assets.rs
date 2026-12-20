@@ -37,6 +37,14 @@ impl AssetService {
         }
     }
 
+    /// The content store, for a bulk run that keeps the photos of its rows
+    /// apart from the open document (spec 143): their bytes go in the store
+    /// and their entries only in the documents the run makes.
+    #[must_use]
+    pub fn store(&self) -> Arc<dyn ContentStore> {
+        Arc::clone(&self.store)
+    }
+
     /// Copy the file at `path` into the content store and add it to the open
     /// document as an embedded asset named after the file. The returned
     /// reference is the content's hash, so importing the same content again

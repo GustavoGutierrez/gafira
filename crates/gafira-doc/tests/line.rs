@@ -21,6 +21,7 @@ fn line(width: f64, attached: Option<Attachment>) -> LineNode {
     let mut end = LineEnd::new([1.0, 1.0], LineCap::Arrow);
     end.attached = attached;
     LineNode {
+        stroke_gradient: None,
         start: LineEnd::new([0.0, 0.0], LineCap::Circle),
         end,
         color: black(),

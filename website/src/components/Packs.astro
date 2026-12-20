@@ -67,6 +67,11 @@ import medicinal2 from '../assets/packs/medicinal-2.webp';
 import medicinal3 from '../assets/packs/medicinal-3.webp';
 import medicinal4 from '../assets/packs/medicinal-4.webp';
 import medicinal5 from '../assets/packs/medicinal-5.webp';
+import frames1 from '../assets/packs/frames-1.webp';
+import frames2 from '../assets/packs/frames-2.webp';
+import frames3 from '../assets/packs/frames-3.webp';
+import frames4 from '../assets/packs/frames-4.webp';
+import frames5 from '../assets/packs/frames-5.webp';
 
 interface Props {
   locale: Locale;
@@ -173,10 +178,22 @@ const packs: Pack[] = [
     tint: 'var(--mint)',
     images: [medicinal1, medicinal2, medicinal3, medicinal4, medicinal5],
   },
+  {
+    id: 'frames',
+    url: 'https://cdn.gafira.com/packages/device-frames-Free.gafpack',
+    size: 45_926,
+    count: 12,
+    tint: 'var(--coral)',
+    images: [frames1, frames2, frames3, frames4, frames5],
+  },
 ];
 
 // Where each of the five illustrations rests in the stage, in stage widths
 // (cqw) and degrees; the first one sits in front, in the centre.
+// Sizes under a megabyte (vector packs) read in kilobytes instead of "0 MB".
+const fileSize = (bytes: number): string =>
+  bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : megabytes(bytes);
+
 const spots = [
   { x: 0, y: 4, r: 0, s: 1 },
   { x: -30, y: -12, r: -9, s: 0.7 },
@@ -221,9 +238,9 @@ const spots = [
                 <h3 id={`pack-${pack.id}`}>{item.name}</h3>
                 <p>{item.text}</p>
                 <p class="facts">
-                  <span>{t.count.replace('{n}', String(pack.count ?? 30))}</span>
+                  <span>{(item.unit ?? t.count).replace('{n}', String(pack.count ?? 30))}</span>
                   <span>.gafpack</span>
-                  {pack.size && <span>{megabytes(pack.size)}</span>}
+                  {pack.size && <span>{fileSize(pack.size)}</span>}
                 </p>
                 {pack.url ? (
                   <a class="button button--primary get" href={pack.url} download data-pack-download>

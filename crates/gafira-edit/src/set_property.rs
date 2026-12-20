@@ -23,6 +23,12 @@ use crate::{Applied, Command, CommandError, DirtySet, GestureId, MergeKey};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Property {
     Name(Option<String>),
+    /// The key of the data column a frame or shape takes its file from in
+    /// bulk create (spec 143); `None` disconnects it.
+    DataLink(Option<String>),
+    /// The rule «Mostrar cuando…» of an element in bulk create (spec 144);
+    /// `None` takes it away.
+    ShowWhen(Option<Box<gafira_doc::ShowWhen>>),
     Placement(Placement),
     Opacity(f32),
     Blend(BlendMode),
@@ -60,10 +66,13 @@ pub enum Property {
     ShapeText(Option<ShapeText>),
     /// A whole line: its ends, caps, connections, colour and width (spec
     /// 058).
-    Line(gafira_doc::LineNode),
+    Line(Box<gafira_doc::LineNode>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
+    /// The gradient that paints the outline of a shape; `None` paints it
+    /// with its colour again (spec 147).
+    StrokeGradient(Option<gafira_doc::Gradient>),
     /// The light of a shape (spec 065); `None` takes it off.
     Effect(Option<gafira_doc::ShapeEffect>),
     /// The photo of a frame (spec 066, D-107); `None` empties it. One
@@ -106,6 +115,8 @@ impl Property {
     fn kind(&self) -> &'static str {
         match self {
             Self::Name(_) => "set_property.name",
+            Self::DataLink(_) => "set_property.data_link",
+            Self::ShowWhen(_) => "set_property.show_when",
             Self::Placement(_) => "set_property.placement",
             Self::Opacity(_) => "set_property.opacity",
             Self::Blend(_) => "set_property.blend",
@@ -120,6 +131,7 @@ impl Property {
             Self::ShapeText(_) => "set_property.shape_text",
             Self::Line(_) => "set_property.line",
             Self::Gradient(_) => "set_property.gradient",
+            Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
             Self::FrameFit(_) => "set_property.frame_fit",
@@ -188,6 +200,8 @@ impl Property {
                     },
             ),
             Self::Opacity(o) => ("opacity", unit(f64::from(*o))),
+            Self::DataLink(Some(key)) => ("data_link", gafira_doc::DataSet::is_key(key)),
+            Self::ShowWhen(Some(rule)) => ("show_when", rule.keeps_limits()),
             Self::Finish(stack) => ("finish", stack.value_problem().is_none()),
             Self::Fill(Some(c)) => ("fill", c.is_finite() && unit(f64::from(c.alpha()))),
             Self::Stroke(Some(stroke)) => (
@@ -216,6 +230,9 @@ impl Property {
             ),
             Self::ShapeText(Some(text)) => ("shape_text", spans_valid(&text.content)),
             Self::Gradient(Some(gradient)) => ("gradient", gradient.problem().is_none()),
+            Self::StrokeGradient(Some(gradient)) => {
+                ("stroke_gradient", gradient.problem().is_none())
+            }
             Self::Effect(Some(effect)) => ("effect", effect.problem().is_none()),
             Self::PageBackground(Some(background)) => ("page_background", background.is_valid()),
             Self::FrameCrop(offset, scale, degrees) => (
@@ -244,7 +261,12 @@ impl Property {
                         .at
                         .into_iter()
                         .chain(line.end.at)
-                        .all(|v| (-1.0..=2.0).contains(&v)),
+                        .all(|v| (-1.0..=2.0).contains(&v))
+                    // Its gradient (spec 147).
+                    && line
+                        .stroke_gradient
+                        .as_ref()
+                        .is_none_or(|g| g.problem().is_none()),
             ),
             _ => return Ok(()),
         };
@@ -261,6 +283,8 @@ impl Property {
         let base = &node.base;
         Some(match (self, &node.kind) {
             (Self::Name(_), _) => Self::Name(base.name.clone()),
+            (Self::DataLink(_), _) => Self::DataLink(base.data_link.clone()),
+            (Self::ShowWhen(_), _) => Self::ShowWhen(base.show_when.clone().map(Box::new)),
             (Self::Placement(_), _) => Self::Placement(base.placement),
             (Self::Opacity(_), _) => Self::Opacity(base.opacity),
             (Self::Blend(_), _) => Self::Blend(base.blend),
@@ -283,8 +307,11 @@ impl Property {
             }
             (Self::TextGradient(_), NodeKind::Text(t)) => Self::TextGradient(t.gradient.clone()),
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
-            (Self::Line(_), NodeKind::Line(l)) => Self::Line(l.clone()),
+            (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
+            (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
+                Self::StrokeGradient(s.stroke_gradient.clone())
+            }
             (Self::Effect(_), NodeKind::Shape(s)) => Self::Effect(s.effect.clone()),
             (Self::FrameContent(_), NodeKind::Frame(f)) => Self::FrameContent(f.content),
             (Self::FrameFit(_), NodeKind::Frame(f)) => Self::FrameFit(f.fit),
@@ -310,6 +337,8 @@ impl Property {
         let base = &mut node.base;
         match (self, &mut node.kind) {
             (Self::Name(v), _) => base.name.clone_from(v),
+            (Self::DataLink(v), _) => base.data_link.clone_from(v),
+            (Self::ShowWhen(v), _) => base.show_when = v.as_deref().cloned(),
             (Self::Placement(v), _) => base.placement = *v,
             (Self::Opacity(v), _) => base.opacity = *v,
             (Self::Blend(v), _) => base.blend = *v,
@@ -334,8 +363,9 @@ impl Property {
             }
             (Self::TextGradient(v), NodeKind::Text(t)) => t.gradient.clone_from(v),
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
-            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(v),
+            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
+            (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
             (Self::FrameFit(v), NodeKind::Frame(f)) => f.fit = *v,
@@ -802,6 +832,40 @@ mod tests {
         assert_eq!(doc, original);
     }
 
+    // S143-08: a link names a column by a simple key.
+    #[test]
+    fn s143_08_data_link_needs_a_key() {
+        let mut doc = fixture();
+        let mut command = set(&[A], Property::DataLink(Some("1 foto".into())));
+        assert!(apply(&mut command, &mut doc).is_err());
+        let mut command = set(&[A], Property::DataLink(None));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Unchanged));
+    }
+
+    fn rule(column: &str) -> gafira_doc::ShowWhen {
+        gafira_doc::ShowWhen {
+            all: true,
+            conditions: vec![gafira_doc::Condition {
+                column: column.to_owned(),
+                compare: gafira_doc::Compare::Equals,
+                value: "sí".to_owned(),
+                upto: String::new(),
+            }],
+            otherwise: None,
+        }
+    }
+
+    // S144-07: a rule «Mostrar cuando…» is set and undone in one step; one
+    // that breaks its limits is refused.
+    #[test]
+    fn s144_07_show_when_needs_a_valid_rule() {
+        let mut doc = fixture();
+        let mut command = set(&[A], Property::ShowWhen(Some(Box::new(rule("1 x")))));
+        assert!(apply(&mut command, &mut doc).is_err());
+        let mut command = set(&[A], Property::ShowWhen(None));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Unchanged));
+    }
+
     #[test]
     fn every_property_is_set_and_restored() {
         let rgba = Color::Srgb(Rgba::new(0.1, 0.2, 0.3, 0.4));
@@ -814,6 +878,10 @@ mod tests {
             Property::Locked(true),
             Property::Fill(Some(rgba)),
             Property::Geometry(ShapeGeometry::Ellipse),
+            // S143-08: the column a frame or shape takes its file from.
+            Property::DataLink(Some("foto".into())),
+            // S144-07: the rule «Mostrar cuando…».
+            Property::ShowWhen(Some(Box::new(rule("aprobado")))),
         ];
         for value in values {
             let original = fixture();
@@ -825,6 +893,36 @@ mod tests {
             revert(&mut command, &mut doc).unwrap();
             assert_eq!(doc, original, "{value:?}");
         }
+    }
+
+    // S147-03: the outline's gradient is set on a shape and taken back in
+    // one step; a line's comes with the line; one not well formed is refused.
+    #[test]
+    fn s147_03_the_outline_gradient_is_set_and_removed() {
+        use gafira_doc::{Gradient, GradientKind, GradientStop};
+        let stop = |offset, r| GradientStop {
+            offset,
+            color: Color::Srgb(Rgba::new(r, 0.0, 0.0, 1.0)),
+        };
+        let gradient = Gradient {
+            kind: GradientKind::Linear { angle_deg: 0.0 },
+            stops: vec![stop(0.0, 1.0), stop(1.0, 0.0)],
+        };
+        let original = fixture();
+        let mut doc = original.clone();
+        let mut command = set(&[A], Property::StrokeGradient(Some(gradient.clone())));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Changed));
+        let NodeKind::Shape(shape) = &node(&doc, A).kind else {
+            panic!("a shape")
+        };
+        assert_eq!(shape.stroke_gradient.as_ref(), Some(&gradient));
+        revert(&mut command, &mut doc).unwrap();
+        assert_eq!(doc, original);
+        let mut broken = gradient;
+        broken.stops.truncate(1);
+        let mut refused = set(&[A], Property::StrokeGradient(Some(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
     }
 
     // S63-04: a gradient is set on a shape and taken back in one step; one
@@ -1352,6 +1450,7 @@ mod tests {
         let mut doc = fixture();
         let black = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0));
         let line = |width: f64| LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 1.0], LineCap::Arrow),
             color: black,
@@ -1360,14 +1459,14 @@ mod tests {
         };
         doc.edit(&token).node_mut(PAGE, B).expect("a node").kind = NodeKind::Line(line(2.0));
         let original = doc.clone();
-        let mut thick = set(&[B], Property::Line(line(6.0)));
+        let mut thick = set(&[B], Property::Line(Box::new(line(6.0))));
         assert_eq!(apply(&mut thick, &mut doc), Ok(Applied::Changed));
         assert!(matches!(&node(&doc, B).kind, NodeKind::Line(l) if l.width == 6.0));
         revert(&mut thick, &mut doc).unwrap();
         assert_eq!(doc, original);
-        let mut wide = set(&[B], Property::Line(line(1001.0)));
+        let mut wide = set(&[B], Property::Line(Box::new(line(1001.0))));
         assert!(apply(&mut wide, &mut doc).is_err());
-        let mut on_group = set(&[GROUP], Property::Line(line(1.0)));
+        let mut on_group = set(&[GROUP], Property::Line(Box::new(line(1.0))));
         assert!(apply(&mut on_group, &mut doc).is_err());
         assert_eq!(doc, original);
     }

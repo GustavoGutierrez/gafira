@@ -37,6 +37,15 @@ pub struct ElementBase {
     /// Additive to schema 1: written only when not empty.
     #[serde(default, skip_serializing_if = "crate::ThemeLinks::is_empty")]
     pub theme: crate::ThemeLinks,
+    /// The key of the data column the element takes its file from in bulk
+    /// create (spec 143): a frame its photo, a shape its SVG. Written only
+    /// when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_link: Option<String>,
+    /// «Mostrar cuando…» (spec 144): shown in a row's page of bulk create
+    /// only when the row meets it. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<crate::ShowWhen>,
 }
 
 fn one() -> f32 {
@@ -60,6 +69,8 @@ impl ElementBase {
             locked: false,
             finish: FinishStack::default(),
             theme: crate::ThemeLinks::default(),
+            data_link: None,
+            show_when: None,
         }
     }
 }
@@ -114,6 +125,96 @@ mod tests {
                 r#""opacity":0.5,"blend":"normal","visible":true,"locked":false}"#
             )
         );
+        assert_eq!(serde_json::from_str::<ElementBase>(&json).unwrap(), e);
+    }
+
+    // S144-01: a rule «Mostrar cuando…» travels with its element; an
+    // element without one writes nothing new, and older files load.
+    #[test]
+    fn s144_01_show_when_round_trip() {
+        use crate::{Compare, Condition, ShowWhen};
+        let mut e = ElementBase::new(NodeId::new(4), Placement::new(0.0, 0.0, 1.0, 1.0));
+        let plain = serde_json::to_string(&e).unwrap();
+        assert!(!plain.contains("show_when"));
+        assert_eq!(
+            serde_json::from_str::<ElementBase>(&plain)
+                .unwrap()
+                .show_when,
+            None
+        );
+        e.show_when = Some(ShowWhen {
+            all: false,
+            conditions: vec![
+                Condition {
+                    column: "nota".to_owned(),
+                    compare: Compare::Between,
+                    value: "5".to_owned(),
+                    upto: "7".to_owned(),
+                },
+                Condition {
+                    column: "aprobado".to_owned(),
+                    compare: Compare::NotEmpty,
+                    value: String::new(),
+                    upto: String::new(),
+                },
+            ],
+            otherwise: Some(NodeId::new(9)),
+        });
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains(r#""compare":"between""#), "{json}");
+        assert!(json.contains(r#""compare":"not_empty""#), "{json}");
+        assert_eq!(serde_json::from_str::<ElementBase>(&json).unwrap(), e);
+    }
+
+    // S144-01: a rule keeps its limits: columns that are keys, short
+    // values, a bounded number of conditions, and never itself as
+    // «otherwise».
+    #[test]
+    fn s144_01_show_when_limits() {
+        use crate::{Compare, Condition, ShowWhen};
+        let c = |column: &str, value: &str| Condition {
+            column: column.to_owned(),
+            compare: Compare::Equals,
+            value: value.to_owned(),
+            upto: String::new(),
+        };
+        let ok = ShowWhen {
+            all: true,
+            conditions: vec![c("nota", "9")],
+            otherwise: None,
+        };
+        assert!(ok.is_valid(NodeId::new(1)));
+        let bad_key = ShowWhen {
+            conditions: vec![c("1 x", "9")],
+            ..ok.clone()
+        };
+        assert!(!bad_key.is_valid(NodeId::new(1)));
+        let long = ShowWhen {
+            conditions: vec![c("nota", &"x".repeat(ShowWhen::MAX_VALUE + 1))],
+            ..ok.clone()
+        };
+        assert!(!long.is_valid(NodeId::new(1)));
+        let many = ShowWhen {
+            conditions: vec![c("nota", "9"); ShowWhen::MAX_CONDITIONS + 1],
+            ..ok.clone()
+        };
+        assert!(!many.is_valid(NodeId::new(1)));
+        let itself = ShowWhen {
+            otherwise: Some(NodeId::new(1)),
+            ..ok
+        };
+        assert!(!itself.is_valid(NodeId::new(1)));
+    }
+
+    // S143-08: the column an element is connected to travels with it, and
+    // an element without one writes nothing new.
+    #[test]
+    fn s143_08_data_link_round_trip() {
+        let mut e = ElementBase::new(NodeId::new(4), Placement::new(0.0, 0.0, 1.0, 1.0));
+        assert!(!serde_json::to_string(&e).unwrap().contains("data_link"));
+        e.data_link = Some("foto".to_owned());
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains(r#""data_link":"foto""#), "{json}");
         assert_eq!(serde_json::from_str::<ElementBase>(&json).unwrap(), e);
     }
 

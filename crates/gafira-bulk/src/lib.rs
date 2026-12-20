@@ -10,17 +10,21 @@
 
 #![forbid(unsafe_code)]
 
+mod files;
 mod import;
 mod keys;
 mod names;
 mod resolve;
+mod rules;
 mod syntax;
 
+pub use files::{Found, NameError, file_names, find_in};
 pub use import::{Grid, Imported, from_grid, guess_header};
 pub use keys::{column_letter, key_for};
 pub use names::{Names, sanitize};
 pub use resolve::{
-    Resolved, lookup, plan, resolve, resolve_plain, resolve_rich, resolve_with, template_pages,
-    unknown, usage,
+    Files, Media, Resolved, SvgArt, SvgPart, lookup, plan, resolve, resolve_files, resolve_plain,
+    resolve_rich, resolve_with, template_pages, unknown, usage,
 };
+pub use rules::{Decimal, Shown, decimal_mark, number, rule_columns_unknown, rule_counts, shows};
 pub use syntax::{FieldRef, Piece, fields, parse, token};
