@@ -1,0 +1,190 @@
+---
+// Spec 151: the photo mockups of Gafira 2.1.0, on a band of their own. The
+// text and what they do on one side; a grid of real mockups made in Gafira,
+// each with its design printed in the photo's own light, on the other.
+import { Picture } from 'astro:assets';
+import Icon from './Icon.astro';
+import { copy, homePath, type Locale } from '../i18n/ui';
+import miel from '../assets/mockups/miel.webp';
+import dorada from '../assets/mockups/dorada.webp';
+import verde from '../assets/mockups/verde.webp';
+import manga from '../assets/mockups/manga.webp';
+import tarro from '../assets/mockups/tarro.webp';
+import camiseta from '../assets/mockups/camiseta.webp';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copy[locale].mockups;
+const shots = [dorada, manga, camiseta, verde, tarro, miel];
+---
+
+<section class="section section--white mock" id="mockups" aria-labelledby="mockups-title">
+  <div class="container mock__inner">
+    <div class="mock__text reveal">
+      <p class="mock__badge">{t.badge}</p>
+      <h2 id="mockups-title">{t.title}</h2>
+      <p class="mock__lead">{t.lead}</p>
+      <ul class="mock__points">
+        {
+          t.points.map((point) => (
+            <li>
+              <span class="mock__icon">
+                <Icon name={point.icon} size={22} />
+              </span>
+              <div>
+                <h3>{point.title}</h3>
+                <p>{point.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      <a class="button button--primary mock__cta" href={`${homePath(locale)}#download`}>
+        <Icon name="download-simple" size={20} />
+        {t.cta}
+      </a>
+    </div>
+    <ul class="mock__grid">
+      {
+        shots.map((shot, index) => (
+          <li class="mock__shot reveal reveal--zoom" style={`--delay:${60 + index * 70}ms`}>
+            <Picture
+              src={shot}
+              formats={['avif', 'webp']}
+              fallbackFormat="webp"
+              widths={[320, 480, 627]}
+              sizes="(max-width: 600px) 45vw, (max-width: 1040px) 30vw, 220px"
+              alt={t.alts[index]}
+              loading="lazy"
+            />
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .mock__inner {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    align-items: center;
+    gap: clamp(40px, 6vw, 80px);
+  }
+
+  .mock__badge {
+    display: inline-block;
+    margin: 0 0 14px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--mint);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  h2 {
+    margin-top: 0;
+    font-size: clamp(30px, 4vw, 40px);
+    line-height: 1.2;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .mock__lead {
+    margin-top: 16px;
+    font-size: 18px;
+    line-height: 29px;
+    text-wrap: pretty;
+  }
+
+  .mock__points {
+    display: grid;
+    gap: 20px;
+    margin: 32px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mock__points li {
+    display: flex;
+    gap: 16px;
+  }
+
+  .mock__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-md);
+    background: var(--mint);
+    color: var(--ink);
+  }
+
+  .mock__points h3 {
+    font-size: 17px;
+    line-height: 26px;
+    font-weight: 700;
+  }
+
+  .mock__points p {
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 24px;
+    text-wrap: pretty;
+  }
+
+  .mock__cta {
+    margin-top: 36px;
+  }
+
+  .mock__grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: clamp(10px, 1.6vw, 18px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mock__shot {
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 14px 36px rgb(20 30 40 / 0.16);
+    aspect-ratio: 1;
+  }
+
+  .mock__shot :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .mock__shot:hover :global(img) {
+    transform: scale(1.04);
+  }
+
+  @media (max-width: 1040px) {
+    .mock__inner {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .mock__grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mock__shot :global(img) {
+      transition: none;
+    }
+  }
+</style>
