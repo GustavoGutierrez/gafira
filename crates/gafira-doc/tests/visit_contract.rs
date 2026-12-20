@@ -114,6 +114,7 @@ const DOMAIN_SOURCES: &[(&str, &str)] = domain_sources![
     "placement.rs",
     "project_id.rs",
     "qr.rs",
+    "show_when.rs",
     "table.rs",
     "text.rs",
     "text_effect.rs",
