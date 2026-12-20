@@ -19466,6 +19466,11 @@ fn bar_one(
         stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
         bar_gap(ui, theme);
     }
+    // The width of a frame's outline (owner request).
+    if shape.frame.is_some() && shape.stroke.is_some() && !shape.locked {
+        stroke_bar::frame_bar(ui, theme, texts, shape, asked);
+        bar_gap(ui, theme);
+    }
     // The width of a line (owner request).
     if shape.line.is_some() && !shape.locked {
         stroke_bar::line_bar(ui, theme, texts, shape, asked);
@@ -20110,7 +20115,9 @@ fn outline_fields(
         None => {}
     }
     if let Some(stroke) = shape.stroke {
-        ui.horizontal(|ui| {
+        // Apart from the colours above (owner request).
+        ui.add_space(10.0);
+        field_row(ui, |ui| {
             ui.label(texts.t(&gafira_doc::msg!("inspector.outline_width")));
             let mut width = stroke.width;
             let field = egui::DragValue::new(&mut width)
@@ -20123,7 +20130,7 @@ fn outline_fields(
         });
     }
     if shape.geometry == ShapeGeometry::Rect {
-        ui.horizontal(|ui| {
+        field_row(ui, |ui| {
             ui.label(texts.t(&gafira_doc::msg!("inspector.corner_radius")));
             let half = shape.placement.w.min(shape.placement.h).max(0.0) / 2.0;
             let mut radius = shape.corner_radius.min(half);
@@ -20136,6 +20143,19 @@ fn outline_fields(
             }
         });
     }
+}
+
+/// A label and its field on one row, the label centred on the field: the
+/// row is as tall as a field from the start, so a field taller than the
+/// row does not leave the label above its middle (owner request).
+fn field_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let height =
+        ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+    let size = Vec2::new(
+        ui.available_width(),
+        height.max(ui.spacing().interact_size.y),
+    );
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), add);
 }
 
 /// The alignment of the text inside a shape (S55-05): across and down,
