@@ -10,7 +10,7 @@ Completar la creación en lote (spec 104) con lo que su primera entrega dejó fu
 
 Alcance (de [104 §19.4](../done/104-creacion-en-lote.md)):
 
-- Imágenes conectadas a columnas (104 §8): pasa a la [143](143-lote-imagenes-y-svg-conectados.md). Reglas de visibilidad.
+- Imágenes conectadas a columnas (104 §8): pasa a la [143](../done/143-lote-imagenes-y-svg-conectados.md). Reglas de visibilidad.
 - Políticas de texto que no cabe: «Reducir hasta», «Ampliar caja», «Recortar con puntos suspensivos» (104 §9).
 - Formatos de número, fecha y moneda por campo, valores de respaldo, tipos de columna y configuración regional (104 §6).
 - Buscar, filtrar y ordenar la tabla; «Actualizar desde archivo» con remapeo (104 §6).
