@@ -1045,6 +1045,9 @@ struct Asked {
     /// The gradient of the lines of the selection; `Some(None)` takes it
     /// off (spec 147).
     line_gradient: Option<Option<gafira_doc::Gradient>>,
+    /// The width of the lines of the selection, from their bar (owner
+    /// request).
+    line_width: Option<f64>,
     /// The gradient of the outline of the selected shapes; `Some(None)`
     /// takes it off (spec 147).
     stroke_gradient: Option<Option<gafira_doc::Gradient>>,
@@ -11483,7 +11486,9 @@ impl Editor {
             set_finishes(engine, *page, stacks.clone());
         }
         // The colour of the selected lines, one undo step (owner request).
-        if (asked.line_color.is_some() || asked.line_gradient.is_some())
+        if (asked.line_color.is_some()
+            || asked.line_gradient.is_some()
+            || asked.line_width.is_some())
             && let Some(page) = self.selected.page()
             && let Some(on) = engine
                 .edit()
@@ -11500,6 +11505,9 @@ impl Editor {
                         let mut next = line.clone();
                         if let Some(color) = asked.line_color {
                             next.color = color;
+                        }
+                        if let Some(width) = asked.line_width {
+                            next.width = width;
                         }
                         if let Some(gradient) = &asked.line_gradient {
                             next.stroke_gradient.clone_from(gradient);
@@ -19457,6 +19465,11 @@ fn bar_one(
         stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
         bar_gap(ui, theme);
     }
+    // The width of a line (owner request).
+    if shape.line.is_some() && !shape.locked {
+        stroke_bar::line_bar(ui, theme, texts, shape, asked);
+        bar_gap(ui, theme);
+    }
     // «Luz»: any plain shape can become a light (spec 065), from the bar
     // so the panel keeps only its colours (owner request).
     if shape.text.is_none()
@@ -25940,6 +25953,36 @@ pub(crate) mod tests {
             panic!("a line");
         };
         assert_eq!(line.color, red);
+    }
+
+    // Owner request: the width of a line, from its bar, in one undo step.
+    #[test]
+    fn a_line_takes_a_width_from_its_bar() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let insert = Asked {
+            insert: Some(canvas::Piece::LineArrow),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        let at = editor.selected.single().expect("the line");
+        let depth = undo_depth(&mut engine);
+        let thick = Asked {
+            line_width: Some(9.0),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, thick);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let document = engine.edit().document().expect("doc");
+        let Some(gafira_doc::NodeKind::Line(line)) = document
+            .page(at.0)
+            .and_then(|p| p.node(at.1))
+            .map(|n| &n.kind)
+        else {
+            panic!("a line");
+        };
+        assert!((line.width - 9.0).abs() < 1e-9);
     }
 
     // S147-06: a preset gradient chosen for an outline paints it, giving a
