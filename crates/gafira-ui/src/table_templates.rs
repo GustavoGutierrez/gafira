@@ -27,10 +27,17 @@ pub(crate) enum Group {
     Present,
     Plan,
     Track,
+    Gantt,
 }
 
 impl Group {
-    pub(crate) const ALL: [Self; 4] = [Self::Start, Self::Present, Self::Plan, Self::Track];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Start,
+        Self::Present,
+        Self::Plan,
+        Self::Track,
+        Self::Gantt,
+    ];
 
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -38,6 +45,7 @@ impl Group {
             Self::Present => "table.group_present",
             Self::Plan => "table.group_plan",
             Self::Track => "table.group_track",
+            Self::Gantt => "table.group_gantt",
         }
     }
 }
@@ -63,12 +71,16 @@ pub(crate) enum Template {
     Shifts,
     Tasks,
     Gantt,
+    GanttMonths,
+    GanttQuarters,
+    GanttPhases,
+    GanttMilestones,
     Directory,
     Budget,
 }
 
 impl Template {
-    pub(crate) const ALL: [Self; 20] = [
+    pub(crate) const ALL: [Self; 24] = [
         Self::Grid,
         Self::Header,
         Self::Zebra,
@@ -87,6 +99,10 @@ impl Template {
         Self::Shifts,
         Self::Tasks,
         Self::Gantt,
+        Self::GanttMonths,
+        Self::GanttQuarters,
+        Self::GanttPhases,
+        Self::GanttMilestones,
         Self::Directory,
         Self::Budget,
     ];
@@ -102,7 +118,12 @@ impl Template {
             | Self::Sprints
             | Self::Log
             | Self::Shifts => Group::Plan,
-            Self::Tasks | Self::Gantt | Self::Directory | Self::Budget => Group::Track,
+            Self::Tasks | Self::Directory | Self::Budget => Group::Track,
+            Self::Gantt
+            | Self::GanttMonths
+            | Self::GanttQuarters
+            | Self::GanttPhases
+            | Self::GanttMilestones => Group::Gantt,
         }
     }
 
@@ -126,6 +147,10 @@ impl Template {
             Self::Shifts => "table.tpl_shifts",
             Self::Tasks => "table.tpl_tasks",
             Self::Gantt => "table.tpl_gantt",
+            Self::GanttMonths => "table.tpl_gantt_months",
+            Self::GanttQuarters => "table.tpl_gantt_quarters",
+            Self::GanttPhases => "table.tpl_gantt_phases",
+            Self::GanttMilestones => "table.tpl_gantt_milestones",
             Self::Directory => "table.tpl_directory",
             Self::Budget => "table.tpl_budget",
         }
@@ -167,9 +192,12 @@ impl<'a> Maker<'a> {
     }
 
     /// `rows` of cells in columns of `widths` and rows of `height` px,
-    /// words of 16 px in ink, thin lines between the cells.
+    /// words of 16 px in ink on white, thin lines between the cells.
     fn sheet(&self, widths: &[f64], height: f64, rows: &[Row<'_>]) -> TableNode {
-        let style = CellStyle::new("Inter", 16.0, hex(INK));
+        let style = CellStyle {
+            fill: Some(hex(WHITE)),
+            ..CellStyle::new("Inter", 16.0, hex(INK))
+        };
         let mut t = TableNode::new(rows.len(), widths.len(), (1.0, height), &style);
         t.columns = widths.to_vec();
         for (r, row) in rows.iter().enumerate() {
@@ -295,33 +323,25 @@ impl<'a> Maker<'a> {
                 let mut t = self.sheet(
                     &[100.0; 7],
                     62.0,
-                    &[
-                        &["table.w_month"],
-                        &WEEK,
-                        &["1", "2", "3", "4", "5", "6", "7"],
-                        &["8", "9", "10", "11", "12", "13", "14"],
-                        &["15", "16", "17", "18", "19", "20", "21"],
-                        &["22", "23", "24", "25", "26", "27", "28"],
-                        &["29", "30", "31"],
-                    ],
+                    &[&["table.w_month"], &WEEK, &[], &[], &[], &[], &[]],
                 );
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::All, 0x00e4_e4e7, 1.0);
                 let title = Range::new((0, 0), (0, 6));
-                paint(&mut t, title, CORAL, INK, true);
+                paint(&mut t, title, 0x00e0_2a3e, WHITE, true);
                 merge(&mut t, title);
-                paint(&mut t, Range::new((1, 0), (1, 6)), 0x00ff_dcd6, INK, true);
+                paint(&mut t, Range::new((1, 0), (1, 6)), 0x00ff_d5dc, INK, true);
+                restyle(&mut t, Range::new((1, 0), (1, 6)), |s| s.size = 13.0);
                 t.rows = vec![46.0, 36.0, 62.0, 62.0, 62.0, 62.0, 62.0];
-                restyle(&mut t, Range::new((2, 0), (6, 6)), |s| {
-                    s.align = TextAlign::Right;
-                    s.valign = gafira_doc::VerticalAlign::Top;
-                    s.size = 13.0;
-                });
                 t
             }
             Template::Week => {
                 let mut t = self.sheet(&[110.0; 7], 160.0, &[&WEEK, &[]]);
-                header(&mut t, 0x0035_b3c8, INK);
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::All, INK, 1.0);
+                header(&mut t, 0x0000_c4cc, INK);
                 t.rows = vec![44.0, 180.0];
-                paint(&mut t, Range::new((1, 5), (1, 6)), 0x00df_f2f5, INK, false);
+                paint(&mut t, Range::new((1, 5), (1, 6)), 0x00d9_f7fa, INK, false);
                 t
             }
             Template::Hours => {
@@ -356,9 +376,16 @@ impl<'a> Maker<'a> {
                         &["12:00"],
                     ],
                 );
-                restyle(&mut t, Range::new((0, 0), (0, 5)), |s| s.bold = true);
+                let green = 0x002e_cc71;
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::All, 0x00e4_e4e7, 1.0);
+                set_borders(&mut t, Range::cell(0, 0), BorderSet::Outer, None);
+                let first = Range::new((0, 0), (0, 5));
+                restyle(&mut t, first, |s| s.bold = true);
+                lines(&mut t, first, BorderSet::Bottom, green, 2.0);
+                paint(&mut t, Range::new((1, 0), (5, 0)), 0x00dc_fce7, INK, false);
                 for cell in [(1, 1), (2, 2), (3, 4), (4, 3)] {
-                    paint(&mut t, Range::cell(cell.0, cell.1), 0x0057_d6a3, INK, false);
+                    paint(&mut t, Range::cell(cell.0, cell.1), green, INK, true);
                 }
                 t
             }
@@ -378,9 +405,13 @@ impl<'a> Maker<'a> {
                         &["table.w_sprint_3"],
                     ],
                 );
-                header(&mut t, 0x006f_a8f0, INK);
-                for (r, color) in [(1, 0x002f_4fb5), (2, 0x00a8_3c00), (3, 0x0017_7a5b)] {
-                    paint(&mut t, Range::cell(r, 0), color, WHITE, true);
+                header(&mut t, 0x0016_90ff, INK);
+                for (r, color, ink) in [
+                    (1, 0x0000_47b3, WHITE),
+                    (2, 0x00ff_5f0f, INK),
+                    (3, 0x000a_a64a, INK),
+                ] {
+                    paint(&mut t, Range::cell(r, 0), color, ink, true);
                 }
                 t
             }
@@ -403,8 +434,12 @@ impl<'a> Maker<'a> {
                     ],
                 );
                 bare(&mut t);
-                header(&mut t, 0x002f_4fb5, WHITE);
-                zebra(&mut t, 1, 0x00e3_e9fa);
+                let blue = 0x001f_22e0;
+                header(&mut t, blue, WHITE);
+                zebra(&mut t, 1, 0x00c2_e1ff);
+                let number = Range::new((1, 0), (5, 0));
+                restyle(&mut t, number, |s| s.bold = true);
+                lines(&mut t, number, BorderSet::Right, blue, 1.0);
                 t
             }
             Template::Shifts => {
@@ -482,6 +517,150 @@ impl<'a> Maker<'a> {
                         false,
                     );
                 }
+                left(&mut t, Range::new((1, 0), (4, 0)));
+                t
+            }
+            Template::GanttMonths => {
+                let mut t = self.sheet(
+                    &[220.0, 70.0, 70.0, 70.0, 70.0, 70.0, 70.0],
+                    46.0,
+                    &[
+                        &[
+                            "table.w_task",
+                            "table.w_jan",
+                            "table.w_feb",
+                            "table.w_mar",
+                            "table.w_apr",
+                            "table.w_may",
+                            "table.w_jun",
+                        ],
+                        &["table.w_phase_1"],
+                        &["table.w_phase_2"],
+                        &["table.w_phase_4"],
+                        &["table.w_phase_3"],
+                    ],
+                );
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::All, 0x00e4_e4e7, 1.0);
+                header(&mut t, INK, WHITE);
+                for (r, from, to, fill) in [
+                    (1, 1, 2, CORAL),
+                    (2, 2, 4, 0x00f2_8c28),
+                    (3, 4, 5, MINT),
+                    (4, 5, 6, 0x0035_b3c8),
+                ] {
+                    paint(&mut t, Range::new((r, from), (r, to)), fill, INK, false);
+                }
+                left(&mut t, Range::new((1, 0), (4, 0)));
+                t
+            }
+            Template::GanttQuarters => {
+                let mut t = self.sheet(
+                    &[200.0, 150.0, 90.0, 90.0, 90.0, 90.0],
+                    48.0,
+                    &[
+                        &["table.w_year"],
+                        &[
+                            "table.w_task",
+                            "table.w_owner",
+                            "table.w_q1",
+                            "table.w_q2",
+                            "table.w_q3",
+                            "table.w_q4",
+                        ],
+                        &["table.w_phase_1", "table.w_person_1"],
+                        &["table.w_phase_2"],
+                        &["table.w_phase_4"],
+                        &["table.w_phase_3"],
+                    ],
+                );
+                let purple = 0x0062_3cb8;
+                let title = Range::new((0, 0), (0, 5));
+                paint(&mut t, title, purple, WHITE, true);
+                merge(&mut t, title);
+                paint(&mut t, Range::new((1, 0), (1, 5)), 0x00ec_e6fa, INK, true);
+                t.header = true;
+                for (r, from, to) in [(2, 2, 2), (3, 2, 3), (4, 3, 4), (5, 5, 5)] {
+                    paint(&mut t, Range::new((r, from), (r, to)), purple, WHITE, false);
+                }
+                left(&mut t, Range::new((2, 0), (5, 1)));
+                t
+            }
+            Template::GanttPhases => {
+                let mut t = self.sheet(
+                    &[220.0, 60.0, 60.0, 60.0, 60.0, 60.0, 60.0, 60.0, 60.0],
+                    40.0,
+                    &[
+                        &["table.w_task", "1", "2", "3", "4", "5", "6", "7", "8"],
+                        &["table.w_phase_1"],
+                        &["table.w_task_a"],
+                        &["table.w_task_b"],
+                        &["table.w_phase_2"],
+                        &["table.w_task_a"],
+                        &["table.w_task_b"],
+                        &["table.w_phase_3"],
+                        &["table.w_task_a"],
+                    ],
+                );
+                bare(&mut t);
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::Horizontal, LINE, 1.0);
+                header(&mut t, 0x0016_90ff, INK);
+                let last = t.columns.len() - 1;
+                let phases = [
+                    (1, 0x0000_47b3, 0x00c2_e1ff, [(2, 1, 2), (3, 2, 3)]),
+                    (4, 0x0017_7a5b, 0x00c8_f0dc, [(5, 3, 5), (6, 4, 6)]),
+                    (7, 0x00b3_261e, 0x00ff_d5dc, [(8, 6, 8), (8, 6, 8)]),
+                ];
+                for (row, strong, light, bars) in phases {
+                    let band = Range::new((row, 0), (row, last));
+                    paint(&mut t, band, strong, WHITE, true);
+                    merge(&mut t, band);
+                    for (r, from, to) in bars {
+                        paint(&mut t, Range::new((r, from), (r, to)), light, INK, false);
+                    }
+                }
+                left(&mut t, Range::new((1, 0), (8, 0)));
+                t
+            }
+            Template::GanttMilestones => {
+                let mut t = self.sheet(
+                    &[200.0, 110.0, 110.0, 70.0, 70.0, 70.0, 70.0, 70.0],
+                    46.0,
+                    &[
+                        &[
+                            "table.w_task",
+                            "table.w_start",
+                            "table.w_end",
+                            "table.w_wk_1",
+                            "table.w_wk_2",
+                            "table.w_wk_3",
+                            "table.w_wk_4",
+                            "table.w_wk_5",
+                        ],
+                        &["table.w_phase_1", "01/03", "14/03"],
+                        &["table.w_phase_2", "08/03", "28/03"],
+                        &["table.w_milestone", "29/03", "29/03"],
+                        &["table.w_phase_3", "30/03", "04/04"],
+                    ],
+                );
+                let all = Range::all(&t);
+                lines(&mut t, all, BorderSet::All, 0x00e4_e4e7, 1.0);
+                header(&mut t, 0x00e0_2a3e, WHITE);
+                for (r, from, to) in [(1, 3, 4), (2, 4, 6), (4, 7, 7)] {
+                    paint(
+                        &mut t,
+                        Range::new((r, from), (r, to)),
+                        0x00ff_d5dc,
+                        INK,
+                        false,
+                    );
+                }
+                paint(&mut t, Range::cell(3, 6), 0x00e0_2a3e, WHITE, true);
+                if let Some(cell) = t.cell_mut(3, 6) {
+                    cell.text = "◆".to_owned();
+                }
+                restyle(&mut t, Range::new((3, 0), (3, 2)), |s| s.bold = true);
                 left(&mut t, Range::new((1, 0), (4, 0)));
                 t
             }
@@ -897,6 +1076,35 @@ mod tests {
         for group in Group::ALL {
             assert!(of(group).count() >= 3);
         }
+        assert!(of(Group::Gantt).count() >= 4, "several Gantt charts");
+    }
+
+    // Every cell of a table of the panel is filled: white unless coloured,
+    // never what lies behind.
+    #[test]
+    fn every_template_cell_is_filled() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        for template in Template::ALL {
+            let table = template.table(&texts);
+            assert!(
+                table.cells.iter().all(|c| c.style.fill.is_some()),
+                "{template:?}: a cell without a fill"
+            );
+        }
+    }
+
+    // The month calendar leaves its days blank, to be filled in.
+    #[test]
+    fn the_month_has_no_day_numbers() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let table = Template::Month.table(&texts);
+        assert!(
+            table
+                .cells
+                .iter()
+                .all(|c| !c.text.chars().any(|ch| ch.is_ascii_digit())),
+            "a day number in the month"
+        );
     }
 
     // S81-07: the words can be read on their cells (03 §4: 4.5 to 1).

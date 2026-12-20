@@ -2,7 +2,8 @@
 """Build a Gafira asset package (`.gafpack`, spec 097) from a folder.
 
 The script reads the resources of a folder, writes `manifest.json` (format
-1.1), the package thumbnail `thumb.webp` and a small preview of each image,
+1.1, or 1.2 when it holds mockups), the package thumbnail `thumb.webp` and a
+small preview of each image,
 and packs everything as Gafira installs it. It applies the same rules as
 Gafira before writing anything, so a package it builds installs.
 
@@ -38,9 +39,12 @@ The package type decides what each file becomes:
     collages    JSON descriptors {"slots": [{"x","y","w","h"}, ...]} in
                 shares of the page, or a ready "gafira.collage" descriptor.
     templates   .gaf template files saved from Gafira.
+    mockups     Photo mockups (spec 151), one per `assets/<id>/` folder; see
+                "Mockups" below.
     mixed       Subfolders named after the types above (illustrations/,
                 clipart/, icons/, shapes/, frames/, powerclips/, collages/,
-                templates/); each file takes its folder's type.
+                templates/); each file takes its folder's type. Mockups are
+                not taken in a mixed package.
 
 Devices (S97-15): a `frames/<name>.json` (or a .json in a frames package)
 holding
@@ -55,11 +59,34 @@ The drawing path is relative to the descriptor; it is packed beside it, shown
 as the item's preview and never becomes an item of its own. A package with
 devices needs Gafira DEVICE_MIN_GAFIRA or later: --min-gafira defaults to it.
 
+Mockups (spec 151): in a `--type mockups` build, SOURCE holds one folder per
+mockup,
+
+    assets/<id>/mockup.json   the "gafira.mockup" descriptor, version 2
+                              (placed prints: plane or cylinder) or 3 (360°
+                              sleeves: sleeve360 with a UV map)
+    assets/<id>/...           every file the descriptor names
+    assets/<id>/preview.webp  optional; without it, a preview of at most
+                              MOCKUP_PREVIEW_SIDE px is made from the photo
+
+The descriptor names its files by paths from the ROOT of the package
+("assets/n01/base.png"): `base`, each surface's `mask`, `displacement.file`,
+`lighting.diffuse`, `lighting.texture`, `lighting.specular` and, in version 3,
+`projection.uv`. Each must be in SOURCE at that path and be a picture of the
+descriptor's `width` x `height`; they are packed unchanged at the same path,
+with the descriptor and an optional `perfil.csv` (calibration data, never
+checked). The descriptor is checked as Gafira checks it
+(crates/gafira-mockup/src/descriptor.rs). A package with mockups is written
+as format 1.2 and needs Gafira MOCKUP_MIN_GAFIRA or later: --min-gafira
+defaults to it and a lower one is refused. metadata.json is keyed by the
+mockup id: {"n01": {"name": "Botella de miel", "tags": [...], "keywords":
+[...]}}; without a name, the id becomes one.
+
 Optional files in SOURCE:
 
     metadata.json  Per file overrides, keyed by the file's path relative to
                    SOURCE: {"santa.webp": {"name": "Papá Noel", "tags":
-                   ["navidad"], "keywords": ["santa"]}}.
+                   ["navidad"], "keywords": ["santa"]}} (by id for mockups).
     LICENSE.txt    The licence text; required for a LicenseRef-* licence.
     thumb.webp|png|jpg  The package thumbnail; without it, a mosaic of the
                    first images is made.
@@ -99,6 +126,9 @@ TRUSTED_KEYS = {
 
 FORMAT = "gafpack"
 FORMAT_VERSION = "1.1"
+# Mockups came with format 1.2: a manifest with one says 1.2 (spec 151).
+MOCKUP_FORMAT_VERSION = "1.2"
+FORMAT_VERSIONS = (FORMAT_VERSION, MOCKUP_FORMAT_VERSION)
 THUMBNAIL = "thumb.webp"
 THUMB_SIDE = 1024
 THUMB_SIDES = range(256, 2049)
@@ -113,6 +143,18 @@ DEVICE_SCHEMA = "gafira.device"
 # The first Gafira that reads device descriptors (spec 097, S97-15).
 DEVICE_MIN_GAFIRA = "1.8.0"
 DEFAULT_MIN_GAFIRA = "0.1.0-beta.4"
+# The first Gafira that reads photo mockups (spec 151).
+MOCKUP_MIN_GAFIRA = "2.1.0"
+MOCKUP_FORMAT = "gafira.mockup"
+MOCKUP_VERSIONS = (2, 3)
+MOCKUP_SLEEVE_VERSION = 3
+MOCKUP_DESCRIPTOR = "mockup.json"
+MOCKUP_PREVIEW = "preview.webp"
+MOCKUP_PREVIEW_SIDE = 512
+MOCKUP_PROFILE = "perfil.csv"
+MOST_MOCKUP_SURFACES = 8
+# Keep in step with MockupCategory::ALL in crates/gafira-doc/src/mockup.rs.
+MOCKUP_CATEGORIES = {"apparel", "home", "containers", "packaging", "print", "computers", "outdoor"}
 
 PACKAGE_TYPES = {
     # package type: (asset type, section)
@@ -124,8 +166,9 @@ PACKAGE_TYPES = {
     "powerclips": ("powerclip", "powerclips"),
     "collages": ("collage", "collages"),
     "templates": ("template", "templates"),
+    "mockups": ("mockup", "mockups"),
 }
-FOLDER_TYPES = {name: value for name, value in PACKAGE_TYPES.items()}
+FOLDER_TYPES = {name: value for name, value in PACKAGE_TYPES.items() if name != "mockups"}
 FOLDER_TYPES.update({"illustration": PACKAGE_TYPES["illustrations"], "icon": PACKAGE_TYPES["icons"]})
 IMAGE_EXTENSIONS = {".png", ".webp", ".svg"}
 SKIP = {"metadata.json", "license.txt", "thumb.webp", "thumb.png", "thumb.jpg", "thumb.jpeg"}
@@ -148,6 +191,8 @@ class Asset:
     tags: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
     extra: dict[str, bytes] = field(default_factory=dict)
+    # Files packed unchanged from disk (mockups): package path -> source.
+    copies: dict[str, Path] = field(default_factory=dict)
     width: int | None = None
     height: int | None = None
     hash: str | None = None
@@ -309,6 +354,251 @@ def _inside(text: str) -> bool:
     return all(part.lstrip("'\" ").startswith("#") for part in text.split("url(")[1:])
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _numbers(value, count: int) -> bool:
+    return isinstance(value, list) and len(value) == count and all(_number(v) for v in value)
+
+
+def _within(value, low: float, high: float) -> bool:
+    import math
+
+    return _number(value) and math.isfinite(value) and low <= value <= high
+
+
+def mockup_files(descriptor: dict) -> list[str]:
+    """Every file a read descriptor names, the photo first, each once
+    (Descriptor::files in crates/gafira-mockup/src/descriptor.rs)."""
+    out = [descriptor["base"]]
+    for surface in descriptor["surfaces"]:
+        displacement = surface.get("displacement") or {}
+        lighting = surface["lighting"]
+        named = [
+            surface["mask"],
+            surface["projection"].get("uv"),
+            displacement.get("file"),
+            lighting.get("diffuse"),
+            lighting.get("texture"),
+            lighting.get("specular"),
+        ]
+        for path in named:
+            if path is not None and path not in out:
+                out.append(path)
+    return out
+
+
+def _mockup_shape(descriptor) -> str | None:
+    """Why a descriptor does not read as Gafira reads it (field types), or
+    None."""
+    if not isinstance(descriptor, dict):
+        return "the descriptor is not a JSON object"
+    if descriptor.get("format") != MOCKUP_FORMAT or descriptor.get("version") not in MOCKUP_VERSIONS \
+            or isinstance(descriptor.get("version"), bool):
+        return (f"unsupported mockup descriptor {descriptor.get('format')} version "
+                f"{descriptor.get('version')} (needs {MOCKUP_FORMAT} version 2 or 3)")
+    for key in ("width", "height"):
+        value = descriptor.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 2**32:
+            return f"{key} must be a whole number of pixels"
+    for key in ("base", "category"):
+        if not isinstance(descriptor.get(key), str):
+            return f"{key} must be text"
+    if "nominalNetMassG" in descriptor and descriptor["nominalNetMassG"] is not None \
+            and not _number(descriptor["nominalNetMassG"]):
+        return "nominalNetMassG must be a number"
+    surfaces = descriptor.get("surfaces")
+    if not isinstance(surfaces, list):
+        return "surfaces must be a list"
+    for k, s in enumerate(surfaces):
+        where = f"surface {k + 1}"
+        if not isinstance(s, dict):
+            return f"{where} is not an object"
+        if not isinstance(s.get("id"), str):
+            return f"{where} needs a text id"
+        name = s.get("name")
+        if not isinstance(name, dict) or not all(isinstance(name.get(lang), str) for lang in ("es", "en")):
+            return f"{where} needs a name {{es, en}}"
+        if not isinstance(s.get("mask"), str):
+            return f"{where} needs a mask"
+        optional = {"quadPx": None, "printAspect": None, "boundsPx": 4, "artPx": 2}
+        for key, count in optional.items():
+            value = s.get(key)
+            if value is None:
+                continue
+            if key == "quadPx":
+                if not (isinstance(value, list) and len(value) == 4 and all(_numbers(p, 2) for p in value)):
+                    return f"{where}: quadPx must be 4 [x, y] corners"
+            elif key == "printAspect":
+                if not _number(value):
+                    return f"{where}: printAspect must be a number"
+            elif not _numbers(value, count):
+                return f"{where}: {key} must be {count} numbers"
+        projection = s.get("projection")
+        if not isinstance(projection, dict) or not isinstance(projection.get("kind"), str):
+            return f"{where} needs a projection with a kind"
+        for key in ("mapping", "uv"):
+            if projection.get(key) is not None and not isinstance(projection[key], str):
+                return f"{where}: projection.{key} must be text"
+        if projection.get("halfAngleDeg") is not None and not _number(projection["halfAngleDeg"]):
+            return f"{where}: projection.halfAngleDeg must be a number"
+        displacement = s.get("displacement")
+        if displacement is not None:
+            if not isinstance(displacement, dict) or not isinstance(displacement.get("file"), str):
+                return f"{where}: displacement needs a file"
+            if not _numbers(displacement.get("amplitudeUV"), 2):
+                return f"{where}: displacement.amplitudeUV must be 2 numbers"
+            if "strength" in displacement and not _number(displacement["strength"]):
+                return f"{where}: displacement.strength must be a number"
+        lighting = s.get("lighting")
+        if not isinstance(lighting, dict) or not isinstance(lighting.get("mode"), str):
+            return f"{where} needs a lighting mode"
+        for key in ("diffuse", "texture", "specular"):
+            if lighting.get(key) is not None and not isinstance(lighting[key], str):
+                return f"{where}: lighting.{key} must be text"
+        if "specularGain" in lighting and not _number(lighting["specularGain"]):
+            return f"{where}: lighting.specularGain must be a number"
+        defaults = s.get("defaults", {})
+        if not isinstance(defaults, dict):
+            return f"{where}: defaults must be an object"
+        if "fit" in defaults and not isinstance(defaults["fit"], str):
+            return f"{where}: defaults.fit must be text"
+        if "center" in defaults and not _numbers(defaults["center"], 2):
+            return f"{where}: defaults.center must be 2 numbers"
+        for key in ("zoom", "rotationDeg", "opacity"):
+            if key in defaults and not _number(defaults[key]):
+                return f"{where}: defaults.{key} must be a number"
+    return None
+
+
+def _surface_problem(s: dict, version: int) -> str | None:
+    """Why a surface makes no valid mockup surface (Descriptor::node and
+    MockupSurface::is_valid), or None."""
+    import math
+
+    sid = s["id"]
+    projection = s["projection"]
+    kind = projection["kind"]
+    sleeve = kind == "sleeve360"
+    if sleeve:
+        if version != MOCKUP_SLEEVE_VERSION:
+            return f"surface {sid}: sleeve360 needs descriptor version 3"
+        if projection.get("uv") is None:
+            return f"surface {sid}: a sleeve needs projection.uv"
+        if s.get("boundsPx") is None:
+            return f"surface {sid}: a sleeve needs boundsPx"
+        if s.get("artPx") is None:
+            return f"surface {sid}: a sleeve needs artPx"
+        x, y, w, h = s["boundsPx"]
+        aw, ah = s["artPx"]
+        quad = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+        aspect = aw / ah if ah else math.nan
+    else:
+        if projection.get("mapping") not in (None, "rowLinear"):
+            return f"surface {sid}: unsupported projection mapping {projection['mapping']}"
+        if kind not in ("plane", "cylinder"):
+            return f"surface {sid}: unsupported projection {kind}"
+        if kind == "cylinder" and not _within(projection.get("halfAngleDeg"), 1.0, 89.0):
+            return f"surface {sid}: a cylinder needs halfAngleDeg 1 to 89"
+        if s.get("quadPx") is None:
+            return f"surface {sid}: needs quadPx"
+        if s.get("printAspect") is None:
+            return f"surface {sid}: needs printAspect"
+        quad, aspect = s["quadPx"], s["printAspect"]
+    lighting = s["lighting"]
+    mode = lighting["mode"]
+    if mode not in ("base", "maps") and not (mode == "sleeve" and version == MOCKUP_SLEEVE_VERSION):
+        return f"surface {sid}: unsupported light mode {mode}"
+    if (mode == "sleeve") != sleeve:
+        return f"surface {sid}: a sleeve uses the sleeve light mode, and only a sleeve does"
+    if mode != "base" and lighting.get("diffuse") is None:
+        return f"surface {sid}: the {mode} light mode needs lighting.diffuse"
+    gain = lighting.get("specularGain", 1.0)
+    if not _within(gain, 0.0, 2.0):
+        return f"surface {sid}: specularGain is 0 to 2"
+    displacement = s.get("displacement")
+    if displacement is not None:
+        strength = displacement.get("strength", 1.0)
+        if not all(_within(v, 0.0, 0.25) for v in displacement["amplitudeUV"]):
+            return f"surface {sid}: amplitudeUV is 0 to 0.25"
+        if not _within(strength, 0.0, 2.0):
+            return f"surface {sid}: displacement strength is 0 to 2"
+    defaults = s.get("defaults", {})
+    if defaults.get("fit", "contain") not in ("contain", "cover"):
+        return f"surface {sid}: defaults.fit is contain or cover"
+    center = defaults.get("center", [0.5, 0.5])
+    if not (all(_within(c, -2.0, 3.0) for c in center)
+            and _within(defaults.get("zoom", 1.0), 0.05, 20.0)
+            and _within(defaults.get("rotationDeg", 0.0), -180.0, 180.0)
+            and _within(defaults.get("opacity", 1.0), 0.0, 1.0)):
+        return f"surface {sid}: defaults out of range"
+    if not sid:
+        return "a surface has an empty id"
+    if not all(math.isfinite(v) for p in quad for v in p):
+        return f"surface {sid}: corners are not finite"
+    (l, t), (r, t2), (b, bot), (a, bot2) = quad
+    if not (t == t2 and bot == bot2 and bot > t and r > l and b > a):
+        return f"surface {sid}: the top and bottom edges must be level, of positive width"
+    if not (math.isfinite(aspect) and aspect > 0):
+        return f"surface {sid}: the print aspect must be positive"
+    return None
+
+
+def mockup_problems(data: bytes, exists, size) -> list[str]:
+    """Why a `gafira.mockup` descriptor is refused, as Gafira decides it
+    (packs.rs, mockup_problems; descriptor.rs): the problems, empty when it
+    is valid. `exists(path)` says whether a package path is there and
+    `size(path)` gives the pixel size of the picture at it (or None)."""
+    try:
+        descriptor = json.loads(data)
+    except (ValueError, UnicodeDecodeError) as error:
+        return [f"the descriptor does not read as JSON ({error})"]
+    shape = _mockup_shape(descriptor)
+    if shape:
+        return [shape]
+    problems: list[str] = []
+    width, height = descriptor["width"], descriptor["height"]
+    for path in mockup_files(descriptor):
+        if not safe_path(path):
+            problems.append(f"unsafe path {path!r}")
+        elif not exists(path):
+            problems.append(f"{path} is missing")
+        else:
+            try:
+                found = size(path)
+            except Exception:  # noqa: BLE001 - any decode failure
+                found = None
+            if found != (width, height):
+                problems.append(f"{path} is not a {width}x{height} picture"
+                                + (f" ({found[0]}x{found[1]})" if found else ""))
+    version = descriptor["version"]
+    surfaces = descriptor["surfaces"]
+    for s in surfaces:
+        problem = _surface_problem(s, version)
+        if problem:
+            problems.append(problem)
+            return problems
+    if descriptor["category"] not in MOCKUP_CATEGORIES:
+        problems.append(f"unknown mockup category {descriptor['category']}")
+    elif not (width > 0 and height > 0):
+        problems.append("the photo needs a positive width and height")
+    elif not 1 <= len(surfaces) <= MOST_MOCKUP_SURFACES:
+        problems.append(f"a mockup has 1 to {MOST_MOCKUP_SURFACES} surfaces")
+    elif len({s["id"] for s in surfaces}) != len(surfaces):
+        problems.append("the surface ids repeat")
+    else:
+        for s in surfaces:
+            if s["projection"]["kind"] == "sleeve360":
+                x, y, w, h = s["boundsPx"]
+                quad = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+            else:
+                quad = s["quadPx"]
+            if not all(0 <= px <= width and 0 <= py <= height for px, py in quad):
+                problems.append(f"surface {s['id']}: outside the {width}x{height} photo")
+    return problems
+
+
 def image_info(data: bytes, kind: str) -> tuple[int, int]:
     """The size of a PNG or WebP, after checking it decodes within limits."""
     image = Image.open(io.BytesIO(data))
@@ -363,7 +653,82 @@ def collect(source: Path, package_type: str) -> list[tuple[Path, tuple[str, str]
     return found
 
 
+def picture_size(path: Path) -> tuple[int, int]:
+    with Image.open(path) as image:
+        return image.size
+
+
+def make_mockup_assets(args, source: Path, metadata: dict) -> list[Asset]:
+    """One mockup per `assets/<id>/mockup.json` of `source`, checked as
+    Gafira checks it, with every file it names packed unchanged."""
+    assets: list[Asset] = []
+    base_tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    root = source / "assets"
+    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    on_disk = lambda p: (source / p).is_file()  # noqa: E731
+    for folder in folders:
+        ident = folder.name
+        descriptor_path = folder / MOCKUP_DESCRIPTOR
+        if not descriptor_path.is_file():
+            print(f"  skipped assets/{ident}/ (no {MOCKUP_DESCRIPTOR})", file=sys.stderr)
+            continue
+        definition = f"assets/{ident}/{MOCKUP_DESCRIPTOR}"
+        if not ident.strip() or len(ident) > 128 or not safe_path(definition):
+            raise PackError(f"assets/{ident}/: the folder name is not a valid mockup id")
+        data = descriptor_path.read_bytes()
+        problems = mockup_problems(data, on_disk, lambda p: picture_size(source / p))
+        if problems:
+            raise PackError(f"{definition}: " + "; ".join(problems))
+        descriptor = json.loads(data)
+        meta = metadata.get(ident, {})
+        name = (meta.get("name") or nice_name(ident)).strip()
+        if not name:
+            raise PackError(f"{ident}: the mockup needs a name")
+        asset = Asset(
+            id=ident,
+            type="mockup",
+            section="mockups",
+            name=name[:200],
+            source=descriptor_path,
+            definition=definition,
+            tags=list(dict.fromkeys(base_tags + meta.get("tags", []))),
+            keywords=meta.get("keywords", []),
+        )
+        asset.copies[definition] = descriptor_path
+        for path in mockup_files(descriptor):
+            asset.copies[path] = source / path
+        # Calibration data (perfil.csv), shipped but never checked.
+        profiles = [s["projection"].get("profile") for s in descriptor["surfaces"]]
+        for extra in {f"assets/{ident}/{MOCKUP_PROFILE}", *(p for p in profiles if isinstance(p, str))}:
+            if safe_path(extra) and on_disk(extra):
+                asset.copies[extra] = source / extra
+        preview = f"assets/{ident}/{MOCKUP_PREVIEW}"
+        if on_disk(preview):
+            try:
+                image_info((source / preview).read_bytes(), ".webp")
+            except Exception as error:  # noqa: BLE001 - any decode failure
+                raise PackError(f"{preview}: not a readable WebP ({error})") from None
+            asset.copies[preview] = source / preview
+        else:
+            with Image.open(source / descriptor["base"]) as image:
+                image = image.convert("RGBA")
+                image.thumbnail((MOCKUP_PREVIEW_SIDE, MOCKUP_PREVIEW_SIDE), Image.LANCZOS)
+                out = io.BytesIO()
+                image.save(out, "WEBP", quality=82, method=6)
+            asset.extra[preview] = out.getvalue()
+        asset.preview = preview
+        for path, on in asset.copies.items():
+            if on.stat().st_size > MOST_FILE:
+                raise PackError(f"{path}: larger than {MOST_FILE // 2**20} MiB")
+        assets.append(asset)
+    if not assets:
+        raise PackError("no mockups found: SOURCE needs assets/<id>/mockup.json")
+    return assets
+
+
 def make_assets(args, source: Path, metadata: dict) -> list[Asset]:
+    if args.type == "mockups":
+        return make_mockup_assets(args, source, metadata)
     assets: list[Asset] = []
     used_ids: set[str] = set()
     used_paths: set[str] = set()
@@ -535,6 +900,7 @@ def check_assets(
     if jobs and sys.stderr.isatty():
         print(file=sys.stderr)
     for asset in assets:
+        copies.update(asset.copies)
         where = asset.source.name
         for path, data in asset.extra.items():
             if path.endswith(".svg"):
@@ -567,6 +933,9 @@ def make_thumbnail(source: Path, assets: list[Asset], given: str | None) -> byte
             return _webp(image)
     # A mosaic of up to 16 images on Gafira's warm white.
     pictures = [a.source for a in assets if a.file and Path(a.file).suffix.lower() in (".png", ".webp")]
+    # Mockups: their previews, made or given.
+    pictures += [io.BytesIO(a.extra[a.preview]) if a.preview in a.extra else a.copies[a.preview]
+                 for a in assets if a.type == "mockup" and a.preview]
     thumb = Image.new("RGBA", (THUMB_SIDE, THUMB_SIDE), (250, 250, 247, 255))
     if pictures:
         step = max(1, len(pictures) // 16)
@@ -617,10 +986,14 @@ def build(args) -> None:
     print(f"Reading {source} ...")
     assets = make_assets(args, source, metadata)
     has_devices = any(a.definition and a.definition in a.extra and DEVICE_SCHEMA.encode() in a.extra[a.definition] for a in assets)
+    has_mockups = any(a.type == "mockup" for a in assets)
     if args.min_gafira is None:
-        args.min_gafira = DEVICE_MIN_GAFIRA if has_devices else DEFAULT_MIN_GAFIRA
+        args.min_gafira = (MOCKUP_MIN_GAFIRA if has_mockups else
+                           DEVICE_MIN_GAFIRA if has_devices else DEFAULT_MIN_GAFIRA)
     elif has_devices and version_key(args.min_gafira) < version_key(DEVICE_MIN_GAFIRA):
         raise PackError(f"devices need --min-gafira {DEVICE_MIN_GAFIRA} or later, not {args.min_gafira}")
+    elif has_mockups and version_key(args.min_gafira) < version_key(MOCKUP_MIN_GAFIRA):
+        raise PackError(f"mockups need --min-gafira {MOCKUP_MIN_GAFIRA} or later, not {args.min_gafira}")
     workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
     files, copies = check_assets(assets, not args.no_previews, workers)
     sections = sorted({a.section for a in assets})
@@ -637,7 +1010,7 @@ def build(args) -> None:
     files[THUMBNAIL] = thumbnail
     manifest = {
         "format": FORMAT,
-        "formatVersion": FORMAT_VERSION,
+        "formatVersion": MOCKUP_FORMAT_VERSION if has_mockups else FORMAT_VERSION,
         "id": args.id,
         "version": args.version,
         "packageType": args.type,
@@ -851,9 +1224,18 @@ def check(path: Path, report: list[str] | None = None) -> list[str]:
         if "manifest.json" not in names:
             return problems + ["manifest.json is missing"]
         manifest = json.loads(archive.read("manifest.json"))
-        for key, value in (("format", FORMAT), ("formatVersion", FORMAT_VERSION), ("thumbnail", THUMBNAIL)):
+        for key, value in (("format", FORMAT), ("thumbnail", THUMBNAIL)):
             if manifest.get(key) != value:
                 problems.append(f"{key} must be {value!r}")
+        has_mockups = any(a.get("type") == "mockup" for a in manifest.get("assets", []))
+        if manifest.get("formatVersion") not in FORMAT_VERSIONS:
+            problems.append(f"formatVersion must be one of {', '.join(map(repr, FORMAT_VERSIONS))}")
+        elif has_mockups and manifest.get("formatVersion") != MOCKUP_FORMAT_VERSION:
+            problems.append(f"a package with mockups has formatVersion {MOCKUP_FORMAT_VERSION!r}")
+        if has_mockups:
+            minimum = manifest.get("minGafiraVersion", "")
+            if not valid_version(minimum) or version_key(minimum) < version_key(MOCKUP_MIN_GAFIRA):
+                problems.append(f"mockups need minGafiraVersion {MOCKUP_MIN_GAFIRA} or later")
         if not valid_id(manifest.get("id", "")):
             problems.append("invalid id")
         for lang in ("es", "en"):
@@ -883,6 +1265,28 @@ def check(path: Path, report: list[str] | None = None) -> list[str]:
                 if part and part not in names:
                     problems.append(f"{asset.get('id')}: {part} is missing")
             definition = asset.get("definition")
+            if asset.get("type") == "mockup":
+                about = asset.get("id") or "?"
+                if not str(asset.get("id", "")).strip() or len(str(asset.get("id", ""))) > 128:
+                    problems.append(f"{about}: invalid asset id")
+                if not str(asset.get("name", "")).strip():
+                    problems.append(f"{about}: the mockup has no name")
+                if asset.get("placement", "mockups") != "mockups":
+                    problems.append(f"{about}: a mockup goes in the mockups section")
+                if not definition:
+                    problems.append(f"{about}: a mockup needs a definition")
+                elif not safe_path(definition):
+                    problems.append(f"{about}: unsafe path {definition!r}")
+                elif not definition.lower().endswith(".json"):
+                    problems.append(f"{about}: the definition {definition} is not a .json")
+                elif definition in names:
+                    def size(path):
+                        with Image.open(io.BytesIO(archive.read(path))) as image:
+                            return image.size
+
+                    for problem in mockup_problems(archive.read(definition), names.__contains__, size):
+                        problems.append(f"{about}: {problem}")
+                continue
             if definition in names:
                 try:
                     descriptor = json.loads(archive.read(definition))
@@ -938,7 +1342,7 @@ def main() -> int:
     b.add_argument("--license", required=True, help="SPDX id (CC0-1.0, CC-BY-4.0...) or LicenseRef-*")
     b.add_argument("--license-file", help="licence text; default SOURCE/LICENSE.txt")
     b.add_argument("--min-gafira", help=f"the oldest Gafira it works in (default {DEFAULT_MIN_GAFIRA}, "
-                   f"{DEVICE_MIN_GAFIRA} with devices)")
+                   f"{DEVICE_MIN_GAFIRA} with devices, {MOCKUP_MIN_GAFIRA} with mockups)")
     b.add_argument("--tags", help="comma-separated tags for every asset")
     b.add_argument("--homepage")
     b.add_argument("--thumbnail", help="an image for thumb.webp; default a mosaic")

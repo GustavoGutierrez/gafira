@@ -67,6 +67,9 @@ pub enum Property {
     /// A whole line: its ends, caps, connections, colour and width (spec
     /// 058).
     Line(Box<gafira_doc::LineNode>),
+    /// The pattern over the fill of a shape; `None` takes it off (spec
+    /// 149).
+    Pattern(Option<gafira_doc::ShapePattern>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
@@ -78,6 +81,13 @@ pub enum Property {
     /// The photo of a frame (spec 066, D-107); `None` empties it. One
     /// change, so putting, replacing or removing a photo is one undo step.
     FrameContent(Option<gafira_doc::FrameContent>),
+    /// The photo of a frame with what it can go back to and how it looks
+    /// (S148-03): one change, one undo step.
+    FramePhoto(
+        Option<gafira_doc::FrameContent>,
+        Option<gafira_doc::ImageEdit>,
+        Option<Box<gafira_doc::ImageLook>>,
+    ),
     /// How the photo of a frame sits in it (spec 066).
     FrameFit(gafira_doc::Fit),
     /// Where the photo of a frame sits, how large and how turned:
@@ -93,6 +103,9 @@ pub enum Property {
     Chart(Box<gafira_doc::ChartNode>),
     /// A whole 3D model: pose, camera and lighting (spec 100).
     Model3d(Box<gafira_doc::Model3dNode>),
+    /// A whole mockup: the designs on its surfaces and how they sit (spec
+    /// 151).
+    Mockup(Box<gafira_doc::MockupNode>),
     PageName(String),
     /// The background of a page (spec 069); `None` makes it white again.
     PageBackground(Option<gafira_doc::PageBackground>),
@@ -131,15 +144,18 @@ impl Property {
             Self::ShapeText(_) => "set_property.shape_text",
             Self::Line(_) => "set_property.line",
             Self::Gradient(_) => "set_property.gradient",
+            Self::Pattern(_) => "set_property.pattern",
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
+            Self::FramePhoto(..) => "set_property.frame_photo",
             Self::FrameFit(_) => "set_property.frame_fit",
             Self::FrameCrop(..) => "set_property.frame_crop",
             Self::Qr(_) => "set_property.qr",
             Self::Table(_) => "set_property.table",
             Self::Chart(_) => "set_property.chart",
             Self::Model3d(_) => "set_property.model3d",
+            Self::Mockup(_) => "set_property.mockup",
             Self::Image(_) => "set_property.image",
             Self::TextContent(_) => "set_property.text_content",
             Self::TextCurve(_) => "set_property.text_curve",
@@ -230,6 +246,7 @@ impl Property {
             ),
             Self::ShapeText(Some(text)) => ("shape_text", spans_valid(&text.content)),
             Self::Gradient(Some(gradient)) => ("gradient", gradient.problem().is_none()),
+            Self::Pattern(Some(pattern)) => ("pattern", pattern.is_valid()),
             Self::StrokeGradient(Some(gradient)) => {
                 ("stroke_gradient", gradient.problem().is_none())
             }
@@ -247,6 +264,12 @@ impl Property {
             Self::Table(table) => ("table", table.is_valid()),
             Self::Chart(chart) => ("chart", chart.is_valid()),
             Self::Model3d(model) => ("model3d", model.is_valid()),
+            Self::Mockup(mockup) => ("mockup", mockup.is_valid()),
+            Self::FramePhoto(content, _, look) => (
+                "frame_photo",
+                content.is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
+                    && look.as_ref().is_none_or(|look| look.is_valid()),
+            ),
             Self::FrameContent(Some(content)) => (
                 "frame_content",
                 content.natural.0 > 0 && content.natural.1 > 0,
@@ -309,11 +332,15 @@ impl Property {
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
             (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
+            (Self::Pattern(_), NodeKind::Shape(s)) => Self::Pattern(s.pattern.as_deref().cloned()),
             (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
                 Self::StrokeGradient(s.stroke_gradient.clone())
             }
             (Self::Effect(_), NodeKind::Shape(s)) => Self::Effect(s.effect.clone()),
             (Self::FrameContent(_), NodeKind::Frame(f)) => Self::FrameContent(f.content),
+            (Self::FramePhoto(..), NodeKind::Frame(f)) => {
+                Self::FramePhoto(f.content, f.photo_edit, f.photo_look.clone())
+            }
             (Self::FrameFit(_), NodeKind::Frame(f)) => Self::FrameFit(f.fit),
             (Self::FrameCrop(..), NodeKind::Frame(f)) => {
                 Self::FrameCrop(f.content_offset, f.content_scale, f.content_rotation_deg)
@@ -322,6 +349,7 @@ impl Property {
             (Self::Image(_), NodeKind::Image(i)) => Self::Image(i.clone()),
             (Self::Chart(_), NodeKind::Chart(c)) => Self::Chart(c.clone()),
             (Self::Model3d(_), NodeKind::Model3d(m)) => Self::Model3d(m.clone()),
+            (Self::Mockup(_), NodeKind::Mockup(m)) => Self::Mockup(m.clone()),
             (Self::Qr(_), NodeKind::Qr(q)) => Self::Qr(q.clone()),
             (Self::Stroke(_), NodeKind::Frame(f)) => Self::Stroke(f.stroke),
             (Self::CornerRadius(_), NodeKind::Frame(f)) => Self::CornerRadius(f.corner_radius),
@@ -365,9 +393,15 @@ impl Property {
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
             (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
+            (Self::Pattern(v), NodeKind::Shape(s)) => s.pattern = v.clone().map(Box::new),
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
+            (Self::FramePhoto(content, edit, look), NodeKind::Frame(f)) => {
+                f.content = *content;
+                f.photo_edit = *edit;
+                f.photo_look.clone_from(look);
+            }
             (Self::FrameFit(v), NodeKind::Frame(f)) => f.fit = *v,
             (Self::FrameCrop(offset, scale, degrees), NodeKind::Frame(f)) => {
                 f.content_offset = *offset;
@@ -378,6 +412,7 @@ impl Property {
             (Self::Image(v), NodeKind::Image(i)) => i.clone_from(v),
             (Self::Chart(v), NodeKind::Chart(c)) => c.clone_from(v),
             (Self::Model3d(v), NodeKind::Model3d(m)) => m.clone_from(v),
+            (Self::Mockup(v), NodeKind::Mockup(m)) => m.clone_from(v),
             (Self::Qr(v), NodeKind::Qr(q)) => q.clone_from(v),
             (Self::Stroke(v), NodeKind::Frame(f)) => f.stroke = *v,
             (Self::CornerRadius(v), NodeKind::Frame(f)) => f.corner_radius = *v,
@@ -959,6 +994,38 @@ mod tests {
         assert_eq!(doc, original);
     }
 
+    // S149-03: a pattern is put on a shape and taken off in one step each;
+    // one that is not valid is refused and changes nothing.
+    #[test]
+    fn s149_03_the_pattern_is_set_and_removed() {
+        use gafira_doc::{PatternKind, ShapePattern};
+        let original = fixture();
+        let mut doc = original.clone();
+        let pattern = ShapePattern::new(
+            PatternKind::Dots,
+            Color::Srgb(Rgba::new(1.0, 0.0, 0.0, 1.0)),
+        );
+        let mut command = set(&[A], Property::Pattern(Some(pattern.clone())));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Changed));
+        let NodeKind::Shape(shape) = &node(&doc, A).kind else {
+            panic!("a shape")
+        };
+        assert_eq!(shape.pattern.as_deref(), Some(&pattern));
+        let mut off = set(&[A], Property::Pattern(None));
+        assert_eq!(apply(&mut off, &mut doc), Ok(Applied::Changed));
+        assert_eq!(doc, original);
+        revert(&mut off, &mut doc).unwrap();
+        revert(&mut command, &mut doc).unwrap();
+        assert_eq!(doc, original, "one step back each");
+        let broken = ShapePattern {
+            cell: 0.0,
+            ..pattern
+        };
+        let mut refused = set(&[A], Property::Pattern(Some(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
     #[test]
     fn s65_01_the_effect_is_set_and_removed() {
         use gafira_doc::{Light, ShapeEffect};
@@ -1048,6 +1115,86 @@ mod tests {
         let mut broken = model;
         broken.scale = [0.0; 3];
         let mut refused = set(&[A], Property::Model3d(Box::new(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
+    // S151-06: a design put on a mockup and moved is one change that undo
+    // restores; a zoom out of range is refused.
+    #[test]
+    fn s151_06_the_mockup_is_changed_and_undone() {
+        use gafira_doc::{
+            ContentHash, FrameContent, MOCKUP_RENDER_VERSION, MockupCategory, MockupFit,
+            MockupLightMode, MockupLighting, MockupNode, MockupProjection, MockupSettings,
+            MockupSurface, timeline::AssetRef,
+        };
+        let asset = |n| AssetRef::new(ContentHash([n; 32]));
+        let settings = MockupSettings {
+            fit: MockupFit::Contain,
+            center: [0.5, 0.5],
+            zoom: 1.0,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            strength: 0.0,
+            specular_gain: 1.0,
+            texture_gain: 1.0,
+            flip_x: false,
+            flip_y: false,
+        };
+        let mockup = MockupNode {
+            photo: FrameContent {
+                asset: asset(1),
+                natural: (100, 100),
+            },
+            category: MockupCategory::Home,
+            render_version: MOCKUP_RENDER_VERSION,
+            surfaces: vec![MockupSurface {
+                id: "front".into(),
+                name_es: "Frente".into(),
+                name_en: "Front".into(),
+                quad_px: [[10.0, 10.0], [90.0, 10.0], [90.0, 90.0], [10.0, 90.0]],
+                print_aspect: 1.0,
+                projection: MockupProjection::Plane,
+                mask: asset(2),
+                displacement: None,
+                lighting: MockupLighting {
+                    mode: MockupLightMode::Base,
+                    diffuse: None,
+                    texture: None,
+                    specular: None,
+                    specular_gain: 1.0,
+                },
+                defaults: settings,
+                art: None,
+                settings,
+                fill: None,
+                art_edit: None,
+                art_look: None,
+            }],
+        };
+        let mut original = fixture();
+        {
+            let token = EditToken::__new_for_gafira_edit_only();
+            let mut edit = original.edit(&token);
+            let page = Arc::make_mut(&mut edit.pages_mut()[0]);
+            let node = Arc::make_mut(page.nodes.get_mut(&A).expect("A"));
+            node.kind = NodeKind::Mockup(Box::new(mockup.clone()));
+        }
+        let mut doc = original.clone();
+        let mut next = mockup.clone();
+        next.surfaces[0].art = Some(FrameContent {
+            asset: asset(3),
+            natural: (50, 80),
+        });
+        next.surfaces[0].settings.center = [0.4, 0.6];
+        let mut change = set(&[A], Property::Mockup(Box::new(next.clone())));
+        assert_eq!(apply(&mut change, &mut doc), Ok(Applied::Changed));
+        assert_eq!(node(&doc, A).kind, NodeKind::Mockup(Box::new(next)));
+        revert(&mut change, &mut doc).unwrap();
+        assert_eq!(doc, original);
+        let mut broken = mockup;
+        broken.surfaces[0].settings.zoom = 50.0;
+        let mut refused = set(&[A], Property::Mockup(Box::new(broken)));
         assert!(apply(&mut refused, &mut doc).is_err());
         assert_eq!(doc, original);
     }
@@ -1173,6 +1320,72 @@ mod tests {
         revert(&mut replace, &mut doc).unwrap();
         assert_eq!(frame(&doc).content, Some(photo(1)));
         revert(&mut put, &mut doc).unwrap();
+        assert_eq!(doc, original);
+    }
+
+    // S148-03: the photo of a frame, its edit and its look change in one
+    // step, undone in one; a look that is not valid is refused.
+    #[test]
+    fn s148_03_the_photo_and_its_effects_are_one_undo() {
+        use gafira_doc::timeline::{AssetEntry, AssetRef, AssetStorage};
+        use gafira_doc::{ContentHash, FrameContent, FrameNode, ImageEdit, ImageLook};
+        let asset = |byte: u8| AssetRef::new(ContentHash([byte; 32]));
+        let photo = FrameContent {
+            asset: asset(1),
+            natural: (40, 30),
+        };
+        let mut original = fixture();
+        {
+            let token = EditToken::__new_for_gafira_edit_only();
+            let mut edit = original.edit(&token);
+            for byte in [1, 2] {
+                edit.assets_mut().insert(
+                    asset(byte),
+                    AssetEntry {
+                        name: format!("{byte}.png"),
+                        storage: AssetStorage::Embedded,
+                    },
+                );
+            }
+            let page = Arc::make_mut(&mut edit.pages_mut()[0]);
+            let node = Arc::make_mut(page.nodes.get_mut(&A).expect("A"));
+            let mut frame = FrameNode::new(ShapeGeometry::Ellipse);
+            frame.content = Some(photo);
+            node.kind = NodeKind::Frame(frame);
+        }
+        let frame = |doc: &Document| match &node(doc, A).kind {
+            NodeKind::Frame(frame) => frame.clone(),
+            _ => panic!("a frame"),
+        };
+        let mut look = ImageLook::default();
+        look.adjust.brightness = 30.0;
+        let cut = FrameContent {
+            asset: asset(2),
+            ..photo
+        };
+        let edit = Some(ImageEdit {
+            original: asset(1),
+            base: asset(1),
+        });
+        let mut doc = original.clone();
+        let mut change = set(
+            &[A],
+            Property::FramePhoto(Some(cut), edit, Some(Box::new(look.clone()))),
+        );
+        assert_eq!(apply(&mut change, &mut doc), Ok(Applied::Changed));
+        let now = frame(&doc);
+        assert_eq!(now.content, Some(cut));
+        assert_eq!(now.photo_edit, edit);
+        assert_eq!(now.photo_look.as_deref(), Some(&look));
+        revert(&mut change, &mut doc).unwrap();
+        assert_eq!(doc, original, "one step back");
+        let mut wrong = look;
+        wrong.adjust.brightness = 1.0e9;
+        let mut bad = set(
+            &[A],
+            Property::FramePhoto(Some(photo), None, Some(Box::new(wrong))),
+        );
+        assert!(apply(&mut bad, &mut doc).is_err());
         assert_eq!(doc, original);
     }
 

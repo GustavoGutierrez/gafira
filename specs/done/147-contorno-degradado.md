@@ -1,6 +1,6 @@
 # 147 — Contorno con degradado
 
-> **Estado:** in-progress — 2026-12-19 — implementada y publicada en 2.0.0, falta la aceptación del titular en la app: modelo, validación, propiedad de edición, render (PNG, PDF, SVG), lienzo y panel «Sólido / Degradado» con los degradados predefinidos en contornos y líneas; pruebas `s147_01`…`s147_06` en verde. Pendiente: «Copiar estilo» no copia aún el degradado del contorno, el control en la barra contextual, y PPTX escribe el color sólido del contorno.
+> **Estado:** done — 2026-12-19 — Degradado en contornos y líneas: modelo, edición, render PNG/PDF/SVG, lienzo y panel con predefinidos; pruebas `s147_*`; publicada en 2.0.0; aceptada por el titular. Pendiente aparte: «Copiar estilo», barra contextual y PPTX.
 
 ## Objetivo
 

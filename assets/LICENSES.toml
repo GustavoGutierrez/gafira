@@ -5775,3 +5775,2246 @@ source_file = "assets/fonts/test/Inter-test.ttf"
 tool = "fonttools 4.51.0, varLib.instancer"
 instancing_command = "python3 -m fontTools.varLib.instancer Inter-test.ttf wght=600 opsz=14 --update-name-table -o Inter-SemiBold.ttf"
 note = "Byte-identical copy of assets/fonts/manual/Inter-SemiBold.ttf, bundled in the Gafira Clip browser extension for its popup."
+
+# Spec 151: the built-in photo mockups. Synthetic product photos generated with AI for the owner,
+# who holds the right to use them in Gafira, and the maps and descriptors derived from them.
+
+[[asset]]
+path = "assets/mockups/m01/base.png"
+hash = "1499cf62272ee9a3673bd96cb0603a944b3f0c27f20a08a1000c0234eb6fdbe8"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/displacement.png"
+hash = "9303a6a418715ac7df0b0b8a16dc288419b0bb6892e6f27fc18a7816886f01e2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/highlights.png"
+hash = "205daef0bcd67b6fc3f9a055b61f42b134d8b5e60e0034c221804da8cf53762e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/mask.png"
+hash = "6d85f4235f60274880b352b261c2df1b9bda5ed0b78ca6ebd19a4107a4df9c9a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/mockup.json"
+hash = "c7057ac510e27b2c22b4cce5611f8972513492284e603a4b991c5227461988d0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/preview.webp"
+hash = "ba791fe4557d60ef5585bf6c2664bc38e63c790a832899ca26e112eb966e7634"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/shadows.png"
+hash = "553135f28adf9b8e30406049670534dccb29db9ba5e5858fb633b640b293e208"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m01/texture.png"
+hash = "ce0817ef1b062476f444c6f27abebfea10b84581c7c5a59d6bf18b7e13f83324"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m01 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/base.png"
+hash = "31f00b45d6da4766fc1f322d306b40e9ba17958b97a43365ca385c85ca1c7ad2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/displacement.png"
+hash = "bcc15d685efde0cab181034f3c8ed83cefd07cc08d67bad0b339d0db3284fba0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/highlights.png"
+hash = "8ad99a11311b008339ec43636c1e00df22c81aaef7334b2577319e10fc76cebb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/mask.png"
+hash = "c4b922d24b2a755e3256dece6d83b64253e742c0a8a47416ee374493fc430124"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/mockup.json"
+hash = "babf0c7712623bb605325dcd636fdb0f98452f2e3bb6f16c97d8e2380d068c10"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/preview.webp"
+hash = "80b3f9d143ad565fe310ba25d741a69535de0703b51ab0f04ffc662878e896b3"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/shadows.png"
+hash = "0e5da8f70c7b1eaeac129aac1ebe5e843d234ac93e6546a4ad1ac084e9663506"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m02/texture.png"
+hash = "49c6abd377712e102d9b048519e2446c3ab725d3037a5640ad9f77b35ee6af0b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m02 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/base.png"
+hash = "081ca1db8f0eb6ed0f4a83e283ce279a66e5b4cdce2e96b985e6ab35c8134ab4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/displacement.png"
+hash = "b4ee3daf38d65d124bd4f0073c661d7d9b28e2e32caad0abd3a33c9d08d80b47"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/highlights.png"
+hash = "67e53098f6c0c4201b1116c18da60f57906f56986daa3a3f82c4305914a75747"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/mask.png"
+hash = "343b246aa328b769f69762c2bce0ed00a139fbd94726c18fb6135b072b32e3fb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/mockup.json"
+hash = "f1fbcfe47c35f107b33ff840665e60ee53e54b7f2df4c73ddebf1bbb2748fee4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/preview.webp"
+hash = "e2bee7d16a6a1586654cad2fb550936e029009c495500ddfd8caf9b5bddc2a6d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/shadows.png"
+hash = "ccc56bb5f4450ded3b4dc3f9e0ae4796d19d79d32180c40bf898cf796ae15b7d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m03/texture.png"
+hash = "8d0a023b051d761d525c824e270b41cda31d22f162d983e8a2fb5d6a1340d9c1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m03 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/base.png"
+hash = "c9d723179c820e75dfd4310ab20ceea1e0b9c006569a24c99f931aebc3c565f4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/displacement.png"
+hash = "3feda3db7b309fe9274e8efee2468ba9ef655b7d2dfae7a5d47cad0a7a6dc842"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/highlights.png"
+hash = "475683770c4318cf28e4c4a2ffef728917bf52e936a78af777166e57605045b9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/mask.png"
+hash = "f1b0eaf051e6e8be174da84152e8c0fe4674dca993f8745d8fdaeeb98d66563d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/mockup.json"
+hash = "0187009f808fec9086f4e517ce3117c0aac081197894cb89f91253137ecfc72c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/preview.webp"
+hash = "07dccbb47d33273b834262c7a8d396891ad048da9268cb48b6e0828eb85456e1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/shadows.png"
+hash = "2d6261cd91d678cbf748afd584fbc7c99e26aa8ce8e4a511ea38550f1f734b90"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m04/texture.png"
+hash = "1ec767f2558678e12c9a45ef2bf1daa08b349630448feed40e0d3fe9bb061131"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m04 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/base.png"
+hash = "b713d9943d6b919dfefcf7877b89be5f724b968a6894cd455120e27397026641"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/displacement.png"
+hash = "4d5edf1c1cd9190270e36efb98be023d3da54c2c2cc39b92ccadd84cab397675"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/highlights.png"
+hash = "cd013d536403c7ea9d21bb337643230609a83785183dc36edced507d9f7dc152"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/mask.png"
+hash = "0e3091eb78948c5dc859e53d0c25d2c43010b6febb13b0d9feb67dbccc168fa9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/mockup.json"
+hash = "aa05da5aac3d59bcf7f21035669ca7259686917c9690fa47006ea10d692698f1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/preview.webp"
+hash = "ac01ee9ff4abcfa36df4421174ba7da1b3a268405887e9d985edc46f79a6f98a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/shadows.png"
+hash = "048655ec7ee9abf246b481e72974521d3d70ba7deb6c3301491e734ccd690574"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m05/texture.png"
+hash = "90aadfde6ffbfc33f5584f1d1301c87282e79b6a8927c1299d670e347156d5e6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m05 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/base.png"
+hash = "4bd636c3d2c2116e0dc7b1afa0a997250b3de7b21dba4c3272b9a1e29c93f01e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/displacement.png"
+hash = "da3da78ca09b4284234ae39a4a5c60d53eff792325f22c96042e2f8f1b53e8e3"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/highlights.png"
+hash = "64307c8b23aecd742b2f6ecc65b939fa7422fa1d700405063bc620cdb92209c5"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/mask.png"
+hash = "7c48858b6c532390ca6d1c3bfc494cf7375954766895f1aa9c277d63d1710823"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/mockup.json"
+hash = "d4561836d9b4d9a443e8690feee42463fb178e485a38da2eec8986ff8c401628"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/preview.webp"
+hash = "43396c35862aba95dd1546841d40dcf35a3586be4e9a41b2c5eac4f3279dbda2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/shadows.png"
+hash = "ff50b05a260748a58f21abec6822497c762f545f11f9b9acb24f0ee904777cb6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m06/texture.png"
+hash = "b3f9b2dea11793571d81639fd5771bff2541eba5609a9d9c537e9cd0e9aebf30"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m06 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/base.png"
+hash = "3931993a577e75b97b97adef49f08056ad0f174c9d944dc7cfdccddea22646c5"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/displacement.png"
+hash = "acc0f7f912c1ce70c20f7687172d673f46207fb0e938dae9500307f6d2876cdb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/highlights.png"
+hash = "8c7d75ea331f69a03beadafa8644e2d069869468e1f69747ad6d7d5ff8fc05cd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/mask.png"
+hash = "9e1f6e9d7b05626c69f117e5bd819271a6628b2633eeae056a51e67ebba14a5f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/mockup.json"
+hash = "ab63802afa8026186f463834e6887b37cb3cab8618d38759f7afb29f93ca5bd9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/preview.webp"
+hash = "4bb2b70382e95e16513e4df8e6d20bcffb72529c3c86dbb734265f18523842fd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/shadows.png"
+hash = "b240fbffb9ef413b73cc4592f29dc00b55ade7667de2577c6bfbc24e58b71e3b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m07/texture.png"
+hash = "37aa31e8c40fa82f812a9125ea8b3261325156914de6351ad6e2d4834d12ad0f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m07 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/base.png"
+hash = "60c3a83a7ac5e7b51487315f2c3eac2fced6d3e0d0e97b4ae5802990733a2723"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/displacement.png"
+hash = "c3d5b6bd993a9603bdd42d57768f0b12b9ac793f36ba6f9ec2dfa72349294466"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/highlights.png"
+hash = "c357c2dbd0181a9d2c78f64fd293350af7a9f81bae2c695295f2bfba532144cb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/mask.png"
+hash = "8d3d7401d9e38ddc1bb5b521392e9f2f397a31855c665496e63f0c7a4cca8576"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/mockup.json"
+hash = "66f1046ea711fb729c86f034d008771d5f9af1b150e5824145d779fc4ba46e8e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/preview.webp"
+hash = "f078a124fd028257b262daf35c540e2daf36868b61a365bcd90bc72eed2e2f8c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/shadows.png"
+hash = "46f77b994152938f5482043a6620fbb5e28b342f8cd3a6263c5ef688b0fea7aa"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m08/texture.png"
+hash = "6ca6ce13f75cd00732bee3d81eefb6a57dc7ce5c46f9bc10af9fff15a259e3ea"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m08 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/base.png"
+hash = "87c7acbd67ff2e16935db7eabe07910c90aec61acd54f0ca2a14eae2f2dfa407"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/displacement.png"
+hash = "8900147a1b63ccc4385d6e466af351dc5094375ffb74e7ba18012bcd240d8480"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/highlights.png"
+hash = "230cf5b3021c7e5aa7435547f44f7a91638d82479df3f06a6ac8b0cbcfa3aeec"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/mask.png"
+hash = "22a67dbbdf859a9885aabf0c93cd7b7d15a20adf260d5b98099fe2bf65f8d453"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/mockup.json"
+hash = "6575619f510ed5133be0c4ddd35d85b89eaefb5699cd7bf6b06cfa838371504d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/preview.webp"
+hash = "7dd0d56e8b873f5d5df06ca94b03fd9b808285ba76876b43775036f108d71db4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/shadows.png"
+hash = "bbd80a91f5126e4df09d6845b94f2116c4472271849564433e5963169fc1b3ab"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m09/texture.png"
+hash = "0bebd3eaf76ec936c13fc0414e9f78c3e5ddb8db7c043cea68106bd7ba9efda6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m09 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/base.png"
+hash = "9f8c43b4c02ac1564c05f6e6ede2017ac7d2c7b5c5016220f3ba58007f312f68"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/displacement.png"
+hash = "1a4bbc559a031cc0620958dc3ec4107dcf6da8f83ade5249b16d52bfc923f5bc"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/highlights.png"
+hash = "90dd872ed1e6734f83565d10a58bff40bfa36da2657f3973403048d45c394b67"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/mask.png"
+hash = "3aea53aa04ee808258dde59c2d4e93f3796d15788340ee91833b0c741293b7b6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/mockup.json"
+hash = "8d4f67de098e36f6c91e2b9d15cdde31f561b94269e9a72c05cc90699db32623"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/preview.webp"
+hash = "590ae6b12584f0fed1f39ea0ca4d9de2006b3bb575482f5bd74c26d0e2dd43d4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/shadows.png"
+hash = "aae44c7394bc3bd806cc609ecbda792cef367948ca92277608b83d567cdda567"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m10/texture.png"
+hash = "1e09cc0b2fedaeb66316a22ce342a51855caca02ced9e09b135e0a0650982614"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m10 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/base.png"
+hash = "421b512c6401c20855e7b72df8bce4d3aa0c22c82def14abbb4ad0afa62579f1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/displacement.png"
+hash = "fd492147ef4f5f07c2fcdb622becdc08afc57c510210ee533d6360b0f5a1113c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/highlights.png"
+hash = "397752a071ec9c3ab9c9ad9a95bcbcf58247477b2bba212d89dfe0453ef6622d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/mask.png"
+hash = "4bb2c2c9bd056ff4a6f1efa0b792e9b905a451a7ee450a592e17d9e5e86479fa"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/mockup.json"
+hash = "0dcdc2553b60f738b382a47e7ea2f2eff5957a7ee60e0148b3527c25df974873"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/preview.webp"
+hash = "a5deddb0bb1cfc7ebdbcc43e635b9f3b8175f067473fe4a501db1bb7c6b25fc6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/shadows.png"
+hash = "80f02bf884ae20f873257865a291d44e23e1b0d5b971f28e1bc2a316bf75c32b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m11/texture.png"
+hash = "497ae2bdff9fbd1efae8261e02c1340cdaaaf81069961de3ffc3c7986354324a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m11 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/base.png"
+hash = "8f984284003533bf96b2aaa76e383c8057bdd7c4a6a1734484d1111ef409f67e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/displacement.png"
+hash = "88d2bada9b682a30d9f9337b6d145fe31c6ab619d1631bb9b8d6fbb20f7065b7"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/highlights.png"
+hash = "4423c395d9ab951c9bdab723c275268c4802eaed5d9602ec8f5c5274b8214f03"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/mask.png"
+hash = "0835c3987d983f1b2325fd08a45dc835a971871706852ff01aa4c9be42cc3e00"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/mockup.json"
+hash = "abd061dfd23a89800f2dc1c31a5a2bad591cd9e6a32b26aa37c281eeb2dc4900"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/preview.webp"
+hash = "5ed379517c61c95dd7cb85901e919c2d44f32a38fc1c072c8babd789520b2ade"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/shadows.png"
+hash = "0cf116e5ae81da3894f194bb00db72608a37817511e907cf947fe367ed02ac00"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m12/texture.png"
+hash = "3ac696171d26f5de4f785f9b341c51f8c08269ff76e0dbdd69845c18ebf3790a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m12 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/base.png"
+hash = "ca8c13a2160e0d49ab642d884edd3491960ff19121c3ea2a73602b427c27d2fd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/displacement.png"
+hash = "5823210913a527703389e333338b2f390fc89f7b990fe1f22c055e219898cd89"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/highlights.png"
+hash = "1b8da90c8168bedb6b3e8d2d164841667e5cb89b6a9cc597adcd9b506b1428cb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/mask.png"
+hash = "ca2575828b0e670da26974bdf91c7d31aeee23f82361d61eae3f0b4ea628727c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/mockup.json"
+hash = "134481ed47f57d87b3130e27f2e1744e3eba79aa4b3274855620dcc52c5f0b7a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/preview.webp"
+hash = "51d8ea45ff144e36b875d47151a538499e240639625a25f759ef6e1a79e1aa15"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/shadows.png"
+hash = "6c84596253bf66b0cebc28a4a4d8d6c6b0bb50c0de899cff9689b556312406de"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m13/texture.png"
+hash = "b975364ef04491117f34d3fe96ddf18292abc4c79236d62e6688391193bb470b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m13 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/base.png"
+hash = "99a61460f42a5ade52e6c0b0eb5c1626687fcc27998f6c2217e35d825dba488d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/displacement.png"
+hash = "254cbfe92657f86ddfbbc2fb846ff9bd7ee8f64a2df8addeaca285464040e189"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/highlights.png"
+hash = "77cf34b4b06e4655690bf68eedfaa3daa9d7e6c84bd4100f505031d0f7afa98b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/mask.png"
+hash = "ebabb285e537182faba77ae97420dacc1cb3137a6fe5b478d7b29d2eac26d931"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/mockup.json"
+hash = "39361a7b2d1f33a6d7e1bac5fea28bc22148e6c85e015a3fdc23393917752ea2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/preview.webp"
+hash = "7843b9e25253f4e089b9996f4c3151aaa01fa272f52445f6d05179cd5dc5ec3e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/shadows.png"
+hash = "645996962a86fbe4f7618f6c5ff44c4acfacb5beee89603fafea8448ae32e8f6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m14/texture.png"
+hash = "333fbeb5ee0276be43e6f33f89ea682c82a9e78e3823ceea777a3033d368a97a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m14 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/base.png"
+hash = "e8834512b9a6cf9637f9bd70dc207c2d31d7dac93c6c2687ef982b701fca60a9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/displacement.png"
+hash = "6de54ad67395c4c2088e43f2b2a895b9d0d5b110e09613f00d4424a8a489af65"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/highlights.png"
+hash = "4d6878e50440dee3fc16c7ea3426daf01fe39ab429374bad76ceb8b16bd40f8b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/mask.png"
+hash = "b000719cf546e6df72b6f119a297cd0a63749904cb0bfd6888e169e639f20d79"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/mockup.json"
+hash = "2522acf05421ec2524657b7ab4bb4cf17d416e397be75cbf5c68dc3091fd1eed"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/preview.webp"
+hash = "f919ffe6a60f6ec517f5fda79037ce36c7b81d1ca31714ab539ea9bbe1ebb118"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/shadows.png"
+hash = "bb1d109e088ae25df1331a83496fd9a29ac66869037015536d239c991c9579f4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m15/texture.png"
+hash = "987934d0519185d5fb9835a0bbd8621e56c8ea389fda444c1de9a0a52110c602"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m15 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/base.png"
+hash = "187dd0dd63fda34110f98dc06971a209fd9cccd139f4b76fead6326d76ea4e81"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/displacement.png"
+hash = "c69cf4bef2c3dc4afee229a4ded41497f2f9a2f4cb0c765e3df5d7ae39f1cf2c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/highlights.png"
+hash = "bd7b288db06b82eb0db3c5558c9d7c6ac4c888ffab1d602fcd67739423352874"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/mask.png"
+hash = "a47aee679c16e8221521d13713eada963c1d08912cb4cdd584a023f02050348a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/mockup.json"
+hash = "34c0acc2aeca8cc3bf102997c739b5e7d3a18b806d43298626ea160937b08ea9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/preview.webp"
+hash = "cf60d7cae2bc34f422e29ed6b4a3c73d1f93de097bef12854227415124cd740b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/shadows.png"
+hash = "8c67bd0be88679d67efc73a18cb3453309a18400f2effba33ed8d3e9e77ccb93"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m16/texture.png"
+hash = "026b7b0086858096972d277db0134a4747486424b612636c92a72335e1910598"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m16 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/base.png"
+hash = "909d915241542164976b0c2651a13925764fd181d927ff8d11dfb849baf63567"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/displacement.png"
+hash = "0646f8952df57e46b3004014dc5e7196d2d943859ad7cf4c082d1a287b552b37"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/highlights.png"
+hash = "5ee8aba7a221e93473f18109e43968d2cfb93256ee21ca1b621c77a2068012e0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/mask.png"
+hash = "4299dc506852e88d9c146b91d6644a26365ab15ac9cb250be2022663321c5cf0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/mockup.json"
+hash = "300eeb284ca8a342cf2a62f9992ec7db7464b65f28d7cbdb51cb131660f8fc6d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/preview.webp"
+hash = "dd7778cc6b6558d3180875bdb3802ee500680446661b9758dfd1d53b1aaac0fc"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/shadows.png"
+hash = "7a7f4b2f97922ffb79b113622456d005c2e28bc5db03bce8b7b500c559a0c29a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m17/texture.png"
+hash = "ae0e7352c3c9f8ae11a1326047bd94dbeda978d5280dd0d7f20c9b8ba1a63dca"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m17 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/base.png"
+hash = "69d5d30315e83d1a5f77482f6466a70027217e4fee7c4ebe673d284fbabc5cc1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/displacement.png"
+hash = "8b85f10dabedc2e6f30c3c73e208d73d078166eec8491b7a0bddea49ee952ec1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/highlights.png"
+hash = "45cc05801fb8a3ed939c42c9bcbde436464d4f1101dbb655b40d27882c1f9892"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/mask.png"
+hash = "043b44345c0acfcb015abcc950029c0ca7be3e70f86fba1c2ae187458a57cdfd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/mockup.json"
+hash = "21138bedb8c69d4586f50c0145e921457cbfe668f8423ddda123c82def99c9dd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/preview.webp"
+hash = "89aa7a5ff15847b3214d635a67b6fb937c79af139fe72d6be4c6ecbe0c63fd89"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/shadows.png"
+hash = "4c9888eb7b481bffaf135b0922c3f8d9388709e170e9411e5fcda18f20f70d4f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m18/texture.png"
+hash = "f80efb5086de0ddfd82cfeee451e59c55ea114758e38a3c19a080c6d1ea8e1d3"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m18 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/base.png"
+hash = "4d7f2e99678a6e2b13f3ed4e9896295026d4b73ddb2053e8211447848331ebd5"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/displacement.png"
+hash = "3ae038169e3a3a240f36bd05c64a737bcc2e10bd24237cbd3f6c295cc2aa0a6a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/highlights.png"
+hash = "08544c1bbfe2266036fdfabddeeae105b88024ffa3629a77b1f9d63a3479a731"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/mask.png"
+hash = "cd0e39cac2e91117a037c242cf29122088dc75795ad6ce1dc705b079f48a8f6f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/mockup.json"
+hash = "4be4c9c84edfd9b0d3265c612b2fa55685d6b46804f97056751f8a92201cab0e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/preview.webp"
+hash = "a5a8f848085b2b23054faab7f4ded3686cc7a062c2bd112404c1b8ab71e9b749"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/shadows.png"
+hash = "fe84bf4fe644e6ef809c26d325a8da2b6eef64cc2fe05ecdc35c1c65899fa1cb"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m19/texture.png"
+hash = "a96c844a8c70e52f46037ffaf65f2d736afeff6f2322ddd414a1a5118fc0f6a2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m19 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/base.png"
+hash = "079a3a0053af45c8f5acdf5d7e6d52e55d6235a4c34dafe178bb66eafae19dd2"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/displacement.png"
+hash = "7844ba10902ad3df40aade0a0c0bc0798534eb5e4a2ff78637a8d136387a1d6b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/highlights.png"
+hash = "f9235de3b90f23622b20b65cd7cb86414394615674d45ef80c2c4e2b25f27389"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/mask.png"
+hash = "5b9f76ee18305c7f3ea66270881e4cafae64d9454fa1c98a258b47eb5402a546"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/mockup.json"
+hash = "a26b8cbd7100e9dec3d323f637c031ccb18ab8126108ae387bcf4c1412be094d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/preview.webp"
+hash = "270c68ff68968396d693a18ec85ec3415441fffde6d2c1a80303cea01e1318a9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/shadows.png"
+hash = "dddf03417ccba6177ac7cdbcf31dac30afe37224a0023b49060bf8ef80a01ffd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m20/texture.png"
+hash = "9302f4d57916f96e5e5a1f552b30f1a361db085807f7ec9347edd09fc0780ee0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m20 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/base.png"
+hash = "52246e1d96e79826091b85870a920ff9e834a72a169c4b132b549c15ad8f7ce9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/displacement.png"
+hash = "3d12a9b667e120efa4cb97e1b88c6426596f420fa0faff9b609c94d0a3e883b7"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/highlights.png"
+hash = "3736b1ce57e933760913629639a9150ba51f9db5a63733fd7fbaecb1ffd20512"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/mask.png"
+hash = "debc142fa7920668fa6dbfd0f1cab810c8d64ffb31f96e2480d4b5de19f37899"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/mockup.json"
+hash = "f258139432d4d661824c66a0244e3b41a4b726c5ce486453110c8d290749be42"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/preview.webp"
+hash = "54b2f0ffad54a721b4f6186589909b846fd6144818fad51bea7bb713b51ed743"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/shadows.png"
+hash = "2b7b80ec4e408935982693e0849da2af5164c05b0f1102e27d7d687c194dc446"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m21/texture.png"
+hash = "101b5a42201d4aa59e55c0f67965ce222a43f305cc2dc5d6c602570c33f9191f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m21 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/base.png"
+hash = "f231577aa27a29078a1ad811fa79979de2737509e882130ab058adfc8af9908d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/displacement.png"
+hash = "29487aaea33abc157b5f03a4c421366b1bb44ddaa79f714af264c6b44e314546"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/highlights.png"
+hash = "4376d458cc73c47512dc674e811c5100b694335650fa2ffcacba84477cee615f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/mask.png"
+hash = "0fccafcc5a4c6ad651257d3f44d3a8c18698b9cff5f628dad8df524d285b70c5"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/mockup.json"
+hash = "375159750257d3c7289e6fabc55c2c08a29076b4b097da61ec69d7829c06e141"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/preview.webp"
+hash = "57aeb6ecadd93f3406dafd5d2a8224726566c7465113339558a912eb40a6ca60"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/shadows.png"
+hash = "ce7592f1488d21c343b3452b750c3132eef5c39dcf025e500aae5e4152969592"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m22/texture.png"
+hash = "4a225ab8ee1a5b1e75e2f76bbb98630d563c003d95c91feedd361e59301b0efd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m22 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/base.png"
+hash = "c549e477f398807d6cb400862800356d142a1c530366abd763e2df1ed2918c4e"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/displacement.png"
+hash = "a15ca0fea0c7a288fb79dd35704ddc7fb1ef7efacadfb341a47c20204a06249b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/highlights.png"
+hash = "710d63649e46f279f313df9be8ff3199c5e788d5b08c28cf5bb700ebfd39dcf7"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/mask.png"
+hash = "245f114d0693a172fbb3f7442811c49aee96f0536c710465f8e89b7ca4ddcaea"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/mockup.json"
+hash = "51a8103e9ec0a9f5a262bcaf194fdb00b5e926035115c85606862f1b92ef06c4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/preview.webp"
+hash = "78221b84652152522ec8311ed99f27c7319c158e81e2e25823be72b542fbebd1"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/shadows.png"
+hash = "9c25b325dcd4e07186bc310bb3815a01cd8f4b1f0fd7c74fb06790ae75fb9f2a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m23/texture.png"
+hash = "22027e189f3e074aa85007e146264395e143024957cbcfd01724689a56c0bac4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m23 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/base.png"
+hash = "9fdbca19fe8541da65417b6c05278fc19db910df1fabc73ef86c85068c8c1fee"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/displacement.png"
+hash = "54f55bd490ead16968ebf87e257d563086ccc9778da6fec02a8d1d5143837486"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/highlights.png"
+hash = "78ac524f2ac4c4388a12623c0d380d7e0c7794035075b606447c7b1feaea0270"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/mask.png"
+hash = "f695a7a0f700e831a6cb2515f9a201b18407bf7ee4e9bcd50c061bbc651ebe0c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/mockup.json"
+hash = "35f3c0bb4a7e8f5613fee7194b64d794d6e1f4e677d2745902c5cb80d8ee8ac5"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/preview.webp"
+hash = "b164d38eada50f155a6054a36932b51d659da0fdb7dd35aca89767235b450942"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/shadows.png"
+hash = "fe5a0f638ab70c1105ea757764b57b533089eb104fc9f7306b8076172018375f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m24/texture.png"
+hash = "83c0bdfbb1b16cb8057ce88d4b0a071a83f127da97e480c132b4f0f65d449d2d"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m24 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/base.png"
+hash = "e6b20ad9f9bc4d36408877cb21c709b3cebcece774863cb8bd20aa257a03cc72"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/displacement.png"
+hash = "ba88e6d09af356c0ff2578231d125ae360c584b1eaaa8f68ca20928fb338c157"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/highlights.png"
+hash = "fe4e999084ab155c06ebfcaf5c55f9576a749bf5866639d1998dbae987baba6f"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/mask.png"
+hash = "baaa09c904ebb35be3fe03b25ce0b507b739d47328e9251602732e42525971da"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/mockup.json"
+hash = "e4e11002b65ce084b7da27bc06fe1eba85466452e180a173cde7c3a5097f5e65"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/preview.webp"
+hash = "897da368de01b1f91079168b0b3dd400ee501774641a50c122fb69dd45218d5c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/shadows.png"
+hash = "2eba8604aa54a8fb68f860bb4cc5b68e7a3fa2ad20c286f1e475342506675128"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m25/texture.png"
+hash = "035e4c2e7c3c2267a0e7c16af12036b6127e64a83744914a151e6a87c8b4c069"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m25 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/base.png"
+hash = "5dd318eceb09d359b3408e720866985b33cdd2a5f40b9821464f69fb450a21ab"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/displacement.png"
+hash = "ffda6984b9885aec620a00669ff1f50ea891d073e2742376bc8b0ae6f3aafae9"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/highlights.png"
+hash = "f82597561935091c2214ad7e33727296f4d5966ed792d5dee3565a9473e3e340"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/mask.png"
+hash = "a6ee167d15eca8d9627d31dab92a0a68ae9e820aff4410883bdde4e856da0acd"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/mockup.json"
+hash = "89e921a1e54ae4eb438198f86ad39bce9cf0157c8dfc3ff002310bda22cdeaec"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/preview.webp"
+hash = "96a1347e4ee05029d6c1d4c462fac2ffe1490e0d66bb8b5018cedc7a104e1e4a"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/shadows.png"
+hash = "cf24918d89611edf2b85a8fdf9224bd0e09c0176f1014218bf7477991a7f84d6"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m26/texture.png"
+hash = "64a0bdac14475fa8d81e7121a66c3069af7b1e0bc773dad01e286631a61fd1b4"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m26 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/base.png"
+hash = "28e8a64a6da5470f458c7fbbc3c26de62cd75e1adbb1998b2a133484ddb4e120"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/displacement.png"
+hash = "282eb206c18991019f7558fa9f78aba2004a7fb15259c61b70d0bbaa81f5a3ca"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/highlights.png"
+hash = "895bde250915234a52c1c3e2d6c68b2bfbf7f32e40d91cf1769ed8ac4146e019"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/mask.png"
+hash = "a4ce256712b0f29205cab393ac0a0ca482c756a52d99226cde5c006f5f469ea7"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/mockup.json"
+hash = "163f33ee142462cb57215aa1d5a05ce36a4c99f4763196539d1ce8a31f4739ff"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/preview.webp"
+hash = "b84c94b338761758c2efcc1378b0d17806b60108e042b75803683f4e7817f69b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/shadows.png"
+hash = "4cd734adcba7d709e2a02a97f8cb304e0fe6470d61a88439e1255c1286e0f0a8"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m27/texture.png"
+hash = "0c9c641716ff1a914cd4cf1346bf57bbdef4ff48ed149a3355f9be3b6f27bf77"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m27 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/base.png"
+hash = "f133a3ef3363884a9c989d6dca3bcb7a854fa796ec3d399ce28608a9d3cb79b7"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the product photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/displacement.png"
+hash = "b35c5f482357dfe836bc6f89a34215139add343761e4e25a7006f1fbc91c90c0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the 16-bit displacement map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/highlights.png"
+hash = "8c325de66a0c786106a76350aa6b9f3dc39f2e61b510988c49c29bba92adff09"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the 16-bit highlight map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/mask.png"
+hash = "846012aecb5970ebe8d09759360b9de899ee11f3e0ee5501b76293cbe90cc55c"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the print mask, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/mockup.json"
+hash = "7e862522aaa61b318ef93afab670b3a1bde2b830c8e7a1582687c1c3101e895b"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the descriptor (surface calibration); product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/preview.webp"
+hash = "bab1917e694998612b41765757df03e2677b20dea1a449e6f1316df676dded69"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the preview of the grid; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/shadows.png"
+hash = "e60c5505a92f6bd8165fdd2cfb5dcaef1db70248d76e8f526a22eca16c20e752"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the 16-bit diffuse light map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"
+
+[[asset]]
+path = "assets/mockups/m28/texture.png"
+hash = "a30606b86e617cb4837af8e09299946d34f63bf643f77f3e4217fdeb5c2de6f0"
+license = "Propia"
+"autoría" = "Titular de Gafira, con imagen generada con IA"
+"exige atribución" = "false"
+modificado = "true"
+origin = "Photo mockup m28 (spec 151): the 16-bit texture map, derived from the photo; product photo generated with AI for the owner, who holds the right to use it in Gafira; maps estimated from the photo and calibrated for the photo profile v2."
+tool = "AI image generation; maps and calibration prepared for the owner"

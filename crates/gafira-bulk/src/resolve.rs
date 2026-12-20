@@ -551,12 +551,14 @@ fn connect(
         (NodeKind::Frame(frame), FileKind::Image) => match (files.media)(key, row) {
             Media::Image(content, entry) => {
                 assets.entry(content.asset).or_insert(entry);
-                frame.content = Some(content);
+                // Its look stays; what the old photo could go back to does
+                // not (S148-04).
+                *frame = frame.holding(Some(content));
                 Connected::Done
             }
             _ => {
                 if source.missing == MissingFile::Empty {
-                    frame.content = None;
+                    *frame = frame.holding(None);
                 }
                 Connected::Missing
             }

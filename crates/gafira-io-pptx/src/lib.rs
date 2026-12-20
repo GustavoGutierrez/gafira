@@ -230,6 +230,33 @@ impl<'a> Media<'a> {
         Some(())
     }
 
+    /// Composes the mockup `mockup` (spec 151) and keeps it as a PNG under
+    /// its picture key; `None` when it cannot be composed.
+    pub(crate) fn mockup(&mut self, mockup: &gafira_doc::MockupNode) -> Option<()> {
+        let shown = mockup.shown();
+        if self.by_asset.contains_key(&shown) {
+            return Some(());
+        }
+        let store = self.store;
+        let composed = gafira_mockup::render(mockup, |asset| {
+            let mut bytes = Vec::new();
+            store
+                .open(asset.as_hash())
+                .ok()?
+                .read_to_end(&mut bytes)
+                .ok()?;
+            Some(bytes)
+        })?;
+        let rgba = image::RgbaImage::from_raw(composed.width, composed.height, composed.rgba)?;
+        let mut png = Vec::new();
+        rgba.write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .ok()?;
+        self.files
+            .push((format!("image{}.png", self.files.len() + 1), png));
+        self.by_asset.insert(shown, Some(self.files.len() - 1));
+        Some(())
+    }
+
     /// The file name of `asset` in `ppt/media/`, reading it the first time;
     /// `None` when it cannot be read.
     pub(crate) fn name(&mut self, asset: AssetRef) -> Option<String> {

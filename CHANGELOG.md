@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-20
+
+Photo mockups arrive in Elementos: put your design on bottles, mugs, bags, shirts and boxes with their real light, shadows and folds. Frames take the image editor, and shapes fill with patterns.
+
+### Added
+
+- «Mockups» in Elementos (spec 151): 28 built-in product photos (apparel, home, containers, packaging) where a design takes the curve, the folds, the light, the shadows and the highlights of the photo. Search and filters by category; a click inserts one, a drag drops it where it is let go, and an image dragged onto the print area becomes its design.
+- An editing panel for the design of a mockup: a preview to drag and scale it, «Aumentar» and «Ajustar», alignment, «Voltear», a colour under the design, position, scale, rotation, opacity, folds, highlights and texture, «Restablecer» and «Desadjuntar imagen»; «Editar imagen» gives the design the adjustments and effects of images.
+- 360° sleeves: a label wraps all round a bottle and turns with «Giro alrededor».
+- «Rasterizar mockup» in the right-click menu turns a mockup into an image in its place.
+- Mockup packages: `.gafpack` 1.2 packages of type «mockups» install new mockups into the same category.
+- «Editar imagen» for the photo of a frame (spec 148): its adjustments, filters and effects, as an image has.
+- Shapes filled with patterns (spec 149): the patterns of the page background, solid or in a gradient, in the fill of any shape; the canvas, PNG, PDF, SVG and PowerPoint draw them.
+- Tables: white cells by default, the colours of «Planificar» and a group of Gantt charts.
+- The outline width of a frame in its context bar.
+
+### Fixed
+
+- The «Grosor» field of a frame lines up with its label.
+- The item menu of Biblioteca keeps a narrow width.
+
 ## [2.0.0] - 2026-12-19
 
 Bulk create connects images and SVGs to your data and shows elements only when their row meets a rule; posters print over several sheets; outlines and lines take gradients; and a selection copies as an image into other applications.

@@ -29,6 +29,7 @@ mod image_look;
 mod json;
 mod layout;
 mod line;
+mod mockup;
 mod model3d;
 pub mod msg;
 mod node;
@@ -47,7 +48,7 @@ pub mod timeline;
 mod validate;
 pub mod visit;
 
-pub use background::{BackgroundFit, PageBackground, PatternKind};
+pub use background::{BackgroundFit, PageBackground, PatternKind, ShapePattern};
 pub use blend::BlendMode;
 pub use chart::{ChartCombine, ChartKind, ChartLabels, ChartNode, ChartText, MAX_CHART_COLORS};
 pub use content_hash::ContentHash;
@@ -83,6 +84,11 @@ pub use layout::{
     check_bleed,
 };
 pub use line::{Anchor, Attachment, LineCap, LineDash, LineEnd, LineNode, line_pieces};
+pub use mockup::{
+    MAX_MOCKUP_SURFACES, MOCKUP_RENDER_VERSION, MOCKUP_SLEEVE_RENDER_VERSION, MockupCategory,
+    MockupDisplacement, MockupFit, MockupLightMode, MockupLighting, MockupNode, MockupProjection,
+    MockupSettings, MockupSurface,
+};
 pub use model3d::{Model3dCamera, Model3dFormat, Model3dLighting, Model3dNode, Model3dProjection};
 pub use node::{
     ExtensionNode, GroupNode, MAX_EXTENSION_DEPTH, Node, NodeKind, PathCommand, ShapeGeometry,

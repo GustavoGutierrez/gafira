@@ -52,6 +52,8 @@ mod gradient_tool;
 use gradient_tool::{GradientAsk, GradientEdit};
 #[path = "pen_tool.rs"]
 mod pen_tool;
+#[path = "shape_pattern.rs"]
+mod shape_pattern;
 #[path = "stroke_bar.rs"]
 mod stroke_bar;
 use freehand_tool::{FreeKind, Freehand, FreehandPrefs};
@@ -352,6 +354,12 @@ pub(crate) struct Editor {
     library_view: std::cell::RefCell<(crate::library::View, f64)>,
     /// Marcos: its search and the collection open with «Ver todo».
     frames_view: std::cell::RefCell<(String, Option<usize>)>,
+    /// The search and the category filter of «Mockups» (spec 151).
+    mockups_view: std::cell::RefCell<(String, Option<gafira_doc::MockupCategory>)>,
+    /// The previews and the composed pictures of the mockups (spec 151).
+    mockup_studio: std::cell::RefCell<crate::mockups::Studio>,
+    /// The built-in mockups, read once.
+    mockups_bundled: std::cell::OnceCell<Vec<crate::mockups::Entry>>,
     /// The search of «Fondo de la página» (spec 069).
     background_query: std::cell::RefCell<String>,
     /// The templates, shared with Inicio, and the panel of Plantillas
@@ -605,6 +613,8 @@ pub(crate) struct Editor {
     /// The frame an image dragged on the canvas would drop into (spec 066):
     /// lit, with the photo previewed in it.
     frame_target: Option<FrameTarget>,
+    /// The surface of a mockup an image is dragged over (spec 151).
+    mockup_target: Option<MockupTarget>,
     /// What the drag of a line end shows (spec 058).
     line_view: Option<LineView>,
     /// A text whose box takes the height of its words once drawn (a paste,
@@ -646,6 +656,16 @@ struct FrameTarget {
     page: PageId,
     frame: NodeId,
     image: NodeId,
+    asset: gafira_doc::timeline::AssetRef,
+}
+
+/// A surface of a mockup that takes the image dragged over it (spec 151,
+/// S151-09): the image stays where it was and the surface gets a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MockupTarget {
+    page: PageId,
+    mockup: NodeId,
+    surface: usize,
     asset: gafira_doc::timeline::AssetRef,
 }
 
@@ -755,6 +775,9 @@ impl Default for Editor {
             cells: None,
             library_view: std::cell::RefCell::default(),
             frames_view: std::cell::RefCell::default(),
+            mockups_view: std::cell::RefCell::default(),
+            mockup_studio: std::cell::RefCell::default(),
+            mockups_bundled: std::cell::OnceCell::new(),
             background_query: std::cell::RefCell::default(),
             templates: None,
             template_panel: std::cell::RefCell::default(),
@@ -868,6 +891,7 @@ impl Default for Editor {
             text_gesture: None,
             looks: crate::looks::Looks::default(),
             frame_target: None,
+            mockup_target: None,
             line_view: None,
             fit_pending: None,
             text_measure: None,
@@ -1064,6 +1088,9 @@ struct Asked {
     /// A gradient set in the Inspector (`Some(None)` goes back to the
     /// solid colour, spec 063).
     gradient: Option<Option<gafira_doc::Gradient>>,
+    /// A pattern set in the Inspector (`Some(None)` takes it off, spec
+    /// 149).
+    pattern: Option<Option<gafira_doc::ShapePattern>>,
     /// A light set in the Inspector (`Some(None)` takes it off, spec 065).
     effect: Option<Option<gafira_doc::ShapeEffect>>,
     /// An opacity set in the Inspector, 0 to 1.
@@ -1239,6 +1266,17 @@ struct Asked {
     /// A frame of Marcos, in the middle of the current page or where it
     /// was dropped (spec 066, owner request with references).
     insert_frame_kind: Option<(crate::frames::Kind, Option<Dropped>)>,
+    /// A mockup of Elementos, in the middle of the page or where it was
+    /// dropped (spec 151).
+    insert_mockup: Option<(crate::mockups::Source, Option<Dropped>)>,
+    /// A mockup with new designs or settings (spec 151).
+    mockup_set: Option<(PageId, NodeId, Box<gafira_doc::MockupNode>)>,
+    /// «Elegir diseño…» for a surface of a mockup (spec 151).
+    mockup_pick: Option<(PageId, NodeId, usize)>,
+    /// «Desadjuntar imagen»: the design of a surface goes on the page.
+    mockup_detach: Option<(PageId, NodeId, usize)>,
+    /// «Rasterizar mockup» of the right-click menu: an image in its place.
+    mockup_rasterize: Option<(PageId, NodeId)>,
     /// The alignment of the selected texts (spec 070).
     text_align: Option<gafira_doc::TextAlign>,
     /// The letter spacing and line height of the selected texts (FD-41).
@@ -1428,6 +1466,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         corner_radius: 0.0,
         gradient: None,
         stroke_gradient: None,
+        pattern: None,
         effect: None,
         opacity: page.node(node)?.base.opacity,
         inherited: 1.0,
@@ -1444,6 +1483,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         table: None,
         chart: None,
         model3d: None,
+        mockup: None,
     })
 }
 
@@ -1984,7 +2024,7 @@ impl Editor {
         // So does «Editar imagen».
         self.image_edit = self.image_edit.take().filter(|edit| {
             single == Some((edit.page, edit.node))
-                && document.is_some_and(|d| image_of(d, edit.page, edit.node).is_some())
+                && document.is_some_and(|d| photo_of(d, edit.page, edit.node).is_some())
         });
         self.scope = self.scope.filter(|(page, node)| {
             document
@@ -2074,6 +2114,7 @@ impl Editor {
         self.images_arrived(ctx, engine);
         self.looks.pump(ctx);
         self.model3d_studio.get_mut().pump(ctx);
+        self.mockup_studio.get_mut().pump(ctx);
         // A presentation takes the whole screen and its keys (spec 101).
         if self.presenting.is_some() {
             self.present_frame(ctx, engine, theme, texts);
@@ -2533,10 +2574,11 @@ impl Editor {
         {
             self.rail.apply(step);
         }
+        let store = Arc::clone(&engine.ports().store);
         self.inspector(
             ctx,
-            theme,
-            texts,
+            (theme, texts),
+            &*store,
             document.as_deref(),
             &selection,
             &mut asked,
@@ -3861,6 +3903,10 @@ impl Editor {
                         self.frames_panel(ui, theme, texts, asked);
                         return;
                     }
+                    if category == Category::Mockups {
+                        self.mockups_panel(ui, theme, texts, asked);
+                        return;
+                    }
                     if category == Category::Icons {
                         // Spec 103: the icon set of Gafira; the icons of the installed
                         // packages (spec 097) are under it.
@@ -4057,8 +4103,8 @@ impl Editor {
     fn inspector(
         &mut self,
         ctx: &egui::Context,
-        theme: &Theme,
-        texts: &Texts,
+        (theme, texts): (&Theme, &Texts),
+        store: &dyn gafira_ports::store::ContentStore,
         document: Option<&Document>,
         selection: &[Shape],
         asked: &mut Asked,
@@ -4406,8 +4452,47 @@ impl Editor {
                         {
                             group_colors(ui, texts, page, shape.node, asked);
                         }
-                        if let Some(frame) = &shape.frame {
-                            frame_fields(ui, texts, frame, asked);
+                        if let Some(mockup) = &shape.mockup {
+                            // The designs of a mockup (spec 151, S151-09).
+                            ui.label(
+                                RichText::new(plain(texts, "mockups.design"))
+                                    .font(theme.font("h3")),
+                            );
+                            if !shape.locked {
+                                let read = |asset: gafira_doc::timeline::AssetRef| {
+                                    let mut bytes = Vec::new();
+                                    let mut source = store.open(asset.as_hash()).ok()?;
+                                    std::io::Read::read_to_end(&mut source, &mut bytes).ok()?;
+                                    Some(bytes)
+                                };
+                                let studio = &self.mockup_studio;
+                                let mut design =
+                                    |asset| studio.borrow_mut().design(ctx, asset, &read);
+                                let at = (shape.page, shape.node);
+                                match crate::mockups::fields(
+                                    ui,
+                                    (theme, texts),
+                                    mockup,
+                                    &mut design,
+                                ) {
+                                    Some(crate::mockups::Ask::Set(next)) => {
+                                        asked.mockup_set = Some((at.0, at.1, next));
+                                    }
+                                    Some(crate::mockups::Ask::PickArt(index)) => {
+                                        asked.mockup_pick = Some((at.0, at.1, index));
+                                    }
+                                    Some(crate::mockups::Ask::EditImage(_)) => {
+                                        asked.image_open = Some(at);
+                                    }
+                                    Some(crate::mockups::Ask::Detach(index)) => {
+                                        asked.mockup_detach = Some((at.0, at.1, index));
+                                    }
+                                    None => {}
+                                }
+                            }
+                        } else if let Some(frame) = &shape.frame {
+                            let at = (shape.page, shape.node);
+                            frame_fields(ui, (theme, texts), (frame, at, shape.locked), asked);
                         } else if let Some(effect) = &shape.effect {
                             effect_fields(ui, theme, texts, effect, asked);
                         } else if shape.text.is_none() && !shape.group && shape.line.is_none() {
@@ -4925,6 +5010,7 @@ impl Editor {
                         locked: node.base.locked,
                         shown: node.base.visible,
                         image,
+                        mockup: matches!(node.kind, gafira_doc::NodeKind::Mockup(_)),
                         can,
                         paste,
                         rename: true,
@@ -5822,6 +5908,7 @@ impl Editor {
                     corner_radius: 0.0,
                     gradient: None,
                     stroke_gradient: None,
+                    pattern: None,
                     effect: None,
                     opacity: f32::from(color.a()) / 255.0,
                     inherited: 1.0,
@@ -5837,6 +5924,7 @@ impl Editor {
                     table: None,
                     chart: None,
                     model3d: None,
+                    mockup: None,
                 };
                 let cover = canvas::path_cover(&shape, 1.0);
                 let key = path_key(&shape, 1.0);
@@ -6132,6 +6220,18 @@ impl Editor {
                             {
                                 if ui.button(plain(texts, "model3d.edit")).clicked() {
                                     asked.model3d_open = Some(at);
+                                }
+                                bar_separator(ui, theme);
+                            }
+                            // The photo of a frame too, without «Recortar»:
+                            // the frame has its own (S148-06).
+                            if let Some(at) = self.selected.single()
+                                && let Some(gafira_doc::NodeKind::Frame(frame)) =
+                                    page.node(at.1).map(|n| &n.kind)
+                                && frame.content.is_some()
+                            {
+                                if ui.button(plain(texts, "image.title")).clicked() {
+                                    asked.image_open = Some(at);
                                 }
                                 bar_separator(ui, theme);
                             }
@@ -8480,14 +8580,34 @@ impl Editor {
                                     }
                                     // The photo of a frame, cut out by its
                                     // shape, under its outline (spec 066).
+                                    // With its look once it is drawn, the
+                                    // photo as it is meanwhile (S148-05).
+                                    let looked = shape
+                                        .frame
+                                        .as_ref()
+                                        .and_then(gafira_doc::FrameNode::photo)
+                                        .filter(|photo| !photo.is_plain())
+                                        .and_then(|photo| self.looks.pixels(&photo));
                                     if let Some(content) =
                                         shape.frame.as_ref().and_then(|f| f.content)
                                         && let Some(Some(photo)) =
                                             self.photos.get(&content.asset.as_hash())
                                     {
-                                        let key = frame_key(shape, zoom);
+                                        // The key holds the look; the whole
+                                        // pixels draw it again (S148-05).
+                                        let key = frame_key(shape, zoom)
+                                            ^ looked.as_ref().map_or(0, |(_, whole)| {
+                                                1 + u64::from(*whole)
+                                            });
                                         if let Some(texture) = self.path_texture(ctx, key, || {
-                                            canvas::frame_image(shape, photo, zoom)
+                                            match &looked {
+                                                Some((pixels, _)) => {
+                                                    let pixels =
+                                                        crate::finished::color_image(pixels)?;
+                                                    canvas::frame_image(shape, &pixels, zoom)
+                                                }
+                                                None => canvas::frame_image(shape, photo, zoom),
+                                            }
                                         }) {
                                             clip.add(canvas::image_mesh(
                                                 texture,
@@ -8530,6 +8650,50 @@ impl Editor {
                                                 &cover,
                                                 Color32::WHITE.gamma_multiply(shape.alpha()),
                                             ));
+                                        }
+                                        continue;
+                                    }
+                                    // A mockup is drawn from its composed
+                                    // picture (spec 151); while the next
+                                    // one is made, from the last.
+                                    if let Some(mockup) = &shape.mockup {
+                                        let read = |asset: gafira_doc::timeline::AssetRef| -> Option<Vec<u8>> {
+                                            let mut bytes = Vec::new();
+                                            let mut source = engine.ports().store.open(asset.as_hash()).ok()?;
+                                            std::io::Read::read_to_end(&mut source, &mut bytes).ok()?;
+                                            Some(bytes)
+                                        };
+                                        let texture = self.mockup_studio.borrow_mut().picture(
+                                            ctx,
+                                            shape.node,
+                                            mockup,
+                                            &read,
+                                        );
+                                        let placement = shape.placement;
+                                        let t = rotation::to_screen(page, zoom, &placement);
+                                        match texture {
+                                            Some(texture) => {
+                                                clip.add(canvas::image_mesh(
+                                                    texture,
+                                                    t,
+                                                    &placement,
+                                                    Color32::WHITE.gamma_multiply(shape.alpha()),
+                                                ));
+                                            }
+                                            None => {
+                                                let (w, h) = (placement.w, placement.h);
+                                                let corners = vec![
+                                                    rotation::screen(t, 0.0, 0.0),
+                                                    rotation::screen(t, w, 0.0),
+                                                    rotation::screen(t, w, h),
+                                                    rotation::screen(t, 0.0, h),
+                                                ];
+                                                clip.add(egui::Shape::convex_polygon(
+                                                    corners,
+                                                    theme.c("surface.sunken").gamma_multiply(0.6),
+                                                    Stroke::NONE,
+                                                ));
+                                            }
                                         }
                                         continue;
                                     }
@@ -9329,9 +9493,14 @@ impl Editor {
                                 && edit.page == page_doc.id
                                 && let Some(shape) = chosen.iter().find(|s| s.node == edit.node)
                                 && let Some(image) =
-                                    document.and_then(|d| image_of(d, edit.page, edit.node))
+                                    document.and_then(|d| photo_of(d, edit.page, edit.node))
+                                && let Some(placed) = document
+                                    .and_then(|d| picture_placement(d, edit.page, edit.node))
                             {
-                                let turn = rotation::to_screen(page, zoom, &shape.placement);
+                                // A frame's photo lies where it is seen in the
+                                // frame (S148-06).
+                                let framed = shape.frame.is_some();
+                                let turn = rotation::to_screen(page, zoom, &placed);
                                 // What is cropped may be past the page.
                                 let clip = if edit.is_cropping() {
                                     painter.clone()
@@ -9351,8 +9520,9 @@ impl Editor {
                                         .map(egui::TextureHandle::id),
                                     finish: None,
                                     drawing: false,
+                                    framed,
                                 };
-                                let what = (&response, turn, &shape.placement);
+                                let what = (&response, turn, &placed);
                                 let took = edit.overlay(ui, &clip, &mut with, what, &image);
                                 if took {
                                     grabbed = None;
@@ -9776,6 +9946,58 @@ impl Editor {
                                     image,
                                     asset,
                                 });
+                            }
+                        }
+                        // An image dragged over a mockup (spec 151): the
+                        // surface under the pointer takes a copy of it.
+                        self.mockup_target = None;
+                        if self.frame_target.is_none()
+                            && self.drag.as_ref().is_some_and(|d| d.hold.is_none())
+                            && let Some((page_id, image)) = self.selected.single()
+                            && let Some(at) = ui.input(|i| i.pointer.latest_pos())
+                            && let Some((_, rect, shapes)) =
+                                laid.iter().find(|(id, rect, _)| *id == page_id && rect.contains(at))
+                            && let Some(asset) =
+                                shapes.iter().find(|s| s.node == image).and_then(|s| s.image)
+                        {
+                            let mockups: Vec<Shape> = shapes
+                                .iter()
+                                .filter(|s| s.node != image && s.mockup.is_some() && !s.locked)
+                                .cloned()
+                                .collect();
+                            if let Some(node) = canvas::hit(&mockups, *rect, zoom, at)
+                                && let Some(target) = mockups.iter().find(|s| s.node == node)
+                                && let Some(mockup) = &target.mockup
+                                && let Some((_, point)) =
+                                    canvas::drop_point(&self.page_rects, zoom, at)
+                            {
+                                let p = &target.placement;
+                                let local = p.to_transform().inverse()
+                                    * kurbo::Point::new(point.0, point.1);
+                                if let Some(surface) =
+                                    crate::mockups::surface_at(mockup, (p.w, p.h), (local.x, local.y))
+                                {
+                                    self.mockup_target = Some(MockupTarget {
+                                        page: page_id,
+                                        mockup: node,
+                                        surface,
+                                        asset,
+                                    });
+                                    // Its print area, lit.
+                                    let t = p.to_transform();
+                                    let points: Vec<Pos2> =
+                                        crate::mockups::surface_outline(mockup, surface, (p.w, p.h))
+                                            .into_iter()
+                                            .map(|(x, y)| {
+                                                let q = t * kurbo::Point::new(x, y);
+                                                canvas::point_on_screen(*rect, zoom, gafira_geom::Point::new(q.x, q.y))
+                                            })
+                                            .collect();
+                                    painter.add(egui::Shape::closed_line(
+                                        points,
+                                        Stroke::new(2.0, theme.c("primary.bg")),
+                                    ));
+                                }
                             }
                         }
                         // The frame that takes the image, or the one being
@@ -10387,6 +10609,24 @@ impl Editor {
             self.grid_asks(engine, &asked.grid);
         }
         self.text_looks(engine, asked);
+        if let Some((source, dropped)) = asked.insert_mockup.clone() {
+            self.place_mockup(engine, &source, dropped);
+        }
+        if let Some((page, node, next)) = asked.mockup_set.clone() {
+            let command = SetProperty::new(page, vec![node], Property::Mockup(next), None);
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("mockup: {error}");
+            }
+        }
+        if let Some((page, node, surface)) = asked.mockup_pick {
+            self.pick_mockup_art(engine, window, (page, node, surface));
+        }
+        if let Some(at) = asked.mockup_detach {
+            self.detach_mockup_art(engine, at);
+        }
+        if let Some((page, node)) = asked.mockup_rasterize {
+            self.rasterize_mockup(engine, page, node);
+        }
         if asked.pick_frame_photo {
             self.pick_frame_photo(engine, window);
         }
@@ -11419,7 +11659,13 @@ impl Editor {
                 .frame_target
                 .take()
                 .filter(|_| drag.moved && drag.hold.is_none());
-            if copy {
+            let onto = self
+                .mockup_target
+                .take()
+                .filter(|_| drag.moved && drag.hold.is_none());
+            if let Some(target) = onto.filter(|_| !copy && into.is_none()) {
+                self.drop_onto_mockup(engine, target);
+            } else if copy {
                 // A copy stays on its page and out of any frame (spec 114).
                 self.drop_copy(engine, &drag, &moved, &asked.copy_names);
             } else if let Some(target) = into {
@@ -11576,6 +11822,12 @@ impl Editor {
             }
         }
         self.structure(engine, asked);
+        // A photo put in or taken out of the frames, with the rule of their
+        // effects (S148-04).
+        if let (Some(content), Some(page)) = (asked.frame_content, self.selected.page()) {
+            let nodes = self.selected.nodes().to_vec();
+            put_frame_photo(engine, page, &nodes, content);
+        }
         // Fill, outline, radius and opacity go to every selected element in
         // one SetProperty, so a change is one undo step (spec 040).
         let all = self.selected.nodes().to_vec();
@@ -11583,11 +11835,8 @@ impl Editor {
             let values = [
                 ("fill", asked.fill.map(Property::Fill)),
                 ("gradient", asked.gradient.clone().map(Property::Gradient)),
+                ("pattern", asked.pattern.clone().map(Property::Pattern)),
                 ("effect", asked.effect.clone().map(Property::Effect)),
-                (
-                    "frame content",
-                    asked.frame_content.map(Property::FrameContent),
-                ),
                 ("frame fit", asked.frame_fit.map(Property::FrameFit)),
                 ("outline", asked.stroke.map(Property::Stroke)),
                 (
@@ -11645,10 +11894,11 @@ impl Editor {
             });
             let mut commands: Vec<Box<dyn Command>> = Vec::new();
             if !emptied.is_empty() {
+                // Its effects go with it (S148-04).
                 commands.push(Box::new(SetProperty::new(
                     page,
                     emptied.clone(),
-                    Property::FrameContent(None),
+                    Property::FramePhoto(None, None, None),
                     None,
                 )));
             }
@@ -11964,6 +12214,14 @@ impl Editor {
                         .entry(hash)
                         .or_insert_with(|| decode(engine, hash).map(Arc::new));
                 }
+                // With its look, as an image (S148-05).
+                if let Some(photo) = shape.frame.as_ref().and_then(gafira_doc::FrameNode::photo)
+                    && !photo.is_plain()
+                {
+                    let settled = !ctx.input(|i| i.pointer.any_down());
+                    let store = &engine.ports().store;
+                    self.looks.want(ctx, store, (shape.node, &photo), settled);
+                }
                 // The logo of a QR code is decoded once (spec 080).
                 if let Some(logo) = shape.qr.as_ref().and_then(|qr| qr.logo) {
                     let hash = logo.asset.as_hash();
@@ -12116,10 +12374,11 @@ impl Editor {
         let image = NodeId::new(document.next_id());
         let commands: Vec<Box<dyn Command>> = vec![
             Box::new(InsertNodes::new(page, None, on.roots.len(), vec![spec])),
+            // The image takes the effects with it (S148-04).
             Box::new(SetProperty::new(
                 page,
                 vec![frame],
-                Property::FrameContent(None),
+                Property::FramePhoto(None, None, None),
                 None,
             )),
         ];
@@ -12147,11 +12406,27 @@ impl Editor {
             asset: target.asset,
             natural,
         };
+        // The image keeps its effects in the frame, not its crop (S148-04).
+        let document = engine.edit().document();
+        let frame = document
+            .as_ref()
+            .and_then(|d| frame_of(d, target.page, target.frame));
+        let image = document
+            .as_ref()
+            .and_then(|d| image_of(d, target.page, target.image))
+            .filter(|image| image.asset == target.asset);
+        let property = match (frame, image) {
+            (Some(frame), Some(image)) => {
+                photo_property(&frame.holding(Some(content)).with_photo(&image))
+            }
+            (Some(frame), None) => photo_property(&frame.holding(Some(content))),
+            _ => Property::FrameContent(Some(content)),
+        };
         let commands: Vec<Box<dyn Command>> = vec![
             Box::new(SetProperty::new(
                 target.page,
                 vec![target.frame],
-                Property::FrameContent(Some(content)),
+                property,
                 None,
             )),
             Box::new(RemoveNodes::new(target.page, vec![target.image])),
@@ -13030,7 +13305,8 @@ impl Editor {
                     .show(ui.ctx(), |ui| {
                         // The same list style as every other menu (spec 098).
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.set_min_width(200.0);
+                            // Its items take the width there is: keep it narrow.
+                            ui.set_width(200.0);
                             crate::widgets::menu_style(ui, theme);
                             let info = (Icon::About, plain(texts, "library.info"));
                             if menu_item(ui, theme, info, None, true) {
@@ -13726,15 +14002,11 @@ impl Editor {
             && let Some((_, _, screen)) = dropped
             && let Some((_, rect)) = self.page_rects.iter().find(|(id, _)| *id == page)
             && let Some(frame) = canvas::hit(&frames, *rect, self.zoom, screen)
-            && frame_of(&document, page, frame).is_some()
+            && let Some(held) = frame_of(&document, page, frame)
         {
             let content = gafira_doc::FrameContent { asset, natural };
-            let command = SetProperty::new(
-                page,
-                vec![frame],
-                Property::FrameContent(Some(content)),
-                None,
-            );
+            let property = photo_property(&held.holding(Some(content)));
+            let command = SetProperty::new(page, vec![frame], property, None);
             match engine.edit().execute(Box::new(command)) {
                 Ok(_) => self.selected = Selection::one(page, frame),
                 Err(error) => eprintln!("import into frame: {error}"),
@@ -14697,7 +14969,7 @@ impl Editor {
             let now = engine
                 .edit()
                 .document()
-                .and_then(|d| image_of(&d, target.page, target.node));
+                .and_then(|d| photo_of(&d, target.page, target.node));
             // Its look may have changed meanwhile; its pixels may not.
             let Some(now) =
                 now.filter(|now| (now.asset, now.edit) == (target.image.asset, target.image.edit))
@@ -15603,7 +15875,10 @@ impl Editor {
                 self.image_gesture = gesture.map(|g| (*node, asked.chart_field, g));
             }
             let gesture = self.image_gesture.map(|(_, _, gesture)| gesture);
-            let property = Property::Image(image.clone());
+            let Some(document) = engine.edit().document() else {
+                return;
+            };
+            let property = picture_property(&document, *page, *node, image.clone());
             let command = SetProperty::new(*page, vec![*node], property, gesture);
             if let Err(error) = engine.edit().execute(Box::new(command)) {
                 eprintln!("image: {error}");
@@ -15668,9 +15943,11 @@ impl Editor {
             return false;
         };
         let at = (edit.page, edit.node);
-        let Some(image) = document.and_then(|d| image_of(d, at.0, at.1)) else {
+        let Some(image) = document.and_then(|d| photo_of(d, at.0, at.1)) else {
             return false;
         };
+        // The photo of a frame: no crop, people or finishes (S148-06).
+        let framed = document.is_some_and(|d| is_framed(d, at.0, at.1));
         let store = &engine.ports().store;
         edit.arrived(&**store, &image);
         // «Acabados» of the image, inside its panel (spec 119).
@@ -15705,7 +15982,7 @@ impl Editor {
                 &mut preview,
             )
         };
-        let finish = node.map(|n| &n.base.finish);
+        let finish = node.map(|n| &n.base.finish).filter(|_| !framed);
         let mut with = crate::image_panel::With {
             theme,
             texts,
@@ -15716,6 +15993,7 @@ impl Editor {
             finish: finish
                 .map(|stack| (stack, &mut part as &mut crate::image_panel::FinishPart<'_>)),
             drawing,
+            framed,
         };
         let mut finish_ask = None;
         egui::SidePanel::left("editor.image")
@@ -16241,6 +16519,467 @@ impl Editor {
         }
     }
 
+    /// «Mockups» of Elementos (spec 151, S151-08): a search, the category
+    /// filters and the grid of the built-in mockups and those of the
+    /// installed packages; a click or a drag inserts one.
+    fn mockups_panel(&self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
+        let mut entries = self
+            .mockups_bundled
+            .get_or_init(crate::mockups::bundled)
+            .clone();
+        entries.extend(crate::mockups::installed(&self.installed_packs()));
+        let mut view = self.mockups_view.borrow_mut();
+        ui.add(widgets::field(&mut view.0, plain(texts, "mockups.search")));
+        ui.add_space(8.0);
+        // Only the categories that have mockups.
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_label(view.1.is_none(), plain(texts, "mockups.all"))
+                .clicked()
+            {
+                view.1 = None;
+            }
+            for category in gafira_doc::MockupCategory::ALL {
+                if !entries.iter().any(|e| e.category == Some(category)) {
+                    continue;
+                }
+                let key = crate::mockups::category_key(category);
+                if ui
+                    .selectable_label(view.1 == Some(category), plain(texts, key))
+                    .clicked()
+                {
+                    view.1 = Some(category);
+                }
+            }
+        });
+        ui.add_space(10.0);
+        let query = view.0.trim().to_lowercase();
+        let filter = view.1;
+        drop(view);
+        let found: Vec<&crate::mockups::Entry> = entries
+            .iter()
+            .filter(|e| e.matches(&query, filter))
+            .collect();
+        if found.is_empty() {
+            ui.label(
+                RichText::new(plain(texts, "mockups.empty"))
+                    .font(theme.font("body-sm"))
+                    .color(theme.c("text.secondary")),
+            );
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("editor.mockups")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let gap = 8.0;
+                let side = ((ui.available_width() - gap) / 2.0).max(60.0);
+                for row in found.chunks(2) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for entry in row {
+                            self.mockup_tile(ui, (theme, texts), entry, side, asked);
+                        }
+                    });
+                    ui.add_space(gap);
+                }
+            });
+    }
+
+    /// One mockup of the grid: its preview and its name; a click inserts
+    /// it, a drag drops it where it is let go.
+    fn mockup_tile(
+        &self,
+        ui: &mut egui::Ui,
+        (theme, texts): (&Theme, &Texts),
+        entry: &crate::mockups::Entry,
+        side: f32,
+        asked: &mut Asked,
+    ) {
+        let label = 18.0;
+        let (rect, tile) =
+            ui.allocate_exact_size(Vec2::new(side, side + label), egui::Sense::click_and_drag());
+        let picture = Rect::from_min_size(rect.min, Vec2::splat(side));
+        if tile.hovered() && !tile.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let name = entry.name(texts).to_owned();
+        let texture = ui
+            .is_rect_visible(rect)
+            .then(|| self.mockup_studio.borrow_mut().preview(ui.ctx(), entry))
+            .flatten();
+        let painter = ui.painter();
+        painter.rect_filled(picture, theme.radius_md(), theme.c("secondary.bg"));
+        if let Some(texture) = texture {
+            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            painter.image(texture, picture.shrink(2.0), uv, Color32::WHITE);
+        }
+        if tile.hovered() {
+            painter.rect_stroke(
+                picture,
+                theme.radius_md(),
+                Stroke::new(2.0, theme.c("primary.bg")),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let text = egui::WidgetText::from(
+            RichText::new(&name)
+                .font(theme.font("body-sm"))
+                .color(theme.c("text.secondary")),
+        )
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            side,
+            egui::TextStyle::Body,
+        );
+        painter.galley(
+            Pos2::new(rect.min.x, picture.max.y + 2.0),
+            text,
+            theme.c("text.secondary"),
+        );
+        let tile = tile.on_hover_text(name);
+        if tile.clicked() {
+            asked.insert_mockup = Some((entry.source.clone(), None));
+        }
+        let at = ui.input(|i| i.pointer.latest_pos());
+        if tile.dragged()
+            && let Some(at) = at
+            && let Some(texture) = texture
+        {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            let ghost = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                egui::Id::new("mockups.ghost"),
+            ));
+            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            ghost.image(
+                texture,
+                Rect::from_center_size(at, Vec2::splat(96.0)),
+                uv,
+                Color32::WHITE.gamma_multiply(0.85),
+            );
+        }
+        if tile.drag_stopped()
+            && let Some(at) = at
+            && let Some((page, point)) = canvas::drop_point(&self.page_rects, self.zoom, at)
+        {
+            asked.insert_mockup = Some((entry.source.clone(), Some((page, point))));
+        }
+    }
+
+    /// Inserts the mockup of `source` (spec 151): its photo and maps go
+    /// into the document as assets and it is placed at the size Gafira
+    /// gives photos, in the middle of the page or where it was dropped;
+    /// selected, one undo step.
+    fn place_mockup(
+        &mut self,
+        engine: &mut Gafira,
+        source: &crate::mockups::Source,
+        dropped: Option<Dropped>,
+    ) {
+        let (descriptor, files) = match crate::mockups::load(source) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                eprintln!("mockup: {error}");
+                return;
+            }
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(page) = dropped
+            .map(|(page, _)| page)
+            .or_else(|| self.current_page(&document).map(|p| p.id))
+        else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        let roots = on.roots.len();
+        let next = NodeId::new(document.next_id());
+        // The bytes go into the store; their entries and the mockup are one
+        // undo step.
+        let store = engine.assets().store();
+        let mut commands: Vec<Box<dyn Command>> = Vec::new();
+        let mut assets: Vec<(String, gafira_doc::timeline::AssetRef)> = Vec::new();
+        for (path, bytes) in &files {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            match store.put(&mut std::io::Cursor::new(bytes)) {
+                Ok(hash) => {
+                    let asset = gafira_doc::timeline::AssetRef::new(hash);
+                    let entry = gafira_doc::timeline::AssetEntry {
+                        name: name.to_owned(),
+                        storage: gafira_doc::timeline::AssetStorage::Embedded,
+                    };
+                    commands.push(Box::new(gafira_edit::InsertAsset::new(asset, entry)));
+                    assets.push((path.clone(), asset));
+                }
+                Err(error) => {
+                    eprintln!("mockup: {path}: {error}");
+                    return;
+                }
+            }
+        }
+        let node = descriptor.node(|path| {
+            assets
+                .iter()
+                .find(|(p, _)| p == path)
+                .map(|(_, asset)| *asset)
+        });
+        let result = node.map_err(|e| e.to_string()).and_then(|node| {
+            let (w, h) = (f64::from(descriptor.width), f64::from(descriptor.height));
+            let side = size.width().min(size.height()) * 0.6;
+            let scale = side / w.max(h);
+            let (bw, bh) = (w * scale, h * scale);
+            let (cx, cy) = dropped.map_or((size.width() / 2.0, size.height() / 2.0), |(_, p)| p);
+            let placement = Placement::new(cx - bw / 2.0, cy - bh / 2.0, bw, bh);
+            let mut spec =
+                gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Mockup(Box::new(node)), placement);
+            spec.name = Some(match source {
+                crate::mockups::Source::Bundled(index) => crate::bundled_mockups::BUNDLED
+                    .get(*index)
+                    .map_or("Mockup", |b| b.name_es)
+                    .to_owned(),
+                crate::mockups::Source::Pack { .. } => "Mockup".to_owned(),
+            });
+            commands.push(Box::new(InsertNodes::new(page, None, roots, vec![spec])));
+            let step = Transaction::new(MessageKey("edit.insert_nodes"), commands);
+            engine
+                .edit()
+                .execute(Box::new(step))
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
+        match result {
+            Ok(()) => {
+                self.selected = Selection::one(page, next);
+                self.active = Some(page);
+            }
+            Err(error) => eprintln!("mockup: {error}"),
+        }
+    }
+
+    /// «Elegir diseño…» of a surface of a mockup (spec 151): the picked
+    /// picture goes into the document and on the surface, one undo step.
+    fn pick_mockup_art(
+        &mut self,
+        engine: &mut Gafira,
+        window: Option<&eframe::Frame>,
+        (page, node, surface): (PageId, NodeId, usize),
+    ) {
+        let picked = crate::files::picker(window)
+            .add_filter("Imagen", &crate::files::IMAGES)
+            .pick_file();
+        let Some(path) = picked else { return };
+        let Some(natural) = crate::files::dimensions(&path) else {
+            eprintln!("mockup design: {} is not a readable image", path.display());
+            return;
+        };
+        // Into the store, then its entry and the design in one undo step.
+        let hash = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                engine
+                    .assets()
+                    .store()
+                    .put(&mut std::io::Cursor::new(bytes))
+                    .map_err(|e| e.to_string())
+            });
+        let hash = match hash {
+            Ok(hash) => hash,
+            Err(error) => {
+                eprintln!("mockup design: {error}");
+                return;
+            }
+        };
+        let asset = gafira_doc::timeline::AssetRef::new(hash);
+        let entry = gafira_doc::timeline::AssetEntry {
+            name: path
+                .file_name()
+                .map_or_else(|| "design".to_owned(), |n| n.to_string_lossy().into_owned()),
+            storage: gafira_doc::timeline::AssetStorage::Embedded,
+        };
+        put_mockup_art(
+            engine,
+            (page, node, surface),
+            gafira_doc::FrameContent { asset, natural },
+            vec![Box::new(gafira_edit::InsertAsset::new(asset, entry))],
+        );
+    }
+
+    /// An image let go over a surface of a mockup (spec 151): the move is
+    /// undone, so the image stays where it was, and the surface takes it.
+    fn drop_onto_mockup(&mut self, engine: &mut Gafira, target: MockupTarget) {
+        let hash = target.asset.as_hash();
+        let natural = natural_size(engine, hash).or_else(|| {
+            self.photos
+                .get(&hash)
+                .and_then(Option::as_ref)
+                .map(|p| (p.size[0] as u32, p.size[1] as u32))
+        });
+        let Some(natural) = natural else { return };
+        if let Err(error) = engine.edit().undo() {
+            eprintln!("onto mockup: {error}");
+            return;
+        }
+        let content = gafira_doc::FrameContent {
+            asset: target.asset,
+            natural,
+        };
+        put_mockup_art(
+            engine,
+            (target.page, target.mockup, target.surface),
+            content,
+            Vec::new(),
+        );
+        self.selected = Selection::one(target.page, target.mockup);
+    }
+
+    /// «Desadjuntar imagen» (spec 151): the design of the surface leaves
+    /// the mockup and goes on the page beside it, with its look, selected;
+    /// one undo step.
+    fn detach_mockup_art(
+        &mut self,
+        engine: &mut Gafira,
+        (page, node, index): (PageId, NodeId, usize),
+    ) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Some(found) = on.node(node) else { return };
+        let gafira_doc::NodeKind::Mockup(mockup) = &found.kind else {
+            return;
+        };
+        let Some(surface) = mockup.surfaces.get(index) else {
+            return;
+        };
+        let (Some(design), Some(art)) = (surface.design(), surface.art) else {
+            return;
+        };
+        let mut next = (**mockup).clone();
+        let slot = &mut next.surfaces[index];
+        slot.art = None;
+        slot.art_edit = None;
+        slot.art_look = None;
+        // Half the height of the mockup, to its right.
+        let p = &found.base.placement;
+        let (w, h) = (
+            f64::from(art.natural.0.max(1)),
+            f64::from(art.natural.1.max(1)),
+        );
+        let side = p.h * 0.5;
+        let scale = side / w.max(h);
+        let placement = Placement::new(
+            p.x + p.w + 16.0,
+            p.y + (p.h - h * scale) / 2.0,
+            w * scale,
+            h * scale,
+        );
+        let spec = gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Image(design), placement);
+        let Some((parent, list)) = group::siblings(on, &[node]) else {
+            return;
+        };
+        let place = list.iter().position(|id| *id == node).unwrap_or(0);
+        let made = NodeId::new(document.next_id());
+        let commands: Vec<Box<dyn Command>> = vec![
+            Box::new(SetProperty::new(
+                page,
+                vec![node],
+                Property::Mockup(Box::new(next)),
+                None,
+            )),
+            Box::new(InsertNodes::new(page, parent, place + 1, vec![spec])),
+        ];
+        let step = Transaction::new(MessageKey("edit.set_property"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => self.selected = Selection::one(page, made),
+            Err(error) => eprintln!("detach design: {error}"),
+        }
+    }
+
+    /// «Rasterizar mockup» (spec 151): the mockup as it looks becomes an
+    /// image in its place, with its box, name, opacity and finishes,
+    /// selected; one undo step.
+    fn rasterize_mockup(&mut self, engine: &mut Gafira, page: PageId, node: NodeId) {
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page) else {
+            return;
+        };
+        let Some(found) = on.node(node) else { return };
+        let gafira_doc::NodeKind::Mockup(mockup) = &found.kind else {
+            return;
+        };
+        let store = engine.assets().store();
+        let composed = gafira_mockup::render(mockup, |asset| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut store.open(asset.as_hash()).ok()?, &mut bytes).ok()?;
+            Some(bytes)
+        });
+        let Some(composed) = composed else {
+            eprintln!("rasterize mockup: it cannot be composed");
+            return;
+        };
+        let Some(picture) =
+            image::RgbaImage::from_raw(composed.width, composed.height, composed.rgba)
+        else {
+            return;
+        };
+        let mut png = Vec::new();
+        if let Err(error) =
+            picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        {
+            eprintln!("rasterize mockup: {error}");
+            return;
+        }
+        let hash = match store.put(&mut std::io::Cursor::new(png)) {
+            Ok(hash) => hash,
+            Err(error) => {
+                eprintln!("rasterize mockup: {error}");
+                return;
+            }
+        };
+        let asset = gafira_doc::timeline::AssetRef::new(hash);
+        let base = &found.base;
+        let name = base.name.clone().unwrap_or_else(|| "Mockup".to_owned());
+        let entry = gafira_doc::timeline::AssetEntry {
+            name: format!("{name}.png"),
+            storage: gafira_doc::timeline::AssetStorage::Embedded,
+        };
+        let mut spec = gafira_edit::NodeSpec::new(
+            gafira_doc::NodeKind::Image(gafira_doc::ImageNode::new(asset)),
+            base.placement,
+        );
+        spec.name.clone_from(&base.name);
+        spec.opacity = base.opacity;
+        spec.blend = base.blend;
+        spec.finish = base.finish.clone();
+        let Some((parent, list)) = group::siblings(on, &[node]) else {
+            return;
+        };
+        let place = list.iter().position(|id| *id == node).unwrap_or(0);
+        let made = NodeId::new(document.next_id());
+        let commands: Vec<Box<dyn Command>> = vec![
+            Box::new(gafira_edit::InsertAsset::new(asset, entry)),
+            Box::new(InsertNodes::new(page, parent, place + 1, vec![spec])),
+            Box::new(RemoveNodes::new(page, vec![node])),
+        ];
+        let step = Transaction::new(MessageKey("edit.set_property"), commands);
+        match engine.edit().execute(Box::new(step)) {
+            Ok(_) => self.selected = Selection::one(page, made),
+            Err(error) => eprintln!("rasterize mockup: {error}"),
+        }
+    }
+
     /// «Poner foto…» (spec 066, S66-06): pick an image, import it through
     /// `AssetService` and make it the photo of the selected frames, in one
     /// undo step; it fills them («Rellenar») unless they fit otherwise.
@@ -16260,11 +16999,7 @@ impl Editor {
         match engine.assets().import(&path) {
             Ok(asset) => {
                 let content = gafira_doc::FrameContent { asset, natural };
-                let command =
-                    SetProperty::new(page, nodes, Property::FrameContent(Some(content)), None);
-                if let Err(error) = engine.edit().execute(Box::new(command)) {
-                    eprintln!("frame photo: {error}");
-                }
+                put_frame_photo(engine, page, &nodes, Some(content));
             }
             Err(error) => eprintln!("frame photo: {error}"),
         }
@@ -16292,6 +17027,41 @@ impl Editor {
         if let Some(paths) = picked {
             self.place_images(engine, &paths, None);
         }
+    }
+}
+
+/// Puts `art` on the surface `surface` of the mockup `node` (spec 151),
+/// its settings kept; nothing when the mockup is gone.
+fn put_mockup_art(
+    engine: &mut Gafira,
+    (page, node, surface): (PageId, NodeId, usize),
+    art: gafira_doc::FrameContent,
+    mut commands: Vec<Box<dyn Command>>,
+) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let Some(gafira_doc::NodeKind::Mockup(mockup)) = document
+        .page(page)
+        .and_then(|p| p.node(node))
+        .map(|n| &n.kind)
+    else {
+        return;
+    };
+    let mut next = mockup.clone();
+    let Some(slot) = next.surfaces.get_mut(surface) else {
+        return;
+    };
+    slot.art = Some(art);
+    commands.push(Box::new(SetProperty::new(
+        page,
+        vec![node],
+        Property::Mockup(next),
+        None,
+    )));
+    let step = Transaction::new(MessageKey("edit.set_property"), commands);
+    if let Err(error) = engine.edit().execute(Box::new(step)) {
+        eprintln!("mockup design: {error}");
     }
 }
 
@@ -17235,7 +18005,11 @@ fn separated(document: &Document, page: PageId, frame: NodeId) -> Option<gafira_
     let mut placement = Placement::new(centre.0 - w / 2.0, centre.1 - h / 2.0, w, h);
     placement.rotation_deg = p.rotation_deg + held.content_rotation_deg;
     Some(gafira_edit::NodeSpec::new(
-        gafira_doc::NodeKind::Image(gafira_doc::ImageNode::new(content.asset)),
+        // With its effects (S148-04).
+        gafira_doc::NodeKind::Image(
+            held.photo()
+                .unwrap_or_else(|| gafira_doc::ImageNode::new(content.asset)),
+        ),
         placement,
     ))
 }
@@ -17503,10 +18277,11 @@ fn set_image(engine: &mut Gafira, target: &crate::vision::Target, image: gafira_
     }
     // A gesture of its own: two in a row are two steps.
     let gesture = engine.edit().begin_gesture().ok();
+    let property = picture_property(&document, target.page, target.node, image);
     commands.push(Box::new(SetProperty::new(
         target.page,
         vec![target.node],
-        Property::Image(image),
+        property,
         gesture,
     )));
     let label = MessageKey("edit.set_property");
@@ -17619,6 +18394,105 @@ fn image_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_do
     }
 }
 
+/// The picture «Editar imagen» edits at `node` of `page`: an image, or the
+/// photo of a frame as one (S148-01).
+fn photo_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_doc::ImageNode> {
+    match &document.page(page)?.node(node)?.kind {
+        gafira_doc::NodeKind::Image(image) => Some(image.clone()),
+        gafira_doc::NodeKind::Frame(frame) => frame.photo(),
+        // The design of a mockup (spec 151): its first surface with one.
+        gafira_doc::NodeKind::Mockup(mockup) => mockup
+            .surfaces
+            .iter()
+            .find_map(gafira_doc::MockupSurface::design),
+        _ => None,
+    }
+}
+
+/// Whether `node` of `page` is a frame with a photo, or a mockup with a
+/// design: no crop, people or finishes in «Editar imagen».
+fn is_framed(document: &Document, page: PageId, node: NodeId) -> bool {
+    frame_of(document, page, node).is_some_and(|frame| frame.content.is_some())
+        || mockup_of(document, page, node)
+            .is_some_and(|m| m.surfaces.iter().any(|s| s.art.is_some()))
+}
+
+/// The mockup `node` of `page`, if it is one.
+fn mockup_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_doc::MockupNode> {
+    match &document.page(page)?.node(node)?.kind {
+        gafira_doc::NodeKind::Mockup(mockup) => Some((**mockup).clone()),
+        _ => None,
+    }
+}
+
+/// The change that makes the picture of `node` be `image` (S148-03): the
+/// image itself, or the photo of a frame with its edit and look.
+fn picture_property(
+    document: &Document,
+    page: PageId,
+    node: NodeId,
+    image: gafira_doc::ImageNode,
+) -> Property {
+    if let Some(mut mockup) = mockup_of(document, page, node)
+        && let Some(slot) = mockup.surfaces.iter_mut().find(|s| s.art.is_some())
+    {
+        *slot = slot.with_design(&image);
+        return Property::Mockup(Box::new(mockup));
+    }
+    match frame_of(document, page, node) {
+        Some(frame) => photo_property(&frame.with_photo(&image)),
+        None => Property::Image(image),
+    }
+}
+
+/// `content` in each frame of `nodes`, in one undo step (S148-04): a new
+/// photo keeps the look of the frame, none takes its effects too.
+fn put_frame_photo(
+    engine: &mut Gafira,
+    page: PageId,
+    nodes: &[NodeId],
+    content: Option<gafira_doc::FrameContent>,
+) {
+    let Some(document) = engine.edit().document() else {
+        return;
+    };
+    let commands: Vec<Box<dyn Command>> = nodes
+        .iter()
+        .filter_map(|node| {
+            let frame = frame_of(&document, page, *node)?;
+            let property = photo_property(&frame.holding(content));
+            Some(Box::new(SetProperty::new(page, vec![*node], property, None)) as Box<dyn Command>)
+        })
+        .collect();
+    if commands.is_empty() {
+        return;
+    }
+    let label = MessageKey("edit.set_property");
+    if let Err(error) = engine
+        .edit()
+        .execute(Box::new(Transaction::new(label, commands)))
+    {
+        eprintln!("frame photo: {error}");
+    }
+}
+
+/// The change that gives a frame the photo and effects of `frame`.
+fn photo_property(frame: &gafira_doc::FrameNode) -> Property {
+    Property::FramePhoto(frame.content, frame.photo_edit, frame.photo_look.clone())
+}
+
+/// Where the picture of `node` lies on its page: the box of an image, or
+/// the whole photo of a frame, turned as it is seen.
+fn picture_placement(document: &Document, page: PageId, node: NodeId) -> Option<Placement> {
+    let found = document.page(page)?.node(node)?;
+    match &found.kind {
+        gafira_doc::NodeKind::Frame(_) => {
+            separated(document, page, node).map(|spec| spec.placement)
+        }
+        _ => Some(found.base.placement),
+    }
+}
+
 /// The QR code `node` of `page`, if it is one.
 fn qr_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_doc::QrNode> {
     match &document.page(page)?.node(node)?.kind {
@@ -17687,12 +18561,13 @@ fn path_key(shape: &Shape, zoom: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     format!(
-        "{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
+        "{:?}{:?}{:?}{:?}{:?}{:?}{}{}{}{}",
         shape.geometry,
         shape.fill,
         shape.stroke,
         shape.gradient,
         shape.stroke_gradient,
+        shape.pattern,
         shape.corner_radius,
         shape.placement.w,
         shape.placement.h,
@@ -18165,8 +19040,10 @@ fn fill_field(
     asked: &mut Asked,
 ) {
     if shape.image.is_none() {
+        // A colour, a gradient or a pattern over the fill (spec 149).
         ui.horizontal(|ui| {
-            let solid = shape.gradient.is_none();
+            let patterned = shape.pattern.is_some();
+            let solid = shape.gradient.is_none() && !patterned;
             let label = |key| plain(texts, key);
             if ui
                 .selectable_label(solid, label("inspector.solid"))
@@ -18174,16 +19051,36 @@ fn fill_field(
                 && !solid
             {
                 asked.gradient = Some(None);
+                asked.pattern = Some(None);
+            }
+            let gradient = shape.gradient.is_some() && !patterned;
+            if ui
+                .selectable_label(gradient, label("inspector.gradient"))
+                .clicked()
+                && !gradient
+            {
+                if shape.gradient.is_none() {
+                    asked.gradient = Some(Some(crate::gradients::start(shape.fill)));
+                }
+                asked.pattern = Some(None);
             }
             if ui
-                .selectable_label(!solid, label("inspector.gradient"))
+                .selectable_label(patterned, label("inspector.pattern"))
                 .clicked()
-                && solid
+                && !patterned
             {
-                asked.gradient = Some(Some(crate::gradients::start(shape.fill)));
+                asked.pattern = Some(Some(shape_pattern::start()));
+                // A white paper under it, unless it has a fill already.
+                if shape.fill.is_none() && shape.gradient.is_none() {
+                    asked.fill = Some(Some(crate::colors::hex(0xFFFFFF)));
+                }
             }
         });
-        if let Some(gradient) = &shape.gradient {
+        if let Some(pattern) = &shape.pattern {
+            ui.add_space(6.0);
+            shape_pattern::pattern_fields(ui, (theme, texts), pattern, asked);
+            ui.add_space(8.0);
+        } else if let Some(gradient) = &shape.gradient {
             if let Some(changed) = gradient_fields(ui, texts, gradient) {
                 asked.gradient = Some(changed);
             }
@@ -18213,7 +19110,13 @@ fn fill_field(
     // The colour field of the editor (spec 098); for several shapes at
     // once, without «Ver todo».
     let target = crate::presets::Target::Shape(shape.page, shape.node);
-    let mut field = ColorField::new(plain(texts, "inspector.fill"), target, shape_fill(shape))
+    // Under a pattern, the fill is its background (spec 149).
+    let name = if shape.pattern.is_some() {
+        "background.pattern_back"
+    } else {
+        "inspector.fill"
+    };
+    let mut field = ColorField::new(plain(texts, name), target, shape_fill(shape))
         .design(design)
         .clear(plain(texts, "inspector.no_fill"));
     if !single {
@@ -18627,6 +19530,8 @@ struct LayerMenu {
     locked: bool,
     shown: bool,
     image: Option<gafira_doc::timeline::AssetRef>,
+    /// A mockup: «Rasterizar mockup» is offered (spec 151).
+    mockup: bool,
     can: CanArrange,
     paste: bool,
     /// «Cambiar nombre» is offered: in Capas, not on the canvas.
@@ -18826,6 +19731,13 @@ fn layer_menu(
     };
     if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
         asked.flag = Some((what.page, vec![what.node], Flag::Hidden, what.shown));
+    }
+    if what.mockup {
+        ui.separator();
+        let text = plain(texts, "mockups.rasterize");
+        if menu_item(ui, theme, (Icon::CategoryPhotos, text), None, !what.locked) {
+            asked.mockup_rasterize = Some((what.page, what.node));
+        }
     }
     if let Some(asset) = what.image {
         ui.separator();
@@ -19465,6 +20377,11 @@ fn bar_one(
         stroke_bar::stroke_bar(ui, theme, texts, shape, asked);
         bar_gap(ui, theme);
     }
+    // The width of a frame's outline (owner request).
+    if shape.frame.is_some() && shape.stroke.is_some() && !shape.locked {
+        stroke_bar::frame_bar(ui, theme, texts, shape, asked);
+        bar_gap(ui, theme);
+    }
     // The width of a line (owner request).
     if shape.line.is_some() && !shape.locked {
         stroke_bar::line_bar(ui, theme, texts, shape, asked);
@@ -19483,8 +20400,10 @@ fn bar_one(
         bar_light(ui, theme, texts, asked);
         bar_gap(ui, theme);
     }
-    // «Editar imagen» of a picture, as in its panel (owner request).
-    if shape.image.is_some() && !shape.locked {
+    // «Editar imagen» of a picture, as in its panel (owner request), and of
+    // the photo of a frame (S148-06).
+    let framed = shape.frame.as_ref().is_some_and(|f| f.content.is_some());
+    if (shape.image.is_some() || framed) && !shape.locked {
         if ui.button(plain(texts, "image.title")).clicked() {
             asked.image_open = Some((shape.page, shape.node));
         }
@@ -19849,11 +20768,18 @@ fn group_colors(
 /// «Cambiar foto…», «Quitar foto» and «Encaje».
 fn frame_fields(
     ui: &mut egui::Ui,
-    texts: &Texts,
-    frame: &gafira_doc::FrameNode,
+    (theme, texts): (&Theme, &Texts),
+    (frame, at, locked): (&gafira_doc::FrameNode, (PageId, NodeId), bool),
     asked: &mut Asked,
 ) {
     use gafira_doc::Fit;
+    // «Editar imagen» of its photo, as an image has (S148-06).
+    if frame.content.is_some() && !locked {
+        if crate::image_panel::main_button(ui, theme, plain(texts, "image.title"), true) {
+            asked.image_open = Some(at);
+        }
+        ui.add_space(12.0);
+    }
     ui.label(plain(texts, "frame.photo"));
     ui.horizontal_wrapped(|ui| {
         let pick = if frame.content.is_some() {
@@ -20109,7 +21035,9 @@ fn outline_fields(
         None => {}
     }
     if let Some(stroke) = shape.stroke {
-        ui.horizontal(|ui| {
+        // Apart from the colours above (owner request).
+        ui.add_space(10.0);
+        field_row(ui, |ui| {
             ui.label(texts.t(&gafira_doc::msg!("inspector.outline_width")));
             let mut width = stroke.width;
             let field = egui::DragValue::new(&mut width)
@@ -20122,7 +21050,7 @@ fn outline_fields(
         });
     }
     if shape.geometry == ShapeGeometry::Rect {
-        ui.horizontal(|ui| {
+        field_row(ui, |ui| {
             ui.label(texts.t(&gafira_doc::msg!("inspector.corner_radius")));
             let half = shape.placement.w.min(shape.placement.h).max(0.0) / 2.0;
             let mut radius = shape.corner_radius.min(half);
@@ -20135,6 +21063,19 @@ fn outline_fields(
             }
         });
     }
+}
+
+/// A label and its field on one row, the label centred on the field: the
+/// row is as tall as a field from the start, so a field taller than the
+/// row does not leave the label above its middle (owner request).
+fn field_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let height =
+        ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+    let size = Vec2::new(
+        ui.available_width(),
+        height.max(ui.spacing().interact_size.y),
+    );
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), add);
 }
 
 /// The alignment of the text inside a shape (S55-05): across and down,
@@ -21312,6 +22253,7 @@ impl Editor {
             locked: found.base.locked,
             shown: found.base.visible,
             image: node_image(found),
+            mockup: matches!(found.kind, gafira_doc::NodeKind::Mockup(_)),
             can: self.can,
             paste: self.clip.is_some(),
             rename: false,
@@ -22717,6 +23659,175 @@ pub(crate) mod tests {
         assert_eq!(engine.projects().path(), Some(path.clone()));
         assert!(!engine.projects().is_modified());
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S151-08, S151-09: a built-in mockup is inserted selected in one undo
+    // step with its photo and maps as assets; a design put on its surface
+    // is another step, and the export composes it.
+    #[test]
+    fn s151_a_mockup_is_inserted_and_takes_a_design() {
+        let dir = std::env::temp_dir().join(format!("gafira-ui-mockup-{}", std::process::id()));
+        let _clean = RemovedOnDrop(dir.clone());
+        let store = Arc::new(gafira_assets::FsStore::new(dir.join("store")));
+        let mut engine = engine_with(Arc::new(Nothing), store);
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_mockup: Some((crate::mockups::Source::Bundled(21), None)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        let (page, node) = editor.selected.single().expect("the mockup");
+        let mockup = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("a document");
+            match &document
+                .page(page)
+                .and_then(|p| p.node(node))
+                .expect("node")
+                .kind
+            {
+                gafira_doc::NodeKind::Mockup(m) => (**m).clone(),
+                other => panic!("not a mockup: {other:?}"),
+            }
+        };
+        let inserted = mockup(&mut engine);
+        assert!(inserted.is_valid() && inserted.is_bare());
+        assert_eq!(inserted.photo.natural, (1254, 1254));
+        let art = engine
+            .assets()
+            .import_bytes(
+                "Isla.png",
+                include_bytes!("../../gafira-mockup/tests/fixtures/Isla.png"),
+            )
+            .expect("the design");
+        let mut next = inserted.clone();
+        next.surfaces[0].art = Some(gafira_doc::FrameContent {
+            asset: art,
+            natural: (800, 800),
+        });
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                mockup_set: Some((page, node, Box::new(next.clone()))),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(mockup(&mut engine), next);
+        let document = engine.edit().document().expect("a document");
+        let store = &engine.ports().store;
+        let composed = gafira_mockup::render(&next, |asset| {
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut store.open(asset.as_hash()).ok()?, &mut bytes).ok()?;
+            Some(bytes)
+        })
+        .expect("composed");
+        assert_eq!((composed.width, composed.height), (1254, 1254));
+        drop(document);
+
+        // «Desadjuntar imagen» and «Rasterizar mockup» (spec 151): the
+        // design goes on the page, then the mockup becomes an image in its
+        // place; one undo step each.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                mockup_set: Some((page, node, Box::new(next.clone()))),
+                ..Asked::default()
+            },
+        );
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                mockup_detach: Some((page, node, 0)),
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one undo step");
+        assert!(mockup(&mut engine).surfaces[0].art.is_none());
+        let (_, detached) = editor.selected.single().expect("the design");
+        let kind = |engine: &mut Gafira, id: NodeId| {
+            let document = engine.edit().document().expect("a document");
+            document
+                .page(page)
+                .and_then(|p| p.node(id))
+                .map(|n| n.kind.clone())
+        };
+        assert!(matches!(
+            kind(&mut engine, detached),
+            Some(gafira_doc::NodeKind::Image(image)) if image.asset == art
+        ));
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                mockup_rasterize: Some((page, node)),
+                ..Asked::default()
+            },
+        );
+        assert!(kind(&mut engine, node).is_none(), "the mockup is gone");
+        let (_, raster) = editor.selected.single().expect("the image");
+        assert!(matches!(
+            kind(&mut engine, raster),
+            Some(gafira_doc::NodeKind::Image(_))
+        ));
+    }
+
+    // S149-06: «Patrón» puts a pattern on the shape in one step and
+    // «Color sólido» takes it off in another; the canvas draws the shape
+    // from a texture while it has one.
+    #[test]
+    fn s149_06_the_pattern_is_put_and_taken_off() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert: Some(canvas::Piece::Square),
+                ..Asked::default()
+            },
+        );
+        let at = editor.selected.single().expect("the shape");
+        let shape = |engine: &mut Gafira| {
+            the_shapes(engine)
+                .into_iter()
+                .find(|s| s.node == at.1)
+                .expect("the shape")
+        };
+        let depth = undo_depth(&mut engine);
+        let pattern = shape_pattern::start();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pattern: Some(Some(pattern.clone())),
+                ..Asked::default()
+            },
+        );
+        let patterned = shape(&mut engine);
+        assert_eq!(patterned.pattern, Some(pattern));
+        assert!(canvas::textured(&patterned));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                pattern: Some(None),
+                gradient: Some(None),
+                ..Asked::default()
+            },
+        );
+        assert!(shape(&mut engine).pattern.is_none());
+        assert_eq!(undo_depth(&mut engine), depth + 2);
     }
 
     fn the_shapes(engine: &mut Gafira) -> Vec<Shape> {
@@ -24944,6 +26055,121 @@ pub(crate) mod tests {
             document.pages()[0].node(frame).is_none(),
             "the empty frame goes"
         );
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S148-03, S148-04, S148-06: «Editar imagen» opens on a frame with a
+    // photo and its changes go to the frame, one step per control; a new
+    // photo keeps the look; Suprimir empties the frame with its effects;
+    // taking the photo out gives an image with them.
+    #[test]
+    fn s148_the_photo_of_a_frame_is_edited_like_an_image() {
+        let dir = std::env::temp_dir().join(format!("gafira-ui-148-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let png = dir.join("p.png");
+        image::RgbaImage::from_pixel(10, 10, image::Rgba([0, 255, 0, 255]))
+            .save(&png)
+            .expect("a png");
+        let other = dir.join("q.png");
+        image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+            .save(&other)
+            .expect("a png");
+        let store = Arc::new(gafira_assets::FsStore::new(dir.join("store")));
+        let mut engine = engine_with(Arc::new(Nothing), store);
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let asset = engine.assets().import(&png).expect("imports");
+        let second = engine.assets().import(&other).expect("imports");
+        let mut editor = Editor::default();
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                insert_frame: Some(canvas::Piece::Circle),
+                ..Asked::default()
+            },
+        );
+        let at = editor.selected.single().expect("the frame");
+        let content = |asset| gafira_doc::FrameContent {
+            asset,
+            natural: (10, 10),
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                frame_content: Some(Some(content(asset))),
+                ..Asked::default()
+            },
+        );
+        let frame = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("a document");
+            frame_of(&document, at.0, at.1).expect("the frame")
+        };
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                image_open: Some(at),
+                ..Asked::default()
+            },
+        );
+        assert!(editor.image_edit.is_some(), "the panel opens");
+        let depth = undo_depth(&mut engine);
+        let before = frame(&mut engine).photo().expect("a photo");
+        for contrast in [5.0, 30.0] {
+            let mut look = gafira_doc::ImageLook::default();
+            look.adjust.contrast = contrast;
+            let asked = Asked {
+                image: Some((at.0, at.1, before.looking(look))),
+                ..Asked::default()
+            };
+            ask(&mut engine, &mut editor, asked);
+        }
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                controls_rest: true,
+                ..Asked::default()
+            },
+        );
+        assert_eq!(undo_depth(&mut engine), depth + 1, "one control, one step");
+        let edited = frame(&mut engine);
+        let look = edited.photo_look.clone().expect("a look");
+        assert_eq!(look.adjust.contrast, 30.0);
+        assert_eq!(edited.content, Some(content(asset)), "the photo stays");
+        // A new photo keeps the look.
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                frame_content: Some(Some(content(second))),
+                ..Asked::default()
+            },
+        );
+        let replaced = frame(&mut engine);
+        assert_eq!(replaced.content.map(|c| c.asset), Some(second));
+        assert_eq!(replaced.photo_look, Some(look.clone()));
+        // Taken out, the photo is an image with its look.
+        let document = engine.edit().document().expect("a document");
+        let spec = separated(&document, at.0, at.1).expect("an image");
+        let gafira_doc::NodeKind::Image(out) = &spec.kind else {
+            panic!("an image")
+        };
+        assert_eq!(out.look.as_deref(), Some(&*look));
+        // Suprimir empties it, effects and all, in one step.
+        let depth = undo_depth(&mut engine);
+        ask(
+            &mut engine,
+            &mut editor,
+            Asked {
+                delete: true,
+                ..Asked::default()
+            },
+        );
+        let emptied = frame(&mut engine);
+        assert!(emptied.content.is_none() && emptied.photo_look.is_none());
+        assert_eq!(undo_depth(&mut engine), depth + 1);
         std::fs::remove_dir_all(dir).expect("clean up");
     }
 
@@ -27939,7 +29165,8 @@ pub(crate) mod tests {
         );
         assert_eq!(undo_depth(&mut engine), depth + 1);
         let table = the_table(&mut engine, page, node);
-        let filled: Vec<bool> = table.cells.iter().map(|c| c.style.fill.is_some()).collect();
+        let chosen = Some(crate::colors::hex(0x0022_0000));
+        let filled: Vec<bool> = table.cells.iter().map(|c| c.style.fill == chosen).collect();
         assert_eq!(filled.iter().filter(|f| **f).count(), 3);
         assert!(filled[3] && filled[5]);
         // The whole table, with no cell chosen.

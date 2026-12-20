@@ -237,10 +237,31 @@ impl Writer<'_, '_, '_> {
                     return;
                 }
                 let id = self.id();
-                let fill = match (&shape.gradient, shape.fill) {
-                    (Some(gradient), _) => grad_fill(gradient, opacity),
-                    (None, Some(color)) => solid_fill(color, opacity),
-                    (None, None) => "<a:noFill/>".to_owned(),
+                let fill = match (&shape.pattern, &shape.gradient, shape.fill) {
+                    // PowerPoint's own pattern in two colours (S149-05): the
+                    // first of a gradient, over the fill or nothing.
+                    (Some(pattern), gradient, fill) => {
+                        let ink = pattern
+                            .gradient
+                            .as_ref()
+                            .and_then(|g| g.stops.first())
+                            .map_or(pattern.color, |stop| stop.color);
+                        let back = gradient
+                            .as_ref()
+                            .and_then(|g| g.stops.first())
+                            .map(|stop| stop.color)
+                            .or(fill);
+                        let back =
+                            back.map_or_else(|| srgb(ink, 0.0), |color| srgb(color, opacity));
+                        format!(
+                            "<a:pattFill prst=\"{}\"><a:fgClr>{}</a:fgClr><a:bgClr>{back}</a:bgClr></a:pattFill>",
+                            pattern_preset(pattern.kind),
+                            srgb(ink, opacity)
+                        )
+                    }
+                    (None, Some(gradient), _) => grad_fill(gradient, opacity),
+                    (None, None, Some(color)) => solid_fill(color, opacity),
+                    (None, None, None) => "<a:noFill/>".to_owned(),
                 };
                 let text = shape
                     .text
@@ -332,6 +353,24 @@ impl Writer<'_, '_, '_> {
                     self.xfrm(&p)
                 );
             }
+            // A mockup goes as its composed picture (spec 151).
+            NodeKind::Mockup(mockup) => {
+                let found = self
+                    .media
+                    .mockup(mockup)
+                    .and_then(|()| self.picture(mockup.shown()));
+                let Some(rid) = found else {
+                    self.skipped = true;
+                    return;
+                };
+                let id = self.id();
+                let _ = write!(
+                    out,
+                    "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{rid}\">{}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+                    alpha_mod(opacity),
+                    self.xfrm(&p)
+                );
+            }
             NodeKind::Frame(frame) => self.frame(out, frame, (&p, &name, opacity)),
             // A QR code goes as its shapes and its logo (spec 080); one that
             // cannot be made draws nothing anywhere.
@@ -405,8 +444,13 @@ impl Writer<'_, '_, '_> {
         let (w, h) = (p.w.abs(), p.h.abs());
         let geometry = self.geometry(&frame.clip_shape, (w, h), frame.corner_radius);
         let line = self.line(frame.stroke, opacity);
-        let photo = frame.content.and_then(|content| {
-            let rid = self.picture(content.asset)?;
+        // With its look, as an image with one is (S148-05).
+        let photo = frame.photo().and_then(|photo| {
+            let rid = if photo.is_plain() {
+                self.picture(photo.asset)?
+            } else {
+                self.looked(&photo)?
+            };
             let bounds = frame.photo_bounds(w, h)?;
             Some((rid, bounds))
         });

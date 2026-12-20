@@ -77,6 +77,23 @@ pub(super) fn line_bar(
     }
 }
 
+/// The width of a frame's outline in its bar (owner request), once it
+/// has one.
+pub(super) fn frame_bar(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    shape: &Shape,
+    asked: &mut Asked,
+) {
+    let Some(stroke) = shape.stroke.filter(|_| shape.frame.is_some()) else {
+        return;
+    };
+    if let Some(width) = width_field(ui, theme, texts, (stroke.width, ShapeStroke::MAX_WIDTH)) {
+        asked.stroke = Some(Some(stroke.with(stroke.color, width)));
+    }
+}
+
 /// The width field of the bar, named by three lines from thin to thick:
 /// the width typed or dragged this frame.
 fn width_field(

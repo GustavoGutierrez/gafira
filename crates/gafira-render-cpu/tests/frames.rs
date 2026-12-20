@@ -78,6 +78,11 @@ fn red() -> ImagePixels {
 
 /// The page rendered over a transparent background, as 8-bit premultiplied.
 fn render(document: Document) -> Vec<u8> {
+    render_with(document, red())
+}
+
+/// The page rendered with `images`.
+fn render_with(document: Document, images: ImagePixels) -> Vec<u8> {
     let renderer = GraphPageRenderer::new(
         document,
         RenderQuality::Preview,
@@ -85,7 +90,7 @@ fn render(document: Document) -> Vec<u8> {
         ContentTileCache::new(Bytes(4 * 1024 * 1024)),
         Box::new(FixedClock),
     )
-    .with_images(red());
+    .with_images(images);
     let request = PageRenderRequest {
         page: PageId::new(1),
         time: Default::default(),
@@ -141,4 +146,37 @@ fn s66_05_an_empty_frame_shows_only_its_outline() {
     let outlined = render(document(None, Some(ShapeStroke::new(black, 4.0))));
     assert_eq!(at(&outlined, 50, 50)[3], 0, "the inside stays empty");
     assert!(at(&outlined, 50, 1)[3] > 0, "the outline at the top");
+}
+
+// S148-05: a photo with a look is drawn as it looks: the pixels kept under
+// the key of its look, not the raw photo.
+#[test]
+fn s148_05_the_photo_is_drawn_with_its_look() {
+    let mut doc = document(photo(), None);
+    let page = doc.pages()[0].clone();
+    let mut look = gafira_doc::ImageLook::default();
+    look.adjust.brightness = 30.0;
+    let mut frame = match &page.nodes[&NodeId::new(2)].kind {
+        NodeKind::Frame(frame) => frame.clone(),
+        _ => panic!("a frame"),
+    };
+    frame.photo_look = Some(Box::new(look));
+    let shown = frame.photo().expect("a photo").shown();
+    assert_ne!(shown, PHOTO);
+    let mut node = (*page.nodes[&NodeId::new(2)]).clone();
+    node.kind = NodeKind::Frame(frame);
+    let mut page = (*page).clone();
+    page.nodes.insert(node.base.id, Arc::new(node));
+    doc = Document::from_parts_with_assets(
+        3,
+        Dpi::default(),
+        vec![Arc::new(page)],
+        doc.assets().clone(),
+    )
+    .expect("valid");
+    let blue = ImageBuf::new(4, 4, PixelBuf::Rgba8([0_u8, 0, 255, 255].repeat(16))).expect("image");
+    let mut images = red();
+    images.insert(shown, Arc::new(blue));
+    let pixels = render_with(doc, images);
+    assert_eq!(at(&pixels, 50, 50), [0, 0, 255, 255]);
 }

@@ -186,6 +186,9 @@ pub enum ValidationError {
     /// P4/P7: a 3D model whose pose or camera cannot be drawn, or whose model file is not
     /// in the asset table (spec 100).
     InvalidModel3d { node: NodeId },
+    /// P4/P7: a mockup out of its ranges, or whose photo, maps or designs
+    /// are not in the asset table (spec 151).
+    InvalidMockup { node: NodeId },
     /// P4: an effect is not well formed (spec 065).
     InvalidEffect {
         node: NodeId,
@@ -198,6 +201,8 @@ pub enum ValidationError {
         node: NodeId,
         problem: crate::FinishProblem,
     },
+    /// P4: the pattern of a shape is not well formed (spec 149).
+    InvalidPattern { node: NodeId },
     /// P4: a gradient fill is not well formed (spec 063).
     InvalidGradient {
         node: NodeId,
@@ -293,6 +298,9 @@ impl fmt::Display for ValidationError {
             Self::InvalidModel3d { node } => {
                 write!(f, "node {node}: the 3D model is not valid")
             }
+            Self::InvalidMockup { node } => {
+                write!(f, "node {node}: the mockup is not valid")
+            }
             Self::InvalidFrame { node } => {
                 write!(f, "node {node}: the frame is not valid")
             }
@@ -301,6 +309,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidFinish { node, problem } => {
                 write!(f, "node {node}: the finish is not valid ({problem:?})")
+            }
+            Self::InvalidPattern { node } => {
+                write!(f, "node {node}: the pattern is not valid")
             }
             Self::InvalidGradient { node, problem } => {
                 write!(f, "node {node}: the gradient is not valid ({problem:?})")

@@ -175,6 +175,9 @@ pub(crate) struct With<'a> {
     pub finish: Option<(&'a gafira_doc::FinishStack, &'a mut FinishPart<'a>)>,
     /// The canvas is still drawing the finishes (spec 125 tells it).
     pub drawing: bool,
+    /// The photo of a frame (S148-06): no crop or people; the frame
+    /// has its own crop.
+    pub framed: bool,
 }
 
 /// Draws the home of «Acabados» (`None`) or the page of a finish; what it
@@ -1141,7 +1144,7 @@ impl Editing {
             if tool(ui, Icon::Identity, "image.adjust", true) {
                 self.view = View::Adjust;
             }
-            if tool(ui, Icon::Crop, "image.crop", true) {
+            if !with.framed && tool(ui, Icon::Crop, "image.crop", true) {
                 crop = true;
             }
             if models {
@@ -1233,7 +1236,7 @@ impl Editing {
         }
         // «Contorno de personas» (spec 125): a style finds the people
         // first when they are not found yet.
-        if models {
+        if models && !with.framed {
             let people = with.finish.as_ref().and_then(|(s, _)| s.people.clone());
             let link = (with.t("people.title"), with.t("finish.see_all"));
             if heading_with(ui, theme, link, true) {

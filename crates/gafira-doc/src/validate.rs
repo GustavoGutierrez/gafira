@@ -225,6 +225,13 @@ impl Document {
                 {
                     return Err(ValidationError::InvalidModel3d { node: *id });
                 }
+                // A mockup's photo, maps and designs are assets of the
+                // table (spec 151).
+                if let NodeKind::Mockup(mockup) = &node.kind
+                    && mockup.assets().any(|asset| self.asset(&asset).is_none())
+                {
+                    return Err(ValidationError::InvalidMockup { node: *id });
+                }
                 // The images, brushes and paper of a finish are assets of
                 // the table (spec 117).
                 if node
@@ -239,9 +246,12 @@ impl Document {
                     });
                 }
                 // A frame's photo is an asset of the table too (spec 066).
+                // So is what it can go back to, and its masks (S148-02).
                 if let NodeKind::Frame(frame) = &node.kind
-                    && let Some(content) = frame.content
-                    && self.asset(&content.asset).is_none()
+                    && frame
+                        .photo_assets()
+                        .iter()
+                        .any(|asset| self.asset(asset).is_none())
                 {
                     return Err(ValidationError::InvalidFrame { node: *id });
                 }
@@ -493,6 +503,12 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     if let Some(problem) = gradient.and_then(crate::Gradient::problem) {
         return Err(ValidationError::InvalidGradient { node: id, problem });
     }
+    // The pattern of a shape (spec 149).
+    if let NodeKind::Shape(shape) = &node.kind
+        && shape.pattern.as_ref().is_some_and(|p| !p.is_valid())
+    {
+        return Err(ValidationError::InvalidPattern { node: id });
+    }
     // The gradient of the outline (spec 147).
     let outline = match &node.kind {
         NodeKind::Shape(shape) => shape.stroke_gradient.as_ref(),
@@ -551,6 +567,11 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
         && !model.is_valid()
     {
         return Err(ValidationError::InvalidModel3d { node: id });
+    }
+    if let NodeKind::Mockup(mockup) = &node.kind
+        && !mockup.is_valid()
+    {
+        return Err(ValidationError::InvalidMockup { node: id });
     }
     if let NodeKind::Frame(frame) = &node.kind
         && !frame.is_valid()

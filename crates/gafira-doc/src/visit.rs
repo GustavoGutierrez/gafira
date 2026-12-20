@@ -216,6 +216,11 @@ pub trait NodeVisitor {
         self.visit_node(n)
     }
 
+    /// Receives a photo mockup (spec 151).
+    fn visit_mockup(&mut self, n: &Node, _m: &crate::MockupNode) -> Self::Out {
+        self.visit_node(n)
+    }
+
     /// Receives an extension node.
     fn visit_extension(&mut self, n: &Node, _e: &ExtensionNode) -> Self::Out {
         self.visit_node(n)
@@ -295,6 +300,7 @@ fn dispatch<V: NodeVisitor>(v: &mut V, node: &Node) -> V::Out {
         NodeKind::Table(t) => v.visit_table(node, t),
         NodeKind::Chart(c) => v.visit_chart(node, c),
         NodeKind::Model3d(m) => v.visit_model3d(node, m),
+        NodeKind::Mockup(m) => v.visit_mockup(node, m),
         NodeKind::Extension(e) => v.visit_extension(node, e),
     }
 }

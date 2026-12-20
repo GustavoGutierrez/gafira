@@ -313,6 +313,9 @@ pub struct ShapeNode {
     /// most [`ShapeNode::MAX_BRUSH_ID`] bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn_with: Option<String>,
+    /// A pattern drawn over the fill (spec 149). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Box<crate::ShapePattern>>,
 }
 
 /// Whether `value` is `+0.0`, the default radius.
@@ -333,6 +336,7 @@ impl ShapeNode {
             stroke_gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }
     }
 
@@ -383,6 +387,8 @@ pub enum NodeKind {
     Chart(Box<crate::ChartNode>),
     /// A 3D model seen from its camera (spec 100, D-130).
     Model3d(Box<crate::Model3dNode>),
+    /// A product photo with the design printed on its surfaces (spec 151).
+    Mockup(Box<crate::MockupNode>),
     /// An opaque extension node.
     Extension(ExtensionNode),
 }
@@ -436,6 +442,7 @@ mod tests {
             NodeKind::Table(_) => "table",
             NodeKind::Chart(_) => "chart",
             NodeKind::Model3d(_) => "model3d",
+            NodeKind::Mockup(_) => "mockup",
             NodeKind::Extension(_) => "extension",
         };
         let geometry_name = |g: ShapeGeometry| match g {

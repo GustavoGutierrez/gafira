@@ -49,6 +49,68 @@ impl PatternKind {
     ];
 }
 
+/// A pattern that fills a shape (spec 149, S149-01): drawn over its fill,
+/// in a colour or a gradient, cells of `cell` px.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShapePattern {
+    pub kind: PatternKind,
+    /// The colour of the pattern.
+    pub color: Color,
+    /// A gradient that paints the pattern instead of `color`, over the box
+    /// of the shape as its fill's is. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<crate::Gradient>,
+    /// The size of a cell in px of the shape.
+    #[serde(default = "default_cell")]
+    pub cell: f64,
+}
+
+fn default_cell() -> f64 {
+    ShapePattern::DEFAULT_CELL
+}
+
+impl ShapePattern {
+    /// The cell of the page backgrounds.
+    pub const DEFAULT_CELL: f64 = 32.0;
+    pub const MIN_CELL: f64 = 4.0;
+    pub const MAX_CELL: f64 = 256.0;
+    /// The most cells a shape is drawn with (S149-04).
+    pub const MAX_CELLS: usize = 4096;
+
+    /// `kind` in `color`, cells of the default size.
+    #[must_use]
+    pub const fn new(kind: PatternKind, color: Color) -> Self {
+        Self {
+            kind,
+            color,
+            gradient: None,
+            cell: Self::DEFAULT_CELL,
+        }
+    }
+
+    /// Whether it can be drawn (S149-02): a finite colour, a valid
+    /// gradient and a cell in its range.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.color.is_finite()
+            && self.gradient.as_ref().is_none_or(|g| g.problem().is_none())
+            && (Self::MIN_CELL..=Self::MAX_CELL).contains(&self.cell)
+    }
+
+    /// The cell it is drawn with in a box of `w` × `h` px (S149-04): its
+    /// own, or larger so the box holds at most [`Self::MAX_CELLS`].
+    #[must_use]
+    pub fn drawn_cell(&self, w: f64, h: f64) -> f64 {
+        let area = (w * h).abs();
+        let least = if area.is_finite() {
+            (area / Self::MAX_CELLS as f64).sqrt()
+        } else {
+            Self::MAX_CELL
+        };
+        self.cell.max(least)
+    }
+}
+
 /// How a background image covers its page (spec 069).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -902,8 +902,10 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         edge_shape.stroke = frame.stroke;
                         edge_shape.corner_radius = frame.corner_radius;
                         let edge = DrawnShape::of(&edge_shape, placement, &self.fonts)?;
-                        let photo = frame.content.and_then(|content| {
-                            let image = self.images.get(&content.asset)?;
+                        // As it looks, under the key of its look (S148-05).
+                        let shown = frame.photo().map(|photo| photo.shown());
+                        let photo = frame.content.zip(shown).and_then(|(content, shown)| {
+                            let image = self.images.get(&shown)?;
                             let at = frame.content_transform(placement.w, placement.h)?;
                             Some((content, image, at))
                         });
@@ -1507,6 +1509,19 @@ impl<P: WorkerPool> NodeVisitor for RenderGraphBuilder<'_, P> {
         node.base.id
     }
 
+    fn visit_mockup(&mut self, node: &Node, mockup: &gafira_doc::MockupNode) -> NodeId {
+        // The composed picture, under the name of what composes it; the
+        // photo itself while it holds no design (spec 151, S151-07).
+        self.records.insert(
+            node.base.id,
+            Record {
+                base: node.base.clone(),
+                kind: RecordKind::Image(mockup.shown(), None, [0.0, 0.0, 1.0, 1.0]),
+            },
+        );
+        node.base.id
+    }
+
     fn visit_extension(&mut self, node: &Node, _extension: &ExtensionNode) -> NodeId {
         // The seam of ARQ-137 is open: an extension draws nothing in this cut.
         node.base.id
@@ -1815,8 +1830,21 @@ struct DrawnShape {
     /// The gradient that paints the areas of the outline instead of its
     /// colour, laid in the shape's box as the fill's (spec 147).
     stroke_gradient: Option<(gafira_doc::Gradient, (f64, f64))>,
+    /// The pattern over the fill (spec 149): its shapes and how they are
+    /// painted, cut to the outline.
+    pattern: Option<DrawnPattern>,
     /// The radius the rectangle is drawn with; 0 for an ellipse.
     radius: f64,
+}
+
+/// A pattern over the fill of a shape (spec 149).
+struct DrawnPattern {
+    shapes: BezPath,
+    outline: BezPath,
+    color: Color,
+    gradient: Option<(gafira_doc::Gradient, (f64, f64))>,
+    /// Every number of the pattern, for the content key.
+    canonical: String,
 }
 
 impl DrawnShape {
@@ -1863,6 +1891,22 @@ impl DrawnShape {
             .clone()
             .filter(|_| stroke.is_some())
             .map(|gradient| (gradient, (rect.width(), rect.height())));
+        // The pattern's shapes over the box, cut to the outline (S149-04).
+        let pattern = match &shape.pattern {
+            Some(pattern) => {
+                check_color(&pattern.color, "pattern")?;
+                let (w, h) = (rect.width(), rect.height());
+                let cell = pattern.drawn_cell(w, h);
+                Some(DrawnPattern {
+                    shapes: gafira_raster::pattern_path(pattern.kind, w, h, cell),
+                    outline: outline.clone(),
+                    color: pattern.color,
+                    gradient: pattern.gradient.clone().map(|g| (g, (w, h))),
+                    canonical: format!("pattern {pattern:?} {cell}"),
+                })
+            }
+            None => None,
+        };
         let fill = match &gradient {
             Some(_) => Some((
                 outline,
@@ -1879,14 +1923,17 @@ impl DrawnShape {
             None => None,
         };
         Ok(
-            (fill.is_some() || stroke.is_some() || text.is_some()).then_some(Self {
-                fill,
-                stroke,
-                text,
-                gradient,
-                stroke_gradient,
-                radius,
-            }),
+            (fill.is_some() || stroke.is_some() || text.is_some() || pattern.is_some()).then_some(
+                Self {
+                    fill,
+                    stroke,
+                    text,
+                    gradient,
+                    stroke_gradient,
+                    pattern,
+                    radius,
+                },
+            ),
         )
     }
 
@@ -1904,6 +1951,9 @@ impl DrawnShape {
         }
         if let Some((gradient, _)) = &self.stroke_gradient {
             params.push(KeyParam::Text(format!("stroke gradient {gradient:?}")));
+        }
+        if let Some(pattern) = &self.pattern {
+            params.push(KeyParam::Text(pattern.canonical.clone()));
         }
         if let Some((_, stroke)) = &self.stroke {
             params.push(KeyParam::Stroke(stroke.color, stroke.width));
@@ -1949,6 +1999,33 @@ impl DrawnShape {
                     color,
                     transform,
                 },
+            });
+        }
+        // The pattern over the fill, in a layer of its own so the cut does
+        // not reach the outline or the text (S149-04).
+        if let Some(pattern) = self.pattern {
+            out.push(RenderOp::PushLayer);
+            let shapes = Arc::new(pattern.shapes);
+            out.push(match pattern.gradient {
+                Some((gradient, size)) => RenderOp::FillGradient {
+                    path: shapes,
+                    gradient: Arc::new(gradient),
+                    size,
+                    transform,
+                },
+                None => RenderOp::FillPath {
+                    path: shapes,
+                    color: pattern.color,
+                    transform,
+                },
+            });
+            out.push(RenderOp::ClipPath {
+                path: Arc::new(pattern.outline),
+                transform,
+            });
+            out.push(RenderOp::PopLayer {
+                blend: BlendMode::Normal,
+                opacity: 1.0,
             });
         }
         let layers = self
@@ -2689,6 +2766,7 @@ mod tests {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         })
     }
 

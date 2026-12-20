@@ -71,6 +71,7 @@ fn page() -> Page {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }),
     );
     let group = Node::new(

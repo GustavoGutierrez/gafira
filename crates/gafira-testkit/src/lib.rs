@@ -395,6 +395,7 @@ fn build_node(id: NodeId, spec: &NodeSpec) -> Node {
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }),
         KindSpec::Extension(type_id, schema_version, payload) => {
             NodeKind::Extension(ExtensionNode {
@@ -753,6 +754,7 @@ pub fn corrupt(mut doc: Document, kind: Corruption, pick: usize) -> Corrupted {
                     gradient: None,
                     effect: None,
                     drawn_with: None,
+                    pattern: None,
                 });
                 let node = fresh(&mut edit, kind);
                 add_root(&mut edit, page, node);
@@ -1024,7 +1026,8 @@ mod guards {
                         NodeKind::Shape(_)
                         | NodeKind::Text(_)
                         | NodeKind::Image(_)
-                        | NodeKind::Model3d(_) => {
+                        | NodeKind::Model3d(_)
+                        | NodeKind::Mockup(_) => {
                             assert!(node.children.is_empty());
                         }
                     }

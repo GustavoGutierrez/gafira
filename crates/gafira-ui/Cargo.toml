@@ -40,6 +40,8 @@ egui.workspace = true
 eframe.workspace = true
 egui_extras.workspace = true
 image.workspace = true
+# Spec 151: photo mockups.
+gafira-mockup.workspace = true
 # Spec 097: package manifests, SVG checks and asset hashes.
 roxmltree.workspace = true
 serde.workspace = true

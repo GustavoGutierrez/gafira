@@ -295,6 +295,7 @@ fn shape(
             gradient: None,
             effect: None,
             drawn_with: None,
+            pattern: None,
         }),
     )
 }

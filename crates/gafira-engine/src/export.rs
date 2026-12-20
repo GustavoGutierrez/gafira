@@ -481,8 +481,12 @@ fn decode_images_until(
                 .into_iter()
                 .chain(page.nodes.values().filter_map(|node| match &node.kind {
                     NodeKind::Image(image) if image.is_plain() => Some(image.asset),
-                    NodeKind::Frame(frame) => frame.content.map(|content| content.asset),
+                    NodeKind::Frame(frame) if frame.photo_look.is_none() => {
+                        frame.content.map(|content| content.asset)
+                    }
                     NodeKind::Qr(qr) => qr.logo.map(|logo| logo.asset),
+                    // A mockup with no design shows its photo (spec 151).
+                    NodeKind::Mockup(mockup) if mockup.is_bare() => Some(mockup.photo.asset),
                     _ => None,
                 }))
                 // The image of a texture and of a material (spec 119).
@@ -503,7 +507,15 @@ fn decode_images_until(
         .filter_map(|page| document.page(*page))
         .flat_map(|page| page.nodes.values())
     {
-        let NodeKind::Image(image) = &node.kind else {
+        // The photo of a frame too (S148-05).
+        let photo = match &node.kind {
+            NodeKind::Frame(frame) => frame.photo(),
+            _ => None,
+        };
+        let Some(image) = photo.as_ref().or(match &node.kind {
+            NodeKind::Image(image) => Some(image),
+            _ => None,
+        }) else {
             continue;
         };
         let shown = image.shown();
@@ -539,7 +551,66 @@ fn decode_images_until(
         let pixels = gafira_ports::export::render_model(model, store, images, size)?;
         decoded.insert(shown, Arc::new(pixels));
     }
+    // A mockup with a design is drawn composed (spec 151, S151-07).
+    for node in pages
+        .iter()
+        .filter_map(|page| document.page(*page))
+        .flat_map(|page| page.nodes.values())
+    {
+        let NodeKind::Mockup(mockup) = &node.kind else {
+            continue;
+        };
+        let shown = mockup.shown();
+        if mockup.is_bare() || decoded.contains_key(&shown) {
+            continue;
+        }
+        cancel.check()?;
+        decoded.insert(shown, Arc::new(composed_mockup(mockup, store)?));
+    }
     Ok(decoded)
+}
+
+/// `mockup` composed from the files of `store`, premultiplied as the
+/// decoder gives pictures (spec 151).
+///
+/// # Errors
+///
+/// [`ExportError::Media`] when its photo or a map cannot be read.
+pub(crate) fn composed_mockup(
+    mockup: &gafira_doc::MockupNode,
+    store: &dyn ContentStore,
+) -> Result<gafira_raster::ImageBuf, ExportError> {
+    let composed = gafira_mockup::render(mockup, |asset| {
+        let mut bytes = Vec::new();
+        store
+            .open(asset.as_hash())
+            .ok()?
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
+    })
+    .ok_or_else(|| {
+        ExportError::Media(gafira_ports::media::MediaError::Corrupt {
+            detail: "the mockup cannot be composed".to_owned(),
+        })
+    })?;
+    let mut rgba = composed.rgba;
+    for px in rgba.chunks_exact_mut(4) {
+        let a = px[3];
+        for c in &mut px[..3] {
+            *c = gafira_raster::premultiply_u8(*c, a);
+        }
+    }
+    gafira_raster::ImageBuf::new(
+        composed.width,
+        composed.height,
+        gafira_raster::PixelBuf::Rgba8(rgba),
+    )
+    .map_err(|_| {
+        ExportError::Media(gafira_ports::media::MediaError::Corrupt {
+            detail: "the mockup has no size".to_owned(),
+        })
+    })
 }
 
 /// How much larger than its box a 3D model is drawn for an export (spec 100 AC-14): the

@@ -17,8 +17,12 @@ pub const PACK_EXTENSION: &str = "gafpack";
 /// The format of the manifest this version reads.
 pub const PACK_FORMAT: &str = "gafpack";
 
-/// The version of the manifest this version reads.
-pub const PACK_FORMAT_VERSION: &str = "1.1";
+/// Every manifest version this version reads: 1.2 adds the mockups (spec
+/// 151), and a package with mockups must say 1.2.
+pub const PACK_FORMAT_VERSIONS: [&str; 2] = ["1.1", "1.2"];
+
+/// The manifest version that brings the mockups (spec 151).
+pub const PACK_MOCKUPS_VERSION: &str = "1.2";
 
 /// The package thumbnail, at the root of the ZIP.
 pub const PACK_THUMBNAIL: &str = "thumb.webp";
@@ -151,11 +155,13 @@ pub enum PackType {
     Powerclips,
     Collages,
     Templates,
+    /// Photo mockups (spec 151, manifest 1.2).
+    Mockups,
     Mixed,
 }
 
 impl PackType {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Clipart,
         Self::Illustrations,
         Self::Icons,
@@ -164,6 +170,7 @@ impl PackType {
         Self::Powerclips,
         Self::Collages,
         Self::Templates,
+        Self::Mockups,
         Self::Mixed,
     ];
 
@@ -184,6 +191,7 @@ impl PackType {
             Self::Powerclips => "powerclips",
             Self::Collages => "collages",
             Self::Templates => "templates",
+            Self::Mockups => "mockups",
             Self::Mixed => "mixed",
         }
     }
@@ -200,6 +208,7 @@ impl PackType {
             Self::Powerclips => "packs.type_powerclips",
             Self::Collages => "packs.type_collages",
             Self::Templates => "packs.type_templates",
+            Self::Mockups => "packs.type_mockups",
             Self::Mixed => "packs.type_mixed",
         }
     }
@@ -215,6 +224,7 @@ impl PackType {
             Self::Powerclips => PackSection::Powerclips,
             Self::Collages => PackSection::Collages,
             Self::Templates => PackSection::Templates,
+            Self::Mockups => PackSection::Mockups,
             Self::Mixed => return None,
         })
     }
@@ -230,10 +240,12 @@ pub enum PackSection {
     Powerclips,
     Collages,
     Templates,
+    /// «Mockups» in Elementos (spec 151).
+    Mockups,
 }
 
 impl PackSection {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Illustrations,
         Self::Icons,
         Self::Shapes,
@@ -241,6 +253,7 @@ impl PackSection {
         Self::Powerclips,
         Self::Collages,
         Self::Templates,
+        Self::Mockups,
     ];
 
     #[must_use]
@@ -259,6 +272,7 @@ impl PackSection {
             Self::Powerclips => "powerclips",
             Self::Collages => "collages",
             Self::Templates => "templates",
+            Self::Mockups => "mockups",
         }
     }
 
@@ -273,6 +287,7 @@ impl PackSection {
             Self::Powerclips => "packs.section_powerclips",
             Self::Collages => "packs.section_collages",
             Self::Templates => "packs.section_templates",
+            Self::Mockups => "packs.section_mockups",
         }
     }
 
@@ -287,6 +302,7 @@ impl PackSection {
             Self::Powerclips => "packs.section_powerclips_one",
             Self::Collages => "packs.section_collages_one",
             Self::Templates => "packs.section_templates_one",
+            Self::Mockups => "packs.section_mockups_one",
         }
     }
 
@@ -310,6 +326,8 @@ pub enum AssetKind {
     Powerclip,
     Collage,
     Template,
+    /// A photo mockup (spec 151): a `gafira.mockup` descriptor.
+    Mockup,
 }
 
 impl AssetKind {
@@ -324,6 +342,7 @@ impl AssetKind {
             "powerclip" => Self::Powerclip,
             "collage" => Self::Collage,
             "template" => Self::Template,
+            "mockup" => Self::Mockup,
             _ => return None,
         })
     }
@@ -339,6 +358,7 @@ impl AssetKind {
             Self::Powerclip => PackSection::Powerclips,
             Self::Collage => PackSection::Collages,
             Self::Template => PackSection::Templates,
+            Self::Mockup => PackSection::Mockups,
         }
     }
 
@@ -481,7 +501,13 @@ pub fn manifest_problems(
     if manifest.format != PACK_FORMAT {
         problem("packs.bad_format", &manifest.format);
     }
-    if manifest.format_version != PACK_FORMAT_VERSION {
+    if !PACK_FORMAT_VERSIONS.contains(&manifest.format_version.as_str()) {
+        problem("packs.bad_format_version", &manifest.format_version);
+    }
+    // Mockups came with 1.2: a 1.1 manifest cannot hold them (spec 151).
+    if manifest.format_version != PACK_MOCKUPS_VERSION
+        && manifest.assets.iter().any(|a| a.kind == "mockup")
+    {
         problem("packs.bad_format_version", &manifest.format_version);
     }
     if !valid_id(&manifest.id) {
@@ -572,8 +598,10 @@ pub fn manifest_problems(
         // What each type is made of (§5, §6): an image or SVG; a frame one
         // of those or a descriptor; a powerclip or collage a descriptor; a
         // template a `.gaf`.
-        let needs_definition = matches!(kind, AssetKind::Powerclip | AssetKind::Collage)
-            || (kind == AssetKind::Frame && asset.definition.is_some());
+        let needs_definition = matches!(
+            kind,
+            AssetKind::Powerclip | AssetKind::Collage | AssetKind::Mockup
+        ) || (kind == AssetKind::Frame && asset.definition.is_some());
         if needs_definition {
             match &asset.definition {
                 None => problem("packs.no_definition", about),
@@ -1012,8 +1040,14 @@ pub fn asset_problems(
     mut read: impl FnMut(&str) -> Option<Vec<u8>>,
 ) -> Vec<PackProblem> {
     let mut out = Vec::new();
-    // A descriptor, and the mask it names.
-    if let (Some(def), Some(kind)) = (&asset.definition, AssetKind::parse(&asset.kind)) {
+    // A mockup: its descriptor and every map it names (spec 151).
+    if let (Some(def), Some(AssetKind::Mockup)) = (&asset.definition, AssetKind::parse(&asset.kind))
+    {
+        match read(def) {
+            None => out.push(PackProblem::new("packs.missing_file", def.clone())),
+            Some(bytes) => out.extend(mockup_problems(&bytes, def, present, &mut read)),
+        }
+    } else if let (Some(def), Some(kind)) = (&asset.definition, AssetKind::parse(&asset.kind)) {
         let Some(bytes) = read(def) else {
             out.push(PackProblem::new("packs.missing_file", def.clone()));
             return out;
@@ -1071,6 +1105,63 @@ pub fn asset_problems(
         }
     }
     out
+}
+
+/// The problems of a mockup descriptor at `def` (spec 151, S151-10): a v2
+/// descriptor whose files, named from the root of the package, are there,
+/// safe, pictures of the photo's size, and make a valid mockup.
+fn mockup_problems(
+    bytes: &[u8],
+    def: &str,
+    present: &BTreeSet<String>,
+    read: &mut impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Vec<PackProblem> {
+    let bad = |about: &str| PackProblem::new("packs.bad_descriptor", about.to_owned());
+    let Ok(descriptor) = gafira_mockup::parse(bytes) else {
+        return vec![bad(def)];
+    };
+    let mut out = Vec::new();
+    for path in descriptor.files() {
+        if !safe_path(path) {
+            out.push(PackProblem::new("packs.unsafe_path", path.to_owned()));
+            continue;
+        }
+        if !present.contains(path) {
+            out.push(PackProblem::new("packs.missing_file", path.to_owned()));
+            continue;
+        }
+        let size = read(path).and_then(|bytes| {
+            image::ImageReader::new(std::io::Cursor::new(bytes))
+                .with_guessed_format()
+                .ok()?
+                .into_dimensions()
+                .ok()
+        });
+        if size != Some((descriptor.width, descriptor.height)) {
+            out.push(PackProblem::new("packs.bad_asset_format", path.to_owned()));
+        }
+    }
+    // Every file a name of its own, to check the geometry and ranges.
+    let names = descriptor.files();
+    let checked = descriptor.node(|path| {
+        let index = names.iter().position(|p| *p == path)?;
+        let mut hash = [0u8; 32];
+        hash[..8].copy_from_slice(&(index as u64 + 1).to_le_bytes());
+        Some(gafira_doc::timeline::AssetRef::new(
+            gafira_doc::ContentHash(hash),
+        ))
+    });
+    if checked.is_err() {
+        out.push(bad(def));
+    }
+    out
+}
+
+/// The file at `relative` from the root of the package in `dir`, when the
+/// path is safe (§6.2): mockups name their files from the root (spec 151).
+#[must_use]
+pub fn root_file(dir: &std::path::Path, relative: &str) -> Option<PathBuf> {
+    safe_path(relative).then(|| dir.join(relative))
 }
 
 /// The problems of every file of a package: the thumbnail, then each
@@ -1542,6 +1633,57 @@ mod tests {
             )),
             ["packs.bad_descriptor"]
         );
+    }
+
+    // S151-10: a package of mockups says 1.2; its descriptor and the maps it
+    // names, from the root, are checked; a missing map is named.
+    #[test]
+    fn s151_10_a_package_of_mockups() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mockups");
+        let descriptor = std::fs::read(root.join("m01/mockup.json")).expect("m01");
+        let parsed = gafira_mockup::parse(&descriptor).expect("a descriptor");
+        let mut files: std::collections::BTreeMap<String, Vec<u8>> = parsed
+            .files()
+            .into_iter()
+            .map(|path| {
+                let name = path.rsplit('/').next().expect("a name");
+                (
+                    path.to_owned(),
+                    std::fs::read(root.join("m01").join(name)).expect("a map"),
+                )
+            })
+            .collect();
+        files.insert("assets/m01/mockup.json".to_owned(), descriptor);
+        let asset = PackAsset {
+            id: "mug".to_owned(),
+            kind: "mockup".to_owned(),
+            name: "Mug".to_owned(),
+            definition: Some("assets/m01/mockup.json".to_owned()),
+            ..PackAsset::default()
+        };
+        assert_eq!(asset.section(), Some(PackSection::Mockups));
+        let present: BTreeSet<String> = files.keys().cloned().collect();
+        let read = |p: &str| files.get(p).cloned();
+        assert_eq!(asset_problems(&asset, &present, read), Vec::new());
+        // A map gone.
+        let mut fewer = present.clone();
+        let shadows = parsed
+            .files()
+            .into_iter()
+            .find(|p| p.ends_with("shadows.png"));
+        fewer.remove(shadows.expect("shadows"));
+        assert_eq!(
+            keys(&asset_problems(&asset, &fewer, read)),
+            ["packs.missing_file"]
+        );
+        // A manifest 1.1 cannot hold mockups; 1.2 can.
+        let (mut m, mut all) = valid();
+        m.assets.push(asset.clone());
+        m.categories.push("mockups".to_owned());
+        all.extend(present.iter().cloned());
+        assert!(keys(&manifest_problems(&m, &all, &app())).contains(&"packs.bad_format_version"));
+        m.format_version = "1.2".to_owned();
+        assert_eq!(manifest_problems(&m, &all, &app()), Vec::new());
     }
 
     // S97-13: each composite type has what it needs: a frame a file or a
