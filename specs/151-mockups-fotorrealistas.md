@@ -1,6 +1,6 @@
 # 151 — Mockups fotorrealistas
 
-> **Estado:** in-progress — 2026-12-20 — Pedido por el titular. Construida en `feat/151-mockups`: crate `gafira-mockup`, nodo `Mockup`, Elementos › Mockups con los 28 incluidos, inspector, soltar imagen sobre la zona de impresión, exportación y `.gafpack` 1.2; falta la prueba del titular.
+> **Estado:** in-progress — 2026-12-20 — Pedido por el titular. Construida en `feat/151-mockups`: crate `gafira-mockup`, nodo `Mockup`, Elementos › Mockups con los 28 incluidos, inspector, soltar imagen sobre la zona de impresión, exportación y `.gafpack` 1.2; mangas de 360° (perfil v3), panel de edición del diseño y «Rasterizar mockup»; publicada en 2.1.0; falta la aceptación del titular.
 
 ## Objetivo
 
@@ -48,6 +48,9 @@ No alcance (fases posteriores):
 | S151-08 | **Elementos › Mockups.** Rejilla de los 28 incluidos y de los instalados por paquete, búsqueda ES/EN y filtro por categoría; clic o arrastre inserta. |
 | S151-09 | **Inspector y soltar.** Ajustes del requisito de alcance; soltar una imagen sobre la zona pone el diseño. |
 | S151-10 | **Paquetes.** Lector 1.1 y 1.2; `mockups` como sección; descriptor validado antes de instalar; un paquete inválido no se instala. |
+| S151-11 | **Mangas de 360° (perfil v3).** Descriptor versión 3 con `projection.kind = sleeve360`: cada px de la foto lee U y V de un mapa RGB16; el diseño se repite alrededor y gira con «Giro alrededor»; luces de 8 bits (sombras / 255 × textura / 128 + brillos / 255). Mismos bytes que las referencias del kit. |
+| S151-12 | **Editar el diseño.** Vista previa con arrastre y tiradores; «Aumentar», «Ajustar», alineación, «Voltear», «Color» bajo el diseño, «Editar imagen» (ajustes y efectos de imagen) y «Desadjuntar imagen». |
+| S151-13 | **Rasterizar.** Clic derecho › «Rasterizar mockup»: una imagen en su lugar con su caja, nombre, opacidad y acabados; un paso de deshacer. |
 
 ## Criterios de aceptación
 

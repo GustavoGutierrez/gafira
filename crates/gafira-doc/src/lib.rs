@@ -85,8 +85,9 @@ pub use layout::{
 };
 pub use line::{Anchor, Attachment, LineCap, LineDash, LineEnd, LineNode, line_pieces};
 pub use mockup::{
-    MAX_MOCKUP_SURFACES, MOCKUP_RENDER_VERSION, MockupCategory, MockupDisplacement, MockupFit,
-    MockupLightMode, MockupLighting, MockupNode, MockupProjection, MockupSettings, MockupSurface,
+    MAX_MOCKUP_SURFACES, MOCKUP_RENDER_VERSION, MOCKUP_SLEEVE_RENDER_VERSION, MockupCategory,
+    MockupDisplacement, MockupFit, MockupLightMode, MockupLighting, MockupNode, MockupProjection,
+    MockupSettings, MockupSurface,
 };
 pub use model3d::{Model3dCamera, Model3dFormat, Model3dLighting, Model3dNode, Model3dProjection};
 pub use node::{

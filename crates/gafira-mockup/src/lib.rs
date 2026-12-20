@@ -14,7 +14,8 @@ mod render;
 
 pub use compose::{Art, SurfaceMaps, art_px, compose, cylinder_u, shade_channel, surface_uv};
 pub use descriptor::{
-    DESCRIPTOR_FORMAT, DESCRIPTOR_VERSION, Descriptor, DescriptorError, SurfaceDescriptor, parse,
+    DESCRIPTOR_FORMAT, DESCRIPTOR_SLEEVE_VERSION, DESCRIPTOR_VERSION, Descriptor, DescriptorError,
+    SurfaceDescriptor, parse,
 };
 pub use maps::{MapError, surface_maps};
 pub use render::{Composed, render};

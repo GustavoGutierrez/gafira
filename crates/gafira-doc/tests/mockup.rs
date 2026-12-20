@@ -41,6 +41,8 @@ fn settings() -> MockupSettings {
         strength: 1.0,
         specular_gain: 1.0,
         texture_gain: 1.0,
+        flip_x: false,
+        flip_y: false,
     }
 }
 
@@ -82,6 +84,9 @@ fn mockup() -> MockupNode {
             defaults: settings(),
             art: None,
             settings: settings(),
+            fill: None,
+            art_edit: None,
+            art_look: None,
         }],
     }
 }

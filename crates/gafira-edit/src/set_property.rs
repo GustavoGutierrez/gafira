@@ -1138,6 +1138,8 @@ mod tests {
             strength: 0.0,
             specular_gain: 1.0,
             texture_gain: 1.0,
+            flip_x: false,
+            flip_y: false,
         };
         let mockup = MockupNode {
             photo: FrameContent {
@@ -1165,6 +1167,9 @@ mod tests {
                 defaults: settings,
                 art: None,
                 settings,
+                fill: None,
+                art_edit: None,
+                art_look: None,
             }],
         };
         let mut original = fixture();

@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
+use eframe::egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use gafira_doc::timeline::AssetRef;
-use gafira_doc::{MockupCategory, MockupFit, MockupNode, MockupSettings};
+use gafira_doc::{MockupCategory, MockupFit, MockupNode, MockupSettings, MockupSurface};
 use gafira_mockup::Descriptor;
 use gafira_ports::i18n::Locale;
 
 use crate::bundled_mockups::BUNDLED;
+use crate::icons::Icon;
 use crate::style::Theme;
 use crate::text::Texts;
 
@@ -231,6 +233,8 @@ struct Done {
 /// the canvas, made on threads of their own.
 pub(crate) struct Studio {
     previews: HashMap<String, Option<egui::TextureHandle>>,
+    /// The designs, small, for the preview of the inspector.
+    designs: HashMap<AssetRef, Option<egui::TextureHandle>>,
     pictures: HashMap<AssetRef, egui::TextureHandle>,
     /// The last picture each mockup showed, kept while the next is made.
     last: HashMap<gafira_doc::NodeId, AssetRef>,
@@ -245,6 +249,7 @@ impl Default for Studio {
         let (sender, receiver) = channel();
         Self {
             previews: HashMap::new(),
+            designs: HashMap::new(),
             pictures: HashMap::new(),
             last: HashMap::new(),
             pending: HashSet::new(),
@@ -274,6 +279,30 @@ impl Studio {
             let image = color_image(picture.width(), picture.height(), picture.as_raw());
             Some(ctx.load_texture(
                 format!("mockup preview {key}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            ))
+        });
+        handle.as_ref().map(egui::TextureHandle::id)
+    }
+
+    /// The texture of the design `asset`, no longer than 512 px, decoded
+    /// the first time from the bytes `read` gives.
+    pub(crate) fn design(
+        &mut self,
+        ctx: &egui::Context,
+        asset: AssetRef,
+        read: &dyn Fn(AssetRef) -> Option<Vec<u8>>,
+    ) -> Option<egui::TextureId> {
+        if self.designs.len() > 32 {
+            self.designs.clear();
+        }
+        let handle = self.designs.entry(asset).or_insert_with(|| {
+            let picture = image::load_from_memory(&read(asset)?).ok()?;
+            let picture = picture.thumbnail(512, 512).to_rgba8();
+            let image = color_image(picture.width(), picture.height(), picture.as_raw());
+            Some(ctx.load_texture(
+                format!("mockup design {asset:?}"),
                 image,
                 egui::TextureOptions::LINEAR,
             ))
@@ -360,15 +389,219 @@ pub(crate) enum Ask {
     Set(Box<MockupNode>),
     /// Choose a picture for the surface at this index.
     PickArt(usize),
+    /// «Editar imagen» of the design of the surface at this index.
+    EditImage(usize),
+    /// «Desadjuntar imagen»: the design of this surface goes on the page.
+    Detach(usize),
 }
 
-/// The inspector of `mockup` (S151-09): for each surface its design and
-/// how it sits, «Restablecer», and the folds, highlights and texture
-/// when their maps exist.
+/// A button of the panel: an icon and its text, as wide as `width`.
+fn tool(ui: &mut egui::Ui, theme: &Theme, (icon, text): (Icon, String), width: f32) -> bool {
+    let image = crate::icons::image(
+        ui.ctx(),
+        icon,
+        crate::icons::Weight::Regular,
+        16.0,
+        theme.c("text"),
+    );
+    ui.add(egui::Button::image_and_text(image, text).min_size(Vec2::new(width, 30.0)))
+        .clicked()
+}
+
+/// Two buttons a row, each half of the width.
+fn pairs(ui: &mut egui::Ui, theme: &Theme, items: &[(Icon, String)]) -> Option<usize> {
+    let mut chosen = None;
+    let gap = 8.0;
+    let half = ((ui.available_width() - gap) / 2.0).max(60.0);
+    for (row, pair) in items.chunks(2).enumerate() {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (i, item) in pair.iter().enumerate() {
+                if tool(ui, theme, item.clone(), half) {
+                    chosen = Some(row * 2 + i);
+                }
+            }
+        });
+    }
+    chosen
+}
+
+/// The scale of design px to surface UV height (profile v2 §5.4).
+fn art_scale(surface: &MockupSurface, settings: &MockupSettings, (w, h): (f64, f64)) -> f64 {
+    let aspect = surface.print_aspect;
+    let (ka, kb) = (aspect / w, 1.0 / h);
+    settings.zoom
+        * match settings.fit {
+            MockupFit::Contain => ka.min(kb),
+            MockupFit::Cover => ka.max(kb),
+        }
+}
+
+/// The corners of the design in the UV of `surface`: top left, top right,
+/// bottom right, bottom left.
+fn design_corners(
+    surface: &MockupSurface,
+    settings: &MockupSettings,
+    (w, h): (f64, f64),
+) -> [(f64, f64); 4] {
+    let k = art_scale(surface, settings, (w, h));
+    let (s, c) = settings.rotation_deg.to_radians().sin_cos();
+    let aspect = surface.print_aspect;
+    [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(fx, fy)| {
+        let (x0, y0) = (fx * w * k, fy * h * k);
+        let x = x0 * c - y0 * s;
+        let y = x0 * s + y0 * c;
+        (x / aspect + settings.center[0], y + settings.center[1])
+    })
+}
+
+/// The texture of a design and its size in px.
+type Shown = (egui::TextureId, (u32, u32));
+
+/// The preview of the design on its surface: the print area, the design
+/// dimmed outside it, its box and four handles. Dragging the design moves
+/// it, a handle scales it; a sleeve turns as it is dragged across. The
+/// settings while dragging, and whether the drag ended.
+fn preview(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    (surface, design): (&MockupSurface, Option<Shown>),
+    settings: MockupSettings,
+    index: usize,
+) -> (MockupSettings, bool) {
+    let id = ui.id().with(("mockup.preview", index));
+    let mut live: MockupSettings = ui.data(|d| d.get_temp(id)).unwrap_or(settings);
+    let width = ui.available_width();
+    let aspect = surface.print_aspect.clamp(0.2, 5.0) as f32;
+    let (frame_w, frame_h) = (width, (width / aspect).min(width * 0.9));
+    let (outer, response) =
+        ui.allocate_exact_size(Vec2::new(width, frame_h + 40.0), egui::Sense::drag());
+    let area_w = (frame_h * aspect).min(frame_w - 40.0);
+    let area_h = area_w / aspect;
+    let area = Rect::from_center_size(outer.center(), Vec2::new(area_w, area_h));
+    let painter = ui.painter_at(outer);
+    painter.rect_filled(outer, theme.radius_md(), theme.c("secondary.bg"));
+    painter.rect_filled(area, 0.0, Color32::WHITE);
+    if let Some(fill) = surface.fill {
+        painter.rect_filled(area, 0.0, Color32::from_rgb(fill[0], fill[1], fill[2]));
+    }
+    let to_screen = |(u, v): (f64, f64)| {
+        Pos2::new(
+            area.left() + u as f32 * area.width(),
+            area.top() + v as f32 * area.height(),
+        )
+    };
+    let mut ended = false;
+    if let Some((texture, natural)) = design {
+        let size = (f64::from(natural.0.max(1)), f64::from(natural.1.max(1)));
+        // The uv of the corners, mirrored as the design is.
+        let (l, r) = if live.flip_x { (1.0, 0.0) } else { (0.0, 1.0) };
+        let (t, b) = if live.flip_y { (1.0, 0.0) } else { (0.0, 1.0) };
+        let uvs = [
+            Pos2::new(l, t),
+            Pos2::new(r, t),
+            Pos2::new(r, b),
+            Pos2::new(l, b),
+        ];
+        let corners: Vec<Pos2> = if surface.is_sleeve() {
+            // The whole label across the area, turned by the rotation.
+            let shift = (live.rotation_deg / 360.0) as f32 * area.width();
+            vec![
+                area.left_top() - Vec2::new(shift, 0.0),
+                area.right_top() - Vec2::new(shift, 0.0),
+                area.right_bottom() - Vec2::new(shift, 0.0),
+                area.left_bottom() - Vec2::new(shift, 0.0),
+            ]
+        } else {
+            design_corners(surface, &live, size)
+                .into_iter()
+                .map(to_screen)
+                .collect()
+        };
+        let quad = |tint: Color32, offset: f32| {
+            let mut mesh = egui::Mesh::with_texture(texture);
+            for (p, uv) in corners.iter().zip(uvs) {
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: *p + Vec2::new(offset, 0.0),
+                    uv,
+                    color: tint,
+                });
+            }
+            mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+            egui::Shape::mesh(mesh)
+        };
+        if surface.is_sleeve() {
+            // A sleeve repeats round the product.
+            for offset in [-area.width(), 0.0, area.width()] {
+                ui.painter_at(area).add(quad(Color32::WHITE, offset));
+            }
+        } else {
+            painter.add(quad(Color32::from_white_alpha(90), 0.0));
+            ui.painter_at(area).add(quad(Color32::WHITE, 0.0));
+            let stroke = Stroke::new(1.5, theme.c("primary.bg"));
+            painter.add(egui::Shape::closed_line(corners.clone(), stroke));
+            for corner in &corners {
+                painter.circle(*corner, 5.0, Color32::WHITE, stroke);
+            }
+        }
+        // The drag: a handle scales about the centre, elsewhere it moves.
+        let handle_id = id.with("handle");
+        if response.drag_started()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let near = !surface.is_sleeve() && corners.iter().any(|c| c.distance(at) < 12.0);
+            ui.data_mut(|d| d.insert_temp(handle_id, near));
+        }
+        if response.dragged() {
+            let delta = response.drag_delta();
+            let handle: bool = ui.data(|d| d.get_temp(handle_id)).unwrap_or(false);
+            if surface.is_sleeve() {
+                live.rotation_deg -= f64::from(delta.x / area.width()) * 360.0;
+                if live.rotation_deg > 180.0 {
+                    live.rotation_deg -= 360.0;
+                } else if live.rotation_deg < -180.0 {
+                    live.rotation_deg += 360.0;
+                }
+            } else if handle {
+                let centre = to_screen((live.center[0], live.center[1]));
+                if let Some(at) = response.interact_pointer_pos() {
+                    let before = (at - delta).distance(centre).max(1.0);
+                    let after = at.distance(centre).max(1.0);
+                    live.zoom = (live.zoom * f64::from(after / before)).clamp(0.05, 20.0);
+                }
+            } else {
+                live.center[0] += f64::from(delta.x / area.width());
+                live.center[1] += f64::from(delta.y / area.height());
+            }
+            ui.data_mut(|d| d.insert_temp(id, live));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+        if response.drag_stopped() {
+            ui.data_mut(|d| d.remove::<MockupSettings>(id));
+            ended = true;
+        }
+    }
+    painter.rect_stroke(
+        area,
+        0.0,
+        Stroke::new(1.0, theme.c("border")),
+        egui::StrokeKind::Outside,
+    );
+    (live, ended)
+}
+
+/// The inspector of `mockup` (S151-09): for each surface the design with
+/// its preview, «Aumentar» and «Ajustar», the alignment, «Voltear», the
+/// colour under it, the numbers, the folds, highlights and texture when
+/// their maps exist, «Restablecer» and «Desadjuntar imagen». `design`
+/// gives the texture and size of a design.
 pub(crate) fn fields(
     ui: &mut egui::Ui,
     (theme, texts): (&Theme, &Texts),
     mockup: &MockupNode,
+    design: &mut dyn FnMut(AssetRef) -> Option<egui::TextureId>,
 ) -> Option<Ask> {
     let mut ask = None;
     let english = texts.locale == Locale::En;
@@ -383,19 +616,28 @@ pub(crate) fn fields(
         }
         let mut next = surface.settings;
         let mut art = surface.art;
-        ui.horizontal(|ui| {
-            let choose = if art.is_some() {
-                "mockups.replace"
-            } else {
-                "mockups.choose"
-            };
-            if crate::widgets::secondary(ui, theme, plain(texts, choose)).clicked() {
-                ask = Some(Ask::PickArt(index));
-            }
-            if art.is_some() && ui.button(plain(texts, "mockups.remove")).clicked() {
-                art = None;
-            }
-        });
+        let mut fill = surface.fill;
+        let mut cleared = false;
+        if art.is_some()
+            && crate::image_panel::main_button(ui, theme, plain(texts, "image.title"), true)
+        {
+            ask = Some(Ask::EditImage(index));
+        }
+        ui.add_space(8.0);
+        let shown = art.and_then(|a| design(a.asset).map(|t| (t, a.natural)));
+        let (live, ended) = preview(ui, theme, (surface, shown), next, index);
+        if ended {
+            next = live;
+        }
+        ui.add_space(8.0);
+        let choose = if art.is_some() {
+            "mockups.replace"
+        } else {
+            "mockups.choose"
+        };
+        if crate::widgets::secondary(ui, theme, plain(texts, choose)).clicked() {
+            ask = Some(Ask::PickArt(index));
+        }
         if surface.art.is_none() {
             ui.label(
                 egui::RichText::new(plain(texts, "mockups.hint"))
@@ -403,20 +645,93 @@ pub(crate) fn fields(
                     .color(theme.c("text.secondary")),
             );
         }
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            for (fit, key) in [
-                (MockupFit::Contain, "mockups.contain"),
-                (MockupFit::Cover, "mockups.cover"),
-            ] {
-                if ui
-                    .selectable_label(next.fit == fit, plain(texts, key))
-                    .clicked()
-                {
-                    next.fit = fit;
+        let sleeve = surface.is_sleeve();
+        let natural = art.map(|a| (f64::from(a.natural.0.max(1)), f64::from(a.natural.1.max(1))));
+        if !sleeve {
+            ui.add_space(6.0);
+            let items = [
+                (Icon::ScaleOut, plain(texts, "mockups.cover")),
+                (Icon::CornersIn, plain(texts, "mockups.contain")),
+            ];
+            match pairs(ui, theme, &items) {
+                Some(0) => {
+                    next.fit = MockupFit::Cover;
+                    next.zoom = 1.0;
+                    next.center = [0.5, 0.5];
+                    next.rotation_deg = 0.0;
+                }
+                Some(1) => {
+                    next.fit = MockupFit::Contain;
+                    next.zoom = 1.0;
+                    next.center = [0.5, 0.5];
+                    next.rotation_deg = 0.0;
+                }
+                _ => {}
+            }
+            if let Some(size) = natural {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(plain(texts, "mockups.align")).strong());
+                let items = [
+                    (Icon::AlignTop, plain(texts, "mockups.top")),
+                    (Icon::AlignLeft, plain(texts, "mockups.left")),
+                    (Icon::AlignMiddle, plain(texts, "mockups.middle")),
+                    (Icon::AlignCenter, plain(texts, "mockups.centre")),
+                    (Icon::AlignBottom, plain(texts, "mockups.bottom")),
+                    (Icon::AlignRight, plain(texts, "mockups.right")),
+                ];
+                if let Some(chosen) = pairs(ui, theme, &items) {
+                    // Half of the design's box in UV, as it is turned.
+                    let corners = design_corners(surface, &next, size);
+                    let half_u = corners
+                        .iter()
+                        .map(|c| (c.0 - next.center[0]).abs())
+                        .fold(0.0, f64::max);
+                    let half_v = corners
+                        .iter()
+                        .map(|c| (c.1 - next.center[1]).abs())
+                        .fold(0.0, f64::max);
+                    match chosen {
+                        0 => next.center[1] = half_v,
+                        1 => next.center[0] = half_u,
+                        2 => next.center[1] = 0.5,
+                        3 => next.center[0] = 0.5,
+                        4 => next.center[1] = 1.0 - half_v,
+                        _ => next.center[0] = 1.0 - half_u,
+                    }
                 }
             }
+        }
+        if art.is_some() {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(plain(texts, "mockups.flip")).strong());
+            let items = [
+                (Icon::FlipHorizontal, plain(texts, "mockups.horizontal")),
+                (Icon::FlipVertical, plain(texts, "mockups.vertical")),
+            ];
+            match pairs(ui, theme, &items) {
+                Some(0) => next.flip_x = !next.flip_x,
+                Some(1) => next.flip_y = !next.flip_y,
+                _ => {}
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let mut on = fill.is_some();
+            if ui
+                .checkbox(&mut on, plain(texts, "mockups.color"))
+                .changed()
+            {
+                fill = on.then_some(fill.unwrap_or([255, 255, 255]));
+            }
+            if let Some(mut rgb) = fill {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        fill = Some(rgb);
+                    }
+                });
+            }
         });
+        ui.add_space(6.0);
         let row = |ui: &mut egui::Ui,
                    key: &'static str,
                    value: &mut f64,
@@ -436,17 +751,23 @@ pub(crate) fn fields(
                 });
             });
         };
-        let mut x = next.center[0] * 100.0;
-        let mut y = next.center[1] * 100.0;
-        row(ui, "mockups.x", &mut x, -200.0..=300.0, 0.5, " %");
-        row(ui, "mockups.y", &mut y, -200.0..=300.0, 0.5, " %");
-        next.center = [x / 100.0, y / 100.0];
-        let mut zoom = next.zoom * 100.0;
-        row(ui, "mockups.scale", &mut zoom, 5.0..=2000.0, 1.0, " %");
-        next.zoom = zoom / 100.0;
+        if !sleeve {
+            let mut x = next.center[0] * 100.0;
+            let mut y = next.center[1] * 100.0;
+            row(ui, "mockups.x", &mut x, -200.0..=300.0, 0.5, " %");
+            row(ui, "mockups.y", &mut y, -200.0..=300.0, 0.5, " %");
+            next.center = [x / 100.0, y / 100.0];
+            let mut zoom = next.zoom * 100.0;
+            row(ui, "mockups.scale", &mut zoom, 5.0..=2000.0, 1.0, " %");
+            next.zoom = zoom / 100.0;
+        }
         row(
             ui,
-            "mockups.rotation",
+            if sleeve {
+                "mockups.turn"
+            } else {
+                "mockups.rotation"
+            },
             &mut next.rotation_deg,
             -180.0..=180.0,
             0.5,
@@ -456,7 +777,7 @@ pub(crate) fn fields(
         row(ui, "mockups.opacity", &mut opacity, 0.0..=100.0, 1.0, " %");
         next.opacity = opacity / 100.0;
         let calibrated = surface.calibrated_strength();
-        let highlights = surface.lighting.specular.is_some();
+        let highlights = surface.lighting.specular.is_some() && !sleeve;
         let maps = surface.lighting.mode == gafira_doc::MockupLightMode::Maps
             && surface.lighting.texture.is_some();
         if calibrated > 0.0 || highlights || maps {
@@ -478,15 +799,44 @@ pub(crate) fn fields(
                 next.texture_gain = gain / 100.0;
             }
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
         if ui.button(plain(texts, "mockups.reset")).clicked() {
             next = surface.defaults;
         }
+        if art.is_some() {
+            ui.add_space(8.0);
+            let width = ui.available_width();
+            if ui
+                .add(
+                    egui::Button::new(plain(texts, "mockups.detach"))
+                        .min_size(Vec2::new(width, 32.0)),
+                )
+                .clicked()
+            {
+                ask = Some(Ask::Detach(index));
+            }
+            if ui
+                .add(
+                    egui::Button::new(plain(texts, "mockups.remove"))
+                        .min_size(Vec2::new(width, 28.0)),
+                )
+                .clicked()
+            {
+                art = None;
+                cleared = true;
+            }
+        }
         let next = clamped(next, calibrated);
-        if next != surface.settings || art != surface.art {
+        if next != surface.settings || art != surface.art || fill != surface.fill {
             let mut changed = mockup.clone();
-            changed.surfaces[index].settings = next;
-            changed.surfaces[index].art = art;
+            let slot = &mut changed.surfaces[index];
+            slot.settings = next;
+            slot.art = art;
+            slot.fill = fill;
+            if cleared {
+                slot.art_edit = None;
+                slot.art_look = None;
+            }
             ask = ask.or(Some(Ask::Set(Box::new(changed))));
         }
         ui.add_space(10.0);

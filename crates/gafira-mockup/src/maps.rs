@@ -101,6 +101,10 @@ pub fn surface_maps<'a>(
             .displacement
             .map(|d| read(d.asset, "displacement").map(rg16))
             .transpose()?,
+        uv: match surface.projection {
+            gafira_doc::MockupProjection::Sleeve { uv } => Some(read(uv, "uv").map(rg16)?),
+            _ => None,
+        },
         diffuse: optional(surface.lighting.diffuse, "shadows")?,
         texture: optional(surface.lighting.texture, "texture")?,
         specular: optional(surface.lighting.specular, "highlights")?,

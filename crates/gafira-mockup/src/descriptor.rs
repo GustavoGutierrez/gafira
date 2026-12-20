@@ -4,16 +4,20 @@
 
 use gafira_doc::timeline::AssetRef;
 use gafira_doc::{
-    FrameContent, MOCKUP_RENDER_VERSION, MockupCategory, MockupDisplacement, MockupFit,
-    MockupLightMode, MockupLighting, MockupNode, MockupProjection, MockupSettings, MockupSurface,
+    FrameContent, MOCKUP_RENDER_VERSION, MOCKUP_SLEEVE_RENDER_VERSION, MockupCategory,
+    MockupDisplacement, MockupFit, MockupLightMode, MockupLighting, MockupNode, MockupProjection,
+    MockupSettings, MockupSurface,
 };
 use serde::Deserialize;
 
 /// The format name of a descriptor.
 pub const DESCRIPTOR_FORMAT: &str = "gafira.mockup";
 
-/// The descriptor version this reader knows (profile v2).
+/// The descriptor version of the photo profile v2.
 pub const DESCRIPTOR_VERSION: u32 = 2;
+
+/// The descriptor version of the photo profile v3: the 360° sleeves.
+pub const DESCRIPTOR_SLEEVE_VERSION: u32 = 3;
 
 /// Why a descriptor is refused.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +69,8 @@ struct Head {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Descriptor {
+    /// 2 or 3: read before the rest.
+    pub version: u32,
     pub width: u32,
     pub height: u32,
     pub base: String,
@@ -80,13 +86,24 @@ pub struct Descriptor {
 pub struct SurfaceDescriptor {
     pub id: String,
     pub name: Names,
-    pub quad_px: [[f64; 2]; 4],
-    pub print_aspect: f64,
+    /// Profile v2: the corners of the print.
+    #[serde(default)]
+    pub quad_px: Option<[[f64; 2]; 4]>,
+    /// Profile v2: the width of the unrolled print over its height.
+    #[serde(default)]
+    pub print_aspect: Option<f64>,
+    /// Profile v3: the box of the sleeve in photo px, x, y, width, height.
+    #[serde(default)]
+    pub bounds_px: Option<[f64; 4]>,
+    /// Profile v3: the size of the design the sleeve is drawn for.
+    #[serde(default)]
+    pub art_px: Option<[f64; 2]>,
     pub projection: ProjectionDescriptor,
     pub mask: String,
     #[serde(default)]
     pub displacement: Option<DisplacementDescriptor>,
     pub lighting: LightingDescriptor,
+    #[serde(default)]
     pub defaults: DefaultsDescriptor,
 }
 
@@ -105,6 +122,9 @@ pub struct ProjectionDescriptor {
     pub mapping: Option<String>,
     #[serde(default)]
     pub half_angle_deg: Option<f64>,
+    /// Profile v3: the 16-bit UV map of a sleeve.
+    #[serde(default)]
+    pub uv: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -132,7 +152,7 @@ pub struct LightingDescriptor {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct DefaultsDescriptor {
     pub fit: String,
     pub center: [f64; 2],
@@ -141,12 +161,24 @@ pub struct DefaultsDescriptor {
     pub opacity: f64,
 }
 
+impl Default for DefaultsDescriptor {
+    fn default() -> Self {
+        Self {
+            fit: "contain".to_owned(),
+            center: [0.5, 0.5],
+            zoom: 1.0,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+        }
+    }
+}
+
 fn one() -> f64 {
     1.0
 }
 
-/// Reads `json` as a descriptor: the format and version first, then the
-/// rest, never a v2 descriptor as another version.
+/// Reads `json` as a descriptor: the format and version first (2 or 3),
+/// then the rest, never a descriptor as another version.
 ///
 /// # Errors
 ///
@@ -155,7 +187,8 @@ fn one() -> f64 {
 pub fn parse(json: &[u8]) -> Result<Descriptor, DescriptorError> {
     let head: Head =
         serde_json::from_slice(json).map_err(|e| DescriptorError::Malformed(e.to_string()))?;
-    if head.format != DESCRIPTOR_FORMAT || head.version != DESCRIPTOR_VERSION {
+    let known = [DESCRIPTOR_VERSION, DESCRIPTOR_SLEEVE_VERSION].contains(&head.version);
+    if head.format != DESCRIPTOR_FORMAT || !known {
         return Err(DescriptorError::Unsupported {
             format: head.format,
             version: head.version,
@@ -171,6 +204,7 @@ impl Descriptor {
         let mut out: Vec<&str> = vec![self.base.as_str()];
         for s in &self.surfaces {
             let named = std::iter::once(s.mask.as_str())
+                .chain(s.projection.uv.as_deref())
                 .chain(s.displacement.as_ref().map(|d| d.file.as_str()))
                 .chain(s.lighting.diffuse.as_deref())
                 .chain(s.lighting.texture.as_deref())
@@ -209,20 +243,43 @@ impl Descriptor {
     ) -> Result<MockupNode, DescriptorError> {
         let find = |path: &str| asset(path).ok_or_else(|| DescriptorError::Missing(path.into()));
         let mut surfaces = Vec::with_capacity(self.surfaces.len());
+        let sleeves = self.version == DESCRIPTOR_SLEEVE_VERSION;
+        let invalid =
+            |what: &str, id: &str| DescriptorError::Invalid(format!("the {what} of {id}"));
         for s in &self.surfaces {
-            let projection = match s.projection.mapping.as_deref() {
-                Some("rowLinear") | None => match s.projection.kind.as_str() {
-                    "plane" => MockupProjection::Plane,
-                    "cylinder" => MockupProjection::Cylinder {
-                        half_angle_deg: s.projection.half_angle_deg.unwrap_or(f64::NAN),
+            let (projection, quad_px, print_aspect) = if s.projection.kind == "sleeve360" {
+                // Profile v3: a sleeve, its box and the size of its design.
+                if !sleeves {
+                    return Err(DescriptorError::Mapping(s.projection.kind.clone()));
+                }
+                let uv = s
+                    .projection
+                    .uv
+                    .as_deref()
+                    .ok_or_else(|| invalid("UV map", &s.id))?;
+                let [x, y, w, h] = s.bounds_px.ok_or_else(|| invalid("box", &s.id))?;
+                let [aw, ah] = s.art_px.ok_or_else(|| invalid("design size", &s.id))?;
+                let quad = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+                (MockupProjection::Sleeve { uv: find(uv)? }, quad, aw / ah)
+            } else {
+                let projection = match s.projection.mapping.as_deref() {
+                    Some("rowLinear") | None => match s.projection.kind.as_str() {
+                        "plane" => MockupProjection::Plane,
+                        "cylinder" => MockupProjection::Cylinder {
+                            half_angle_deg: s.projection.half_angle_deg.unwrap_or(f64::NAN),
+                        },
+                        other => return Err(DescriptorError::Mapping(other.to_owned())),
                     },
-                    other => return Err(DescriptorError::Mapping(other.to_owned())),
-                },
-                Some(other) => return Err(DescriptorError::Mapping(other.to_owned())),
+                    Some(other) => return Err(DescriptorError::Mapping(other.to_owned())),
+                };
+                let quad = s.quad_px.ok_or_else(|| invalid("corners", &s.id))?;
+                let aspect = s.print_aspect.ok_or_else(|| invalid("aspect", &s.id))?;
+                (projection, quad, aspect)
             };
             let mode = match s.lighting.mode.as_str() {
                 "base" => MockupLightMode::Base,
                 "maps" => MockupLightMode::Maps,
+                "sleeve" if sleeves => MockupLightMode::Sleeve,
                 other => return Err(DescriptorError::LightMode(other.to_owned())),
             };
             let optional = |path: &Option<String>| path.as_deref().map(find).transpose();
@@ -255,13 +312,15 @@ impl Descriptor {
                 strength: displacement.map_or(0.0, |d| d.strength),
                 specular_gain: s.lighting.specular_gain,
                 texture_gain: 1.0,
+                flip_x: false,
+                flip_y: false,
             };
             surfaces.push(MockupSurface {
                 id: s.id.clone(),
                 name_es: s.name.es.clone(),
                 name_en: s.name.en.clone(),
-                quad_px: s.quad_px,
-                print_aspect: s.print_aspect,
+                quad_px,
+                print_aspect,
                 projection,
                 mask: find(&s.mask)?,
                 displacement,
@@ -269,6 +328,9 @@ impl Descriptor {
                 defaults,
                 art: None,
                 settings: defaults,
+                fill: None,
+                art_edit: None,
+                art_look: None,
             });
         }
         let node = MockupNode {
@@ -277,7 +339,11 @@ impl Descriptor {
                 natural: (self.width, self.height),
             },
             category: self.category()?,
-            render_version: MOCKUP_RENDER_VERSION,
+            render_version: if surfaces.iter().any(MockupSurface::is_sleeve) {
+                MOCKUP_SLEEVE_RENDER_VERSION
+            } else {
+                MOCKUP_RENDER_VERSION
+            },
             surfaces,
         };
         if let Some(bad) = node.surfaces.iter().find(|s| !s.is_valid()) {

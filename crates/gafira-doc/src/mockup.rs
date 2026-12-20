@@ -7,13 +7,17 @@
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::AssetRef;
-use crate::{ContentHash, FrameContent};
+use crate::{ContentHash, FrameContent, ImageEdit, ImageLook, ImageNode};
 
 /// The most surfaces a mockup has (spec 151, S151-01).
 pub const MAX_MOCKUP_SURFACES: usize = 8;
 
 /// The render version of the photo profile v2 (spec 151).
 pub const MOCKUP_RENDER_VERSION: u32 = 2;
+
+/// The render version of the photo profile v3: the 360° sleeves read from a
+/// UV map (spec 151, S151-11).
+pub const MOCKUP_SLEEVE_RENDER_VERSION: u32 = 3;
 
 /// What a mockup shows, for the filters of «Mockups».
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -55,13 +59,16 @@ impl MockupCategory {
     }
 }
 
-/// How the surface is unrolled (profile v2, `rowLinear`): flat, or the
-/// front of a vertical cylinder seen over `half_angle_deg` on each side.
+/// How the surface is unrolled: flat, or the front of a vertical cylinder
+/// seen over `half_angle_deg` on each side (profile v2, `rowLinear`); or a
+/// sleeve all round the product, each photo px reading the U and V of the
+/// design from the 16-bit map `uv` (profile v3, `sleeve360`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MockupProjection {
     Plane,
     Cylinder { half_angle_deg: f64 },
+    Sleeve { uv: AssetRef },
 }
 
 /// Where the light of the print comes from.
@@ -73,6 +80,9 @@ pub enum MockupLightMode {
     Base,
     /// The diffuse and texture maps (fabrics and bags).
     Maps,
+    /// The 8-bit shadow, texture and highlight maps of a sleeve (profile
+    /// v3): shadows / 255 × texture / 128, plus highlights / 255.
+    Sleeve,
 }
 
 /// The light maps of a surface, 16-bit grey, the same size as the photo.
@@ -130,6 +140,17 @@ pub struct MockupSettings {
     pub specular_gain: f64,
     /// «Textura», in the maps mode: 0 to 1.
     pub texture_gain: f64,
+    /// «Voltear»: the design mirrored left to right. Additive.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_x: bool,
+    /// «Voltear»: the design mirrored top to bottom. Additive.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flip_y: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl MockupSettings {
@@ -171,6 +192,17 @@ pub struct MockupSurface {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<FrameContent>,
     pub settings: MockupSettings,
+    /// «Color»: an opaque sRGB colour printed under the design, over the
+    /// whole surface. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<[u8; 3]>,
+    /// What the design can go back to («Editar imagen»). Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_edit: Option<ImageEdit>,
+    /// How the design is made to look («Editar imagen»), never with a
+    /// shadow. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art_look: Option<Box<ImageLook>>,
 }
 
 impl MockupSurface {
@@ -190,7 +222,7 @@ impl MockupSurface {
         let [[l, t], [r, t2], [b, bot], [a, bot2]] = self.quad_px;
         let level = t == t2 && bot == bot2 && bot > t && r > l && b > a;
         let projection = match self.projection {
-            MockupProjection::Plane => true,
+            MockupProjection::Plane | MockupProjection::Sleeve { .. } => true,
             MockupProjection::Cylinder { half_angle_deg } => {
                 half_angle_deg.is_finite() && (1.0..=89.0).contains(&half_angle_deg)
             }
@@ -205,7 +237,8 @@ impl MockupSurface {
         let light = &self.lighting;
         let lighting = light.specular_gain.is_finite()
             && (0.0..=2.0).contains(&light.specular_gain)
-            && (light.mode == MockupLightMode::Base || light.diffuse.is_some());
+            && (light.mode == MockupLightMode::Base || light.diffuse.is_some())
+            && ((light.mode == MockupLightMode::Sleeve) == self.is_sleeve());
         let calibrated = self.calibrated_strength();
         let art = self
             .art
@@ -223,14 +256,71 @@ impl MockupSurface {
             && self.settings.is_valid(calibrated)
     }
 
+    /// Whether the surface is a sleeve all round the product (profile v3):
+    /// the design wraps and turns instead of being placed.
+    #[must_use]
+    pub fn is_sleeve(&self) -> bool {
+        matches!(self.projection, MockupProjection::Sleeve { .. })
+    }
+
+    /// The design as an image, with its edit and look: what «Editar imagen»
+    /// edits; `None` for an empty surface.
+    #[must_use]
+    pub fn design(&self) -> Option<ImageNode> {
+        let art = self.art?;
+        let mut image = ImageNode::new(art.asset);
+        image.edit = self.art_edit;
+        if let Some(look) = self.art_look.as_deref() {
+            image = image.looking(ImageLook {
+                shadow: None,
+                ..look.clone()
+            });
+        }
+        Some(image)
+    }
+
+    /// The surface showing `image` as its design: its asset, edit and look,
+    /// without a crop or a shadow; the size and settings stay. An empty
+    /// surface stays empty.
+    #[must_use]
+    pub fn with_design(&self, image: &ImageNode) -> Self {
+        let mut surface = self.clone();
+        let Some(art) = &mut surface.art else {
+            return surface;
+        };
+        art.asset = image.asset;
+        surface.art_edit = image.edit;
+        surface.art_look = image
+            .look
+            .as_deref()
+            .map(|look| ImageLook {
+                shadow: None,
+                ..look.clone()
+            })
+            .filter(|look| !look.is_plain())
+            .map(Box::new);
+        surface
+    }
+
     /// Every asset the surface names: the mask, the maps and the design.
     pub fn assets(&self) -> impl Iterator<Item = AssetRef> + '_ {
+        let uv = match self.projection {
+            MockupProjection::Sleeve { uv } => Some(uv),
+            _ => None,
+        };
         std::iter::once(self.mask)
+            .chain(uv)
             .chain(self.displacement.map(|d| d.asset))
             .chain(self.lighting.diffuse)
             .chain(self.lighting.texture)
             .chain(self.lighting.specular)
             .chain(self.art.map(|art| art.asset))
+            .chain(self.art_edit.into_iter().flat_map(|e| [e.original, e.base]))
+            .chain(
+                self.art_look
+                    .iter()
+                    .flat_map(|look| look.zones.iter().map(|zone| zone.mask)),
+            )
     }
 }
 
@@ -260,9 +350,15 @@ impl MockupNode {
         let mut ids: Vec<&str> = self.surfaces.iter().map(|s| s.id.as_str()).collect();
         ids.sort_unstable();
         let distinct = ids.windows(2).all(|pair| pair[0] != pair[1]);
+        // Sleeves came with the render version 3.
+        let version = match self.render_version {
+            MOCKUP_RENDER_VERSION => !self.surfaces.iter().any(MockupSurface::is_sleeve),
+            MOCKUP_SLEEVE_RENDER_VERSION => true,
+            _ => false,
+        };
         w > 0
             && h > 0
-            && self.render_version == MOCKUP_RENDER_VERSION
+            && version
             && (1..=MAX_MOCKUP_SURFACES).contains(&self.surfaces.len())
             && distinct
             && self.surfaces.iter().all(|s| s.is_valid() && inside(s))
@@ -279,7 +375,7 @@ impl MockupNode {
     pub fn is_bare(&self) -> bool {
         self.surfaces
             .iter()
-            .all(|s| s.art.is_none() || s.settings.opacity == 0.0)
+            .all(|s| (s.art.is_none() && s.fill.is_none()) || s.settings.opacity == 0.0)
     }
 
     /// The name of the composed picture: the photo itself when there is no

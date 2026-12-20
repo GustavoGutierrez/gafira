@@ -1,7 +1,9 @@
 //! Spec 151: the descriptor, the projection and the light of the photo
 //! mockups, and the pictures of reference of the kit.
+// The fixtures are files: the test reads them, the crate never does.
+#![allow(clippy::disallowed_methods)]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gafira_doc::timeline::AssetRef;
@@ -15,10 +17,10 @@ fn root() -> PathBuf {
 }
 
 /// The files of a bundled mockup, by their path in the descriptor.
-fn files(id: &str) -> (Vec<u8>, HashMap<String, Vec<u8>>) {
+fn files(id: &str) -> (Vec<u8>, BTreeMap<String, Vec<u8>>) {
     let dir = root().join("assets/mockups").join(id);
     let json = std::fs::read(dir.join("mockup.json")).expect("the descriptor");
-    let mut out = HashMap::new();
+    let mut out = BTreeMap::new();
     for entry in std::fs::read_dir(&dir).expect("the folder") {
         let path = entry.expect("an entry").path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -39,7 +41,7 @@ fn asset_of(path: &str) -> AssetRef {
     AssetRef::new(ContentHash(bytes))
 }
 
-fn mockup(id: &str) -> (MockupNode, HashMap<AssetRef, Vec<u8>>) {
+fn mockup(id: &str) -> (MockupNode, BTreeMap<AssetRef, Vec<u8>>) {
     let (json, files) = files(id);
     let descriptor = parse(&json).expect("a v2 descriptor");
     let node = descriptor
@@ -117,7 +119,7 @@ fn s151_01_bad_descriptors_are_refused() {
     let (json, files) = files("m01");
     let descriptor = parse(&json).unwrap();
     let mut bad = descriptor.clone();
-    bad.surfaces[0].quad_px[1][1] += 3.0;
+    bad.surfaces[0].quad_px.as_mut().expect("corners")[1][1] += 3.0;
     assert!(matches!(
         bad.node(|p| files.contains_key(p).then(|| asset_of(p))),
         Err(DescriptorError::Invalid(_))
@@ -200,4 +202,92 @@ fn s151_04_the_pictures_of_reference() {
         assert_eq!(differ, 0, "{id}: {differ} channels differ");
         assert_ne!(out, photo, "{id}: the design shows");
     }
+}
+
+/// The sleeve n21 of the containers kit (profile v3), by file name.
+fn sleeve() -> (MockupNode, BTreeMap<AssetRef, Vec<u8>>) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/n21");
+    let json = std::fs::read(dir.join("mockup.json")).expect("the descriptor");
+    let descriptor = parse(&json).expect("a v3 descriptor");
+    let read = |path: &str| std::fs::read(dir.join(path.rsplit('/').next()?)).ok();
+    let node = descriptor
+        .node(|path| read(path).map(|_| asset_of(path)))
+        .expect("a valid sleeve");
+    let assets = descriptor
+        .files()
+        .into_iter()
+        .filter_map(|path| Some((asset_of(path), read(path)?)))
+        .collect();
+    (node, assets)
+}
+
+/// The sleeve composed with its sample label under `edit`.
+fn sleeve_render(edit: impl Fn(&mut MockupNode)) -> (Vec<u8>, Vec<u8>) {
+    let (mut node, assets) = sleeve();
+    edit(&mut node);
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/n21");
+    let (w, h, photo) = rgba(&assets[&node.photo.asset]);
+    let (aw, ah, label) = rgba(&std::fs::read(dir.join("label.png")).expect("the label"));
+    let art = Art::from_rgba8(aw, ah, &label);
+    let surface = &node.surfaces[0];
+    let maps =
+        surface_maps(surface, (w, h), |a| assets.get(&a).map(Vec::as_slice)).expect("the maps");
+    (
+        photo.clone(),
+        compose(&photo, (w, h), &[(surface, &maps, &art)]),
+    )
+}
+
+// S151-11: a v3 descriptor of a sleeve makes a valid mockup of render
+// version 3; a v2 descriptor cannot hold one.
+#[test]
+fn s151_11_a_sleeve_is_read() {
+    let (node, _) = sleeve();
+    assert!(node.is_valid());
+    assert_eq!(
+        node.render_version,
+        gafira_doc::MOCKUP_SLEEVE_RENDER_VERSION
+    );
+    assert!(node.surfaces[0].is_sleeve());
+    let mut old = node.clone();
+    old.render_version = gafira_doc::MOCKUP_RENDER_VERSION;
+    assert!(!old.is_valid());
+}
+
+// S151-11: the sleeve comes back byte for byte as the kit's reference;
+// turning it a whole turn changes nothing and half a turn does.
+#[test]
+fn s151_11_the_sleeve_of_reference() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/n21");
+    let (_, _, expected) = rgba(&std::fs::read(dir.join("reference.png")).expect("reference"));
+    let (photo, got) = sleeve_render(|_| {});
+    let differ = got.iter().zip(&expected).filter(|(a, b)| a != b).count();
+    assert_eq!(differ, 0, "bytes that differ from the reference");
+    assert_ne!(got, photo);
+    let (_, turned) = sleeve_render(|n| n.surfaces[0].settings.rotation_deg = 180.0);
+    assert_ne!(turned, got);
+    let (_, none) = sleeve_render(|n| n.surfaces[0].settings.opacity = 0.0);
+    assert_eq!(none, photo);
+}
+
+// S151-09: «Color» prints under the design over the whole surface, and
+// «Voltear» mirrors the design; a colour alone composes too.
+#[test]
+fn s151_09_colour_and_flip() {
+    let (photo, plain) = render("m01", |_| {});
+    let (_, red) = render("m01", |n| n.surfaces[0].fill = Some([255, 0, 0]));
+    assert_ne!(red, plain);
+    let (_, flipped) = render("m01", |n| n.surfaces[0].settings.flip_x = true);
+    assert_ne!(flipped, plain);
+    let (_, back) = render("m01", |n| {
+        n.surfaces[0].settings.flip_x = true;
+        n.surfaces[0].settings.flip_x = false;
+    });
+    assert_eq!(back, plain);
+    // No design, only the colour.
+    let (mut node, assets) = mockup("m01");
+    node.surfaces[0].fill = Some([0, 0, 255]);
+    assert!(!node.is_bare());
+    let composed = gafira_mockup::render(&node, |a| assets.get(&a).cloned()).expect("composed");
+    assert_ne!(composed.rgba, photo);
 }

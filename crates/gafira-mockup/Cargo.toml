@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 gafira-doc.workspace = true
+# «Editar imagen» of the design: the looks of images.
+gafira-raster.workspace = true
 # Spec 151: the descriptor of a mockup.
 serde.workspace = true
 serde_json.workspace = true

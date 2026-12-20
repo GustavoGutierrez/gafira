@@ -1,0 +1,69 @@
+{
+  "format": "gafira.mockup",
+  "version": 3,
+  "width": 809,
+  "height": 1600,
+  "base": "assets/n21/base.png",
+  "nominalVolumeMl": 500,
+  "category": "containers",
+  "surfaces": [
+    {
+      "id": "full",
+      "name": {
+        "es": "Manga completa",
+        "en": "Full sleeve"
+      },
+      "mask": "assets/n21/mask.png",
+      "projection": {
+        "kind": "sleeve360",
+        "uv": "assets/n21/uv.png",
+        "profile": "assets/n21/perfil.csv",
+        "wrapU": "repeat",
+        "wrapV": "clamp",
+        "frontU": 0.5
+      },
+      "lighting": {
+        "mode": "sleeve",
+        "diffuse": "assets/n21/shadows.png",
+        "texture": "assets/n21/texture.png",
+        "specular": "assets/n21/highlights.png"
+      },
+      "boundsPx": [
+        91,
+        53,
+        628,
+        1496
+      ],
+      "artPx": [
+        2000,
+        1524
+      ],
+      "zonesY": {
+        "cap": [
+          53,
+          349
+        ],
+        "neck": [
+          350,
+          419
+        ],
+        "shoulder": [
+          420,
+          599
+        ],
+        "body": [
+          600,
+          1470
+        ],
+        "heel": [
+          1471,
+          1548
+        ]
+      },
+      "defaults": {
+        "rotationDeg": 0,
+        "opacity": 1
+      }
+    }
+  ]
+}
