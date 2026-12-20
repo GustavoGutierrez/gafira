@@ -13030,7 +13030,8 @@ impl Editor {
                     .show(ui.ctx(), |ui| {
                         // The same list style as every other menu (spec 098).
                         egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            ui.set_min_width(200.0);
+                            // Its items take the width there is: keep it narrow.
+                            ui.set_width(200.0);
                             crate::widgets::menu_style(ui, theme);
                             let info = (Icon::About, plain(texts, "library.info"));
                             if menu_item(ui, theme, info, None, true) {
