@@ -27939,7 +27939,8 @@ pub(crate) mod tests {
         );
         assert_eq!(undo_depth(&mut engine), depth + 1);
         let table = the_table(&mut engine, page, node);
-        let filled: Vec<bool> = table.cells.iter().map(|c| c.style.fill.is_some()).collect();
+        let chosen = Some(crate::colors::hex(0x0022_0000));
+        let filled: Vec<bool> = table.cells.iter().map(|c| c.style.fill == chosen).collect();
         assert_eq!(filled.iter().filter(|f| **f).count(), 3);
         assert!(filled[3] && filled[5]);
         // The whole table, with no cell chosen.
