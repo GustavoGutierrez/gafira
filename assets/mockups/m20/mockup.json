@@ -1,0 +1,92 @@
+{
+  "format": "gafira.mockup",
+  "version": 2,
+  "width": 627,
+  "height": 627,
+  "base": "assets/m20/base.png",
+  "category": "containers",
+  "surfaces": [
+    {
+      "id": "front",
+      "name": {
+        "es": "Frente",
+        "en": "Front"
+      },
+      "quadPx": [
+        [
+          261.5,
+          145
+        ],
+        [
+          360.5,
+          145
+        ],
+        [
+          382.5,
+          513
+        ],
+        [
+          239.5,
+          513
+        ]
+      ],
+      "quad": [
+        [
+          0.41706539074960125,
+          0.23125996810207336
+        ],
+        [
+          0.5749601275917066,
+          0.23125996810207336
+        ],
+        [
+          0.6100478468899522,
+          0.8181818181818182
+        ],
+        [
+          0.38197767145135564,
+          0.8181818181818182
+        ]
+      ],
+      "boundsPx": [
+        239.5,
+        145,
+        143,
+        368
+      ],
+      "printAspect": 0.370666,
+      "projection": {
+        "kind": "cylinder",
+        "mapping": "rowLinear",
+        "halfAngleDeg": 48
+      },
+      "mask": "assets/m20/mask.png",
+      "displacement": {
+        "file": "assets/m20/displacement.png",
+        "amplitudeUV": [
+          0.05,
+          0.1
+        ],
+        "strength": 1,
+        "arcPx": 3
+      },
+      "lighting": {
+        "mode": "base",
+        "diffuse": "assets/m20/shadows.png",
+        "texture": "assets/m20/texture.png",
+        "specular": "assets/m20/highlights.png",
+        "specularGain": 1
+      },
+      "defaults": {
+        "fit": "contain",
+        "center": [
+          0.5,
+          0.5
+        ],
+        "zoom": 1,
+        "rotationDeg": 0,
+        "opacity": 1
+      }
+    }
+  ]
+}

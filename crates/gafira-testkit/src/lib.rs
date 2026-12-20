@@ -1026,7 +1026,8 @@ mod guards {
                         NodeKind::Shape(_)
                         | NodeKind::Text(_)
                         | NodeKind::Image(_)
-                        | NodeKind::Model3d(_) => {
+                        | NodeKind::Model3d(_)
+                        | NodeKind::Mockup(_) => {
                             assert!(node.children.is_empty());
                         }
                     }

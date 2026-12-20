@@ -2141,6 +2141,7 @@ dependencies = [
  "gafira-doc",
  "gafira-edit",
  "gafira-geom",
+ "gafira-mockup",
  "gafira-ports",
  "gafira-raster",
  "gafira-time",
@@ -2254,6 +2255,7 @@ dependencies = [
  "gafira-geom",
  "gafira-io-image",
  "gafira-io-model3d",
+ "gafira-mockup",
  "gafira-ports",
  "gafira-qr",
  "gafira-raster",
@@ -2332,6 +2334,17 @@ dependencies = [
  "gafira-raster",
  "gafira-testkit",
  "gafira-time",
+]
+
+[[package]]
+name = "gafira-mockup"
+version = "2.0.0"
+dependencies = [
+ "gafira-doc",
+ "image",
+ "rayon",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2573,6 +2586,7 @@ dependencies = [
  "gafira-io-vector",
  "gafira-io-xlsx",
  "gafira-layout",
+ "gafira-mockup",
  "gafira-model3d",
  "gafira-platform",
  "gafira-ports",

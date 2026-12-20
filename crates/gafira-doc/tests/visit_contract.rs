@@ -99,6 +99,7 @@ const DOMAIN_SOURCES: &[(&str, &str)] = domain_sources![
     "gradient.rs",
     "layout.rs",
     "line.rs",
+    "mockup.rs",
     "model3d.rs",
     "msg.rs",
     "node.rs",
@@ -315,6 +316,7 @@ fn arq_134_the_trait_declares_one_method_per_node_kind() {
             "visit_table",
             "visit_chart",
             "visit_model3d",
+            "visit_mockup",
             "visit_extension"
         ],
         "the trait declares {methods:?}"
@@ -333,7 +335,7 @@ fn arq_134_the_dispatch_has_no_catch_all_arm() {
     );
     assert_eq!(
         dispatch.matches("NodeKind::").count(),
-        11,
+        12,
         "one arm per NodeKind variant:\n{dispatch}"
     );
     for variant in ["Group", "Shape", "Extension"] {

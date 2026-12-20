@@ -387,6 +387,8 @@ pub enum NodeKind {
     Chart(Box<crate::ChartNode>),
     /// A 3D model seen from its camera (spec 100, D-130).
     Model3d(Box<crate::Model3dNode>),
+    /// A product photo with the design printed on its surfaces (spec 151).
+    Mockup(Box<crate::MockupNode>),
     /// An opaque extension node.
     Extension(ExtensionNode),
 }
@@ -440,6 +442,7 @@ mod tests {
             NodeKind::Table(_) => "table",
             NodeKind::Chart(_) => "chart",
             NodeKind::Model3d(_) => "model3d",
+            NodeKind::Mockup(_) => "mockup",
             NodeKind::Extension(_) => "extension",
         };
         let geometry_name = |g: ShapeGeometry| match g {

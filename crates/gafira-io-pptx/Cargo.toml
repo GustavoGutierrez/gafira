@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Spec 151: a mockup goes as its composed picture.
+gafira-mockup.workspace = true
 gafira-ports.workspace = true
 gafira-doc.workspace = true
 gafira-color.workspace = true

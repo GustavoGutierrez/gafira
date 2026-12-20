@@ -27,6 +27,8 @@ pub(crate) enum Category {
     /// «Foto collage» (D-106): photos placed in a collage layout.
     Collage,
     Frames,
+    /// Product photos that take a design (spec 151).
+    Mockups,
     QrCodes,
     Tables,
     Charts,
@@ -42,10 +44,11 @@ pub(crate) enum Category {
 impl Category {
     /// The categories in the order of the grid: those that work first,
     /// those still to come last (owner request).
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Shapes,
         Self::Collage,
         Self::Frames,
+        Self::Mockups,
         Self::Illustrations,
         Self::Icons,
         Self::Photos,
@@ -61,6 +64,7 @@ impl Category {
             Self::Shapes => "elements.shapes",
             Self::Collage => "elements.collage",
             Self::Frames => "elements.frames",
+            Self::Mockups => "elements.mockups",
             Self::QrCodes => "elements.qr_codes",
             Self::Tables => "elements.tables",
             Self::Charts => "elements.charts",
@@ -76,6 +80,7 @@ impl Category {
             Self::Shapes => Icon::CategoryShapes,
             Self::Collage => Icon::CategoryCollage,
             Self::Frames => Icon::CategoryFrames,
+            Self::Mockups => Icon::CategoryPhotos,
             Self::QrCodes => Icon::CategoryQrCodes,
             Self::Tables => Icon::CategoryTables,
             Self::Charts => Icon::CategoryCharts,

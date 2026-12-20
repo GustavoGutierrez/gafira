@@ -80,6 +80,20 @@ fn node_bytes(node: &Node) -> usize {
             }
             _ => 0,
         },
+        // A mockup keeps its surfaces and their names (spec 151).
+        NodeKind::Mockup(mockup) => {
+            size_of::<gafira_doc::MockupNode>()
+                + mockup
+                    .surfaces
+                    .iter()
+                    .map(|s| {
+                        size_of::<gafira_doc::MockupSurface>()
+                            + s.id.len()
+                            + s.name_es.len()
+                            + s.name_en.len()
+                    })
+                    .sum::<usize>()
+        }
         // A table keeps its sizes, cells and words (spec 081).
         NodeKind::Table(table) => {
             size_of::<gafira_doc::TableNode>()

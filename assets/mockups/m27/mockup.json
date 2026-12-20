@@ -1,0 +1,91 @@
+{
+  "format": "gafira.mockup",
+  "version": 2,
+  "width": 627,
+  "height": 627,
+  "base": "assets/m27/base.png",
+  "category": "apparel",
+  "surfaces": [
+    {
+      "id": "front",
+      "name": {
+        "es": "Frente",
+        "en": "Front"
+      },
+      "quadPx": [
+        [
+          219.5,
+          214
+        ],
+        [
+          416.5,
+          214
+        ],
+        [
+          420.5,
+          457
+        ],
+        [
+          215.5,
+          457
+        ]
+      ],
+      "quad": [
+        [
+          0.35007974481658694,
+          0.3413078149920255
+        ],
+        [
+          0.664274322169059,
+          0.3413078149920255
+        ],
+        [
+          0.6706539074960127,
+          0.7288676236044657
+        ],
+        [
+          0.3437001594896332,
+          0.7288676236044657
+        ]
+      ],
+      "boundsPx": [
+        215.5,
+        214,
+        205,
+        243
+      ],
+      "printAspect": 0.82716,
+      "projection": {
+        "kind": "plane",
+        "mapping": "rowLinear"
+      },
+      "mask": "assets/m27/mask.png",
+      "displacement": {
+        "file": "assets/m27/displacement.png",
+        "amplitudeUV": [
+          0.05,
+          0.1
+        ],
+        "strength": 0.5,
+        "arcPx": 0
+      },
+      "lighting": {
+        "mode": "maps",
+        "diffuse": "assets/m27/shadows.png",
+        "texture": "assets/m27/texture.png",
+        "specular": "assets/m27/highlights.png",
+        "specularGain": 1
+      },
+      "defaults": {
+        "fit": "contain",
+        "center": [
+          0.5,
+          0.5
+        ],
+        "zoom": 1,
+        "rotationDeg": 0,
+        "opacity": 1
+      }
+    }
+  ]
+}

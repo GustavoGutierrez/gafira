@@ -1509,6 +1509,19 @@ impl<P: WorkerPool> NodeVisitor for RenderGraphBuilder<'_, P> {
         node.base.id
     }
 
+    fn visit_mockup(&mut self, node: &Node, mockup: &gafira_doc::MockupNode) -> NodeId {
+        // The composed picture, under the name of what composes it; the
+        // photo itself while it holds no design (spec 151, S151-07).
+        self.records.insert(
+            node.base.id,
+            Record {
+                base: node.base.clone(),
+                kind: RecordKind::Image(mockup.shown(), None, [0.0, 0.0, 1.0, 1.0]),
+            },
+        );
+        node.base.id
+    }
+
     fn visit_extension(&mut self, node: &Node, _extension: &ExtensionNode) -> NodeId {
         // The seam of ARQ-137 is open: an extension draws nothing in this cut.
         node.base.id

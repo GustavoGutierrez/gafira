@@ -56,6 +56,7 @@ fn kind_icon(kind: &NodeKind) -> Icon {
         NodeKind::Table(_) => Icon::CategoryTables,
         NodeKind::Chart(_) => Icon::CategoryCharts,
         NodeKind::Model3d(_) => Icon::Cube,
+        NodeKind::Mockup(_) => Icon::Library,
         NodeKind::Shape(_) | NodeKind::Line(_) | NodeKind::Extension(_) => Icon::CategoryShapes,
     }
 }

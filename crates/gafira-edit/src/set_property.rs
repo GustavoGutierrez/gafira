@@ -103,6 +103,9 @@ pub enum Property {
     Chart(Box<gafira_doc::ChartNode>),
     /// A whole 3D model: pose, camera and lighting (spec 100).
     Model3d(Box<gafira_doc::Model3dNode>),
+    /// A whole mockup: the designs on its surfaces and how they sit (spec
+    /// 151).
+    Mockup(Box<gafira_doc::MockupNode>),
     PageName(String),
     /// The background of a page (spec 069); `None` makes it white again.
     PageBackground(Option<gafira_doc::PageBackground>),
@@ -152,6 +155,7 @@ impl Property {
             Self::Table(_) => "set_property.table",
             Self::Chart(_) => "set_property.chart",
             Self::Model3d(_) => "set_property.model3d",
+            Self::Mockup(_) => "set_property.mockup",
             Self::Image(_) => "set_property.image",
             Self::TextContent(_) => "set_property.text_content",
             Self::TextCurve(_) => "set_property.text_curve",
@@ -260,6 +264,7 @@ impl Property {
             Self::Table(table) => ("table", table.is_valid()),
             Self::Chart(chart) => ("chart", chart.is_valid()),
             Self::Model3d(model) => ("model3d", model.is_valid()),
+            Self::Mockup(mockup) => ("mockup", mockup.is_valid()),
             Self::FramePhoto(content, _, look) => (
                 "frame_photo",
                 content.is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
@@ -344,6 +349,7 @@ impl Property {
             (Self::Image(_), NodeKind::Image(i)) => Self::Image(i.clone()),
             (Self::Chart(_), NodeKind::Chart(c)) => Self::Chart(c.clone()),
             (Self::Model3d(_), NodeKind::Model3d(m)) => Self::Model3d(m.clone()),
+            (Self::Mockup(_), NodeKind::Mockup(m)) => Self::Mockup(m.clone()),
             (Self::Qr(_), NodeKind::Qr(q)) => Self::Qr(q.clone()),
             (Self::Stroke(_), NodeKind::Frame(f)) => Self::Stroke(f.stroke),
             (Self::CornerRadius(_), NodeKind::Frame(f)) => Self::CornerRadius(f.corner_radius),
@@ -406,6 +412,7 @@ impl Property {
             (Self::Image(v), NodeKind::Image(i)) => i.clone_from(v),
             (Self::Chart(v), NodeKind::Chart(c)) => c.clone_from(v),
             (Self::Model3d(v), NodeKind::Model3d(m)) => m.clone_from(v),
+            (Self::Mockup(v), NodeKind::Mockup(m)) => m.clone_from(v),
             (Self::Qr(v), NodeKind::Qr(q)) => q.clone_from(v),
             (Self::Stroke(v), NodeKind::Frame(f)) => f.stroke = *v,
             (Self::CornerRadius(v), NodeKind::Frame(f)) => f.corner_radius = *v,
@@ -1108,6 +1115,81 @@ mod tests {
         let mut broken = model;
         broken.scale = [0.0; 3];
         let mut refused = set(&[A], Property::Model3d(Box::new(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
+    // S151-06: a design put on a mockup and moved is one change that undo
+    // restores; a zoom out of range is refused.
+    #[test]
+    fn s151_06_the_mockup_is_changed_and_undone() {
+        use gafira_doc::{
+            ContentHash, FrameContent, MOCKUP_RENDER_VERSION, MockupCategory, MockupFit,
+            MockupLightMode, MockupLighting, MockupNode, MockupProjection, MockupSettings,
+            MockupSurface, timeline::AssetRef,
+        };
+        let asset = |n| AssetRef::new(ContentHash([n; 32]));
+        let settings = MockupSettings {
+            fit: MockupFit::Contain,
+            center: [0.5, 0.5],
+            zoom: 1.0,
+            rotation_deg: 0.0,
+            opacity: 1.0,
+            strength: 0.0,
+            specular_gain: 1.0,
+            texture_gain: 1.0,
+        };
+        let mockup = MockupNode {
+            photo: FrameContent {
+                asset: asset(1),
+                natural: (100, 100),
+            },
+            category: MockupCategory::Home,
+            render_version: MOCKUP_RENDER_VERSION,
+            surfaces: vec![MockupSurface {
+                id: "front".into(),
+                name_es: "Frente".into(),
+                name_en: "Front".into(),
+                quad_px: [[10.0, 10.0], [90.0, 10.0], [90.0, 90.0], [10.0, 90.0]],
+                print_aspect: 1.0,
+                projection: MockupProjection::Plane,
+                mask: asset(2),
+                displacement: None,
+                lighting: MockupLighting {
+                    mode: MockupLightMode::Base,
+                    diffuse: None,
+                    texture: None,
+                    specular: None,
+                    specular_gain: 1.0,
+                },
+                defaults: settings,
+                art: None,
+                settings,
+            }],
+        };
+        let mut original = fixture();
+        {
+            let token = EditToken::__new_for_gafira_edit_only();
+            let mut edit = original.edit(&token);
+            let page = Arc::make_mut(&mut edit.pages_mut()[0]);
+            let node = Arc::make_mut(page.nodes.get_mut(&A).expect("A"));
+            node.kind = NodeKind::Mockup(Box::new(mockup.clone()));
+        }
+        let mut doc = original.clone();
+        let mut next = mockup.clone();
+        next.surfaces[0].art = Some(FrameContent {
+            asset: asset(3),
+            natural: (50, 80),
+        });
+        next.surfaces[0].settings.center = [0.4, 0.6];
+        let mut change = set(&[A], Property::Mockup(Box::new(next.clone())));
+        assert_eq!(apply(&mut change, &mut doc), Ok(Applied::Changed));
+        assert_eq!(node(&doc, A).kind, NodeKind::Mockup(Box::new(next)));
+        revert(&mut change, &mut doc).unwrap();
+        assert_eq!(doc, original);
+        let mut broken = mockup;
+        broken.surfaces[0].settings.zoom = 50.0;
+        let mut refused = set(&[A], Property::Mockup(Box::new(broken)));
         assert!(apply(&mut refused, &mut doc).is_err());
         assert_eq!(doc, original);
     }

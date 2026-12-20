@@ -46,6 +46,7 @@ gafira-chart = { path = "crates/gafira-chart" }
 gafira-vision = { path = "crates/gafira-vision" }
 gafira-io-xlsx = { path = "crates/gafira-io-xlsx" }
 gafira-qr = { path = "crates/gafira-qr" }
+gafira-mockup = { path = "crates/gafira-mockup" }
 gafira-spell = { path = "crates/gafira-spell" }
 gafira-bulk = { path = "crates/gafira-bulk" }
 gafira-photos = { path = "crates/gafira-photos" }

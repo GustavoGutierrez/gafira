@@ -225,6 +225,13 @@ impl Document {
                 {
                     return Err(ValidationError::InvalidModel3d { node: *id });
                 }
+                // A mockup's photo, maps and designs are assets of the
+                // table (spec 151).
+                if let NodeKind::Mockup(mockup) = &node.kind
+                    && mockup.assets().any(|asset| self.asset(&asset).is_none())
+                {
+                    return Err(ValidationError::InvalidMockup { node: *id });
+                }
                 // The images, brushes and paper of a finish are assets of
                 // the table (spec 117).
                 if node
@@ -560,6 +567,11 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
         && !model.is_valid()
     {
         return Err(ValidationError::InvalidModel3d { node: id });
+    }
+    if let NodeKind::Mockup(mockup) = &node.kind
+        && !mockup.is_valid()
+    {
+        return Err(ValidationError::InvalidMockup { node: id });
     }
     if let NodeKind::Frame(frame) = &node.kind
         && !frame.is_valid()
