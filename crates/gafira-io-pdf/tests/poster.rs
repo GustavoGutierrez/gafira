@@ -97,6 +97,7 @@ fn page(id: u64, width: f64, height: f64, square: Option<u64>) -> Arc<Page> {
         let id = NodeId::new(node);
         let base = ElementBase::new(id, Placement::new(10.0, 10.0, 20.0, 20.0));
         let kind = NodeKind::Shape(ShapeNode {
+            stroke_gradient: None,
             geometry: ShapeGeometry::Ellipse,
             fill: Some(Color::Srgb(Rgba::new(0.0, 0.5, 1.0, 0.5))),
             stroke: None,

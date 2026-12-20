@@ -60,6 +60,55 @@ fn open_path(shape: &Shape) -> bool {
     }
 }
 
+/// The width of a line in its bar (owner request).
+pub(super) fn line_bar(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    shape: &Shape,
+    asked: &mut Asked,
+) {
+    let Some((line, _)) = &shape.line else {
+        return;
+    };
+    let max = gafira_doc::LineNode::MAX_WIDTH;
+    if let Some(width) = width_field(ui, theme, texts, (line.width, max)) {
+        asked.line_width = Some(width);
+    }
+}
+
+/// The width field of the bar, named by three lines from thin to thick:
+/// the width typed or dragged this frame.
+fn width_field(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    texts: &Texts,
+    (width, max): (f64, f64),
+) -> Option<f64> {
+    let (glyph, _) = ui.allocate_exact_size(Vec2::new(16.0, BAR_CONTROL), egui::Sense::hover());
+    let muted = theme.c("text.secondary");
+    for (i, w) in [1.0_f32, 2.0, 3.0].into_iter().enumerate() {
+        let y = glyph.center().y - 5.0 + i as f32 * 5.0;
+        ui.painter().line_segment(
+            [
+                Pos2::new(glyph.left() + 1.0, y),
+                Pos2::new(glyph.right() - 1.0, y),
+            ],
+            Stroke::new(w, muted),
+        );
+    }
+    let mut width = width;
+    let drag = egui::DragValue::new(&mut width)
+        .speed(0.5)
+        .range(0.0..=max)
+        .max_decimals(1)
+        .suffix(" px");
+    ui.add_sized(Vec2::new(56.0, BAR_CONTROL), drag)
+        .on_hover_text(plain(texts, "inspector.outline_width"))
+        .changed()
+        .then_some(width)
+}
+
 /// The outline's style of `shape` in the bar; a change asks for the new
 /// outline.
 pub(super) fn stroke_bar(
@@ -74,31 +123,8 @@ pub(super) fn stroke_bar(
     };
     let ink = theme.c("text");
     let mut next = stroke;
-    // The width first, named by three lines from thin to thick.
-    let (glyph, _) = ui.allocate_exact_size(Vec2::new(16.0, BAR_CONTROL), egui::Sense::hover());
-    let muted = theme.c("text.secondary");
-    for (i, w) in [1.0_f32, 2.0, 3.0].into_iter().enumerate() {
-        let y = glyph.center().y - 5.0 + i as f32 * 5.0;
-        ui.painter().line_segment(
-            [
-                Pos2::new(glyph.left() + 1.0, y),
-                Pos2::new(glyph.right() - 1.0, y),
-            ],
-            Stroke::new(w, muted),
-        );
-    }
-    let hint = plain(texts, "inspector.outline_width");
-    let mut width = stroke.width;
-    let drag = egui::DragValue::new(&mut width)
-        .speed(0.5)
-        .range(0.0..=ShapeStroke::MAX_WIDTH)
-        .max_decimals(1)
-        .suffix(" px");
-    if ui
-        .add_sized(Vec2::new(56.0, BAR_CONTROL), drag)
-        .on_hover_text(hint)
-        .changed()
-    {
+    // The width first.
+    if let Some(width) = width_field(ui, theme, texts, (stroke.width, ShapeStroke::MAX_WIDTH)) {
         next.width = width;
     }
     if let Some(v) = choice(

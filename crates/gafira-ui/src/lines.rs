@@ -295,6 +295,7 @@ mod tests {
 
     fn line() -> LineNode {
         LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 1.0], LineCap::Arrow),
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),

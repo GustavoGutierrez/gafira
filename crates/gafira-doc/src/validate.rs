@@ -493,6 +493,15 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     if let Some(problem) = gradient.and_then(crate::Gradient::problem) {
         return Err(ValidationError::InvalidGradient { node: id, problem });
     }
+    // The gradient of the outline (spec 147).
+    let outline = match &node.kind {
+        NodeKind::Shape(shape) => shape.stroke_gradient.as_ref(),
+        NodeKind::Line(line) => line.stroke_gradient.as_ref(),
+        _ => None,
+    };
+    if let Some(problem) = outline.and_then(crate::Gradient::problem) {
+        return Err(ValidationError::InvalidGradient { node: id, problem });
+    }
     // The gradients of some letters (spec 106).
     let spans = match &node.kind {
         NodeKind::Text(text) => Some(&text.content),

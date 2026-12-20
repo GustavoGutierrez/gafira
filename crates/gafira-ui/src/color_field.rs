@@ -30,7 +30,6 @@ pub(crate) struct ColorField<'a> {
     title: String,
     current: Option<Fill>,
     target: Target,
-    gradients: bool,
     see_all: bool,
     design: &'a [Fill],
     clear: Option<String>,
@@ -43,17 +42,10 @@ impl<'a> ColorField<'a> {
             title,
             current,
             target,
-            gradients: true,
             see_all: true,
             design: &[],
             clear: None,
         }
-    }
-
-    /// Solid colours only (an outline).
-    pub(crate) fn solid_only(mut self) -> Self {
-        self.gradients = false;
-        self
     }
 
     /// No «Ver todo» (a field for several elements at once).
@@ -138,10 +130,6 @@ impl<'a> ColorField<'a> {
             ("brand.colors_of_brand", brand),
             ("inspector.design_colors", self.design.to_vec()),
         ] {
-            let fills: Vec<Fill> = fills
-                .into_iter()
-                .filter(|f| self.gradients || matches!(f, Fill::Solid(_)))
-                .collect();
             if fills.is_empty() {
                 continue;
             }
@@ -156,7 +144,6 @@ impl<'a> ColorField<'a> {
             });
         }
         let options = presets::Options {
-            gradients: self.gradients,
             see_all: self.see_all,
         };
         if let Some(fill) = presets::sections(ui, theme, texts, (self.target, options), &in_use) {

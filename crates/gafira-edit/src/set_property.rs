@@ -66,10 +66,13 @@ pub enum Property {
     ShapeText(Option<ShapeText>),
     /// A whole line: its ends, caps, connections, colour and width (spec
     /// 058).
-    Line(gafira_doc::LineNode),
+    Line(Box<gafira_doc::LineNode>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
+    /// The gradient that paints the outline of a shape; `None` paints it
+    /// with its colour again (spec 147).
+    StrokeGradient(Option<gafira_doc::Gradient>),
     /// The light of a shape (spec 065); `None` takes it off.
     Effect(Option<gafira_doc::ShapeEffect>),
     /// The photo of a frame (spec 066, D-107); `None` empties it. One
@@ -128,6 +131,7 @@ impl Property {
             Self::ShapeText(_) => "set_property.shape_text",
             Self::Line(_) => "set_property.line",
             Self::Gradient(_) => "set_property.gradient",
+            Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
             Self::FrameFit(_) => "set_property.frame_fit",
@@ -226,6 +230,9 @@ impl Property {
             ),
             Self::ShapeText(Some(text)) => ("shape_text", spans_valid(&text.content)),
             Self::Gradient(Some(gradient)) => ("gradient", gradient.problem().is_none()),
+            Self::StrokeGradient(Some(gradient)) => {
+                ("stroke_gradient", gradient.problem().is_none())
+            }
             Self::Effect(Some(effect)) => ("effect", effect.problem().is_none()),
             Self::PageBackground(Some(background)) => ("page_background", background.is_valid()),
             Self::FrameCrop(offset, scale, degrees) => (
@@ -254,7 +261,12 @@ impl Property {
                         .at
                         .into_iter()
                         .chain(line.end.at)
-                        .all(|v| (-1.0..=2.0).contains(&v)),
+                        .all(|v| (-1.0..=2.0).contains(&v))
+                    // Its gradient (spec 147).
+                    && line
+                        .stroke_gradient
+                        .as_ref()
+                        .is_none_or(|g| g.problem().is_none()),
             ),
             _ => return Ok(()),
         };
@@ -295,8 +307,11 @@ impl Property {
             }
             (Self::TextGradient(_), NodeKind::Text(t)) => Self::TextGradient(t.gradient.clone()),
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
-            (Self::Line(_), NodeKind::Line(l)) => Self::Line(l.clone()),
+            (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
+            (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
+                Self::StrokeGradient(s.stroke_gradient.clone())
+            }
             (Self::Effect(_), NodeKind::Shape(s)) => Self::Effect(s.effect.clone()),
             (Self::FrameContent(_), NodeKind::Frame(f)) => Self::FrameContent(f.content),
             (Self::FrameFit(_), NodeKind::Frame(f)) => Self::FrameFit(f.fit),
@@ -348,8 +363,9 @@ impl Property {
             }
             (Self::TextGradient(v), NodeKind::Text(t)) => t.gradient.clone_from(v),
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
-            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(v),
+            (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
+            (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
             (Self::FrameFit(v), NodeKind::Frame(f)) => f.fit = *v,
@@ -879,6 +895,36 @@ mod tests {
         }
     }
 
+    // S147-03: the outline's gradient is set on a shape and taken back in
+    // one step; a line's comes with the line; one not well formed is refused.
+    #[test]
+    fn s147_03_the_outline_gradient_is_set_and_removed() {
+        use gafira_doc::{Gradient, GradientKind, GradientStop};
+        let stop = |offset, r| GradientStop {
+            offset,
+            color: Color::Srgb(Rgba::new(r, 0.0, 0.0, 1.0)),
+        };
+        let gradient = Gradient {
+            kind: GradientKind::Linear { angle_deg: 0.0 },
+            stops: vec![stop(0.0, 1.0), stop(1.0, 0.0)],
+        };
+        let original = fixture();
+        let mut doc = original.clone();
+        let mut command = set(&[A], Property::StrokeGradient(Some(gradient.clone())));
+        assert_eq!(apply(&mut command, &mut doc), Ok(Applied::Changed));
+        let NodeKind::Shape(shape) = &node(&doc, A).kind else {
+            panic!("a shape")
+        };
+        assert_eq!(shape.stroke_gradient.as_ref(), Some(&gradient));
+        revert(&mut command, &mut doc).unwrap();
+        assert_eq!(doc, original);
+        let mut broken = gradient;
+        broken.stops.truncate(1);
+        let mut refused = set(&[A], Property::StrokeGradient(Some(broken)));
+        assert!(apply(&mut refused, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
     // S63-04: a gradient is set on a shape and taken back in one step; one
     // that is not well formed is refused and changes nothing.
     #[test]
@@ -1404,6 +1450,7 @@ mod tests {
         let mut doc = fixture();
         let black = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0));
         let line = |width: f64| LineNode {
+            stroke_gradient: None,
             start: LineEnd::new([0.0, 0.0], LineCap::None),
             end: LineEnd::new([1.0, 1.0], LineCap::Arrow),
             color: black,
@@ -1412,14 +1459,14 @@ mod tests {
         };
         doc.edit(&token).node_mut(PAGE, B).expect("a node").kind = NodeKind::Line(line(2.0));
         let original = doc.clone();
-        let mut thick = set(&[B], Property::Line(line(6.0)));
+        let mut thick = set(&[B], Property::Line(Box::new(line(6.0))));
         assert_eq!(apply(&mut thick, &mut doc), Ok(Applied::Changed));
         assert!(matches!(&node(&doc, B).kind, NodeKind::Line(l) if l.width == 6.0));
         revert(&mut thick, &mut doc).unwrap();
         assert_eq!(doc, original);
-        let mut wide = set(&[B], Property::Line(line(1001.0)));
+        let mut wide = set(&[B], Property::Line(Box::new(line(1001.0))));
         assert!(apply(&mut wide, &mut doc).is_err());
-        let mut on_group = set(&[GROUP], Property::Line(line(1.0)));
+        let mut on_group = set(&[GROUP], Property::Line(Box::new(line(1.0))));
         assert!(apply(&mut on_group, &mut doc).is_err());
         assert_eq!(doc, original);
     }

@@ -66,6 +66,7 @@ fn template() -> Vec<Page> {
     let line = Node::new(
         ElementBase::new(NodeId::new(5), Placement::new(0.0, 0.0, 40.0, 40.0)),
         NodeKind::Line(LineNode {
+            stroke_gradient: None,
             start,
             end: LineEnd::new([1.0, 1.0], LineCap::default()),
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
