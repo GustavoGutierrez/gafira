@@ -1,6 +1,6 @@
 # 143 — Creación en lote: imágenes y SVG conectados a columnas
 
-> **Estado:** in-progress — 2026-12-19 — implementada, falta la aceptación del titular en la app: fuentes de archivos por columna, reglas del nombre, marcos y formas conectados, resolución por fila, panel «Conectar», «Revisar», menú contextual e indicadores en lienzo y Capas; pruebas `s143_*` y gates del workspace en verde; exportación de prueba de tres filas revisada.
+> **Estado:** done — 2026-12-19 — Fuentes de archivos por columna, reglas del nombre, marcos y formas conectados, «Conectar» y «Revisar»; pruebas `s143_*`; publicada en 2.0.0; aceptada por el titular.
 
 ## Objetivo
 
