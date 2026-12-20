@@ -902,8 +902,10 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         edge_shape.stroke = frame.stroke;
                         edge_shape.corner_radius = frame.corner_radius;
                         let edge = DrawnShape::of(&edge_shape, placement, &self.fonts)?;
-                        let photo = frame.content.and_then(|content| {
-                            let image = self.images.get(&content.asset)?;
+                        // As it looks, under the key of its look (S148-05).
+                        let shown = frame.photo().map(|photo| photo.shown());
+                        let photo = frame.content.zip(shown).and_then(|(content, shown)| {
+                            let image = self.images.get(&shown)?;
                             let at = frame.content_transform(placement.w, placement.h)?;
                             Some((content, image, at))
                         });

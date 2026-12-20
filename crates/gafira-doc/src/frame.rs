@@ -6,7 +6,7 @@ use gafira_geom::{Affine, Rect};
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::AssetRef;
-use crate::{ShapeGeometry, ShapeStroke};
+use crate::{ImageEdit, ImageLook, ImageNode, ShapeGeometry, ShapeStroke};
 
 /// How the photo sits in the box of its frame (spec 066, «Reglas de
 /// encaje»).
@@ -57,6 +57,14 @@ pub struct FrameNode {
     /// Written only when set.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub content_rotation_deg: f64,
+    /// What the photo can go back to (spec 084, S148-01). Additive to
+    /// schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo_edit: Option<ImageEdit>,
+    /// How the photo is made to look (spec 085, S148-01), never with a
+    /// shadow: the frame would cut it. Additive to schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo_look: Option<Box<ImageLook>>,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -80,7 +88,66 @@ impl FrameNode {
             content_offset: (0.0, 0.0),
             content_scale: 1.0,
             content_rotation_deg: 0.0,
+            photo_edit: None,
+            photo_look: None,
         }
+    }
+
+    /// The photo as an image (S148-01): its edit and its look, never a crop
+    /// or a shadow; `None` for an empty frame.
+    #[must_use]
+    pub fn photo(&self) -> Option<ImageNode> {
+        let content = self.content?;
+        let mut image = ImageNode::new(content.asset);
+        image.edit = self.photo_edit;
+        if let Some(look) = self.photo_look.as_deref() {
+            image = image.looking(unshadowed(look));
+        }
+        Some(image)
+    }
+
+    /// The frame showing `image` as its photo (S148-01): its asset, edit and
+    /// look, without a crop or a shadow. The fit keeps the size it had, so
+    /// the photo stays where it was; an empty frame stays empty.
+    #[must_use]
+    pub fn with_photo(&self, image: &ImageNode) -> Self {
+        let mut frame = self.clone();
+        let Some(content) = &mut frame.content else {
+            return frame;
+        };
+        content.asset = image.asset;
+        frame.photo_edit = image.edit;
+        frame.photo_look = image
+            .look
+            .as_deref()
+            .map(unshadowed)
+            .filter(|look| !look.is_plain())
+            .map(Box::new);
+        frame
+    }
+
+    /// Every asset its photo needs: the photo, what it can go back to and
+    /// the masks of its zones.
+    #[must_use]
+    pub fn photo_assets(&self) -> Vec<AssetRef> {
+        self.photo()
+            .map(|photo| photo.assets().collect())
+            .unwrap_or_default()
+    }
+
+    /// The frame holding `content` (S148-04): a new photo keeps the look
+    /// and drops what the old one could go back to; none drops both.
+    #[must_use]
+    pub fn holding(&self, content: Option<FrameContent>) -> Self {
+        let mut frame = self.clone();
+        if frame.content.map(|c| c.asset) != content.map(|c| c.asset) {
+            frame.photo_edit = None;
+        }
+        if content.is_none() {
+            frame.photo_look = None;
+        }
+        frame.content = content;
+        frame
     }
 
     /// Whether its numbers can be drawn: a finite scale above zero, a
@@ -97,6 +164,9 @@ impl FrameNode {
             && self
                 .content
                 .is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
+            // S148-02: the effects are those of a photo.
+            && (self.content.is_some() || (self.photo_edit.is_none() && self.photo_look.is_none()))
+            && self.photo_look.as_ref().is_none_or(|look| look.is_valid())
     }
 
     /// The offset after the photo is dragged by (`dx`, `dy`) px of the box
@@ -211,5 +281,13 @@ impl FrameNode {
         let down = offset.1 * h;
         let y = down * reach((x, 0.0), (0.0, down));
         (x / w, y / h)
+    }
+}
+
+/// `look` without its shadow.
+fn unshadowed(look: &ImageLook) -> ImageLook {
+    ImageLook {
+        shadow: None,
+        ..look.clone()
     }
 }

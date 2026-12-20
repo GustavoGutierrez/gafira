@@ -78,6 +78,13 @@ pub enum Property {
     /// The photo of a frame (spec 066, D-107); `None` empties it. One
     /// change, so putting, replacing or removing a photo is one undo step.
     FrameContent(Option<gafira_doc::FrameContent>),
+    /// The photo of a frame with what it can go back to and how it looks
+    /// (S148-03): one change, one undo step.
+    FramePhoto(
+        Option<gafira_doc::FrameContent>,
+        Option<gafira_doc::ImageEdit>,
+        Option<Box<gafira_doc::ImageLook>>,
+    ),
     /// How the photo of a frame sits in it (spec 066).
     FrameFit(gafira_doc::Fit),
     /// Where the photo of a frame sits, how large and how turned:
@@ -134,6 +141,7 @@ impl Property {
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
+            Self::FramePhoto(..) => "set_property.frame_photo",
             Self::FrameFit(_) => "set_property.frame_fit",
             Self::FrameCrop(..) => "set_property.frame_crop",
             Self::Qr(_) => "set_property.qr",
@@ -247,6 +255,11 @@ impl Property {
             Self::Table(table) => ("table", table.is_valid()),
             Self::Chart(chart) => ("chart", chart.is_valid()),
             Self::Model3d(model) => ("model3d", model.is_valid()),
+            Self::FramePhoto(content, _, look) => (
+                "frame_photo",
+                content.is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
+                    && look.as_ref().is_none_or(|look| look.is_valid()),
+            ),
             Self::FrameContent(Some(content)) => (
                 "frame_content",
                 content.natural.0 > 0 && content.natural.1 > 0,
@@ -314,6 +327,9 @@ impl Property {
             }
             (Self::Effect(_), NodeKind::Shape(s)) => Self::Effect(s.effect.clone()),
             (Self::FrameContent(_), NodeKind::Frame(f)) => Self::FrameContent(f.content),
+            (Self::FramePhoto(..), NodeKind::Frame(f)) => {
+                Self::FramePhoto(f.content, f.photo_edit, f.photo_look.clone())
+            }
             (Self::FrameFit(_), NodeKind::Frame(f)) => Self::FrameFit(f.fit),
             (Self::FrameCrop(..), NodeKind::Frame(f)) => {
                 Self::FrameCrop(f.content_offset, f.content_scale, f.content_rotation_deg)
@@ -368,6 +384,11 @@ impl Property {
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
+            (Self::FramePhoto(content, edit, look), NodeKind::Frame(f)) => {
+                f.content = *content;
+                f.photo_edit = *edit;
+                f.photo_look.clone_from(look);
+            }
             (Self::FrameFit(v), NodeKind::Frame(f)) => f.fit = *v,
             (Self::FrameCrop(offset, scale, degrees), NodeKind::Frame(f)) => {
                 f.content_offset = *offset;
@@ -1173,6 +1194,72 @@ mod tests {
         revert(&mut replace, &mut doc).unwrap();
         assert_eq!(frame(&doc).content, Some(photo(1)));
         revert(&mut put, &mut doc).unwrap();
+        assert_eq!(doc, original);
+    }
+
+    // S148-03: the photo of a frame, its edit and its look change in one
+    // step, undone in one; a look that is not valid is refused.
+    #[test]
+    fn s148_03_the_photo_and_its_effects_are_one_undo() {
+        use gafira_doc::timeline::{AssetEntry, AssetRef, AssetStorage};
+        use gafira_doc::{ContentHash, FrameContent, FrameNode, ImageEdit, ImageLook};
+        let asset = |byte: u8| AssetRef::new(ContentHash([byte; 32]));
+        let photo = FrameContent {
+            asset: asset(1),
+            natural: (40, 30),
+        };
+        let mut original = fixture();
+        {
+            let token = EditToken::__new_for_gafira_edit_only();
+            let mut edit = original.edit(&token);
+            for byte in [1, 2] {
+                edit.assets_mut().insert(
+                    asset(byte),
+                    AssetEntry {
+                        name: format!("{byte}.png"),
+                        storage: AssetStorage::Embedded,
+                    },
+                );
+            }
+            let page = Arc::make_mut(&mut edit.pages_mut()[0]);
+            let node = Arc::make_mut(page.nodes.get_mut(&A).expect("A"));
+            let mut frame = FrameNode::new(ShapeGeometry::Ellipse);
+            frame.content = Some(photo);
+            node.kind = NodeKind::Frame(frame);
+        }
+        let frame = |doc: &Document| match &node(doc, A).kind {
+            NodeKind::Frame(frame) => frame.clone(),
+            _ => panic!("a frame"),
+        };
+        let mut look = ImageLook::default();
+        look.adjust.brightness = 30.0;
+        let cut = FrameContent {
+            asset: asset(2),
+            ..photo
+        };
+        let edit = Some(ImageEdit {
+            original: asset(1),
+            base: asset(1),
+        });
+        let mut doc = original.clone();
+        let mut change = set(
+            &[A],
+            Property::FramePhoto(Some(cut), edit, Some(Box::new(look.clone()))),
+        );
+        assert_eq!(apply(&mut change, &mut doc), Ok(Applied::Changed));
+        let now = frame(&doc);
+        assert_eq!(now.content, Some(cut));
+        assert_eq!(now.photo_edit, edit);
+        assert_eq!(now.photo_look.as_deref(), Some(&look));
+        revert(&mut change, &mut doc).unwrap();
+        assert_eq!(doc, original, "one step back");
+        let mut wrong = look;
+        wrong.adjust.brightness = 1.0e9;
+        let mut bad = set(
+            &[A],
+            Property::FramePhoto(Some(photo), None, Some(Box::new(wrong))),
+        );
+        assert!(apply(&mut bad, &mut doc).is_err());
         assert_eq!(doc, original);
     }
 

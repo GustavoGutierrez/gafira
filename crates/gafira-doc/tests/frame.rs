@@ -234,3 +234,131 @@ fn s66_07_a_turned_photo_keeps_covering_the_box() {
         "{edge:?}"
     );
 }
+
+const OTHER: AssetRef = AssetRef::new(ContentHash([8; 32]));
+
+fn both() -> AssetTable {
+    let mut assets = table();
+    assets.insert(
+        OTHER,
+        AssetEntry {
+            name: "original.png".to_owned(),
+            storage: AssetStorage::Embedded,
+        },
+    );
+    assets
+}
+
+fn bright() -> gafira_doc::ImageLook {
+    let mut look = gafira_doc::ImageLook::default();
+    look.adjust.brightness = 30.0;
+    look
+}
+
+/// A frame whose photo was cut out of `OTHER` and made brighter.
+fn edited() -> FrameNode {
+    let mut frame = filled();
+    frame.photo_edit = Some(gafira_doc::ImageEdit {
+        original: OTHER,
+        base: OTHER,
+    });
+    frame.photo_look = Some(Box::new(bright()));
+    frame
+}
+
+// S148-01: a frame keeps the edit and the look of its photo across a save;
+// without them it is written as before.
+#[test]
+fn s148_01_round_trip_with_effects() {
+    let doc = document(edited(), both()).expect("valid");
+    let json = doc.to_json().expect("json");
+    assert!(
+        json.contains("photo_look") && json.contains("photo_edit"),
+        "{json}"
+    );
+    assert_eq!(Document::from_json(json.as_bytes()).expect("loads"), doc);
+    let plain = document(filled(), table())
+        .expect("valid")
+        .to_json()
+        .expect("json");
+    assert!(!plain.contains("photo_"), "{plain}");
+}
+
+// S148-01: the photo reads as an image, with no crop and no shadow, and
+// goes back without moving the frame's own fit or size.
+#[test]
+fn s148_01_the_photo_as_an_image_and_back() {
+    let mut frame = edited();
+    let mut shadowed = bright();
+    shadowed.shadow = Some(gafira_doc::ImageShadow::new(gafira_doc::ShadowKind::Drop));
+    frame.photo_look = Some(Box::new(shadowed));
+    let photo = frame.photo().expect("a photo");
+    assert_eq!(photo.asset, ASSET);
+    assert_eq!(photo.original(), OTHER);
+    assert!(photo.crop.is_none());
+    assert_eq!(photo.look.as_deref(), Some(&bright()), "no shadow");
+    assert!(FrameNode::new(ShapeGeometry::Rect).photo().is_none());
+
+    let mut darker = photo.looking({
+        let mut look = bright();
+        look.adjust.brightness = -20.0;
+        look.shadow = Some(gafira_doc::ImageShadow::new(gafira_doc::ShadowKind::Glow));
+        look
+    });
+    darker.asset = OTHER;
+    darker.crop = Some(Box::default());
+    let back = frame.with_photo(&darker);
+    let content = back.content.expect("content");
+    assert_eq!(content.asset, OTHER);
+    assert_eq!(content.natural, (400, 400), "the fit's size stays");
+    let look = back.photo_look.as_deref().expect("a look");
+    assert_eq!(look.adjust.brightness, -20.0);
+    assert!(look.shadow.is_none(), "no shadow in a frame");
+    assert_eq!(back.photo_edit, frame.photo_edit);
+    // A plain photo leaves nothing behind.
+    let plain = back.with_photo(&gafira_doc::ImageNode::new(ASSET));
+    assert!(plain.photo_look.is_none() && plain.photo_edit.is_none());
+}
+
+// S148-02: an empty frame has no effects, the look is valid, and what the
+// photo can go back to is an asset of the table.
+#[test]
+fn s148_02_validation_of_the_effects() {
+    assert!(document(edited(), both()).is_ok());
+    let mut empty = edited();
+    empty.content = None;
+    assert!(matches!(
+        document(empty, both()),
+        Err(ValidationError::InvalidFrame { node: NODE })
+    ));
+    let mut wrong = edited();
+    let mut look = bright();
+    look.adjust.brightness = 1.0e9;
+    wrong.photo_look = Some(Box::new(look));
+    assert!(matches!(
+        document(wrong, both()),
+        Err(ValidationError::InvalidFrame { node: NODE })
+    ));
+    assert!(matches!(
+        document(edited(), table()),
+        Err(ValidationError::InvalidFrame { node: NODE })
+    ));
+}
+
+// S148-04: a new photo keeps the look and drops what the old one could go
+// back to; taking the photo out drops both.
+#[test]
+fn s148_04_replace_keeps_the_look_and_remove_drops_all() {
+    let other = FrameContent {
+        asset: OTHER,
+        natural: (20, 10),
+    };
+    let replaced = edited().holding(Some(other));
+    assert_eq!(replaced.content, Some(other));
+    assert_eq!(replaced.photo_look.as_deref(), Some(&bright()));
+    assert!(replaced.photo_edit.is_none());
+    let removed = edited().holding(None);
+    assert!(removed.content.is_none());
+    assert!(removed.photo_look.is_none() && removed.photo_edit.is_none());
+    assert!(document(removed, both()).is_ok());
+}

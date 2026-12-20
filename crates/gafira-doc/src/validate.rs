@@ -239,9 +239,12 @@ impl Document {
                     });
                 }
                 // A frame's photo is an asset of the table too (spec 066).
+                // So is what it can go back to, and its masks (S148-02).
                 if let NodeKind::Frame(frame) = &node.kind
-                    && let Some(content) = frame.content
-                    && self.asset(&content.asset).is_none()
+                    && frame
+                        .photo_assets()
+                        .iter()
+                        .any(|asset| self.asset(asset).is_none())
                 {
                     return Err(ValidationError::InvalidFrame { node: *id });
                 }

@@ -481,7 +481,9 @@ fn decode_images_until(
                 .into_iter()
                 .chain(page.nodes.values().filter_map(|node| match &node.kind {
                     NodeKind::Image(image) if image.is_plain() => Some(image.asset),
-                    NodeKind::Frame(frame) => frame.content.map(|content| content.asset),
+                    NodeKind::Frame(frame) if frame.photo_look.is_none() => {
+                        frame.content.map(|content| content.asset)
+                    }
                     NodeKind::Qr(qr) => qr.logo.map(|logo| logo.asset),
                     _ => None,
                 }))
@@ -503,7 +505,15 @@ fn decode_images_until(
         .filter_map(|page| document.page(*page))
         .flat_map(|page| page.nodes.values())
     {
-        let NodeKind::Image(image) = &node.kind else {
+        // The photo of a frame too (S148-05).
+        let photo = match &node.kind {
+            NodeKind::Frame(frame) => frame.photo(),
+            _ => None,
+        };
+        let Some(image) = photo.as_ref().or(match &node.kind {
+            NodeKind::Image(image) => Some(image),
+            _ => None,
+        }) else {
             continue;
         };
         let shown = image.shown();

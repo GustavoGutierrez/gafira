@@ -405,8 +405,13 @@ impl Writer<'_, '_, '_> {
         let (w, h) = (p.w.abs(), p.h.abs());
         let geometry = self.geometry(&frame.clip_shape, (w, h), frame.corner_radius);
         let line = self.line(frame.stroke, opacity);
-        let photo = frame.content.and_then(|content| {
-            let rid = self.picture(content.asset)?;
+        // With its look, as an image with one is (S148-05).
+        let photo = frame.photo().and_then(|photo| {
+            let rid = if photo.is_plain() {
+                self.picture(photo.asset)?
+            } else {
+                self.looked(&photo)?
+            };
             let bounds = frame.photo_bounds(w, h)?;
             Some((rid, bounds))
         });
