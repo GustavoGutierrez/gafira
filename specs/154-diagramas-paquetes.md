@@ -31,6 +31,7 @@ No alcance:
 ## Decisiones de diseño
 
 - **Abrir hueco, no recomponer.** Añadir un paso corta el diagrama por el borde de la forma en la dirección del flujo: lo que queda después se desplaza, los fondos y carriles que cruzan el corte se alargan. Así ninguna forma que no se solapaba pasa a solaparse. Si el diagrama deja de caber en la página, se reduce entero.
+- **Dónde cae lo nuevo.** El paso va detrás de la forma elegida y se queda con todo lo que salía por ese lado; tras una forma final sale por un lado al que no llega ninguna flecha. La rama prueba los sitios junto a sus hermanas, antes y después, y al final del diagrama, y se queda con el primero que ningún conector ajeno atraviesa. Los codos que cruzarían la forma nueva giran a su lado y las curvas en S se vuelven a trazar. No se ofrece un paso donde no tiene sitio: la espina de un pescado o un centro con flechas por los cuatro lados.
 - **El medidor se describe a sí mismo.** Cada pieza (aguja, tramo lleno, tramo vacío, color fijo) guarda en el documento su centro, sus radios, su arco y su valor en su propia caja. Cambiar el valor vuelve a dibujar solo esas piezas, aunque el medidor esté movido, escalado o girado, y conserva sus colores. Campo aditivo: un documento sin medidores escribe los mismos bytes.
 - **Tema por enlaces, no recoloreando** (regla de la 136): cada pintura enlaza con un rol al insertarse. Los tramos de color de un medidor no enlazan: rojo, ámbar y verde significan algo.
 - **Un diagrama es datos del documento.** El fichero guarda los mismos nodos que un proyecto, y se valida con las mismas reglas que un documento antes de aceptarlo. Nada de un paquete se ejecuta.
@@ -57,8 +58,8 @@ Límites: 2 MiB, 400 nodos, solo grupos, formas, textos y líneas, sin archivos 
 | S154-01 | Medidor en el modelo. | Una pieza con medidor se guarda, se carga y se valida; cambiar el valor y volver deja la misma pieza; el centro del medidor no se mueve aunque la pieza esté escalada o girada. |
 | S154-02 | Valor. | Con un medidor seleccionado, «Valor» mueve la aguja o los tramos y actualiza su número; un gesto es un paso de deshacer. |
 | S154-03 | Tema. | Un diagrama insertado en una página con tema toma sus colores, con sus textos legibles; sin tema se ve como siempre; «Seguir el tema» lo activa y lo quita. |
-| S154-04 | Añadir paso y rama. | La forma nueva copia el aspecto de la elegida y queda conectada; no se solapa con ninguna; el diagrama sigue dentro de la página; un paso de deshacer. |
-| S154-05 | Quitar paso. | La forma y sus flechas se van, la anterior queda unida a la siguiente y el hueco se cierra si está libre. |
+| S154-04 | Añadir paso y rama. | La forma nueva copia el aspecto de la elegida y queda conectada; no se solapa con ninguna ni queda bajo un conector ajeno; el diagrama sigue dentro de la página; un paso de deshacer. |
+| S154-05 | Quitar paso. | La forma y sus flechas se van, la anterior queda unida a todas las siguientes y el hueco se cierra si está libre. |
 | S154-06 | Fichero de diagrama. | Todo diagrama incluido pasa por el formato y vuelve igual; uno inválido (versión, límites, nodos no admitidos, conexiones rotas, números no finitos) se rechaza. |
 | S154-07 | Paquete. | Un paquete `diagrams` 1.3 se valida, se instala y sus diagramas se insertan como los incluidos; un manifiesto anterior con diagramas se rechaza. |
 | S154-08 | Mis diagramas. | «Guardar como diagrama…» lo deja en el panel tras reiniciar; se puede borrar. |
@@ -76,4 +77,5 @@ Pruebas `s154_*` en verde, gates de `AGENTS.md`, la prueba en la app real y la d
 ## Riesgos y decisiones abiertas
 
 - Una versión anterior de Gafira abre un proyecto con medidores como formas normales y pierde su valor al guardar.
+- «Crear paquete…» pone como versión mínima la de la app que lo crea. Los diagramas salen en la 2.2.0, que es lo que exige el script: un paquete hecho con una compilación de prueba 2.1.0 no pasa `gafpack.py check` por esa versión mínima.
 - Los temas tienen dos acentos: un diagrama de muchos colores usa menos al seguir el tema.

@@ -733,3 +733,11 @@ Pedido del titular: un marco de dispositivo de un paquete se comporta igual que 
 
 - `gafira-ui`: `s97_15_device_descriptors_are_checked`, `s97_15_a_device_screen_lies_in_its_drawing`, `s97_15_a_packaged_device_is_built_like_a_holder` (misma clase de grupo y mismo marco de pantalla que `holder`); `gafira-io-vector`: `s97_15_the_user_space_of_an_svg`; `apps/gafira`: `s97_15_a_device_installs`; `tests/test_gafpack.py` (Python).
 - Los 81 dispositivos del paquete «Marcos de dispositivos» se insertaron con `packaged_device` y se dibujaron con `canvas::spec_preview` (foto de muestra en cada pantalla, correas de reloj recortadas fuera de la pantalla); pendiente la prueba del titular en la aplicación.
+
+## 24. Diagramas de paquete (2026-12-21)
+
+El tipo de paquete `diagrams`, el recurso `diagram` y su sección «Diagramas» llegan con el manifiesto **1.3**. El contrato del fichero (`gafira.diagram`, versión 1), sus límites y sus requisitos están en la [spec 154](154-diagramas-paquetes.md).
+
+- Un recurso `diagram` lleva su JSON en `definition` y, si la hay, una vista previa; no tiene `file`.
+- Un paquete con diagramas declara `formatVersion` 1.3; uno anterior con diagramas se rechaza. Los demás paquetes siguen escribiéndose en 1.1 (o 1.2 con mockups).
+- **`scripts/gafpack.py build --type diagrams`** toma los `.json` que Gafira guarda, los comprueba y pone `--min-gafira` 2.2.0 por defecto; `check` los revisa. «Crear paquete…» en la app hace el mismo paquete sin el script.
