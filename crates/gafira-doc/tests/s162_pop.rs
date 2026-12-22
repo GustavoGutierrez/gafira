@@ -192,3 +192,17 @@ fn s162_01_the_head_is_always_out() {
         assert!((to.x + to.w / 2.0 - at.w / 2.0).abs() < 1e-6);
     }
 }
+
+// S162-01: something wide has its head at a side, below the guide of the
+// middle: it is let out whole, or the guide would cut its face.
+#[test]
+fn s162_01_something_wide_is_let_out_whole() {
+    let image = ImageNode::new(AssetRef::new(ContentHash([3; 32])));
+    for ((w, h), limit) in [((600, 900), 0.5), ((1000, 900), 0.5), ((1774, 887), 1.0)] {
+        let at = Placement::new(0.0, 0.0, f64::from(w), f64::from(h));
+        let seen = [0.0, 0.0, 1.0, 1.0];
+        let shape = ShapeGeometry::Ellipse;
+        let (_, frame) = FrameNode::popping(&image, (w, h), &at, shape, None, seen).expect("one");
+        assert_eq!(frame.pop.expect("pop").limit, limit, "{w} × {h}");
+    }
+}

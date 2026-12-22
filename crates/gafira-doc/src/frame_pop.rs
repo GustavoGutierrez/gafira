@@ -235,14 +235,20 @@ impl FrameNode {
         });
         frame = frame.with_photo(image);
         frame.fit = Fit::Fit;
-        frame.pop = Some(Box::new(FramePop::new(fill)));
         let [x, y, sw, sh] = seen;
         let (cw, ch) = (sw * whole.w, sh * whole.h);
+        let wide = cw / ch.max(1e-9);
+        let mut pop = FramePop::new(fill);
+        // Something wide has its head at a side: whole, or the guide would
+        // cut its face.
+        if wide > 1.3 {
+            pop.limit = 1.0;
+        }
+        frame.pop = Some(Box::new(pop));
         // As high as it is wide, its foot a little over that of what is
         // seen: the head is out and the feet are cut by the shape.
         // Something as wide as it is high would fill the shape: it is smaller
         // there, so the head is always out.
-        let wide = cw / ch.max(1e-9);
         let side = ch * wide.sqrt().min(0.88 * wide.max(1.0));
         let x0 = x * whole.w + (cw - side) / 2.0;
         let y1 = (y + sh * 0.95) * whole.h;
