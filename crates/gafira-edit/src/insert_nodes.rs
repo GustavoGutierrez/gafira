@@ -22,6 +22,8 @@ pub struct NodeSpec {
     pub locked: bool,
     /// Its finishes (spec 117), so duplicate and paste keep them.
     pub finish: FinishStack,
+    /// What of it follows the theme of its page (spec 154).
+    pub theme: gafira_doc::ThemeLinks,
     pub kind: NodeKind,
     /// Subtrees below this node; only a `Group` may have them.
     pub children: Vec<NodeSpec>,
@@ -38,6 +40,7 @@ impl NodeSpec {
             visible: true,
             locked: false,
             finish: FinishStack::default(),
+            theme: gafira_doc::ThemeLinks::default(),
             kind,
             children: Vec::new(),
         }
@@ -141,9 +144,7 @@ impl InsertNodes {
                 visible: spec.visible,
                 locked: spec.locked,
                 finish: spec.finish.clone(),
-                // An inserted element is of fixed colours: it follows a
-                // theme once its roles are assigned (spec 136).
-                theme: gafira_doc::ThemeLinks::default(),
+                theme: spec.theme.clone(),
                 // A copy is not connected to the data (spec 143).
                 data_link: None,
                 show_when: None,

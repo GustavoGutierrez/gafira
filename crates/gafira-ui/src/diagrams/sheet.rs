@@ -3,9 +3,9 @@
 //! own size, then scaled to the page it goes to.
 
 use gafira_doc::{
-    Attachment, GroupNode, LineCap, LineDash, LineEnd, LineNode, LineRoute, NodeId, NodeKind,
-    Placement, ShapeGeometry, ShapeNode, ShapeStroke, ShapeText, SpanStyle, TextAlign, TextNode,
-    VerticalAlign,
+    Attachment, GaugePart, GroupNode, LineCap, LineDash, LineEnd, LineNode, LineRoute, NodeId,
+    NodeKind, Placement, ShapeGeometry, ShapeNode, ShapeStroke, ShapeText, SpanStyle, TextAlign,
+    TextNode, VerticalAlign,
 };
 use gafira_edit::NodeSpec;
 use kurbo::{BezPath, Point, Rect, Shape as _};
@@ -281,17 +281,10 @@ impl Sheet {
         let wire = self.wire;
         let ends = [self.stuck(from), self.stuck(to)];
         let [a, b] = ends.map(|(_, point)| point);
-        let area = Rect::from_points(a, b);
-        let unit = |p: Point| {
-            let share = |at: f64, side: f64| if side > 0.0 { at / side } else { 0.5 };
-            [
-                share(p.x - area.x0, area.width()),
-                share(p.y - area.y0, area.height()),
-            ]
-        };
+        let (placement, at) = between((a.x, a.y), (b.x, b.y));
         let mut line = LineNode::new(
-            LineEnd::new(unit(a), LineCap::None),
-            LineEnd::new(unit(b), wire.cap),
+            LineEnd::new(at[0], LineCap::None),
+            LineEnd::new(at[1], wire.cap),
             color(wire.color),
             wire.width,
         );
@@ -307,7 +300,6 @@ impl Sheet {
             let look = Look::words(wire.ink).font(wire.font).size(wire.size).bold();
             line.label = Some(ShapeText::plain(said, &look.style()));
         }
-        let placement = Placement::new(area.x0, area.y0, area.width(), area.height());
         self.push(NodeSpec::new(NodeKind::Line(line), placement));
     }
 
@@ -331,22 +323,7 @@ impl Sheet {
         let spec = &self.parts[at.0];
         let p = &spec.placement;
         let spot = match &spec.kind {
-            NodeKind::Shape(ShapeNode {
-                geometry: ShapeGeometry::Path(path),
-                ..
-            }) if [TOP, RIGHT, BOTTOM, LEFT].contains(&spot) => {
-                let outline = shapes::bez(path, 1.0, 1.0);
-                (0..200)
-                    .map(|i| f64::from(i) / 400.0)
-                    .map(|t| {
-                        [
-                            spot[0] + (0.5 - spot[0]) * 2.0 * t,
-                            spot[1] + (0.5 - spot[1]) * 2.0 * t,
-                        ]
-                    })
-                    .find(|s| outline.winding(Point::new(s[0], s[1])) != 0)
-                    .unwrap_or(spot)
-            }
+            NodeKind::Shape(shape) => rim(&shape.geometry, spot),
             _ => spot,
         };
         // Until the diagram is in a document a shape is known by its place
@@ -361,26 +338,25 @@ impl Sheet {
         )
     }
 
-    /// The box around its shapes and words.
-    pub(crate) fn bounds(&self) -> Rect {
-        self.parts
-            .iter()
-            .map(|s| &s.placement)
-            .map(|p| Rect::new(p.x, p.y, p.x + p.w, p.y + p.h))
-            .reduce(|a, b| a.union(b))
-            .unwrap_or_default()
-    }
-
     /// Its parts.
     #[cfg(test)]
     pub(crate) fn parts(&self) -> &[NodeSpec] {
         &self.parts
     }
 
-    /// The diagram as a group on a page of `page_px`: its share of it at
-    /// most, centred on `at`, or in the middle, and inside the page. The
-    /// group takes the id `next` and its parts the ones after it, in order
-    /// (`InsertNodes` gives them so), which its connectors stick to.
+    /// A piece of the dial `index` of a gauge of `r` px around `at`.
+    pub(super) fn gauge(&mut self, (x, y): (f64, f64), r: f64, part: GaugePart, look: Look) {
+        let around = Placement::new(x - r, y - r, 2.0 * r, 2.0 * r);
+        if let Some((p, path, part)) = part.drawn(&around) {
+            let area = (p.x + p.w / 2.0, p.y + p.h / 2.0, p.w, p.h);
+            let at = self.shape(ShapeGeometry::Path(path), area, NONE, look);
+            if let NodeKind::Shape(shape) = &mut self.parts[at.0].kind {
+                shape.gauge = Some(Box::new(part));
+            }
+        }
+    }
+
+    /// The diagram as a group on a page of `page_px` (see [`placed`]).
     pub(crate) fn spec(
         self,
         page_px: (f64, f64),
@@ -388,32 +364,109 @@ impl Sheet {
         next: u64,
         name: String,
     ) -> NodeSpec {
-        let b = self.bounds();
-        let k = (page_px.0 * self.share / b.width()).min(page_px.1 * self.share / b.height());
-        let (w, h) = (b.width() * k, b.height() * k);
-        let (x, y) = at.unwrap_or((page_px.0 / 2.0, page_px.1 / 2.0));
-        let inside = |at: f64, side: f64, page: f64| (at - side / 2.0).min(page - side).max(0.0);
-        let (left, top) = (inside(x, w, page_px.0), inside(y, h, page_px.1));
-        let mut children = self.parts;
-        for part in &mut children {
-            let p = &mut part.placement;
-            (p.x, p.y) = (left + (p.x - b.x0) * k, top + (p.y - b.y0) * k);
-            (p.w, p.h) = (p.w * k, p.h * k);
-            scale(&mut part.kind, k, next);
-        }
-        let placement = Placement::new(left, top, w, h);
-        NodeSpec {
-            name: Some(name),
-            ..NodeSpec::new(NodeKind::Group(GroupNode::default()), placement)
-        }
-        .with_children(children)
+        let share = self.share;
+        placed(self.parts, share, (page_px, at), next, name)
     }
 }
 
+/// The box around `parts`, their connectors by where their ends were.
+pub(super) fn around(parts: &[NodeSpec]) -> Rect {
+    parts
+        .iter()
+        .map(|s| &s.placement)
+        .map(|p| Rect::new(p.x, p.y, p.x + p.w, p.y + p.h))
+        .reduce(|a, b| a.union(b))
+        .unwrap_or_default()
+}
+
+/// `parts` as a group on a page of `page_px`: `share` of it at most, centred
+/// on `at`, or in the middle, and inside the page. The group takes the id
+/// `next` and its parts the ones after it, in preorder (`InsertNodes` gives
+/// them so): a connector stuck to the node `n` of the parts, from 1, sticks
+/// to that one.
+pub(super) fn placed(
+    mut parts: Vec<NodeSpec>,
+    share: f64,
+    (page_px, at): ((f64, f64), Option<(f64, f64)>),
+    next: u64,
+    name: String,
+) -> NodeSpec {
+    fn each(part: &mut NodeSpec, edit: &mut impl FnMut(&mut NodeSpec)) {
+        edit(part);
+        for child in &mut part.children {
+            each(child, edit);
+        }
+    }
+    let b = around(&parts);
+    let k = (page_px.0 * share / b.width()).min(page_px.1 * share / b.height());
+    let (w, h) = (b.width() * k, b.height() * k);
+    let (x, y) = at.unwrap_or((page_px.0 / 2.0, page_px.1 / 2.0));
+    let inside = |at: f64, side: f64, page: f64| (at - side / 2.0).min(page - side).max(0.0);
+    let (left, top) = (inside(x, w, page_px.0), inside(y, h, page_px.1));
+    for part in &mut parts {
+        each(part, &mut |part| {
+            let p = &mut part.placement;
+            (p.x, p.y) = (left + (p.x - b.x0) * k, top + (p.y - b.y0) * k);
+            (p.w, p.h) = (p.w * k, p.h * k);
+            grow(&mut part.kind, k);
+            if let NodeKind::Line(line) = &mut part.kind {
+                for end in [&mut line.start, &mut line.end] {
+                    if let Some(attached) = &mut end.attached {
+                        attached.node = NodeId::new(next + attached.node.get());
+                    }
+                }
+            }
+        });
+    }
+    let placement = Placement::new(left, top, w, h);
+    NodeSpec {
+        name: Some(name),
+        ..NodeSpec::new(NodeKind::Group(GroupNode::default()), placement)
+    }
+    .with_children(parts)
+}
+
+/// Where `spot`, the middle of a side, meets an outline: the side of a
+/// slanted shape lies inside its box.
+pub(super) fn rim(geometry: &ShapeGeometry, spot: Spot) -> Spot {
+    let ShapeGeometry::Path(path) = geometry else {
+        return spot;
+    };
+    if ![TOP, RIGHT, BOTTOM, LEFT].contains(&spot) {
+        return spot;
+    }
+    let outline = shapes::bez(path, 1.0, 1.0);
+    (0..200)
+        .map(|i| f64::from(i) / 400.0)
+        .map(|t| {
+            [
+                spot[0] + (0.5 - spot[0]) * 2.0 * t,
+                spot[1] + (0.5 - spot[1]) * 2.0 * t,
+            ]
+        })
+        .find(|s| outline.winding(Point::new(s[0], s[1])) != 0)
+        .unwrap_or(spot)
+}
+
+/// The box of a line from `a` to `b` and where each lies in it.
+pub(crate) fn between(a: (f64, f64), b: (f64, f64)) -> (Placement, [Spot; 2]) {
+    let area = Rect::from_points(a, b);
+    let share = |at: f64, side: f64| if side > 0.0 { at / side } else { 0.5 };
+    let unit = |p: (f64, f64)| {
+        [
+            share(p.0 - area.x0, area.width()),
+            share(p.1 - area.y0, area.height()),
+        ]
+    };
+    (
+        Placement::new(area.x0, area.y0, area.width(), area.height()),
+        [unit(a), unit(b)],
+    )
+}
+
 /// What does not follow the box of a part: its outline, its rounded corners
-/// and its words `k` times as large, and the shapes its ends stick to by
-/// their ids after `next`.
-fn scale(kind: &mut NodeKind, k: f64, next: u64) {
+/// and its words `k` times as large.
+pub(super) fn grow(kind: &mut NodeKind, k: f64) {
     let words = |text: &mut gafira_doc::RichText| {
         for span in text.paragraphs.iter_mut().flat_map(|p| &mut p.spans) {
             span.style.size = (span.style.size * k).min(TextNode::MAX_SIZE);
@@ -435,11 +488,6 @@ fn scale(kind: &mut NodeKind, k: f64, next: u64) {
             if let Some(label) = &mut line.label {
                 words(&mut label.content);
             }
-            for end in [&mut line.start, &mut line.end] {
-                if let Some(attached) = &mut end.attached {
-                    attached.node = NodeId::new(next + attached.node.get());
-                }
-            }
         }
         _ => {}
     }
@@ -447,7 +495,7 @@ fn scale(kind: &mut NodeKind, k: f64, next: u64) {
 
 /// The bends of a curve that leaves `a` straight out of its side and comes
 /// into `b` the same way: an S.
-fn s_curve(a: Point, b: Point, side: Spot) -> Vec<Spot> {
+pub(super) fn s_curve(a: Point, b: Point, side: Spot) -> Vec<Spot> {
     let mix = |u: f64, v: f64, t: f64| u + (v - u) * t;
     // The share of the way across at two points, and how far down each is.
     let points = [(0.28, 0.12), (0.72, 0.88)].map(|(along, over)| {

@@ -517,6 +517,12 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     {
         return Err(ValidationError::InvalidPattern { node: id });
     }
+    // The piece of a gauge (spec 154).
+    if let NodeKind::Shape(shape) = &node.kind
+        && shape.gauge.as_ref().is_some_and(|g| !g.is_valid())
+    {
+        return Err(ValidationError::InvalidGauge { node: id });
+    }
     // The gradient of the outline (spec 147).
     let outline = match &node.kind {
         NodeKind::Shape(shape) => shape.stroke_gradient.as_ref(),

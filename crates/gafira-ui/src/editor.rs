@@ -532,6 +532,8 @@ pub(crate) struct Editor {
     /// Elementos → Diagramas (spec 153).
     diagram_panel: std::cell::RefCell<crate::diagrams::Panel>,
     chart_gesture: Option<(NodeId, u64, GestureId)>,
+    /// The open undo step of a dial: its group, its number and the gesture.
+    dial_gesture: Option<(NodeId, u8, GestureId)>,
     /// The hands of «Perspectiva» on the texture of an element, and the
     /// gesture that makes the whole mode one undo step (spec 119).
     perspective: Option<crate::perspective::Editing>,
@@ -913,6 +915,7 @@ impl Default for Editor {
             diagram_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
+            dial_gesture: None,
             perspective: None,
             perspective_gesture: None,
             image_edit: None,
@@ -1192,6 +1195,8 @@ struct Asked {
     chart_chosen: Option<crate::chart_templates::Chosen>,
     /// The diagram to insert and where it was dropped (spec 153).
     insert_diagram: Option<crate::diagrams::Chosen>,
+    /// A value, the theme or a step of a diagram (spec 154).
+    diagram_act: Option<crate::diagrams::Act>,
     /// The panel «Gráfico» opens on this chart, or closes.
     chart_open: Option<(PageId, NodeId)>,
     chart_close: bool,
@@ -4507,6 +4512,15 @@ impl Editor {
                         if shape.group
                             && let Some(page) = document.and_then(|d| d.page(shape.page))
                         {
+                            if !shape.locked {
+                                let act = crate::diagrams::group_fields(
+                                    ui,
+                                    (theme, texts),
+                                    page,
+                                    shape.node,
+                                );
+                                asked.diagram_act = act.or(asked.diagram_act);
+                            }
                             group_colors(ui, texts, page, shape.node, asked);
                         }
                         if let Some(mockup) = &shape.mockup {
@@ -4591,6 +4605,15 @@ impl Editor {
                             if let Some(inner) = &shape.inner {
                                 font_button(ui, theme, texts, inner.content.first_style(), asked);
                             }
+                        }
+                        // The steps of a diagram (spec 154).
+                        if !shape.locked
+                            && !shape.group
+                            && let Some(page) = document.and_then(|d| d.page(shape.page))
+                        {
+                            let at = (page, shape.node);
+                            let act = crate::diagrams::step_fields(ui, (theme, texts), at.0, at.1);
+                            asked.diagram_act = act.or(asked.diagram_act);
                         }
                         // A text has its relief and texture in «Efectos»
                         // (spec 119).
@@ -10990,6 +11013,7 @@ impl Editor {
         if let Some((template, at)) = asked.insert_diagram {
             self.put_diagram(engine, template, at);
         }
+        self.diagram_acts(engine, asked);
         if let Some((page, nodes)) = &asked.texture_import {
             self.import_texture(engine, (*page, nodes), window);
         }
@@ -15402,8 +15426,62 @@ impl Editor {
         let name = plain(&texts, template.key);
         let sheet = template.sheet(texts.locale);
         self.put_table(engine, at, |page_px, _, point| {
-            sheet.spec(page_px, point, next, name)
+            let mut spec = sheet.spec(page_px, point, next, name);
+            crate::diagrams::link(&mut spec);
+            spec
         });
+    }
+
+    /// The value, the theme and the steps of a diagram (spec 154), each one
+    /// undo step; a drag of a value is one too.
+    fn diagram_acts(&mut self, engine: &mut Gafira, asked: &Asked) {
+        use crate::diagrams::Act;
+        if let Some((group, dial, _)) = self.dial_gesture {
+            let same = match asked.diagram_act {
+                None => !asked.controls_rest,
+                Some(Act::Value(of, index, _)) => (of, index) == (group, dial),
+                Some(_) => false,
+            };
+            if !same {
+                self.dial_gesture = None;
+                if let Err(error) = engine.edit().end_gesture() {
+                    eprintln!("end gesture: {error}");
+                }
+            }
+        }
+        let Some(act) = asked.diagram_act else {
+            return;
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = self.selected.page().and_then(|page| document.page(page)) else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        if let Act::Value(group, dial, _) = act
+            && self.dial_gesture.is_none()
+        {
+            let gesture = engine.edit().begin_gesture().ok();
+            self.dial_gesture = gesture.map(|g| (group, dial, g));
+        }
+        let gesture = self.dial_gesture.map(|(_, _, gesture)| gesture);
+        let texts = Texts::new(engine.settings().locale().locale);
+        let words = plain(&texts, "diagram.new_step");
+        let around = ((size.width(), size.height()), document.next_id(), &*words);
+        let Some((command, select)) = crate::diagrams::act_command(on, act, around, gesture) else {
+            return;
+        };
+        match engine.edit().execute(command) {
+            Ok(_) => {
+                if let Some(node) = select {
+                    self.selected = Selection::one(on.id, node);
+                }
+            }
+            Err(error) => eprintln!("diagram: {error}"),
+        }
     }
 
     /// The images of a frame (spec 084).
@@ -25184,6 +25262,84 @@ pub(crate) mod tests {
         assert!(editor.sheets.is_empty());
         assert_eq!(undo_depth(&mut engine), depth + 2);
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S154-02, S154-03 and S154-04: dragging a value, following the theme and
+    // a step are one undo step each, and the undo leaves the page as it was.
+    #[test]
+    fn s154_04_the_acts_of_a_diagram_are_one_undo_step() {
+        use crate::diagrams::{Act, Step, TEMPLATES, dials, follows};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, _, _) = two_pieces(&mut engine, &mut editor);
+        let put = |engine: &mut Gafira, editor: &mut Editor, key: &str| {
+            let found = TEMPLATES.into_iter().find(|t| t.key == key);
+            let insert = Asked {
+                insert_diagram: Some((found.expect("a template"), None)),
+                ..Asked::default()
+            };
+            ask(engine, editor, insert);
+            editor.selected.single().expect("the diagram").1
+        };
+        let act = |act: Act, rest: bool| Asked {
+            diagram_act: Some(act),
+            controls_rest: rest,
+            ..Asked::default()
+        };
+        let on = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document.page(page).expect("page").clone()
+        };
+        let trio = put(&mut engine, &mut editor, "diagram.trio");
+        let (start, depth) = (on(&mut engine), undo_depth(&mut engine));
+        for value in [70.0, 50.0, 12.0] {
+            ask(
+                &mut engine,
+                &mut editor,
+                act(Act::Value(trio, 1, value), false),
+            );
+        }
+        let rest = Asked {
+            controls_rest: true,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, rest);
+        assert!(editor.dial_gesture.is_none());
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let shown = dials(&on(&mut engine), trio);
+        assert!((shown[1].shown - 12.0).abs() < 1e-9);
+        assert_eq!(shown[0], dials(&start, trio)[0]);
+        engine.edit().undo().expect("an undo");
+        assert!(on(&mut engine) == start);
+
+        assert!(follows(&start, trio));
+        ask(
+            &mut engine,
+            &mut editor,
+            act(Act::Follow(trio, false), true),
+        );
+        assert!(!follows(&on(&mut engine), trio));
+        engine.edit().undo().expect("an undo");
+        assert!(on(&mut engine) == start);
+
+        let flow = put(&mut engine, &mut editor, "diagram.purchase");
+        let (start, depth) = (on(&mut engine), undo_depth(&mut engine));
+        let shapes: Vec<NodeId> = start.node(flow).expect("the group").children.clone();
+        let of = shapes
+            .into_iter()
+            .find(|id| crate::diagrams::can(&start, *id, Step::Next))
+            .expect("a step");
+        for step in [Step::Next, Step::Branch, Step::Remove] {
+            editor.selected = Selection::one(page, of);
+            ask(&mut engine, &mut editor, act(Act::Step(of, step), true));
+            assert_eq!(undo_depth(&mut engine), depth + 1, "{step:?}");
+            let now = on(&mut engine);
+            let new = editor.selected.single().expect("a shape").1;
+            assert!(new != of && now.node(new).is_some(), "{step:?}");
+            assert_eq!(now.node(of).is_none(), step == Step::Remove);
+            engine.edit().undo().expect("an undo");
+            assert!(on(&mut engine) == start, "{step:?}");
+        }
     }
 
     // S153-04: a diagram goes in as one group, selected, inside the page and

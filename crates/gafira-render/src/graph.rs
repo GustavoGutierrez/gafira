@@ -2895,6 +2895,7 @@ mod tests {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         })
     }
 

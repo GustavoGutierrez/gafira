@@ -22,6 +22,7 @@ mod element;
 mod error;
 mod finish;
 mod frame;
+mod gauge;
 mod gradient;
 mod ids;
 mod image;
@@ -72,6 +73,7 @@ pub use finish::{
     TextureFinish, TextureMode, TextureSource, TextureWrap,
 };
 pub use frame::{Fit, FrameContent, FrameNode};
+pub use gauge::{GaugePart, GaugeRole};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
 pub use ids::{ClipId, IdSpaceExhausted, MarkerId, NodeId, PageId, SequenceId, TrackId};
 pub use image::{ImageEdit, ImageNode};

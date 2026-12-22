@@ -980,6 +980,7 @@ pub(crate) fn new_piece(page_px: Vec2, geometry: ShapeGeometry, fill: Color) -> 
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }),
         placement,
     )
@@ -2233,6 +2234,7 @@ mod tests {
                     effect: None,
                     drawn_with: None,
                     pattern: None,
+                    gauge: None,
                 }),
             ))
         };

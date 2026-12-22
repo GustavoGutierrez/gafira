@@ -70,6 +70,9 @@ pub enum Property {
     /// The pattern over the fill of a shape; `None` takes it off (spec
     /// 149).
     Pattern(Option<gafira_doc::ShapePattern>),
+    /// The piece of a gauge at another value (spec 154): its box, its
+    /// outline and what it knows of its dial, as one change.
+    Gauge(Placement, ShapeGeometry, Option<Box<gafira_doc::GaugePart>>),
     /// The gradient fill of a shape; `None` fills it with its colour again
     /// (spec 063).
     Gradient(Option<gafira_doc::Gradient>),
@@ -145,6 +148,7 @@ impl Property {
             Self::Line(_) => "set_property.line",
             Self::Gradient(_) => "set_property.gradient",
             Self::Pattern(_) => "set_property.pattern",
+            Self::Gauge(..) => "set_property.gauge",
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
             Self::FrameContent(_) => "set_property.frame_content",
@@ -247,6 +251,10 @@ impl Property {
             Self::ShapeText(Some(text)) => ("shape_text", spans_valid(&text.content)),
             Self::Gradient(Some(gradient)) => ("gradient", gradient.problem().is_none()),
             Self::Pattern(Some(pattern)) => ("pattern", pattern.is_valid()),
+            Self::Gauge(placement, geometry, part) => {
+                Self::Reshape(*placement, geometry.clone()).check()?;
+                ("gauge", part.as_ref().is_none_or(|p| p.is_valid()))
+            }
             Self::StrokeGradient(Some(gradient)) => {
                 ("stroke_gradient", gradient.problem().is_none())
             }
@@ -332,6 +340,9 @@ impl Property {
             (Self::ShapeText(_), NodeKind::Shape(s)) => Self::ShapeText(s.text.clone()),
             (Self::Line(_), NodeKind::Line(l)) => Self::Line(Box::new(l.clone())),
             (Self::Gradient(_), NodeKind::Shape(s)) => Self::Gradient(s.gradient.clone()),
+            (Self::Gauge(..), NodeKind::Shape(s)) => {
+                Self::Gauge(base.placement, s.geometry.clone(), s.gauge.clone())
+            }
             (Self::Pattern(_), NodeKind::Shape(s)) => Self::Pattern(s.pattern.as_deref().cloned()),
             (Self::StrokeGradient(_), NodeKind::Shape(s)) => {
                 Self::StrokeGradient(s.stroke_gradient.clone())
@@ -393,6 +404,11 @@ impl Property {
             (Self::ShapeText(v), NodeKind::Shape(s)) => s.text.clone_from(v),
             (Self::Line(v), NodeKind::Line(l)) => l.clone_from(&**v),
             (Self::Gradient(v), NodeKind::Shape(s)) => s.gradient.clone_from(v),
+            (Self::Gauge(placement, geometry, part), NodeKind::Shape(s)) => {
+                base.placement = *placement;
+                s.geometry = geometry.clone();
+                s.gauge.clone_from(part);
+            }
             (Self::Pattern(v), NodeKind::Shape(s)) => s.pattern = v.clone().map(Box::new),
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),

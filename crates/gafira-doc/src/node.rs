@@ -316,6 +316,9 @@ pub struct ShapeNode {
     /// A pattern drawn over the fill (spec 149). Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Box<crate::ShapePattern>>,
+    /// The piece of a gauge the shape is (spec 154). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gauge: Option<Box<crate::GaugePart>>,
 }
 
 /// Whether `value` is `+0.0`, the default radius.
@@ -337,6 +340,7 @@ impl ShapeNode {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }
     }
 

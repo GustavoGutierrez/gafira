@@ -130,6 +130,7 @@ mod tests {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         });
         page.nodes.insert(node, Arc::new(Node::new(base, kind)));
         page.roots = vec![node];

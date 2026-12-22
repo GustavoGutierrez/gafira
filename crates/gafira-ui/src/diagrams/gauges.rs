@@ -1,9 +1,8 @@
 //! Gauges (spec 153): arcs of colour with a needle and a hub, every piece
 //! a shape of its own.
 
-use kurbo::BezPath;
+use gafira_doc::{GaugePart, GaugeRole};
 
-use super::boards::arc;
 use super::sheet::{Look, NONE, Sheet, Words};
 use crate::shapes::Piece;
 
@@ -49,43 +48,62 @@ impl Dial {
         let t = turn.to_radians();
         (self.at.0 + r * t.cos(), self.at.1 + r * t.sin())
     }
-
-    /// The turn of a value from 0 to 1.
-    fn turn(&self, value: f64) -> f64 {
-        self.from + (self.to - self.from) * value
-    }
 }
 
-/// A piece of the arc of `dial`.
-fn piece(s: &mut Sheet, dial: Dial, (from, to): (f64, f64), look: Look) {
-    let mut path = BezPath::new();
-    path.move_to(dial.point(dial.outer, from));
-    arc(&mut path, dial.at, dial.outer, from, to);
-    path.line_to(dial.point(dial.inner, to));
-    arc(&mut path, dial.at, dial.inner, to, from);
-    path.close_path();
-    s.path(path, NONE, look);
+/// A piece of the dial, from `from` to `to`, that shows `value` as `role`
+/// says and as a number of `range`.
+fn piece(s: &mut Sheet, dial: Dial, (role, index): (GaugeRole, u8), shows: Shows, look: Look) {
+    let part = GaugePart {
+        role,
+        dial: index,
+        center: [0.5, 0.5],
+        radius: [0.5, 0.5],
+        inner: dial.inner / dial.outer,
+        from: dial.from,
+        to: dial.to,
+        value: shows.value,
+        range: shows.range,
+    };
+    s.gauge(dial.at, dial.outer, part, look);
+}
+
+/// A value from 0 to 1 and the numbers its dial says at its ends.
+#[derive(Clone, Copy, Debug)]
+struct Shows {
+    value: f64,
+    range: [f64; 2],
+}
+
+/// Of a hundred.
+const fn percent(value: f64) -> Shows {
+    Shows {
+        value,
+        range: [0.0, 100.0],
+    }
 }
 
 fn scale(s: &mut Sheet, dial: Dial, colors: &[u32], edge: Option<u32>) {
-    for (at, color) in dial.pieces(colors.len()).into_iter().zip(colors) {
+    for ((from, to), color) in dial.pieces(colors.len()).into_iter().zip(colors) {
         let look = Look::new(*color, INK);
         let look = edge.map_or(look, |edge| look.edge(edge, 3.0));
-        piece(s, dial, at, look);
+        let band = Dial { from, to, ..dial };
+        piece(s, band, (GaugeRole::Band, 0), percent(0.0), look);
     }
 }
 
-/// The needle at `value` (0 to 1), `reach` long, and its hub.
-fn needle(s: &mut Sheet, dial: Dial, value: f64, reach: f64, color: u32) {
-    let turn = dial.turn(value);
-    let wide = dial.outer * 0.045;
-    let points = [
-        dial.point(reach, turn),
-        dial.point(wide, turn + 90.0),
-        dial.point(wide * 1.6, turn + 180.0),
-        dial.point(wide, turn - 90.0),
-    ];
-    s.poly(&points, NONE, Look::new(color, WHITE));
+/// The needle, `reach` long, and its hub.
+fn needle(s: &mut Sheet, dial: Dial, shows: Shows, reach: f64, color: u32) {
+    let long = Dial {
+        inner: reach,
+        ..dial
+    };
+    piece(
+        s,
+        long,
+        (GaugeRole::Needle, 0),
+        shows,
+        Look::new(color, WHITE),
+    );
     let hub = dial.outer * 0.15;
     s.put(
         Piece::Circle,
@@ -112,7 +130,7 @@ fn around(s: &mut Sheet, dial: Dial, names: &[Words], r: f64, wide: f64, look: L
 pub(super) fn three(s: &mut Sheet) {
     let dial = Dial::half((300.0, 300.0), 280.0, 180.0, 2.0);
     scale(s, dial, &[0xEF_4444, 0xFB_BF24, 0x22_C55E], None);
-    needle(s, dial, 0.78, 215.0, INK);
+    needle(s, dial, percent(0.78), 215.0, INK);
     let look = Look::words(INK).font("Montserrat").size(20.0).bold();
     s.text((70.0, 325.0, 120.0), ("Bajo", "Low"), look);
     s.text((530.0, 325.0, 120.0), ("Alto", "High"), look);
@@ -131,7 +149,7 @@ pub(super) fn five(s: &mut Sheet) {
         &[0xDC_2626, 0xF9_7316, 0xFA_CC15, 0x84_CC16, 0x16_A34A],
         Some(0x17_1717),
     );
-    needle(s, dial, 0.5, 235.0, 0x17_1717);
+    needle(s, dial, percent(0.5), 235.0, 0x17_1717);
     let names = [
         ("Muy mal", "Very bad"),
         ("Mal", "Bad"),
@@ -169,7 +187,11 @@ pub(super) fn speed(s: &mut Sheet) {
         gap: 3.0,
     };
     scale(s, dial, &COLORS, None);
-    needle(s, dial, 0.64, 190.0, 0xF8_FAFC);
+    let speed = Shows {
+        value: 0.64,
+        range: [0.0, 200.0],
+    };
+    needle(s, dial, speed, 190.0, 0xF8_FAFC);
     let look = Look::words(0xF8_FAFC).font("Manrope").bold();
     s.text((320.0, 440.0, 200.0), ("128", "128"), look.size(64.0));
     s.text(
@@ -205,7 +227,8 @@ pub(super) fn ring(s: &mut Sheet) {
     piece(
         s,
         whole,
-        (whole.turn(0.0), whole.turn(0.72)),
+        (GaugeRole::Filled, 0),
+        percent(0.72),
         Look::new(0x4F_46E5, WHITE),
     );
     s.put(
@@ -246,7 +269,7 @@ pub(super) fn risk(s: &mut Sheet) {
         110.0,
         Look::words(INK).font("DM Sans").size(23.0).bold(),
     );
-    needle(s, dial, 0.6, 205.0, 0x33_4155);
+    needle(s, dial, percent(0.6), 205.0, 0x33_4155);
     s.text(
         (340.0, 430.0, 420.0),
         ("Nivel de riesgo", "Risk level"),
@@ -269,9 +292,22 @@ pub(super) fn trio(s: &mut Sheet) {
             Look::new(WHITE, INK).edge(0xE2_E8F0, 3.0).round(24.0),
         );
         let dial = Dial::half((x, 180.0), 125.0, 90.0, 0.0);
-        let turn = dial.turn(share);
-        piece(s, dial, (dial.from, turn), Look::new(dark, WHITE));
-        piece(s, dial, (turn, dial.to), Look::new(light, INK));
+        let shows = percent(share);
+        let index = i as u8;
+        piece(
+            s,
+            dial,
+            (GaugeRole::Filled, index),
+            shows,
+            Look::new(dark, WHITE),
+        );
+        piece(
+            s,
+            dial,
+            (GaugeRole::Rest, index),
+            shows,
+            Look::new(light, INK),
+        );
         let look = Look::words(INK).font("Manrope").bold();
         s.text((x, 155.0, 150.0), (value, value), look.size(52.0));
         s.text((x, 245.0, 280.0), name, look.ink(dark).size(26.0));

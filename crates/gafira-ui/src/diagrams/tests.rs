@@ -209,3 +209,339 @@ fn s153_06_the_pieces_of_a_gauge_cover_its_arc() {
         }
     }
 }
+
+/// The page of a template with its group, as it is inserted, on 1920 × 1080.
+fn inserted(template: Template) -> Page {
+    let mut group = template
+        .sheet(Locale::Es)
+        .spec((1920.0, 1080.0), None, 2, String::new());
+    link(&mut group);
+    let mut page = page_of(template, Locale::Es, (1920.0, 1080.0));
+    page.roots = vec![NodeId::new(2)];
+    let children: Vec<NodeId> = (0..group.children.len())
+        .map(|i| NodeId::new(i as u64 + 3))
+        .collect();
+    page.nodes.clear();
+    for (id, part) in children.iter().zip(&group.children) {
+        let mut base = ElementBase::new(*id, part.placement);
+        base.opacity = part.opacity;
+        base.theme = part.theme.clone();
+        page.nodes
+            .insert(*id, Arc::new(Node::new(base, part.kind.clone())));
+    }
+    let base = ElementBase::new(NodeId::new(2), group.placement);
+    let mut top = Node::new(base, group.kind);
+    top.children = children;
+    page.nodes.insert(NodeId::new(2), Arc::new(top));
+    page
+}
+
+const ROOT: NodeId = NodeId::new(2);
+
+fn blend(top: gafira_color::Color, under: [f32; 3], opacity: f32) -> [f32; 3] {
+    let gafira_color::Color::Srgb(c) = top else {
+        panic!("srgb")
+    };
+    let top = [c.r, c.g, c.b];
+    [0, 1, 2].map(|i| under[i] + (top[i] - under[i]) * opacity)
+}
+
+fn contrast(a: [f32; 3], b: [f32; 3]) -> f64 {
+    let code = |c: [f32; 3]| {
+        c.iter()
+            .fold(0u32, |n, v| (n << 8) | (v * 255.0).round() as u32)
+    };
+    crate::design_themes::contrast(code(a), code(b))
+}
+
+/// The words of a page and how well each reads on what is under it.
+fn reading(page: &Page, ground: [f32; 3]) -> Vec<(String, f64)> {
+    let ids = links::below(page, ROOT);
+    let nodes: Vec<&Node> = ids.iter().filter_map(|id| page.node(*id)).collect();
+    let mut out = Vec::new();
+    for (i, node) in nodes.iter().enumerate() {
+        let (text, last) = match &node.kind {
+            NodeKind::Shape(s) => (s.text.as_ref().map(|t| &t.content), i + 1),
+            NodeKind::Text(t) => (Some(&t.content), i),
+            NodeKind::Line(l) => (l.label.as_ref().map(|t| &t.content), i),
+            _ => (None, i),
+        };
+        let Some(style) = text.and_then(|t| t.first_style()) else {
+            continue;
+        };
+        let p = &node.base.placement;
+        let c = kurbo::Point::new(p.x + p.w / 2.0, p.y + p.h / 2.0);
+        let mut under = ground;
+        for below in &nodes[..last] {
+            let NodeKind::Shape(shape) = &below.kind else {
+                continue;
+            };
+            let q = &below.base.placement;
+            let outline = match &shape.geometry {
+                ShapeGeometry::Path(path) => crate::shapes::bez(path, q.w, q.h),
+                ShapeGeometry::Ellipse => kurbo::Rect::new(0.0, 0.0, q.w, q.h)
+                    .to_ellipse()
+                    .to_path(0.1),
+                ShapeGeometry::Rect => kurbo::Rect::new(0.0, 0.0, q.w, q.h).to_path(0.1),
+            };
+            if let Some(fill) = shape.fill
+                && outline.winding(c - kurbo::Vec2::new(q.x, q.y)) != 0
+            {
+                under = blend(fill, under, below.base.opacity);
+            }
+        }
+        out.push((
+            text.expect("words").plain_text(),
+            contrast(blend(style.color, under, 1.0), under),
+        ));
+    }
+    out
+}
+
+// S154-03: without a theme a diagram looks as it was drawn; with any theme
+// its words read on what is under them, or as well as they did.
+#[test]
+fn s154_03_the_words_read_in_every_theme() {
+    let mut wrong = Vec::new();
+    for template in TEMPLATES {
+        let page = inserted(template);
+        assert!(follows(&page, ROOT), "{}", template.key);
+        assert!(page.themed().is_none(), "{}", template.key);
+        let before = reading(&page, [1.0; 3]);
+        for preset in &crate::design_themes::PRESETS {
+            let mut themed = page.clone();
+            let theme = crate::design_themes::theme_of(
+                preset,
+                None,
+                crate::design_themes::Mode::Full,
+                None,
+            );
+            let ground = theme.colors[&gafira_doc::ColorRole::Canvas];
+            themed.theme = Some(theme);
+            let shown = themed.themed().unwrap_or(themed);
+            let after = reading(&shown, blend(ground, [1.0; 3], 1.0));
+            for ((words, was), (_, now)) in before.iter().zip(&after) {
+                if *now < was.min(3.0) - 1e-6 {
+                    wrong.push(format!(
+                        "{} {}: «{words}» {now:.1} (was {was:.1})",
+                        template.key, preset.id
+                    ));
+                }
+            }
+        }
+    }
+    let total = wrong.len();
+    wrong.sort();
+    wrong.dedup_by(|a, b| a.split(':').next_back() == b.split(':').next_back());
+    assert!(wrong.is_empty(), "{total}\n{}", wrong.join("\n"));
+}
+
+// S154-03: a diagram can stop following the theme and follow it again, and
+// the bands of a gauge never do.
+#[test]
+fn s154_03_following_is_turned_off_and_on() {
+    for template in TEMPLATES {
+        let page = inserted(template);
+        assert!(follow(&page, ROOT, true).is_empty(), "{}", template.key);
+        let mut off = page.clone();
+        for (id, links) in follow(&page, ROOT, false) {
+            Arc::make_mut(off.nodes.get_mut(&id).expect("a part"))
+                .base
+                .theme = links;
+        }
+        assert!(!follows(&off, ROOT));
+        for (id, links) in follow(&off, ROOT, true) {
+            Arc::make_mut(off.nodes.get_mut(&id).expect("a part"))
+                .base
+                .theme = links;
+        }
+        assert_eq!(off, page, "{}", template.key);
+        for node in page.nodes.values() {
+            if let NodeKind::Shape(shape) = &node.kind
+                && shape
+                    .gauge
+                    .as_ref()
+                    .is_some_and(|g| g.role == gafira_doc::GaugeRole::Band)
+            {
+                assert!(node.base.theme.is_empty(), "{}", template.key);
+            }
+        }
+    }
+}
+
+/// The page after `changes`.
+fn with(page: &Page, changes: Vec<(NodeId, gafira_edit::Property)>) -> Page {
+    use gafira_edit::Property;
+    let mut out = page.clone();
+    for (id, value) in changes {
+        let node = Arc::make_mut(out.nodes.get_mut(&id).expect("a part"));
+        match (value, &mut node.kind) {
+            (Property::Gauge(placement, geometry, part), NodeKind::Shape(shape)) => {
+                node.base.placement = placement;
+                (shape.geometry, shape.gauge) = (geometry, part);
+            }
+            (Property::TextContent(content), NodeKind::Text(text)) => text.content = content,
+            other => panic!("{other:?}"),
+        }
+    }
+    out
+}
+
+// S154-02: every gauge has a value; another one moves its pieces and its
+// number, of its own dial alone, and going back leaves it as it was.
+#[test]
+fn s154_02_a_gauge_shows_another_value() {
+    let said = |page: &Page| -> Vec<String> {
+        page.nodes
+            .values()
+            .filter_map(|n| match &n.kind {
+                NodeKind::Text(t) => Some(t.content.plain_text()),
+                _ => None,
+            })
+            .collect()
+    };
+    for template in in_group(Group::Gauges) {
+        let page = inserted(template);
+        let found = dials(&page, ROOT);
+        let count = if template.key == "diagram.trio" { 3 } else { 1 };
+        assert_eq!(found.len(), count, "{}", template.key);
+        for dial in &found {
+            let set = with(&page, show(&page, ROOT, dial.index, 42.0));
+            let now = dials(&set, ROOT);
+            for (was, now) in found.iter().zip(&now) {
+                let want = if was.index == dial.index {
+                    42.0
+                } else {
+                    was.shown
+                };
+                assert!((now.shown - want).abs() < 1e-9, "{}", template.key);
+            }
+            let old = format!("{:.0}", dial.shown);
+            let (before, after) = (said(&page), said(&set));
+            if before.iter().any(|t| t.contains(&old)) {
+                let moved = before.iter().zip(&after).filter(|(a, b)| a != b);
+                assert_eq!(moved.count(), 1, "{}", template.key);
+                assert!(after.iter().any(|t| t.contains("42")), "{}", template.key);
+            }
+            let back = with(&set, show(&set, ROOT, dial.index, dial.shown));
+            assert_eq!(said(&back), before);
+        }
+    }
+}
+
+/// The boxes of the shapes a connector sticks to.
+fn joined(page: &Page) -> Vec<(NodeId, kurbo::Rect)> {
+    let mut ids = BTreeSet::new();
+    for node in page.nodes.values() {
+        if let NodeKind::Line(line) = &node.kind {
+            ids.extend([&line.start, &line.end].map(|e| e.attached.expect("stuck").node));
+        }
+    }
+    ids.into_iter()
+        .map(|id| {
+            let p = page.node(id).expect("a shape").base.placement;
+            (id, kurbo::Rect::new(p.x, p.y, p.x + p.w, p.y + p.h))
+        })
+        .collect()
+}
+
+fn overlaps(page: &Page) -> usize {
+    let all = joined(page);
+    all.iter()
+        .enumerate()
+        .flat_map(|(i, a)| all[i + 1..].iter().map(move |b| (a, b)))
+        .filter(|((_, a), (_, b))| {
+            let common = a.intersect(*b);
+            common.width() > 1.0 && common.height() > 1.0
+        })
+        .count()
+}
+
+// S154-04: a step or a branch after any shape of any diagram adds one shape,
+// joined to it, puts nothing over anything and stays on the page.
+#[test]
+fn s154_04_a_new_step_makes_its_room() {
+    let size = (1920.0, 1080.0);
+    let mut tried = 0;
+    let mut wrong = Vec::new();
+    for template in TEMPLATES {
+        let page = inserted(template);
+        let had = joined(&page);
+        for (id, _) in &had {
+            for step in [Step::Next, Step::Branch] {
+                assert!(can(&page, *id, step));
+                let (after, new) = steps::after(&page, *id, step, size).expect("a step");
+                tried += 1;
+                let what = format!("{} {id:?} {step:?}", template.key);
+                let now = joined(&after);
+                if now.len() != had.len() + 1 || !now.iter().any(|(n, _)| *n == new) {
+                    wrong.push(format!("{what}: not joined"));
+                }
+                if overlaps(&after) > overlaps(&page) {
+                    wrong.push(format!("{what}: overlaps"));
+                }
+                for (_, b) in &now {
+                    if b.x0 < -0.5 || b.y0 < -0.5 || b.x1 > size.0 + 0.5 || b.y1 > size.1 + 0.5 {
+                        wrong.push(format!("{what}: leaves the page"));
+                        break;
+                    }
+                }
+                let NodeKind::Shape(shape) = &after.node(new).expect("the shape").kind else {
+                    panic!("a shape")
+                };
+                if let Some(text) = &shape.text {
+                    assert_eq!(text.content.plain_text(), "Paso");
+                }
+            }
+        }
+    }
+    assert!(tried > 200, "{tried}");
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// S154-05: a step taken out leaves the ones around it joined, and a step
+// added and taken out leaves the diagram as it was.
+#[test]
+fn s154_05_a_step_taken_out_closes_its_room() {
+    // Large, so nothing is made smaller to fit.
+    let size = (9000.0, 9000.0);
+    let mut wrong = Vec::new();
+    for key in ["diagram.request", "diagram.order", "diagram.purchase"] {
+        let template = TEMPLATES
+            .into_iter()
+            .find(|t| t.key == key)
+            .expect("a template");
+        let page = inserted(template);
+        for (of, _) in joined(&page) {
+            let id = of;
+            // After an end the room is not between two shapes: it stays.
+            let goes_on = page.nodes.values().any(|n| {
+                matches!(&n.kind, NodeKind::Line(l)
+                    if l.start.attached.is_some_and(|a| a.node == id))
+            });
+            if !goes_on {
+                continue;
+            }
+            let Some((more, new)) = steps::after(&page, id, Step::Next, size) else {
+                panic!("{key} {id:?}")
+            };
+            let (back, _) = steps::after(&more, new, Step::Remove, size).expect("out");
+            assert_eq!(back.nodes.len(), page.nodes.len());
+            // Kept on the page, all of it may have moved together.
+            let at = |page: &Page, id: &NodeId| page.node(*id).expect("kept").base.placement;
+            let (was, now) = (at(&page, &id), at(&back, &id));
+            let (dx, dy) = (now.x - was.x, now.y - was.y);
+            for (id, node) in &page.nodes {
+                let (a, b) = (at(&page, id), at(&back, id));
+                if !matches!(node.kind, NodeKind::Line(_)) {
+                    let far = (a.x + dx - b.x).abs() + (a.y + dy - b.y).abs() + (a.w - b.w).abs();
+                    if far > 1.0 {
+                        wrong.push(format!("{key} after {of:?}: {id:?} {far:.0}"));
+                    }
+                }
+            }
+            assert_eq!(overlaps(&back), overlaps(&page));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

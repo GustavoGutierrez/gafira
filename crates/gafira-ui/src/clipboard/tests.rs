@@ -277,3 +277,87 @@ fn s43_10_paste_into_another_document_brings_its_assets_in_one_undo() {
     assert_eq!(**same.document(), doc);
     assert!(paste_command(&doc, PageId::new(9), None, &clip).is_none());
 }
+
+/// A page with two boxes joined by a connector, and a third one joined to
+/// the second.
+fn joined_boxes() -> Document {
+    use gafira_doc::{Attachment, LineCap, LineEnd, LineNode};
+    let mut page = Page::new(P, String::new(), size(1000.0, 800.0));
+    let shape = |id: u64, at: Placement| {
+        let kind = NodeKind::Shape(gafira_doc::ShapeNode::new(gafira_doc::ShapeGeometry::Rect));
+        Arc::new(Node::new(gafira_doc::ElementBase::new(n(id), at), kind))
+    };
+    let line = |id: u64, from: u64, to: u64| {
+        let mut line = LineNode::new(
+            LineEnd::new([0.0, 0.0], LineCap::None),
+            LineEnd::new([1.0, 1.0], LineCap::Arrow),
+            gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0)),
+            2.0,
+        );
+        let end = |node: u64, x: f64| {
+            Some(Attachment {
+                node: n(node),
+                at: [x, 0.5],
+            })
+        };
+        (line.start.attached, line.end.attached) = (end(from, 1.0), end(to, 0.0));
+        // An old box: a connected line is drawn between its shapes.
+        let base = gafira_doc::ElementBase::new(n(id), place(1.0, 2.0, 3.0, 4.0));
+        Arc::new(Node::new(base, NodeKind::Line(line)))
+    };
+    for node in [
+        shape(1, place(0.0, 0.0, 100.0, 100.0)),
+        shape(2, place(200.0, 0.0, 100.0, 100.0)),
+        shape(3, place(400.0, 200.0, 100.0, 100.0)),
+        line(4, 1, 2),
+        line(5, 2, 3),
+    ] {
+        page.roots.push(node.base.id);
+        page.nodes.insert(node.base.id, node);
+    }
+    Document::from_parts(1000, Dpi::new(96), vec![Arc::new(page)]).expect("a document")
+}
+
+/// The ends of the line `id` of `page`: what it sticks to and where it is.
+fn line_ends(page: &Page, id: NodeId) -> [(Option<NodeId>, (f64, f64)); 2] {
+    let node = page.node(id).expect("a node");
+    let NodeKind::Line(line) = &node.kind else {
+        panic!("a line")
+    };
+    let at = line.ends(page, &node.base.placement);
+    [
+        (line.start.attached.map(|a| a.node), (at[0].x, at[0].y)),
+        (line.end.attached.map(|a| a.node), (at[1].x, at[1].y)),
+    ]
+}
+
+// S154-10: the connectors of a copy join the copies, and an end whose shape
+// was not copied is loose where it was, moved with the rest.
+#[test]
+fn s154_10_the_connectors_of_a_copy_join_the_copies() {
+    let doc = joined_boxes();
+    let page = doc.page(P).expect("the page");
+    let all = [n(1), n(2), n(4), n(5)];
+    let check = |history: &History, made: &[NodeId]| {
+        let now = page_of(history, P);
+        let [start, end] = line_ends(&now, made[2]);
+        assert_eq!(start, (Some(made[0]), (110.0, 60.0)));
+        assert_eq!(end, (Some(made[1]), (210.0, 60.0)));
+        let [start, end] = line_ends(&now, made[3]);
+        assert_eq!(start, (Some(made[1]), (310.0, 60.0)));
+        assert_eq!(end, (None, (410.0, 260.0)));
+        // The ones copied are as they were.
+        assert_eq!(line_ends(&now, n(5))[1], (Some(n(3)), (400.0, 250.0)));
+    };
+    let mut history = History::new(doc.clone()).expect("a history");
+    let (command, made) =
+        duplicate_command(page, &all, doc.next_id(), |n| n.to_owned()).expect("a command");
+    history.execute(command, Duration::ZERO).expect("it runs");
+    check(&history, &made);
+
+    let mut history = History::new(doc.clone()).expect("a history");
+    let clip = clip_of(&doc, &all);
+    let (command, made) = paste_command(&doc, P, None, &clip).expect("a command");
+    history.execute(command, Duration::ZERO).expect("it runs");
+    check(&history, &made);
+}

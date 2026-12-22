@@ -2,9 +2,13 @@
 //! connectors, their groups, and the panel that shows them.
 
 mod boards;
+mod dials;
+mod fields;
 mod flows;
 mod gauges;
+mod links;
 mod sheet;
+mod steps;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,7 +22,11 @@ use gafira_ports::i18n::Locale;
 use gafira_ports::render::{RenderOp, RenderQuality};
 use gafira_render::{GraphParams, InlinePool, RenderGraphBuilder};
 
-pub(crate) use self::sheet::Sheet;
+pub(crate) use self::dials::{dials, show};
+pub(crate) use self::fields::{Act, act_command, group_fields, step_fields};
+pub(crate) use self::links::{below, follow, follows, is_diagram, link};
+pub(crate) use self::sheet::{Sheet, between};
+pub(crate) use self::steps::{Step, can, command};
 use crate::canvas;
 use crate::charts::plain;
 use crate::style::Theme;

@@ -493,18 +493,18 @@ const WHYS: [Words; 5] = [
 // ---- Comparisons ---------------------------------------------------------
 
 pub(super) fn venn_two(s: &mut Sheet) {
-    let disc = |fill| Look::new(fill, INK).see_through(0.6);
+    let disc = |fill| Look::new(fill, INK).see_through(0.4);
     s.put(
         Piece::Circle,
         (260.0, 290.0, 460.0, 460.0),
         NONE,
-        disc(0x38_BDF8),
+        disc(0x00_9CF4),
     );
     s.put(
         Piece::Circle,
         (560.0, 290.0, 460.0, 460.0),
         NONE,
-        disc(0xFB_7185),
+        disc(0xF9_2A48),
     );
     let look = Look::words(INK).font("Poppins").size(20.0);
     let head = look.size(28.0).bold();
@@ -537,24 +537,24 @@ pub(super) fn venn_two(s: &mut Sheet) {
 }
 
 pub(super) fn venn_three(s: &mut Sheet) {
-    let disc = |fill| Look::new(fill, BLACK).see_through(0.55);
+    let disc = |fill| Look::new(fill, BLACK).see_through(0.3);
     s.put(
         Piece::Circle,
         (400.0, 210.0, 400.0, 400.0),
         NONE,
-        disc(0xFA_CC15),
+        disc(0xF6_A100),
     );
     s.put(
         Piece::Circle,
         (280.0, 410.0, 400.0, 400.0),
         NONE,
-        disc(0x2D_D4BF),
+        disc(0x00_B08A),
     );
     s.put(
         Piece::Circle,
         (520.0, 410.0, 400.0, 400.0),
         NONE,
-        disc(0xE8_79F9),
+        disc(0xD5_09F4),
     );
     let look = Look::words(BLACK).font("Montserrat").size(24.0).bold();
     s.text(

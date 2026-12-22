@@ -77,7 +77,7 @@ pub enum PaintSlot {
     Stroke,
     /// The letters of a text: those of the colour of its first letters.
     Text,
-    /// The letters inside a shape, likewise.
+    /// The letters inside a shape or on a line, likewise.
     InnerText,
     /// A line.
     Line,
@@ -171,6 +171,9 @@ impl PaintSlot {
             (Self::InnerText, NodeKind::Shape(shape)) => {
                 shape.text.as_ref().and_then(|t| first_color(&t.content))
             }
+            (Self::InnerText, NodeKind::Line(line)) => {
+                line.label.as_ref().and_then(|t| first_color(&t.content))
+            }
             (Self::Line, NodeKind::Line(line)) if line.stroke_gradient.is_none() => {
                 Some(line.color)
             }
@@ -198,6 +201,11 @@ impl PaintSlot {
             (Self::Text, NodeKind::Text(text)) => recolor(&mut text.content, from, to),
             (Self::InnerText, NodeKind::Shape(shape)) => {
                 if let Some(text) = &mut shape.text {
+                    recolor(&mut text.content, from, to);
+                }
+            }
+            (Self::InnerText, NodeKind::Line(line)) => {
+                if let Some(text) = &mut line.label {
                     recolor(&mut text.content, from, to);
                 }
             }
