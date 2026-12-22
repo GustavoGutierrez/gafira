@@ -4,9 +4,11 @@
 mod boards;
 mod dials;
 mod fields;
+mod file;
 mod flows;
 mod gauges;
 mod links;
+mod maker;
 mod sheet;
 mod steps;
 
@@ -16,7 +18,7 @@ use std::sync::Arc;
 use egui::{Pos2, Rect, Response, RichText, Sense, Stroke, Ui, Vec2};
 use gafira_doc::contract::{CancelToken, NoProgress};
 use gafira_doc::visit::{PageView, WalkOrder};
-use gafira_doc::{ElementBase, Node, NodeId, Page, PageId, PageSize};
+use gafira_doc::{Page, PageSize};
 use gafira_geom::{Length, Unit};
 use gafira_ports::i18n::Locale;
 use gafira_ports::render::{RenderOp, RenderQuality};
@@ -24,7 +26,10 @@ use gafira_render::{GraphParams, InlinePool, RenderGraphBuilder};
 
 pub(crate) use self::dials::{dials, show};
 pub(crate) use self::fields::{Act, act_command, group_fields, step_fields};
+pub use self::file::DiagramStore;
+pub(crate) use self::file::{Saved, can_save, read, save, write};
 pub(crate) use self::links::{below, follow, follows, is_diagram, link};
+pub(crate) use self::maker::{About, Answer, PackDialog, SaveDialog, confirm_remove, slug};
 pub(crate) use self::sheet::{Sheet, between};
 pub(crate) use self::steps::{Step, can, command};
 use crate::canvas;
@@ -59,6 +64,11 @@ impl Group {
         Self::Education,
         Self::Gauges,
     ];
+
+    /// Its name in the file of a diagram.
+    pub(crate) fn code(self) -> &'static str {
+        self.key().trim_start_matches("diagram.g_")
+    }
 
     pub(crate) fn key(self) -> &'static str {
         match self {
@@ -165,8 +175,127 @@ pub(crate) const TEMPLATES: [Template; 46] = [
     Template::new("diagram.trio", Group::Gauges, gauges::trio),
 ];
 
-/// The diagram to insert, and where it was let go of when it was dragged.
-pub(crate) type Chosen = (Template, Option<Pos2>);
+/// A diagram of the panel: a built-in one, or one saved or in a package.
+#[derive(Clone, Debug)]
+pub(crate) enum Item {
+    BuiltIn(Template),
+    Saved(Arc<Entry>),
+}
+
+/// A diagram that came in a file.
+#[derive(Debug)]
+pub(crate) struct Entry {
+    /// What tells it from the others.
+    pub id: String,
+    /// Whether the person saved it, and so can delete it.
+    pub own: bool,
+    /// What the search finds it by, besides its name and group.
+    pub words: String,
+    pub saved: Saved,
+}
+
+impl Item {
+    fn id(&self) -> &str {
+        match self {
+            Self::BuiltIn(template) => template.key,
+            Self::Saved(entry) => &entry.id,
+        }
+    }
+
+    pub(crate) fn group(&self) -> Group {
+        match self {
+            Self::BuiltIn(template) => template.group,
+            Self::Saved(entry) => entry.saved.group,
+        }
+    }
+
+    pub(crate) fn name(&self, texts: &Texts) -> String {
+        match self {
+            Self::BuiltIn(template) => plain(texts, template.key),
+            Self::Saved(entry) => entry.saved.name.get(texts.locale == Locale::Es).to_owned(),
+        }
+    }
+
+    /// The diagram as a group for a page of `page_px`, around `at`; `next`
+    /// is the document's next id.
+    pub(crate) fn spec(
+        &self,
+        locale: Locale,
+        (page_px, at): ((f64, f64), Option<(f64, f64)>),
+        next: u64,
+        name: String,
+    ) -> gafira_edit::NodeSpec {
+        match self {
+            Self::BuiltIn(template) => template.sheet(locale).spec(page_px, at, next, name),
+            Self::Saved(entry) => {
+                let spanish = locale == Locale::Es;
+                entry.saved.spec(spanish, (page_px, at), next, name)
+            }
+        }
+    }
+}
+
+/// The diagrams of the installed packages.
+pub(crate) fn installed(packs: &[crate::packs::InstalledPack]) -> Vec<Item> {
+    let mut out = Vec::new();
+    for pack in packs {
+        for asset in &pack.manifest.assets {
+            if crate::packs::AssetKind::parse(&asset.kind) != Some(crate::packs::AssetKind::Diagram)
+            {
+                continue;
+            }
+            let bytes = asset
+                .definition
+                .as_ref()
+                .and_then(|def| crate::packs::root_file(&pack.dir, def))
+                .and_then(|path| std::fs::read(path).ok());
+            let Some(mut saved) = bytes.and_then(|bytes| read(&bytes)) else {
+                continue;
+            };
+            for name in [&mut saved.name.es, &mut saved.name.en] {
+                if name.trim().is_empty() {
+                    name.clone_from(&asset.name);
+                }
+            }
+            out.push(Item::Saved(Arc::new(Entry {
+                id: format!(
+                    "{}/{}/{}",
+                    pack.manifest.id, pack.manifest.version, asset.id
+                ),
+                own: false,
+                words: format!("{} {}", asset.keywords.join(" "), asset.tags.join(" ")),
+                saved,
+            })));
+        }
+    }
+    out
+}
+
+/// The diagrams the person saved.
+pub(crate) fn own(store: &dyn DiagramStore) -> Vec<Item> {
+    store
+        .list()
+        .into_iter()
+        .filter_map(|(id, bytes)| {
+            Some(Item::Saved(Arc::new(Entry {
+                id,
+                own: true,
+                words: String::new(),
+                saved: read(&bytes)?,
+            })))
+        })
+        .collect()
+}
+
+/// What is asked for in the panel.
+#[derive(Clone, Debug)]
+pub(crate) enum Ask {
+    Insert(Item, Option<Pos2>),
+    /// Delete a diagram the person saved.
+    Remove(Arc<Entry>),
+    /// Make a package of the ones they saved.
+    Pack,
+}
 
 /// The sides of the picture of a tile, in px of its texture.
 const THUMB: (f64, f64) = (320.0, 240.0);
@@ -180,7 +309,10 @@ const SHOWN: usize = 4;
 pub(crate) struct Panel {
     open: Option<Group>,
     query: String,
-    thumbs: HashMap<(&'static str, bool), egui::TextureHandle>,
+    /// What the search and «Ver todo» show besides the built-in ones, and
+    /// the ones the person saved; read again when they change.
+    pub(crate) extra: Option<Vec<Item>>,
+    thumbs: HashMap<(String, bool), egui::TextureHandle>,
     /// Whether a picture was drawn on this frame: one each, so opening the
     /// panel does not stop the app.
     drew: bool,
@@ -193,7 +325,7 @@ impl Panel {
         theme: &Theme,
         texts: &Texts,
         over: &dyn Fn(Pos2) -> bool,
-    ) -> Option<Chosen> {
+    ) -> Option<Ask> {
         self.drew = false;
         let mut chosen = None;
         ui.add(widgets::field(
@@ -202,8 +334,9 @@ impl Panel {
         ));
         ui.add_space(12.0);
         let query = self.query.trim().to_lowercase();
+        let extra = self.extra.clone().unwrap_or_default();
         if !query.is_empty() {
-            let found = found(texts, &query);
+            let found = found(texts, &query, &extra);
             if found.is_empty() {
                 ui.label(plain(texts, "diagram.none_found"));
             }
@@ -222,11 +355,12 @@ impl Panel {
                 title(ui, theme, plain(texts, group.key()));
             });
             ui.add_space(8.0);
-            self.tiles(ui, theme, texts, &in_group(group), over, &mut chosen);
+            self.tiles(ui, theme, texts, &with(group, &extra), over, &mut chosen);
             return chosen;
         }
+        self.mine(ui, (theme, texts), &extra, over, &mut chosen);
         for group in Group::ALL {
-            let all = in_group(group);
+            let all = with(group, &extra);
             ui.horizontal(|ui| {
                 title(ui, theme, plain(texts, group.key()));
                 if all.len() > SHOWN {
@@ -250,22 +384,52 @@ impl Panel {
         chosen
     }
 
+    /// «Mis diagramas»: the ones the person saved, and «Crear paquete…».
+    fn mine(
+        &mut self,
+        ui: &mut Ui,
+        (theme, texts): (&Theme, &Texts),
+        extra: &[Item],
+        over: &dyn Fn(Pos2) -> bool,
+        chosen: &mut Option<Ask>,
+    ) {
+        let own: Vec<Item> = extra
+            .iter()
+            .filter(|item| matches!(item, Item::Saved(entry) if entry.own))
+            .cloned()
+            .collect();
+        title(ui, theme, plain(texts, "diagram.mine"));
+        ui.add_space(4.0);
+        if own.is_empty() {
+            let hint = RichText::new(plain(texts, "diagram.mine_empty"))
+                .font(theme.font("body-sm"))
+                .color(theme.c("text.muted"));
+            ui.label(hint);
+        } else {
+            self.tiles(ui, theme, texts, &own, over, chosen);
+            if widgets::secondary(ui, theme, plain(texts, "diagram.make_pack")).clicked() {
+                *chosen = Some(Ask::Pack);
+            }
+        }
+        ui.add_space(10.0);
+    }
+
     fn tiles(
         &mut self,
         ui: &mut Ui,
         theme: &Theme,
         texts: &Texts,
-        all: &[Template],
+        all: &[Item],
         over: &dyn Fn(Pos2) -> bool,
-        chosen: &mut Option<Chosen>,
+        chosen: &mut Option<Ask>,
     ) {
         let gap = 8.0;
         let width = (ui.available_width() - gap * (IN_LINE as f32 - 1.0)) / IN_LINE as f32;
         for line in all.chunks(IN_LINE) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for template in line {
-                    self.tile(ui, theme, texts, (*template, width), over, chosen);
+                for item in line {
+                    self.tile(ui, theme, texts, (item, width), over, chosen);
                 }
             });
             ui.add_space(6.0);
@@ -278,11 +442,11 @@ impl Panel {
         ui: &mut Ui,
         theme: &Theme,
         texts: &Texts,
-        (template, width): (Template, f32),
+        (item, width): (&Item, f32),
         over: &dyn Fn(Pos2) -> bool,
-        chosen: &mut Option<Chosen>,
+        chosen: &mut Option<Ask>,
     ) {
-        let name = plain(texts, template.key);
+        let name = item.name(texts);
         let high = width * (THUMB.1 / THUMB.0) as f32;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(width, high + 22.0), Sense::click_and_drag());
@@ -294,21 +458,21 @@ impl Panel {
         // The paper is white in both themes, as a page is: the loose words
         // of a diagram are dark.
         painter.rect_filled(picture, theme.radius_md(), egui::Color32::WHITE);
-        let key = (template.key, texts.locale == Locale::Es);
+        let key = (item.id().to_owned(), texts.locale == Locale::Es);
         if !self.thumbs.contains_key(&key) {
             if self.drew {
                 ui.ctx().request_repaint();
-            } else if let Some(pixels) = thumb(template, texts.locale) {
+            } else if let Some(pixels) = thumb(item, texts.locale) {
                 self.drew = true;
                 let options = egui::TextureOptions::LINEAR;
-                let texture = ui.ctx().load_texture(template.key, pixels, options);
-                self.thumbs.insert(key, texture);
+                let texture = ui.ctx().load_texture(item.id(), pixels, options);
+                self.thumbs.insert(key.clone(), texture);
             }
         }
         if let Some(texture) = self.thumbs.get(&key) {
             let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             painter.image(texture.id(), picture.shrink(6.0), uv, egui::Color32::WHITE);
-            drag(ui, &response, (template, texture), over, chosen);
+            drag(ui, &response, (item, texture), over, chosen);
         }
         let hot = response.hovered() || response.has_focus();
         let (line, color) = if hot {
@@ -336,7 +500,18 @@ impl Panel {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if response.clicked() {
-            *chosen = Some((template, None));
+            *chosen = Some(Ask::Insert(item.clone(), None));
+        }
+        if let Item::Saved(entry) = item
+            && entry.own
+        {
+            response.context_menu(|ui| {
+                widgets::menu_style(ui, theme);
+                if ui.button(plain(texts, "diagram.delete")).clicked() {
+                    *chosen = Some(Ask::Remove(Arc::clone(entry)));
+                    ui.close();
+                }
+            });
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
         response.on_hover_text(name);
@@ -346,9 +521,9 @@ impl Panel {
 fn drag(
     ui: &Ui,
     response: &Response,
-    (template, texture): (Template, &egui::TextureHandle),
+    (item, texture): (&Item, &egui::TextureHandle),
     over: &dyn Fn(Pos2) -> bool,
-    chosen: &mut Option<Chosen>,
+    chosen: &mut Option<Ask>,
 ) {
     let Some(at) = ui.input(|i| i.pointer.latest_pos()) else {
         return;
@@ -364,7 +539,7 @@ fn drag(
         painter.image(texture.id(), ghost, uv, tint);
     }
     if response.drag_stopped() && over(at) {
-        *chosen = Some((template, Some(at)));
+        *chosen = Some(Ask::Insert(item.clone(), Some(at)));
     }
 }
 
@@ -372,13 +547,32 @@ fn in_group(group: Group) -> Vec<Template> {
     TEMPLATES.into_iter().filter(|t| t.group == group).collect()
 }
 
+/// The diagrams of `group`: the built-in ones, then the ones of packages.
+fn with(group: Group, extra: &[Item]) -> Vec<Item> {
+    let others = extra
+        .iter()
+        .filter(|item| item.group() == group && !matches!(item, Item::Saved(entry) if entry.own));
+    in_group(group)
+        .into_iter()
+        .map(Item::BuiltIn)
+        .chain(others.cloned())
+        .collect()
+}
+
 /// The diagrams whose name or group holds `query`, in small letters.
-fn found(texts: &Texts, query: &str) -> Vec<Template> {
+fn found(texts: &Texts, query: &str, extra: &[Item]) -> Vec<Item> {
     TEMPLATES
         .into_iter()
-        .filter(|t| {
-            let holds = |key| plain(texts, key).to_lowercase().contains(query);
-            holds(t.key) || holds(t.group.key())
+        .map(Item::BuiltIn)
+        .chain(extra.iter().cloned())
+        .filter(|item| {
+            let words = match item {
+                Item::BuiltIn(_) => "",
+                Item::Saved(entry) => &entry.words,
+            };
+            [&item.name(texts), &plain(texts, item.group().key()), words]
+                .into_iter()
+                .any(|said| said.to_lowercase().contains(query))
         })
         .collect()
 }
@@ -390,35 +584,36 @@ fn title(ui: &mut Ui, theme: &Theme, text: String) {
 
 // ---- Pictures ------------------------------------------------------------
 
-/// The diagram on a page of its own of `size` px, as it would be inserted.
-fn page_of(template: Template, locale: Locale, size: (f64, f64)) -> Page {
+/// The diagram on a page of its own of `size` px, as large as it goes.
+fn page_of(item: &Item, locale: Locale, size: (f64, f64)) -> Page {
+    let group = match item {
+        Item::BuiltIn(template) => {
+            let mut sheet = template.sheet(locale);
+            sheet.share = sheet::SHARE;
+            sheet.spec(size, None, 0, String::new())
+        }
+        Item::Saved(entry) => {
+            let mut saved = entry.saved.clone();
+            saved.share = sheet::SHARE;
+            saved.spec(locale == Locale::Es, (size, None), 0, String::new())
+        }
+    };
     let px = |v| Length::new(v, Unit::Px);
-    let paper = PageSize {
+    let mut page = file::page_with(&group.children);
+    page.size = PageSize {
         width: px(size.0),
         height: px(size.1),
     };
-    let mut page = Page::new(PageId::new(1), String::new(), paper);
-    let mut sheet = template.sheet(locale);
-    sheet.share = sheet::SHARE;
-    let group = sheet.spec(size, None, 2, String::new());
-    // The parts alone, by the ids the group would give them.
-    for (i, part) in group.children.into_iter().enumerate() {
-        let id = NodeId::new(i as u64 + 3);
-        let mut base = ElementBase::new(id, part.placement);
-        base.opacity = part.opacity;
-        page.nodes.insert(id, Arc::new(Node::new(base, part.kind)));
-        page.roots.push(id);
-    }
     page
 }
 
 /// What the export draws for the diagram, `size` px large.
-fn picture(template: Template, locale: Locale, size: (f64, f64)) -> Option<tiny_skia::Pixmap> {
+pub(crate) fn picture(item: &Item, locale: Locale, size: (f64, f64)) -> Option<tiny_skia::Pixmap> {
     // Drawn as large as it is designed, then taken to `size`, so its lines
     // turn and its corners round as on a page.
     const DESIGN: f64 = 1200.0;
     let k = DESIGN / size.0;
-    let page = page_of(template, locale, (size.0 * k, size.1 * k));
+    let page = page_of(item, locale, (size.0 * k, size.1 * k));
     let params = GraphParams {
         quality: RenderQuality::Preview,
         lod: 0,
@@ -463,14 +658,40 @@ fn picture(template: Template, locale: Locale, size: (f64, f64)) -> Option<tiny_
                     crate::tables::fill(layers.last_mut()?, &path, *color);
                 }
             }
+            RenderOp::FillGradient {
+                path,
+                gradient,
+                size,
+                transform,
+            } => {
+                let place = transform.then_translate(shift.into());
+                if let (Some(path), Some(shader)) = (
+                    canvas::skia_path(&(place * (**path).clone())),
+                    canvas::gradient_shader(gradient, *size, (0.0, 1.0)),
+                ) {
+                    let [a, b, c, d, e, f] = place.as_coeffs().map(|v| v as f32);
+                    let mut paint = tiny_skia::Paint {
+                        shader,
+                        anti_alias: true,
+                        ..tiny_skia::Paint::default()
+                    };
+                    let at = tiny_skia::Transform::from_row(a, b, c, d, e, f);
+                    paint.shader.transform(at);
+                    let rule = tiny_skia::FillRule::Winding;
+                    let identity = tiny_skia::Transform::identity();
+                    layers
+                        .last_mut()?
+                        .fill_path(&path, &paint, rule, identity, None);
+                }
+            }
             _ => {}
         }
     }
     layers.pop()
 }
 
-fn thumb(template: Template, locale: Locale) -> Option<egui::ColorImage> {
-    let made = picture(template, locale, THUMB)?;
+fn thumb(item: &Item, locale: Locale) -> Option<egui::ColorImage> {
+    let made = picture(item, locale, THUMB)?;
     let size = [made.width() as usize, made.height() as usize];
     Some(egui::ColorImage::from_rgba_premultiplied(size, made.data()))
 }

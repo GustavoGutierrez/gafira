@@ -370,6 +370,10 @@ pub(crate) struct Editor {
     pub(crate) brand: Option<std::rc::Rc<dyn crate::BrandStore>>,
     /// The installed asset packages (spec 097).
     pub(crate) packs: Option<std::sync::Arc<dyn crate::PackStore>>,
+    /// The diagrams the person saved (spec 154), and the dialog open to save
+    /// one, to delete one or to make a package of them.
+    pub(crate) diagrams: Option<std::rc::Rc<dyn crate::DiagramStore>>,
+    diagram_dialog: Option<DiagramDialog>,
     /// A package was uninstalled here; the shell reads the templates again
     /// and clears it.
     pub(crate) packs_touched: bool,
@@ -813,6 +817,8 @@ impl Default for Editor {
             templates: None,
             template_panel: std::cell::RefCell::default(),
             brand: None,
+            diagrams: None,
+            diagram_dialog: None,
             packs: None,
             packs_touched: false,
             tab_id: {
@@ -1194,7 +1200,12 @@ struct Asked {
     /// What Elementos → Gráficos asks for (spec 083).
     chart_chosen: Option<crate::chart_templates::Chosen>,
     /// The diagram to insert and where it was dropped (spec 153).
-    insert_diagram: Option<crate::diagrams::Chosen>,
+    /// What is asked for in «Diagramas» (specs 153 and 154).
+    diagram_ask: Option<crate::diagrams::Ask>,
+    /// «Guardar como diagrama…» of these.
+    diagram_save: Option<(PageId, Vec<NodeId>)>,
+    /// The dialog of a diagram is done (spec 154).
+    diagram_done: bool,
     /// A value, the theme or a step of a diagram (spec 154).
     diagram_act: Option<crate::diagrams::Act>,
     /// The panel «Gráfico» opens on this chart, or closes.
@@ -2609,6 +2620,7 @@ impl Editor {
         // Spec 093: «Guardar como plantilla de marca» and its notice.
         self.brand_clock = ctx.input(|i| i.time);
         self.brand_template_dialog(ctx, theme, texts, &mut asked);
+        asked.diagram_done = self.diagram_dialogs(ctx, theme, texts);
         // Spec 093: the colours of the brand kit in use, for every picker.
         if let Some(store) = &self.brand {
             let mut panel = self.brand_panel.borrow_mut();
@@ -3927,7 +3939,17 @@ impl Editor {
                             .show(ui, |ui| {
                                 ui.set_max_width(ui.available_width() - 12.0);
                                 let mut panel = self.diagram_panel.borrow_mut();
-                                asked.insert_diagram = panel.show(ui, theme, texts, &over);
+                                if panel.extra.is_none() {
+                                    let mut extra = self
+                                        .diagrams
+                                        .as_deref()
+                                        .map(crate::diagrams::own)
+                                        .unwrap_or_default();
+                                    let packs = self.installed_packs();
+                                    extra.extend(crate::diagrams::installed(&packs));
+                                    panel.extra = Some(extra);
+                                }
+                                asked.diagram_ask = panel.show(ui, theme, texts, &over);
                             });
                         return;
                     }
@@ -6733,6 +6755,7 @@ impl Editor {
     /// The packages were installed or removed: the panels read them again.
     pub(crate) fn packs_changed(&mut self) {
         *self.pack_list.get_mut() = None;
+        self.diagram_panel.get_mut().extra = None;
     }
 
     /// Uninstalls the package `id` from its panel (spec 098); the designs
@@ -11010,9 +11033,7 @@ impl Editor {
         self.qr_codes(engine, asked, window);
         self.tables(engine, asked, window);
         self.charts(engine, asked, window);
-        if let Some((template, at)) = asked.insert_diagram {
-            self.put_diagram(engine, template, at);
-        }
+        self.diagram_asks(engine, asked, window);
         self.diagram_acts(engine, asked);
         if let Some((page, nodes)) = &asked.texture_import {
             self.import_texture(engine, (*page, nodes), window);
@@ -15413,23 +15434,129 @@ impl Editor {
 
     /// A ready-made diagram as a group, centred where it was dropped or in
     /// the middle of the current page, selected; one undo step (S153-04).
-    fn put_diagram(
-        &mut self,
-        engine: &mut Gafira,
-        template: crate::diagrams::Template,
-        at: Option<Pos2>,
-    ) {
+    fn put_diagram(&mut self, engine: &mut Gafira, item: &crate::diagrams::Item, at: Option<Pos2>) {
         let Some(next) = engine.edit().document().map(|d| d.next_id()) else {
             return;
         };
         let texts = Texts::new(engine.settings().locale().locale);
-        let name = plain(&texts, template.key);
-        let sheet = template.sheet(texts.locale);
+        let name = item.name(&texts);
         self.put_table(engine, at, |page_px, _, point| {
-            let mut spec = sheet.spec(page_px, point, next, name);
+            let mut spec = item.spec(texts.locale, (page_px, point), next, name);
             crate::diagrams::link(&mut spec);
             spec
         });
+    }
+
+    /// The dialogs of the saved diagrams (spec 154); whether one is done.
+    fn diagram_dialogs(&mut self, ctx: &egui::Context, theme: &Theme, texts: &Texts) -> bool {
+        use crate::diagrams::Answer;
+        let answer = match &mut self.diagram_dialog {
+            None => return false,
+            Some(DiagramDialog::Save(dialog)) => dialog.show(ctx, theme, texts),
+            Some(DiagramDialog::Remove(entry)) => {
+                crate::diagrams::confirm_remove(ctx, theme, texts, entry)
+            }
+            Some(DiagramDialog::Pack(dialog)) => dialog.show(ctx, theme, texts),
+        };
+        if answer == Answer::Cancel {
+            self.diagram_dialog = None;
+        }
+        answer == Answer::Done
+    }
+
+    /// Opens the dialogs of the saved diagrams and does what they say.
+    fn diagram_asks(&mut self, engine: &mut Gafira, asked: &Asked, window: Option<&eframe::Frame>) {
+        use crate::diagrams::{Ask, Group, Item, PackDialog, SaveDialog};
+        match &asked.diagram_ask {
+            None => {}
+            Some(Ask::Insert(item, at)) => self.put_diagram(engine, item, *at),
+            Some(Ask::Remove(entry)) => {
+                self.diagram_dialog = Some(DiagramDialog::Remove(Arc::clone(entry)));
+            }
+            Some(Ask::Pack) => {
+                let panel = self.diagram_panel.get_mut();
+                let own = panel.extra.iter().flatten().filter_map(|item| match item {
+                    Item::Saved(entry) if entry.own => Some((Arc::clone(entry), true)),
+                    _ => None,
+                });
+                self.diagram_dialog = Some(DiagramDialog::Pack(PackDialog {
+                    diagrams: own.collect(),
+                    about: crate::diagrams::About::default(),
+                }));
+            }
+        }
+        if let Some((page, nodes)) = &asked.diagram_save {
+            let document = engine.edit().document();
+            let name = document
+                .as_deref()
+                .and_then(|d| d.page(*page)?.node(*nodes.first()?)?.base.name.clone())
+                .unwrap_or_default();
+            self.diagram_dialog = Some(DiagramDialog::Save(SaveDialog {
+                at: (*page, nodes.clone()),
+                name,
+                group: Group::Process,
+            }));
+        }
+        if !asked.diagram_done {
+            return;
+        }
+        let failed = |why: &str| {
+            eprintln!("diagram: {why}");
+            gafira_doc::msg!("diagram.failed")
+        };
+        let said = match self.diagram_dialog.take() {
+            None => return,
+            Some(DiagramDialog::Save(dialog)) => {
+                let (page, nodes) = &dialog.at;
+                let bytes = engine
+                    .edit()
+                    .document()
+                    .as_deref()
+                    .and_then(|d| d.page(*page))
+                    .and_then(|on| crate::diagrams::save(on, nodes, &dialog.name, dialog.group))
+                    .as_ref()
+                    .and_then(crate::diagrams::write)
+                    // What could not be read again is not kept.
+                    .filter(|bytes| crate::diagrams::read(bytes).is_some());
+                match (&self.diagrams, bytes) {
+                    (Some(store), Some(bytes)) => match store.add(&bytes) {
+                        Ok(()) => gafira_doc::msg!("diagram.saved"),
+                        Err(why) => failed(&why),
+                    },
+                    _ => failed("not one"),
+                }
+            }
+            Some(DiagramDialog::Remove(entry)) => {
+                match self.diagrams.as_ref().map(|store| store.remove(&entry.id)) {
+                    Some(Err(why)) => failed(&why),
+                    _ => gafira_doc::msg!("diagram.deleted"),
+                }
+            }
+            Some(DiagramDialog::Pack(dialog)) => {
+                let name = crate::diagrams::slug(&dialog.about.name.es);
+                let picked = crate::files::picker(window)
+                    .add_filter("Gafira", &[crate::PACK_EXTENSION])
+                    .set_file_name(format!("{name}.{}", crate::PACK_EXTENSION))
+                    .save_file();
+                let Some(path) = picked else {
+                    // Nothing typed is lost.
+                    self.diagram_dialog = Some(DiagramDialog::Pack(dialog));
+                    return;
+                };
+                let files = dialog.files(env!("CARGO_PKG_VERSION"));
+                match (&self.packs, files) {
+                    (Some(store), Some(files)) => match store.create(&path, &files) {
+                        Ok(()) => gafira_doc::msg!("diagram.packed"),
+                        Err(problems) => failed(&format!("{problems:?}")),
+                    },
+                    _ => failed("no files"),
+                }
+            }
+        };
+        // The shell tells every open design (as for packages).
+        self.packs_touched = true;
+        self.diagram_panel.get_mut().extra = None;
+        self.brand_note = Some((said, self.brand_clock));
     }
 
     /// The value, the theme and the steps of a diagram (spec 154), each one
@@ -22874,6 +23001,13 @@ impl Editor {
     }
 }
 
+/// The dialog open about the saved diagrams (spec 154).
+enum DiagramDialog {
+    Save(crate::diagrams::SaveDialog),
+    Remove(Arc<crate::diagrams::Entry>),
+    Pack(crate::diagrams::PackDialog),
+}
+
 /// The menu of an element on the canvas and the format painter (spec 105).
 impl Editor {
     /// The menu of the element right-clicked: what Capas offers, the format
@@ -22951,6 +23085,11 @@ impl Editor {
             d.page(page)
                 .is_some_and(|p| crate::design_fit::can_fit_to_nodes(p, d.dpi(), &chosen))
         });
+        // «Guardar como diagrama…» (spec 154), of what a diagram can hold.
+        let diagram = self.diagrams.is_some()
+            && document
+                .and_then(|d| d.page(page))
+                .is_some_and(|p| crate::diagrams::can_save(p, &chosen));
         let picture = what.image.is_some() || matches!(found.kind, gafira_doc::NodeKind::Frame(_));
         let fit_key = if chosen.len() == 1 && picture {
             "editor.fit_page_image"
@@ -22994,6 +23133,13 @@ impl Editor {
                 let text = plain(texts, fit_key);
                 if menu_item(ui, theme, (Icon::CategoryFrames, text), None, true) {
                     asked.fit_page_to = Some((page, chosen.clone()));
+                }
+            }
+            if diagram {
+                ui.separator();
+                let text = plain(texts, "diagram.save_as");
+                if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                    asked.diagram_save = Some((page, chosen.clone()));
                 }
             }
             if what.can.group || what.can.ungroup {
@@ -25275,7 +25421,10 @@ pub(crate) mod tests {
         let put = |engine: &mut Gafira, editor: &mut Editor, key: &str| {
             let found = TEMPLATES.into_iter().find(|t| t.key == key);
             let insert = Asked {
-                insert_diagram: Some((found.expect("a template"), None)),
+                diagram_ask: Some(crate::diagrams::Ask::Insert(
+                    crate::diagrams::Item::BuiltIn(found.expect("a template")),
+                    None,
+                )),
                 ..Asked::default()
             };
             ask(engine, editor, insert);
@@ -25352,7 +25501,10 @@ pub(crate) mod tests {
         let (page, _, _) = two_pieces(&mut engine, &mut editor);
         let depth = undo_depth(&mut engine);
         let insert = Asked {
-            insert_diagram: Some((TEMPLATES[0], None)),
+            diagram_ask: Some(crate::diagrams::Ask::Insert(
+                crate::diagrams::Item::BuiltIn(TEMPLATES[0]),
+                None,
+            )),
             ..Asked::default()
         };
         ask(&mut engine, &mut editor, insert);

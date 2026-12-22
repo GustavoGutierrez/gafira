@@ -493,6 +493,38 @@ impl gafira_ui::PackStore for Packs {
         Self::read_installed(&target).ok_or_else(|| problem("packs.disk", "manifest.json"))
     }
 
+    fn create(&self, path: &Path, files: &[(String, Vec<u8>)]) -> Result<(), Vec<PackProblem>> {
+        use std::io::Write as _;
+        // Beside where it goes, and there only once it is a good one.
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(format!(".{}.tmp", std::process::id()));
+        let draft = path.with_file_name(name);
+        let write = || -> Result<(), Vec<PackProblem>> {
+            let broken = |e: zip::result::ZipError| problem("packs.disk", e.to_string());
+            let file = std::fs::File::create(&draft).map_err(disk)?;
+            let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for (name, bytes) in files {
+                zip.start_file(name.as_str(), options).map_err(broken)?;
+                zip.write_all(bytes).map_err(disk)?;
+            }
+            let file = zip.finish().map_err(broken)?;
+            let file = file
+                .into_inner()
+                .map_err(|e| problem("packs.disk", e.to_string()))?;
+            file.sync_all().map_err(disk)?;
+            drop(file);
+            check(&draft, &self.app, self.trusted, &|_| {})?;
+            std::fs::rename(&draft, path).map_err(disk)
+        };
+        let done = write();
+        if done.is_err() {
+            let _ = std::fs::remove_file(&draft);
+        }
+        done
+    }
+
     fn uninstall(&self, id: &str) -> Result<(), PackProblem> {
         // Only a package's own folder, never a path a name could make.
         let home = self.dir.join(id);
@@ -944,5 +976,63 @@ mod tests {
         assert_eq!(keys(&store), vec!["packs.not_a_zip"]);
         assert!(store.installed().is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // S154-07 and S154-09: a package of diagrams is written, installs and
+    // lists its diagram; one with a broken diagram is not written.
+    #[test]
+    fn s154_07_a_package_of_diagrams_is_made_and_installed() {
+        let dir = temp("diagrams");
+        let store = Packs::new(dir.join("packages"), "2.2.0");
+        let diagram = serde_json::json!({
+            "schema": "gafira.diagram", "version": 1, "group": "process",
+            "name": {"es": "Uno", "en": "One"}, "roots": [1],
+            "nodes": [{
+                "base": {
+                    "id": 1, "name": null, "opacity": 1.0, "blend": "normal",
+                    "visible": true, "locked": false,
+                    "placement": {"x": 0.0, "y": 0.0, "w": 200.0, "h": 100.0,
+                        "rotation_deg": 0.0, "skew": 0.0, "flip": {"x": false, "y": false}}
+                },
+                "kind": {"type": "shape", "geometry": "rect"},
+                "children": []
+            }]
+        });
+        let manifest = serde_json::json!({
+            "format": "gafpack", "formatVersion": "1.3",
+            "id": "user.ana.flows", "version": "1.0.0",
+            "packageType": "diagrams", "categories": ["diagrams"],
+            "name": {"es": "Flujos", "en": "Flows"},
+            "description": {"es": "Flujos de prueba.", "en": "Some test flows."},
+            "author": {"name": "Ana"}, "thumbnail": "thumb.webp",
+            "license": "CC0-1.0", "minGafiraVersion": "2.1.0",
+            "assets": [{"id": "one", "type": "diagram", "name": "Uno",
+                "definition": "assets/one/diagram.json"}]
+        });
+        let thumb = encoded(
+            image::RgbaImage::from_pixel(256, 256, image::Rgba([10, 20, 30, 255])),
+            image::ImageFormat::WebP,
+        );
+        let files = |diagram: &[u8]| {
+            vec![
+                (
+                    "manifest.json".to_owned(),
+                    manifest.to_string().into_bytes(),
+                ),
+                ("thumb.webp".to_owned(), thumb.clone()),
+                ("assets/one/diagram.json".to_owned(), diagram.to_vec()),
+            ]
+        };
+        let path = dir.join("flows.gafpack");
+        let problems = store.create(&path, &files(b"{}")).expect_err("a bad one");
+        assert!(problems.iter().any(|p| p.key == "packs.bad_descriptor"));
+        assert_eq!(std::fs::read_dir(&dir).expect("dir").count(), 0);
+        let good = files(diagram.to_string().as_bytes());
+        store.create(&path, &good).expect("a package");
+        store.install(&path, None, &|_| {}).expect("installs");
+        let installed = store.installed();
+        assert_eq!(installed.len(), 1);
+        assert!(installed[0].dir.join("assets/one/diagram.json").is_file());
+        std::fs::remove_dir_all(&dir).expect("cleaned");
     }
 }

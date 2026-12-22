@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use gafira_doc::{NodeKind, ShapeGeometry, ShapeText, TextNode};
+use gafira_doc::{ElementBase, Node, NodeId, NodeKind, ShapeGeometry, ShapeText, TextNode};
 use kurbo::Shape as _;
 
 use super::*;
@@ -33,9 +33,9 @@ fn s153_02_the_catalogue_is_whole() {
 #[test]
 fn s153_01_the_search_finds_names_and_groups() {
     let texts = Texts::new(Locale::Es);
-    assert_eq!(found(&texts, "organigrama").len(), 1);
-    assert!(found(&texts, "medidores").len() >= 5);
-    assert!(found(&texts, "xyz").is_empty());
+    assert_eq!(found(&texts, "organigrama", &[]).len(), 1);
+    assert!(found(&texts, "medidores", &[]).len() >= 5);
+    assert!(found(&texts, "xyz", &[]).is_empty());
 }
 
 fn words(sheet: &Sheet) -> Vec<String> {
@@ -59,7 +59,7 @@ fn s153_03_every_diagram_is_valid() {
     for locale in LOCALES {
         for template in TEMPLATES {
             for size in [(1080.0, 1080.0), (2480.0, 3508.0), (300.0, 90.0)] {
-                let page = page_of(template, locale, size);
+                let page = page_of(&Item::BuiltIn(template), locale, size);
                 for (id, node) in &page.nodes {
                     let p = &node.base.placement;
                     let what = format!("{} {id:?}", template.key);
@@ -168,12 +168,13 @@ fn s153_03_the_words_fit_their_shapes() {
 fn s153_05_every_diagram_has_a_picture() {
     let folder = std::env::var_os("GAFIRA_DIAGRAMS").map(std::path::PathBuf::from);
     for template in TEMPLATES {
-        let made = thumb(template, Locale::Es).expect("a picture");
+        let made = thumb(&Item::BuiltIn(template), Locale::Es).expect("a picture");
         let inked = made.pixels.iter().filter(|p| p.a() > 0).count();
         assert!(inked * 20 > made.pixels.len(), "{}", template.key);
         let Some(folder) = &folder else { continue };
         for (locale, tag) in LOCALES.into_iter().zip(["es", "en"]) {
-            let large = picture(template, locale, (1000.0, 750.0)).expect("a picture");
+            let large =
+                picture(&Item::BuiltIn(template), locale, (1000.0, 750.0)).expect("a picture");
             let mut paper = tiny_skia::Pixmap::new(1000, 750).expect("paper");
             paper.fill(tiny_skia::Color::WHITE);
             let paint = tiny_skia::PixmapPaint::default();
@@ -216,7 +217,7 @@ fn inserted(template: Template) -> Page {
         .sheet(Locale::Es)
         .spec((1920.0, 1080.0), None, 2, String::new());
     link(&mut group);
-    let mut page = page_of(template, Locale::Es, (1920.0, 1080.0));
+    let mut page = page_of(&Item::BuiltIn(template), Locale::Es, (1920.0, 1080.0));
     page.roots = vec![NodeId::new(2)];
     let children: Vec<NodeId> = (0..group.children.len())
         .map(|i| NodeId::new(i as u64 + 3))
@@ -544,4 +545,197 @@ fn s154_05_a_step_taken_out_closes_its_room() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every built-in diagram as one the person saved, on an HD page.
+fn all_saved() -> Vec<(Template, Page, Saved)> {
+    TEMPLATES
+        .into_iter()
+        .map(|template| {
+            let page = inserted(template);
+            let saved = save(&page, &[ROOT], template.key, template.group).expect("a diagram");
+            (template, page, saved)
+        })
+        .collect()
+}
+
+// S154-06: every built-in diagram goes to a file and comes back the same,
+// and goes on the page as it was.
+#[test]
+fn s154_06_a_diagram_goes_to_a_file_and_back() {
+    for (template, page, saved) in all_saved() {
+        let bytes = write(&saved).expect("a file");
+        assert!(bytes.len() < file::MOST_BYTES / 4, "{}", template.key);
+        let back = read(&bytes).unwrap_or_else(|| panic!("{} is refused", template.key));
+        assert_eq!(back, saved, "{}", template.key);
+        let mut again = back.clone();
+        // As large as it was, to compare.
+        again.share = template.sheet(Locale::Es).share;
+        let group = again.spec(true, ((1920.0, 1080.0), None), 2, String::new());
+        let was = &page.node(ROOT).expect("the group").children;
+        assert_eq!(group.children.len(), was.len());
+        for (part, id) in group.children.iter().zip(was) {
+            let node = page.node(*id).expect("a part");
+            let (a, b) = (part.placement, node.base.placement);
+            let far = (a.x - b.x).abs() + (a.y - b.y).abs() + (a.w - b.w).abs();
+            assert!(far < 1e-6, "{}: {a:?} {b:?}", template.key);
+            assert_eq!(part.theme, node.base.theme, "{}", template.key);
+            if let (NodeKind::Line(a), NodeKind::Line(b)) = (&part.kind, &node.kind) {
+                assert_eq!(a.start.attached, b.start.attached, "{}", template.key);
+                assert_eq!(a.end.attached, b.end.attached, "{}", template.key);
+            }
+        }
+    }
+}
+
+// S154-06: what is not a diagram of this version is refused.
+#[test]
+fn s154_06_a_bad_file_is_refused() {
+    use serde_json::{Value, json};
+    let page = inserted(TEMPLATES[0]);
+    let saved = save(&page, &[ROOT], "Uno", Group::Process).expect("a diagram");
+    let good: Value = serde_json::from_slice(&write(&saved).expect("a file")).expect("JSON");
+    let refused = |what: &str, change: &dyn Fn(&mut Value)| {
+        let mut bad = good.clone();
+        change(&mut bad);
+        assert_ne!(bad, good, "{what}");
+        assert!(
+            read(&serde_json::to_vec(&bad).expect("JSON")).is_none(),
+            "{what}"
+        );
+    };
+    assert!(read(&serde_json::to_vec(&good).expect("JSON")).is_some());
+    refused("schema", &|v| v["schema"] = json!("other"));
+    refused("version", &|v| v["version"] = json!(2));
+    refused("group", &|v| v["group"] = json!("other"));
+    refused("share", &|v| v["share"] = json!(1.5));
+    refused("no nodes", &|v| {
+        v["nodes"] = json!([]);
+        v["roots"] = json!([]);
+    });
+    refused("a root that is not there", &|v| {
+        v["roots"][0] = json!(99_999)
+    });
+    fn cut(value: &mut Value) -> bool {
+        match value {
+            Value::Object(map) => {
+                if let Some(attached) = map.get_mut("attached") {
+                    attached["node"] = json!(99_999);
+                    return true;
+                }
+                map.values_mut().any(cut)
+            }
+            Value::Array(list) => list.iter_mut().any(cut),
+            _ => false,
+        }
+    }
+    refused("a connector to nothing", &|v| assert!(cut(v)));
+    refused("an id twice", &|v| {
+        let node = v["nodes"][1].clone();
+        v["nodes"].as_array_mut().expect("nodes").push(node);
+    });
+    refused("too many", &|v| {
+        let node = v["nodes"][1].clone();
+        for n in 0..=file::MOST_NODES {
+            let mut node = node.clone();
+            node["base"]["id"] = json!(n + 1000);
+            v["roots"]
+                .as_array_mut()
+                .expect("roots")
+                .push(json!(n + 1000));
+            v["nodes"].as_array_mut().expect("nodes").push(node);
+        }
+    });
+    assert!(read(b"{}").is_none());
+    assert!(read(&vec![b' '; file::MOST_BYTES + 1]).is_none());
+}
+
+// S154-06: the words of a file in another language.
+#[test]
+fn s154_06_a_file_speaks_two_languages() {
+    let page = inserted(TEMPLATES[0]);
+    let mut saved = save(&page, &[ROOT], "Uno", Group::Process).expect("a diagram");
+    let said = |saved: &Saved, spanish| {
+        let group = saved.spec(spanish, ((800.0, 600.0), None), 2, String::new());
+        let texts = group.children.iter().filter_map(|part| match &part.kind {
+            NodeKind::Shape(shape) => shape.text.as_ref().map(|t| t.content.plain_text()),
+            _ => None,
+        });
+        texts.collect::<Vec<_>>()
+    };
+    let first = said(&saved, true)[0].clone();
+    let words = [(first.clone(), "Something else".to_owned())].into();
+    saved.words.insert("en".to_owned(), words);
+    let saved = read(&write(&saved).expect("a file")).expect("a diagram");
+    assert_eq!(said(&saved, true)[0], first);
+    assert_eq!(said(&saved, false)[0], "Something else");
+    assert_eq!(said(&saved, true)[1..], said(&saved, false)[1..]);
+}
+
+fn entry(id: &str, saved: Saved) -> Arc<Entry> {
+    Arc::new(Entry {
+        id: id.to_owned(),
+        own: true,
+        words: String::new(),
+        saved,
+    })
+}
+
+// S154-07 and S154-09: the package Gafira makes passes its own checks, an
+// older manifest with diagrams does not, and a broken diagram is refused.
+#[test]
+fn s154_09_the_package_it_makes_is_a_good_one() {
+    use crate::packs::{PackManifest, Version, file_problems, manifest_problems};
+    let made: Vec<Arc<Entry>> = all_saved()
+        .into_iter()
+        .step_by(9)
+        .map(|(t, _, saved)| entry(t.key, saved))
+        .collect();
+    let chosen: Vec<&Arc<Entry>> = made.iter().collect();
+    for license in 0..4 {
+        let about = About {
+            name: crate::packs::Localized {
+                es: "Diagramas de año".to_owned(),
+                en: "Year diagrams".to_owned(),
+            },
+            description: crate::packs::Localized {
+                es: "Unos diagramas de prueba.".to_owned(),
+                en: "Some test diagrams.".to_owned(),
+            },
+            author: "Ana Núñez".to_owned(),
+            license,
+        };
+        let files = maker::test_files(&chosen, &about, "2.2.0").expect("the files");
+        let present: BTreeSet<String> = files
+            .iter()
+            .map(|(name, _)| name.clone())
+            .filter(|name| name != "manifest.json")
+            .collect();
+        let mut manifest: PackManifest = serde_json::from_slice(&files[0].1).expect("a manifest");
+        assert_eq!(manifest.id, "user.ana-nunez.diagramas-de-ano");
+        let app = Version::parse("2.2.0").expect("a version");
+        let read = |name: &str| {
+            let found = files.iter().find(|(n, _)| n == name);
+            found.map(|(_, bytes)| bytes.clone())
+        };
+        assert_eq!(manifest_problems(&manifest, &present, &app), []);
+        assert_eq!(file_problems(&manifest, &present, read), []);
+        let broken = |name: &str| {
+            read(name).map(|bytes| {
+                if name.ends_with(".json") {
+                    b"{}".to_vec()
+                } else {
+                    bytes
+                }
+            })
+        };
+        let found = file_problems(&manifest, &present, broken);
+        assert_eq!(found.len(), chosen.len());
+        assert!(found.iter().all(|p| p.key == "packs.bad_descriptor"));
+        for old in ["1.1", "1.2"] {
+            manifest.format_version = old.to_owned();
+            let found = manifest_problems(&manifest, &present, &app);
+            assert!(found.iter().any(|p| p.key == "packs.bad_format_version"));
+        }
+    }
 }

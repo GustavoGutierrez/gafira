@@ -7,6 +7,7 @@
 //! shell (spec 018).
 
 mod brand;
+mod diagrams;
 mod packs;
 mod templates;
 
@@ -373,6 +374,8 @@ fn main() -> eframe::Result {
             data_dir.join("packages"),
             env!("CARGO_PKG_VERSION"),
         )),
+        // Spec 154: the diagrams the person saved, in the data folder.
+        diagrams: Box::new(diagrams::Diagrams::new(data_dir.join("diagrams"))),
         // Spec 091: the templates the app carries, written out once.
         templates: Some(Arc::new(templates::Templates {
             dir: data_dir.join("templates").join("bundled"),
