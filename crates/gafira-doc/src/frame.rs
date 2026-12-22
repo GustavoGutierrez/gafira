@@ -65,6 +65,10 @@ pub struct FrameNode {
     /// shadow: the frame would cut it. Additive to schema 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo_look: Option<Box<ImageLook>>,
+    /// «Marco con desborde»: how the photo leaves the frame (spec 162).
+    /// Additive to schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pop: Option<Box<crate::FramePop>>,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -90,6 +94,7 @@ impl FrameNode {
             content_rotation_deg: 0.0,
             photo_edit: None,
             photo_look: None,
+            pop: None,
         }
     }
 
@@ -167,6 +172,7 @@ impl FrameNode {
             // S148-02: the effects are those of a photo.
             && (self.content.is_some() || (self.photo_edit.is_none() && self.photo_look.is_none()))
             && self.photo_look.as_ref().is_none_or(|look| look.is_valid())
+            && self.pop.as_ref().is_none_or(|pop| pop.is_valid())
     }
 
     /// The offset after the photo is dragged by (`dx`, `dy`) px of the box
@@ -241,11 +247,17 @@ impl FrameNode {
         Some((nw * sx * self.content_scale, nh * sy * self.content_scale))
     }
 
+    /// [`Self::size`], for the other files of the frame.
+    pub(crate) fn photo_size(&self, w: f64, h: f64) -> Option<(f64, f64)> {
+        self.size(w, h)
+    }
+
     /// `offset` as far as it can go with «Rellenar» keeping the box covered
     /// by the photo of `size`, turned: first across, then down. Other fits
     /// move freely.
     fn held(&self, w: f64, h: f64, offset: (f64, f64), size: (f64, f64)) -> (f64, f64) {
-        if self.fit != Fit::Fill {
+        // One that lets its photo out does not have to be covered by it.
+        if self.fit != Fit::Fill || self.pop.is_some() {
             return offset;
         }
         let (sin, cos) = self.content_rotation_deg.to_radians().sin_cos();

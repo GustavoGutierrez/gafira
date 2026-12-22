@@ -7,7 +7,8 @@ use std::sync::Arc;
 use egui::{Color32, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2};
 use gafira_doc::{
     AssetRef, ColorShift, CropShape, ImageAdjust, ImageArt, ImageArtMedium, ImageFilter, ImageLook,
-    ImageNode, ImageShadow, NodeId, PageId, Placement, ShadowKind, ZoneKind,
+    ImageNode, ImagePixelate, ImageRecolor, ImageShadow, NodeId, PageId, PixelShape, Placement,
+    ShadowKind, ZoneKind,
 };
 use gafira_ports::store::ContentStore;
 use gafira_ports::vision::VisionModels;
@@ -46,6 +47,12 @@ enum View {
     People,
     /// «Estilos de dibujo» (specs 137 and 138).
     Art,
+    /// «Pixelado» (spec 159).
+    Pixels,
+    /// «Recolorear» (spec 161).
+    Recolor,
+    /// «Marco con desborde» (spec 162).
+    Pop,
 }
 
 impl View {
@@ -61,6 +68,9 @@ impl View {
             Self::Finish(section) => 6 + section as u8,
             Self::People => 30,
             Self::Art => 31,
+            Self::Pixels => 32,
+            Self::Recolor => 33,
+            Self::Pop => 34,
         }
     }
 }
@@ -135,6 +145,8 @@ pub(crate) struct Editing {
     /// last saw it, for the people shown over the photo.
     people: crate::people_panel::PeopleUi,
     people_now: Option<gafira_doc::PeopleOutline>,
+    /// «Marco con desborde» (spec 162).
+    pub(crate) pop: crate::pop_panel::PopUi,
 }
 
 /// What the panel asks for.
@@ -146,6 +158,8 @@ pub(crate) struct Asks {
     pub close: bool,
     /// What «Acabados» asked for the image (spec 119).
     pub finish: Option<crate::finish_panel::Ask>,
+    /// What «Marco con desborde» asked for (spec 162).
+    pub pop: Option<crate::pop_panel::Ask>,
 }
 
 impl Asks {
@@ -178,6 +192,16 @@ pub(crate) struct With<'a> {
     /// The photo of a frame (S148-06): no crop or people; the frame
     /// has its own crop.
     pub framed: bool,
+    /// The box of the element, its frame and the shapes of its page, for
+    /// «Marco con desborde»; none where it is not offered (spec 162).
+    pub pop: Option<PopPart<'a>>,
+}
+
+/// What «Marco con desborde» is drawn from.
+pub(crate) struct PopPart<'a> {
+    pub at: Placement,
+    pub frame: Option<&'a gafira_doc::FrameNode>,
+    pub own: Vec<crate::pop_panel::Own>,
 }
 
 /// Draws the home of «Acabados» (`None`) or the page of a finish; what it
@@ -644,7 +668,28 @@ impl Editing {
             step: None,
             people: crate::people_panel::PeopleUi::default(),
             people_now: None,
+            pop: crate::pop_panel::PopUi::default(),
         }
+    }
+
+    /// One that opens on «Marco con desborde»; `begin` puts it on.
+    pub fn pops(page: PageId, node: NodeId, begin: bool) -> Self {
+        let mut edit = Self::new(page, node);
+        edit.view = View::Pop;
+        edit.pop.begin = begin;
+        edit
+    }
+
+    /// Whether «Marco con desborde» is open.
+    pub fn popping(&self) -> bool {
+        matches!(self.view, View::Pop)
+    }
+
+    /// Whether its page has the pointer: the handles of the selection are
+    /// out of the way.
+    pub fn pop_holds(&self) -> bool {
+        self.popping()
+            && (self.pop.hold != crate::pop_panel::Hold::All || self.pop.drawing.is_some())
     }
 
     /// One that opens on «Recortar».
@@ -667,6 +712,7 @@ impl Editing {
     /// «Aplicar», when it crops.
     pub fn accept(&mut self) {
         self.accept = self.crop.is_some();
+        self.pop.accept();
     }
 
     /// «Aplicar» of «Recortar».
@@ -706,6 +752,9 @@ impl Editing {
             self.home_again();
             return true;
         }
+        if self.popping() && self.pop.leave() {
+            return true;
+        }
         match &mut self.magic {
             Some(magic) if magic.sent.is_some() => true,
             Some(magic) if magic.brush.is_marked() => {
@@ -722,6 +771,7 @@ impl Editing {
 
     fn home_again(&mut self) {
         self.view = View::Home;
+        self.pop = crate::pop_panel::PopUi::default();
         self.tool = None;
         self.magic = None;
         self.crop = None;
@@ -799,6 +849,20 @@ impl Editing {
                     }
                     View::People => self.people_page(ui, with, image, &mut asks),
                     View::Art => art(ui, with, image, &mut asks),
+                    View::Pixels => pixels(ui, with, image, &mut asks),
+                    View::Recolor => recolor(ui, with, image, &mut asks),
+                    View::Pop => {
+                        if let Some(part) = &with.pop {
+                            let what = crate::pop_panel::What {
+                                at: part.at,
+                                frame: part.frame,
+                                facts: facts.as_deref(),
+                                own: &part.own,
+                            };
+                            let ask = self.pop.page(ui, (with.theme, with.texts), &what);
+                            asks.pop = ask.or(asks.pop.take());
+                        }
+                    }
                 }
                 ui.add_space(16.0);
             });
@@ -818,6 +882,9 @@ impl Editing {
             View::Finish(section) => section.key(),
             View::People => "people.title",
             View::Art => "image.art",
+            View::Pixels => "image.pixel",
+            View::Recolor => "image.recolor",
+            View::Pop => "pop.title",
         };
         ui.horizontal(|ui| {
             if self.view != View::Home {
@@ -851,6 +918,15 @@ impl Editing {
             View::Filters => ("image.remove", look.is_some_and(|l| l.filter.is_some())),
             View::Shadows => ("image.remove", look.is_some_and(|l| l.shadow.is_some())),
             View::Art => ("image.remove", look.is_some_and(|l| l.art.is_some())),
+            View::Pixels => ("image.remove", look.is_some_and(|l| l.pixelate.is_some())),
+            View::Recolor => ("image.remove", look.is_some_and(|l| l.recolor.is_some())),
+            View::Pop => (
+                "pop.end",
+                with.pop
+                    .as_ref()
+                    .and_then(|part| part.frame)
+                    .is_some_and(|frame| frame.pop.is_some()),
+            ),
             View::Magic => ("image.back_to", self.changed(image) && !with.studio.busy()),
             View::Crop => (
                 "image.crop_whole",
@@ -897,6 +973,9 @@ impl Editing {
                     View::Filters => asks.edit(image, |l| l.filter = None),
                     View::Shadows => asks.edit(image, |l| l.shadow = None),
                     View::Art => asks.edit(image, |l| l.art = None),
+                    View::Pixels => asks.edit(image, |l| l.pixelate = None),
+                    View::Recolor => asks.edit(image, |l| l.recolor = None),
+                    View::Pop => asks.pop = Some(crate::pop_panel::Ask::End),
                     View::Finish(section) => {
                         asks.finish = Some(crate::finish_panel::Ask::Set(section, false));
                     }
@@ -1147,6 +1226,23 @@ impl Editing {
             if !with.framed && tool(ui, Icon::Crop, "image.crop", true) {
                 crop = true;
             }
+            if tool(ui, Icon::Swatches, "image.recolor", true) {
+                self.view = View::Recolor;
+            }
+            if with.pop.is_some() && tool(ui, Icon::Stars, "pop.title", true) {
+                self.view = View::Pop;
+                self.pop.begin = true;
+            }
+            // Straight to them: their rows are far down (specs 158 and 160).
+            if with.finish.is_some() {
+                use crate::finish_panel::Section;
+                if tool(ui, Icon::Opacity, "finish.fusion", true) {
+                    self.view = View::Finish(Section::Fusion);
+                }
+                if tool(ui, Icon::FlipVertical, "finish.reflection", true) {
+                    self.view = View::Finish(Section::Reflection);
+                }
+            }
             if models {
                 if tool(ui, Icon::CategoryPhotos, "image.cut", free) {
                     asks.vision = Some(Ask::Work(target.clone(), Work::Cut));
@@ -1191,6 +1287,13 @@ impl Editing {
             .chain(FILTER_GROUPS.iter().take(2).map(|g| Some(g.filters[0])))
             .collect();
         filter_row(ui, with, image, &first, asks);
+        let link = (with.t("image.recolor"), with.t("image.see_all"));
+        if heading_with(ui, theme, link, true) {
+            self.view = View::Recolor;
+        }
+        with.looks
+            .want_thumbs(ui.ctx(), with.store, Set::Recolor, image);
+        recolor_row(ui, with, image, &recolor_tiles()[..3], asks);
         let link = (with.t("image.art"), with.t("image.see_all"));
         if heading_with(ui, theme, link, true) {
             self.view = View::Art;
@@ -1208,6 +1311,13 @@ impl Editing {
             ],
             asks,
         );
+        let link = (with.t("image.pixel"), with.t("image.see_all"));
+        if heading_with(ui, theme, link, true) {
+            self.view = View::Pixels;
+        }
+        with.looks
+            .want_thumbs(ui.ctx(), with.store, Set::Pixels, image);
+        pixel_row(ui, with, image, &pixel_tiles()[..3], asks);
         // One shadow: the one of «Efectos» below (spec 121). A shadow of an
         // earlier version is still drawn; it can be converted or adjusted
         // where it was until then.
@@ -1230,6 +1340,11 @@ impl Editing {
             match part(ui, None) {
                 Some(crate::finish_panel::Ask::Open(section)) => {
                     self.view = View::Finish(section);
+                }
+                // Its handles are on the canvas at once: its page too.
+                Some(chosen @ crate::finish_panel::Ask::FusionKind(_)) => {
+                    self.view = View::Finish(crate::finish_panel::Section::Fusion);
+                    asks.finish = Some(chosen);
                 }
                 other => asks.finish = other.or(asks.finish.take()),
             }
@@ -2345,6 +2460,338 @@ fn art(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
     }
 }
 
+/// The tiles of «Pixelado», «Ninguno» first.
+fn pixel_tiles() -> Vec<Option<(&'static str, ImagePixelate)>> {
+    std::iter::once(None)
+        .chain(crate::looks::pixel_styles().into_iter().map(Some))
+        .collect()
+}
+
+/// A row of the styles of «Pixelado» (spec 159).
+fn pixel_row(
+    ui: &mut Ui,
+    with: &With<'_>,
+    image: &ImageNode,
+    styles: &[Option<(&'static str, ImagePixelate)>],
+    asks: &mut Asks,
+) {
+    let now = image.look.as_ref().and_then(|look| look.pixelate);
+    let side = tile_side(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for style in styles {
+            let on = now == style.map(|(_, p)| p);
+            let name = with.t(style.map_or("image.pixel_none", |(key, _)| key));
+            let picture = style.and_then(|(key, _)| with.looks.thumb(Set::Pixels, key));
+            let response = tile(ui, with.theme, (picture, true), name, (side, on));
+            if style.is_none() {
+                none_mark(ui, with.theme, &response, side);
+            }
+            if response.clicked() && !on {
+                asks.edit(image, |look| look.pixelate = style.map(|(_, p)| p));
+            }
+        }
+    });
+}
+
+/// How many colours the chips of «Pixelado» leave; 0 keeps them all.
+const PIXEL_COLORS: [(u32, &str); 5] = [
+    (0, "image.pixel_all"),
+    (4, "4"),
+    (8, "8"),
+    (16, "16"),
+    (32, "32"),
+];
+
+/// «Pixelado» (spec 159): its styles, then the settings of the one on.
+fn pixels(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
+    let theme = with.theme;
+    with.looks
+        .want_thumbs(ui.ctx(), with.store, Set::Pixels, image);
+    ui.add_space(6.0);
+    for row in pixel_tiles().chunks(3) {
+        pixel_row(ui, with, image, row, asks);
+        ui.add_space(6.0);
+    }
+    let Some(now) = image.look.as_ref().and_then(|look| look.pixelate) else {
+        return;
+    };
+    let mut next = now;
+    heading(ui, theme, with.t("finish.settings"));
+    ui.horizontal_wrapped(|ui| {
+        for (shape, key) in PixelShape::ALL.into_iter().zip([
+            "image.pixel_square",
+            "image.pixel_circle",
+            "image.pixel_diamond",
+            "image.pixel_hexagon",
+        ]) {
+            if chip(ui, theme, with.t(key), next.shape == shape).clicked() {
+                next.shape = shape;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    let mut size = next.size * 100.0;
+    let sized = crate::slider::Slider::new(
+        with.t("image.pixel_size"),
+        &mut size,
+        (ImagePixelate::MIN_SIZE * 100.0, 10.0),
+    )
+    .rest(ImagePixelate::default().size * 100.0)
+    .step(0.1, 1)
+    .logarithmic()
+    .suffix(crate::slider::percent(with.texts));
+    if sized.show(ui, theme) {
+        next.size = (size / 100.0).clamp(ImagePixelate::MIN_SIZE, ImagePixelate::MAX_SIZE);
+    }
+    let mut gap = next.gap * 100.0;
+    let gaps = (0.0, ImagePixelate::MAX_GAP * 100.0);
+    if slider(
+        ui,
+        theme,
+        with.t("image.pixel_gap"),
+        (&mut gap, gaps, 0.0),
+        Track::Plain,
+    ) {
+        next.gap = gap / 100.0;
+    }
+    // What shows between the cells, when something does.
+    if next.gap > 0.0 || !matches!(next.shape, PixelShape::Square | PixelShape::Hexagon) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(with.t("image.pixel_background")).font(theme.font("body-sm")));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut on = next.background.is_some();
+                if widgets::toggle(ui, theme, &mut on).changed() {
+                    next.background = on
+                        .then(|| crate::looks::pixel_styles()[2].1.background)
+                        .flatten();
+                }
+                if next.background.is_some() {
+                    let mut rgba = canvas::picker_rgba(next.background);
+                    if crate::eyedropper::color_edit(ui, &mut rgba).changed() {
+                        next.background = Some(canvas::picked_color(next.background, rgba));
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+    }
+    ui.label(RichText::new(with.t("image.pixel_colors")).font(theme.font("body-sm")));
+    ui.horizontal_wrapped(|ui| {
+        for (colors, name) in PIXEL_COLORS {
+            let name = if colors == 0 {
+                with.t(name)
+            } else {
+                name.to_owned()
+            };
+            if chip(ui, theme, name, next.colors == colors).clicked() {
+                next.colors = colors;
+            }
+        }
+    });
+    ui.add_space(6.0);
+    if next.colors > 0 {
+        let mut dither = next.dither * 100.0;
+        if slider(
+            ui,
+            theme,
+            with.t("image.pixel_dither"),
+            (&mut dither, UP, 0.0),
+            Track::Plain,
+        ) {
+            next.dither = dither / 100.0;
+        }
+    }
+    slider(
+        ui,
+        theme,
+        with.t("image.intensity"),
+        (&mut next.intensity, UP, 100.0),
+        Track::Plain,
+    );
+    if next != now {
+        asks.edit(image, |look| look.pixelate = Some(next));
+    }
+}
+
+/// The tiles of «Recolorear», «Ninguno» first.
+fn recolor_tiles() -> Vec<Option<(&'static str, ImageRecolor)>> {
+    std::iter::once(None)
+        .chain(crate::looks::palettes().into_iter().map(Some))
+        .collect()
+}
+
+/// A row of the palettes of «Recolorear» (spec 161).
+fn recolor_row(
+    ui: &mut Ui,
+    with: &With<'_>,
+    image: &ImageNode,
+    styles: &[Option<(&'static str, ImageRecolor)>],
+    asks: &mut Asks,
+) {
+    let now = image.look.as_ref().and_then(|look| look.recolor.as_ref());
+    let side = tile_side(ui);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for style in styles {
+            let palette = style.as_ref().map(|(_, p)| p);
+            let on = now == palette;
+            let key = style.as_ref().map(|(key, _)| *key);
+            let name = with.t(key.unwrap_or("image.recolor_none"));
+            let picture = key.and_then(|key| with.looks.thumb(Set::Recolor, key));
+            let response = tile(ui, with.theme, (picture, true), name, (side, on));
+            if key.is_none() {
+                none_mark(ui, with.theme, &response, side);
+            }
+            if response.clicked() && !on {
+                asks.edit(image, |look| look.recolor = palette.cloned());
+            }
+        }
+    });
+}
+
+/// What each colour added to a palette starts as, by its place.
+const NEW_COLORS: [u32; ImageRecolor::MAX_COLORS] = [
+    0xdffdfd, 0x264246, 0xff6b57, 0xffd166, 0x3fbfa9, 0x8a78b5, 0x18243b, 0xffffff,
+];
+
+/// `palette` with one more colour, when there is room.
+fn with_one_more(palette: &mut ImageRecolor) {
+    if let Some(rgb) = NEW_COLORS.get(palette.colors.len()) {
+        palette.colors.push(crate::looks::palette_color(*rgb));
+    }
+}
+
+/// The colours of a palette, three on a line, each with what takes it off
+/// level with it. The one to take off, if any.
+fn palette_colors(
+    ui: &mut Ui,
+    with: &With<'_>,
+    colors: &mut [gafira_color::Color],
+) -> Option<usize> {
+    const HIGH: f32 = 34.0;
+    let many = colors.len() > 1;
+    let wide = ui.available_width() / 3.0;
+    let lines = colors.len().div_ceil(3);
+    let size = Vec2::new(ui.available_width(), HIGH * lines as f32);
+    let (all, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let mut gone = None;
+    for (index, color) in colors.iter_mut().enumerate() {
+        let at = Vec2::new((index % 3) as f32 * wide, (index / 3) as f32 * HIGH);
+        let cell = Rect::from_min_size(all.min + at, Vec2::new(wide, HIGH));
+        let place = |rect| {
+            egui::UiBuilder::new()
+                .id_salt(("recolor", index))
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center))
+        };
+        let shown = ui.scope_builder(place(cell), |ui| {
+            let mut rgba = canvas::picker_rgba(Some(*color));
+            let response = crate::eyedropper::color_edit(ui, &mut rgba);
+            if response.changed() {
+                rgba[3] = 255;
+                *color = canvas::picked_color(Some(*color), rgba);
+            }
+            response.rect
+        });
+        if many {
+            // Level with the circle, whatever the height of its line.
+            let side = crate::style::px(with.theme.tokens.size.control.sm);
+            let left = shown.response.rect.right() + side / 2.0;
+            let middle = egui::pos2(left, shown.inner.center().y);
+            let close = Rect::from_center_size(middle, Vec2::splat(side));
+            ui.scope_builder(place(close).id_salt(("recolor-off", index)), |ui| {
+                let button = IconButton::new(Icon::Close, with.t("image.recolor_remove"));
+                if button.small().show(ui, with.theme).clicked() {
+                    gone = Some(index);
+                }
+            });
+        }
+    }
+    gone
+}
+
+/// «Recolorear» (spec 161): its palettes, then the colours of the one on.
+fn recolor(ui: &mut Ui, with: &mut With<'_>, image: &ImageNode, asks: &mut Asks) {
+    let theme = with.theme;
+    with.looks
+        .want_thumbs(ui.ctx(), with.store, Set::Recolor, image);
+    ui.add_space(6.0);
+    for row in recolor_tiles().chunks(3) {
+        recolor_row(ui, with, image, row, asks);
+        ui.add_space(6.0);
+    }
+    let Some(now) = image.look.as_ref().and_then(|look| look.recolor.clone()) else {
+        ui.add_space(6.0);
+        if widgets::secondary(ui, theme, with.t("image.recolor_own")).clicked() {
+            let mut own = ImageRecolor {
+                colors: Vec::new(),
+                depth: 0.5,
+                ..ImageRecolor::default()
+            };
+            with_one_more(&mut own);
+            with_one_more(&mut own);
+            asks.edit(image, |look| look.recolor = Some(own));
+        }
+        return;
+    };
+    let mut next = now.clone();
+    heading(ui, theme, with.t("image.recolor_colors"));
+    let gone = palette_colors(ui, with, &mut next.colors);
+    if let Some(index) = gone {
+        next.colors.remove(index);
+    }
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.add_enabled_ui(next.colors.len() < ImageRecolor::MAX_COLORS, |ui| {
+            if widgets::quiet(ui, theme, with.t("image.recolor_add")).clicked() {
+                with_one_more(&mut next);
+            }
+        });
+        if chip(ui, theme, with.t("image.recolor_invert"), next.invert).clicked() {
+            next.invert = !next.invert;
+        }
+    });
+    ui.label(
+        RichText::new(with.t("image.recolor_order"))
+            .font(theme.font("body-sm"))
+            .color(theme.c("text.muted")),
+    );
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(with.t("image.recolor_exact")).font(theme.font("body-sm")));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            widgets::toggle(ui, theme, &mut next.exact);
+        });
+    });
+    ui.label(
+        RichText::new(with.t("image.recolor_exact_hint"))
+            .font(theme.font("body-sm"))
+            .color(theme.c("text.muted")),
+    );
+    ui.add_space(10.0);
+    let mut depth = next.depth * 100.0;
+    if slider(
+        ui,
+        theme,
+        with.t("image.recolor_depth"),
+        (&mut depth, UP, 50.0),
+        Track::Plain,
+    ) {
+        next.depth = depth / 100.0;
+    }
+    slider(
+        ui,
+        theme,
+        with.t("image.intensity"),
+        (&mut next.intensity, UP, 100.0),
+        Track::Plain,
+    );
+    if next != now {
+        asks.edit(image, |look| look.recolor = Some(next));
+    }
+}
+
 /// A row of shadows; the first one may be none.
 fn shadow_row(
     ui: &mut Ui,
@@ -2524,6 +2971,30 @@ mod tests {
 
     // S137-06: every medium has a name and thumbnail of its own, and its two
     // controls are named, in both languages.
+    // S161-07: every palette is one the document takes, each with its name,
+    // and the colours added stop at the most there may be.
+    #[test]
+    fn s161_07_the_palettes() {
+        let texts = crate::text::Texts::new(gafira_ports::i18n::Locale::Es);
+        let mut names = std::collections::BTreeSet::new();
+        for (key, palette) in crate::looks::palettes() {
+            assert!(names.insert(plain(&texts, key)), "{key}");
+            let look = ImageLook {
+                recolor: Some(palette),
+                ..ImageLook::default()
+            };
+            assert!(look.is_valid(), "{key}");
+        }
+        let mut own = ImageRecolor {
+            colors: Vec::new(),
+            ..ImageRecolor::default()
+        };
+        for _ in 0..20 {
+            with_one_more(&mut own);
+        }
+        assert_eq!(own.colors.len(), ImageRecolor::MAX_COLORS);
+    }
+
     #[test]
     fn s137_06_art_names() {
         let texts = |lang| crate::text::Texts::new(lang);

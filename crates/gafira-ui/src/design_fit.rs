@@ -398,7 +398,7 @@ fn pieces(page: &Page, w: f64, h: f64) -> Vec<Piece> {
                 return None;
             }
             let p = &node.base.placement;
-            let straight = p.rotation_deg == 0.0 && p.skew == 0.0;
+            let straight = p.rotation_deg == 0.0 && p.skew == 0.0 && p.skew_y == 0.0;
             let single = node.children.is_empty();
             // What may be a background or a band: a shape, a frame or an
             // image on its own. An ellipse or a turned shape is not: it
@@ -1067,6 +1067,21 @@ fn fitted_box(
                 continue;
             }
             let mut b = bounds(&node.base.placement);
+            // The photo of a frame may leave it (spec 162).
+            if let NodeKind::Frame(frame) = &node.kind
+                && frame.pop.is_some()
+            {
+                let p = &node.base.placement;
+                let drawn = p
+                    .to_transform()
+                    .transform_rect_bbox(frame.drawn_box(p.w, p.h));
+                b = b.union(&Bx {
+                    x0: drawn.x0,
+                    y0: drawn.y0,
+                    x1: drawn.x1,
+                    y1: drawn.y1,
+                });
+            }
             // The outline is drawn half out of the box.
             let half = match &node.kind {
                 NodeKind::Shape(shape) => shape.stroke.map_or(0.0, |s| s.width / 2.0),

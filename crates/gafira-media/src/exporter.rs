@@ -338,7 +338,7 @@ impl<'a> VideoExporter<'a> {
                 .first()
                 .copied()
                 .ok_or_else(|| invalid_input("the export scope holds no page")),
-            ExportScope::Nodes { .. } => {
+            ExportScope::Nodes { .. } | ExportScope::Pieces { .. } => {
                 Err(invalid_input("a video export needs pages, not nodes"))
             }
         }

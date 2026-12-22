@@ -19,15 +19,15 @@ use gafira_doc::contract::{CancelToken, ParamDef, ParamKind, ParamSchema, ParamV
 use gafira_doc::msg;
 use gafira_doc::msg::{MessageKey, ToMessage};
 use gafira_doc::{Dpi, Page, PageId};
-use gafira_geom::IRect;
-use gafira_io_image::{page_pixels, straight_srgb8};
+use gafira_geom::Rect;
+use gafira_io_image::{page_pixels, part_pixels};
 use gafira_ports::common::LegalClass;
 use gafira_ports::export::{
-    ExportCaps, ExportError, ExportIssue, ExportJob, ExportReport, ExportRequest, ExportScope,
-    ExportSink, ExportedFile, Exporter, IssueSeverity, PageRenderRequest,
+    ExportCaps, ExportError, ExportIssue, ExportJob, ExportPiece, ExportReport, ExportRequest,
+    ExportScope, ExportSink, ExportedFile, Exporter, IssueSeverity,
 };
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
-use gafira_time::Flicks;
+use gafira_ports::render::ops_in;
 
 /// The option id of the resolution the pages are drawn at, as a multiple of
 /// their size in px.
@@ -86,15 +86,29 @@ fn invalid(detail: &str) -> ExportError {
     ExportError::Io(io::Error::new(io::ErrorKind::InvalidInput, detail))
 }
 
-/// The pages of a request, or why it has none to write.
-fn pages_of(request: &ExportRequest) -> Result<&[PageId], ExportIssue> {
+/// A page of a PDF: the page of the document and the part of it shown.
+type Sheet = (PageId, Option<Rect>);
+
+/// The files of a request with their pages: one with every page, or one per
+/// piece (spec 156); or why it has none to write.
+fn files_of(request: &ExportRequest) -> Result<Vec<(String, Vec<Sheet>)>, ExportIssue> {
     let blocking = |message| ExportIssue {
         severity: IssueSeverity::Error,
         message,
     };
     match &request.scope {
         ExportScope::Pages(pages) if pages.is_empty() => Err(blocking(msg!("export.no_pages"))),
-        ExportScope::Pages(pages) => Ok(pages),
+        ExportScope::Pages(pages) => Ok(vec![(
+            FILE_NAME.to_owned(),
+            pages.iter().map(|page| (*page, None)).collect(),
+        )]),
+        ExportScope::Pieces { pieces, .. } if pieces.is_empty() => {
+            Err(blocking(msg!("export.no_pages")))
+        }
+        ExportScope::Pieces { page, pieces } => Ok(pieces
+            .iter()
+            .map(|piece| (format!("{}.pdf", piece.name), vec![(*page, piece.area)]))
+            .collect()),
         ExportScope::Nodes { .. } => Err(blocking(msg!("export.selection_unsupported"))),
     }
 }
@@ -178,6 +192,7 @@ impl Exporter for PdfExporter {
     fn capabilities(&self) -> ExportCaps {
         ExportCaps {
             multipage: true,
+            pieces: true,
             ..ExportCaps::default()
         }
     }
@@ -194,7 +209,7 @@ impl Exporter for PdfExporter {
                 message: error.to_message(),
             });
         }
-        if let Err(issue) = pages_of(request) {
+        if let Err(issue) = files_of(request) {
             issues.push(issue);
         }
         issues
@@ -219,83 +234,110 @@ impl Exporter for PdfExporter {
             compress: options.bool(COMPRESS).unwrap_or(false),
             points: 72.0 / f64::from(job.document.dpi().get()),
         };
-        let pages = pages_of(job.request).map_err(|_| invalid("no page to export"))?;
-        let dpi = job.document.dpi();
-        let mut pdf = krilla::Document::new();
-        let mut fonts = vector::Fonts::default();
+        let files = files_of(job.request).map_err(|_| invalid("no page to export"))?;
+        // Each page as it is done, and one step to finish each file.
+        let steps: usize = files.iter().map(|(_, sheets)| sheets.len() + 1).sum();
+        let mut done = 0_usize;
+        let mut step = || {
+            done += 1;
+            progress.report(done as f32 / steps as f32);
+        };
+        let mut report = ExportReport::default();
         let mut flattened = 0_usize;
-        for (at, id) in pages.iter().enumerate() {
-            cancel.check()?;
-            let page = job
-                .document
-                .page(*id)
-                .ok_or_else(|| invalid("the page is not in the document"))?;
-            let (points_w, points_h) = page_points(page, dpi)?;
-            let settings_page = krilla::page::PageSettings::from_wh(points_w, points_h)
-                .ok_or_else(|| invalid("the page has no area"))?;
-            // Vectors and real text, unless «Aplanar» asks for pixels or the
-            // page has a step with no vector form.
-            let ops = if flatten {
-                None
-            } else {
-                job.pages.vectors(*id, cancel)?
-            };
-            let mut pdf_page = pdf.start_page_with(settings_page);
-            let mut surface = pdf_page.surface();
-            let drawn =
-                ops.is_some_and(|ops| vector::draw(&mut surface, &ops, &settings, &mut fonts));
-            if !drawn {
-                if !flatten {
-                    flattened += 1;
-                }
-                let (width, height) = page_pixels(page, dpi, scale)?;
-                let image = job.pages.render(
-                    &PageRenderRequest {
-                        page: *id,
-                        time: Flicks::default(),
-                        scale: scale as f32,
-                        region: IRect::new(0, 0, width as i32, height as i32),
-                        transparent: false,
-                    },
+        for (name, sheets) in files {
+            let mut pdf = krilla::Document::new();
+            let mut fonts = vector::Fonts::default();
+            for sheet in sheets {
+                cancel.check()?;
+                let as_vectors = draw_sheet(
+                    job,
+                    (&mut pdf, &mut fonts),
+                    sheet,
+                    (&settings, flatten, scale),
                     cancel,
                 )?;
-                let pixels =
-                    straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?;
-                let size = krilla::geom::Size::from_wh(points_w, points_h)
-                    .ok_or_else(|| invalid("the page has no area"))?;
-                let bitmap =
-                    krilla::image::Image::from_rgba8(pixels, image.width(), image.height());
-                surface.draw_image(bitmap, size);
+                if !as_vectors && !flatten {
+                    flattened += 1;
+                }
+                step();
             }
-            surface.finish();
-            pdf_page.finish();
-            // Each page as it is done: the bar moves page by page.
-            progress.report((at + 1) as f32 / (pages.len() + 1) as f32);
-        }
-        let bytes = pdf
-            .finish()
-            .map_err(|error| ExportError::Io(io::Error::other(format!("{error:?}"))))?;
-        cancel.check()?;
-        let bytes = match options.text(PASSWORD).filter(|p| !p.is_empty()) {
-            Some(password) => encrypt(&bytes, password)?,
-            None => bytes,
-        };
-        let mut out = sink.create(FILE_NAME)?;
-        out.write_all(&bytes)?;
-        out.flush()?;
-        progress.report(1.0);
-        Ok(ExportReport {
-            files: vec![ExportedFile {
-                name: FILE_NAME.to_owned(),
+            let bytes = pdf
+                .finish()
+                .map_err(|error| ExportError::Io(io::Error::other(format!("{error:?}"))))?;
+            cancel.check()?;
+            let bytes = match options.text(PASSWORD).filter(|p| !p.is_empty()) {
+                Some(password) => encrypt(&bytes, password)?,
+                None => bytes,
+            };
+            let mut out = sink.create(&name)?;
+            out.write_all(&bytes)?;
+            out.flush()?;
+            report.files.push(ExportedFile {
+                name,
                 bytes: bytes.len() as u64,
-            }],
-            warnings: if flattened > 0 {
-                vec![msg!("export.pdf_some_flattened")]
-            } else {
-                Vec::new()
-            },
-        })
+            });
+            step();
+        }
+        if flattened > 0 {
+            report.warnings.push(msg!("export.pdf_some_flattened"));
+        }
+        Ok(report)
     }
+}
+
+/// Draw one page of a PDF; whether it stayed vectors and real text: not when
+/// `flatten` asks for pixels or the page has a step with no vector form.
+fn draw_sheet(
+    job: &ExportJob<'_>,
+    (pdf, fonts): (&mut krilla::Document, &mut vector::Fonts),
+    (id, area): Sheet,
+    (settings, flatten, scale): (&vector::Settings, bool, f64),
+    cancel: &CancelToken,
+) -> Result<bool, ExportError> {
+    let dpi = job.document.dpi();
+    let page = job
+        .document
+        .page(id)
+        .ok_or_else(|| invalid("the page is not in the document"))?;
+    let (points_w, points_h) = match area {
+        None => page_points(page, dpi)?,
+        Some(area) => (
+            (area.width() * settings.points) as f32,
+            (area.height() * settings.points) as f32,
+        ),
+    };
+    let settings_page = krilla::page::PageSettings::from_wh(points_w, points_h)
+        .ok_or_else(|| invalid("the page has no area"))?;
+    let ops = if flatten {
+        None
+    } else {
+        job.pages.vectors(id, cancel)?
+    };
+    let ops = match area {
+        Some(area) => ops.map(|ops| ops_in(ops, area)),
+        None => ops,
+    };
+    let mut pdf_page = pdf.start_page_with(settings_page);
+    let mut surface = pdf_page.surface();
+    let drawn = ops.is_some_and(|ops| vector::draw(&mut surface, &ops, settings, fonts));
+    if !drawn {
+        let full = page_pixels(page, dpi, scale)?;
+        let piece = ExportPiece {
+            name: String::new(),
+            area,
+        };
+        let part = piece
+            .pixels(scale, full)
+            .ok_or_else(|| invalid("a piece is thinner than a pixel"))?;
+        let pixels = part_pixels(job, id, (part, full), (scale, false), cancel)?;
+        let size = krilla::geom::Size::from_wh(points_w, points_h)
+            .ok_or_else(|| invalid("the page has no area"))?;
+        let bitmap = krilla::image::Image::from_rgba8(pixels, part.width(), part.height());
+        surface.draw_image(bitmap, size);
+    }
+    surface.finish();
+    pdf_page.finish();
+    Ok(drawn)
 }
 
 /// `pdf` protected by `password` (AES-256, spec 073): it opens only with it.

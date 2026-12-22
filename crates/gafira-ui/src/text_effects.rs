@@ -304,6 +304,11 @@ impl Editing {
                                 Some(crate::finish_panel::Ask::Open(section)) => {
                                     self.view.set(Some(section));
                                 }
+                                Some(chosen @ crate::finish_panel::Ask::FusionKind(_)) => {
+                                    let fusion = crate::finish_panel::Section::Fusion;
+                                    self.view.set(Some(fusion));
+                                    asks.finish = Some(chosen);
+                                }
                                 other => asks.finish = other.or(asks.finish.take()),
                             }
                         }

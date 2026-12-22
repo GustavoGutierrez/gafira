@@ -219,7 +219,7 @@ fn s117_02_plan_of_an_empty_stack_and_its_bleed() {
     // Spec 121 §5: distance, spread and blur, and a pixel to spare.
     assert_eq!(shadow.bleed, Bleed::even(42.0), "(10 + 2 + 8 + 1) × 2");
     assert_eq!(
-        bleed_of(&shadow_stack(), 1.0, [1.0, 1.0]),
+        bleed_of(&shadow_stack(), 1.0, [1.0, 1.0], [1.0, 1.0]),
         Bleed::even(21.0)
     );
     let huge = FinishStack {
@@ -231,7 +231,11 @@ fn s117_02_plan_of_an_empty_stack_and_its_bleed() {
         }),
         ..FinishStack::default()
     };
-    assert_eq!(bleed_of(&huge, 32.0, [1.0, 1.0]).left, Bleed::MAX, "capped");
+    assert_eq!(
+        bleed_of(&huge, 32.0, [1.0, 1.0], [1.0, 1.0]).left,
+        Bleed::MAX,
+        "capped"
+    );
     assert_eq!(
         plan_finish(
             &input,

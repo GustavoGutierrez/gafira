@@ -10,6 +10,7 @@ mod boolean;
 mod error;
 mod hittest;
 mod path;
+mod pop;
 mod simplify;
 mod stroke;
 mod validate;
@@ -17,6 +18,7 @@ mod validate;
 pub use error::{InvalidNumber, NonFiniteValue, PathOpError};
 pub use hittest::Containment;
 pub use path::Path;
+pub use pop::{PopPaths, coverage, frame_outline, pop_paths};
 pub use stroke::StrokeStyle;
 
 pub use gafira_geom::{Affine, Point, Rect, Vec2};

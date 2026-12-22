@@ -58,7 +58,7 @@ impl PageScope {
     pub fn resolve(document: &Document, scope: &ExportScope) -> Result<Self, ScopeError> {
         let pages = match scope {
             ExportScope::Pages(pages) => pages.clone(),
-            ExportScope::Nodes { page, .. } => vec![*page],
+            ExportScope::Nodes { page, .. } | ExportScope::Pieces { page, .. } => vec![*page],
         };
         let total = document.pages().len();
         for page in &pages {

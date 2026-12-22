@@ -66,6 +66,8 @@ fn look() -> ImageLook {
         }),
         shadow: Some(ImageShadow::new(ShadowKind::Drop)),
         art: None,
+        pixelate: None,
+        recolor: None,
     }
 }
 

@@ -42,6 +42,8 @@ pub enum NodeField {
     RotationDeg,
     /// `placement.skew`.
     Skew,
+    /// `placement.skew_y`.
+    SkewY,
     /// `opacity`.
     Opacity,
     /// A red, green or blue channel of a shape fill.
@@ -85,6 +87,7 @@ impl fmt::Display for NodeField {
             Self::H => "h",
             Self::RotationDeg => "rotation_deg",
             Self::Skew => "skew",
+            Self::SkewY => "skew_y",
             Self::Opacity => "opacity",
             Self::FillChannel => "fill channel",
             Self::FillAlpha => "fill alpha",
@@ -488,6 +491,7 @@ mod tests {
             (H, "h"),
             (RotationDeg, "rotation_deg"),
             (Skew, "skew"),
+            (SkewY, "skew_y"),
             (Opacity, "opacity"),
             (FillChannel, "fill channel"),
             (FillAlpha, "fill alpha"),

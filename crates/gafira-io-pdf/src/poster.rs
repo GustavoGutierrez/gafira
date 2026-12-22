@@ -317,6 +317,9 @@ impl Exporter for PosterExporter {
             ExportScope::Nodes { .. } => {
                 issues.push(blocking(msg!("export.selection_unsupported")));
             }
+            ExportScope::Pieces { .. } => {
+                issues.push(blocking(msg!("export.pieces_unsupported")));
+            }
         }
         // The settings alone, on a square design: the export checks the
         // page's own proportions again.

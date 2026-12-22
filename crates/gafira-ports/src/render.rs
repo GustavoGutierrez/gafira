@@ -11,11 +11,11 @@ use gafira_color::Color;
 use gafira_doc::contract::{CancelToken, Cancelled, ParamValues};
 use gafira_doc::msg::{Message, ToMessage};
 use gafira_doc::{BlendMode, msg};
-use gafira_geom::{Affine, IRect};
+use gafira_geom::{Affine, IRect, Rect};
 use gafira_raster::effects::Effect;
 use gafira_raster::transitions::Transition;
 use gafira_raster::{AlphaMask, BufferError, EffectError, ImageBuf, PixelFormat};
-use kurbo::BezPath;
+use kurbo::{BezPath, Shape as _};
 
 use crate::common::Bytes;
 use crate::registry::Registry;
@@ -119,6 +119,52 @@ pub enum RenderOp {
     ApplyFinish {
         spec: Arc<gafira_raster::finish::FinishSpec>,
     },
+}
+
+/// The drawing `ops` of a page as a piece of it sees them (spec 156): moved
+/// so the corner of `area` is the origin, without the fills, images and
+/// texts that lie wholly outside. What crosses the edge stays whole; the
+/// page of the file cuts it.
+#[must_use]
+pub fn ops_in(ops: Vec<RenderOp>, area: Rect) -> Vec<RenderOp> {
+    let to = Affine::translate((-area.x0, -area.y0));
+    let outside = |shape: Rect, transform: Affine| {
+        let b = transform.transform_rect_bbox(shape);
+        b.is_finite() && (b.x1 <= area.x0 || b.x0 >= area.x1 || b.y1 <= area.y0 || b.y0 >= area.y1)
+    };
+    ops.into_iter()
+        .filter_map(|mut op| {
+            let gone = match &op {
+                RenderOp::FillPath {
+                    path, transform, ..
+                }
+                | RenderOp::FillGradient {
+                    path, transform, ..
+                } => outside(path.bounding_box(), *transform),
+                // Glyphs with no outline (a space) have no box to judge by.
+                RenderOp::Text {
+                    path, transform, ..
+                } => !path.elements().is_empty() && outside(path.bounding_box(), *transform),
+                RenderOp::DrawImage { image, transform } => {
+                    let size = (f64::from(image.width()), f64::from(image.height()));
+                    outside(Rect::from_origin_size((0.0, 0.0), size), *transform)
+                }
+                _ => false,
+            };
+            if gone {
+                return None;
+            }
+            if let RenderOp::FillPath { transform, .. }
+            | RenderOp::FillGradient { transform, .. }
+            | RenderOp::DrawImage { transform, .. }
+            | RenderOp::Text { transform, .. }
+            | RenderOp::ClipPath { transform, .. } = &mut op
+            {
+                *transform = to * *transform;
+            }
+            Some(op)
+        })
+        .collect()
 }
 
 /// Glyphs of one font on one line (spec 073), in the text's own box: the

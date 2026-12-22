@@ -37,6 +37,12 @@ pub struct FinishStack {
     /// bent at its edge, softened and tinted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glass: Option<GlassFinish>,
+    /// «Reflejo» (spec 158).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<crate::ReflectionFinish>,
+    /// «Fusión» (spec 160).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fusion: Option<crate::FusionFinish>,
 }
 
 /// How a blur spreads over the element (spec 129).
@@ -422,7 +428,8 @@ pub enum FinishProblem {
     OutOfRange,
     /// An image, brush or paper of the finish is not in the asset table.
     MissingAsset,
-    /// More shadow layers than [`ShadowFinish::MAX_LAYERS`].
+    /// More shadow layers than [`ShadowFinish::MAX_LAYERS`], or strokes than
+    /// a fusion takes (spec 160).
     TooLarge,
     /// The kind of element takes no finishes in this version.
     UnsupportedNode,
@@ -1530,6 +1537,9 @@ impl FinishStack {
             glass.frost = (glass.frost * factor).clamp(0.0, 60.0);
             glass.edge_width = (glass.edge_width * factor).clamp(1.0, 200.0);
         }
+        if let Some(reflection) = &mut self.reflection {
+            reflection.scale_lengths(factor);
+        }
     }
 
     /// No finish at all.
@@ -1543,6 +1553,8 @@ impl FinishStack {
             && self.people.is_none()
             && self.blur.is_none()
             && self.glass.is_none()
+            && self.reflection.is_none()
+            && self.fusion.is_none()
     }
 
     /// Whether a finish changes the surface (relief, texture or artistic):
@@ -1636,6 +1648,13 @@ impl FinishStack {
             self.people.as_ref().and_then(crate::PeopleOutline::problem),
             self.blur.as_ref().and_then(BlurFinish::problem),
             self.glass.as_ref().and_then(GlassFinish::problem),
+            self.reflection
+                .as_ref()
+                .and_then(|r| checked(&r.values(), &[])),
+            self.fusion.as_ref().and_then(|f| {
+                let (values, many) = f.values();
+                checked(&values, &[]).or(many.then_some(FinishProblem::TooLarge))
+            }),
         ];
         problems.into_iter().flatten().next()
     }

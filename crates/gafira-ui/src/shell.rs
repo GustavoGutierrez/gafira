@@ -171,6 +171,8 @@ pub(crate) enum Go {
     About,
     /// Open «Exportar» for the page of the selection, if any (spec 030).
     Export(Option<gafira_doc::PageId>),
+    /// Open «Exportar» with «Dividir por guías» on (spec 156).
+    ExportPieces(Option<gafira_doc::PageId>),
     /// Open «Exportar en lote» for the connected data (spec 104).
     BulkExport,
     /// Open «Imprimir» for the page of the selection, if any (spec 124).
@@ -790,6 +792,15 @@ impl Shell {
         }
     }
 
+    /// Opens «Exportar» for `page`, cut by its guides when `split`.
+    fn open_export(&mut self, page: Option<gafira_doc::PageId>, split: bool) {
+        self.notice = None;
+        let mut dialog = export::Dialog::new(export::formats(&self.engine), page)
+            .with_presets(self.export_presets.as_ref());
+        dialog.split.on = split;
+        self.export = Some(dialog);
+    }
+
     /// The export dialog, then the save dialog and the export (spec 030).
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let Some(dialog) = self.export.as_mut() else {
@@ -798,7 +809,13 @@ impl Shell {
         match export::show(ctx, &self.theme, &self.texts, &mut self.engine, dialog) {
             export::Answer::Open => {}
             export::Answer::Cancel => self.export = None,
+            export::Answer::ChooseFolder => dialog.choose_folder(&mut self.engine, window),
             export::Answer::Export => {
+                // The pieces go to a folder, chosen once, and never over
+                // other files unasked (spec 156): the dialog stays.
+                if !dialog.folder_ready(&mut self.engine, window) {
+                    return;
+                }
                 let Some(dialog) = self.export.take() else {
                     return;
                 };
@@ -1737,13 +1754,8 @@ impl eframe::App for Shell {
                     ));
                 }
             }
-            Go::Export(page) => {
-                self.notice = None;
-                self.export = Some(
-                    export::Dialog::new(export::formats(&self.engine), page)
-                        .with_presets(self.export_presets.as_ref()),
-                );
-            }
+            Go::Export(page) => self.open_export(page, false),
+            Go::ExportPieces(page) => self.open_export(page, true),
             Go::Create(page) => {
                 let before = self.park_current();
                 match self.engine.projects().new_document_from(*page) {

@@ -397,6 +397,7 @@ fn numbers(node: &Node) -> Vec<(NodeField, f64, Rule)> {
         (NodeField::H, p.h, non_negative),
         (NodeField::RotationDeg, p.rotation_deg, any),
         (NodeField::Skew, p.skew, below_quarter_turn),
+        (NodeField::SkewY, p.skew_y, below_quarter_turn),
         (
             NodeField::Opacity,
             f64::from(node.base.opacity),

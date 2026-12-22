@@ -22,6 +22,8 @@ mod element;
 mod error;
 mod finish;
 mod frame;
+mod frame_pop;
+mod fusion;
 mod gauge;
 mod gradient;
 mod ids;
@@ -37,9 +39,12 @@ mod node;
 mod page;
 mod page_size;
 mod people;
+mod pixelate;
 mod placement;
 mod project_id;
 mod qr;
+mod recolor;
+mod reflection;
 mod route;
 mod show_when;
 mod table;
@@ -73,6 +78,8 @@ pub use finish::{
     TextureFinish, TextureMode, TextureSource, TextureWrap,
 };
 pub use frame::{Fit, FrameContent, FrameNode};
+pub use frame_pop::{FramePop, PopEdit, PopSide};
+pub use fusion::{FusionFinish, FusionKind, FusionStroke};
 pub use gauge::{GaugePart, GaugeRole};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
 pub use ids::{ClipId, IdSpaceExhausted, MarkerId, NodeId, PageId, SequenceId, TrackId};
@@ -100,12 +107,15 @@ pub use node::{
 pub use page::Page;
 pub use page_size::{Axis, PageSize, PageSizeError};
 pub use people::{PeopleOutline, PeopleStroke, PeopleStyle, StrokeLook, StrokeMaterial};
+pub use pixelate::{ImagePixelate, PixelShape};
 pub use placement::{Flip, Placement};
 pub use project_id::{ProjectId, ProjectIdError};
 pub use qr::{
     QrBody, QrCoin, QrContact, QrContactFormat, QrContent, QrEcc, QrEyeBall, QrEyeFrame, QrFill,
     QrLogo, QrNode, QrStyle, QrWifiSecurity,
 };
+pub use recolor::ImageRecolor;
+pub use reflection::{ReflectionFinish, ReflectionSide};
 pub use route::{
     ELBOW_RADIUS, ELBOW_STUB, LinePath, LineRoute, RoutePiece, SegmentShift, bend_of, bend_point,
     elbow_route, outside,

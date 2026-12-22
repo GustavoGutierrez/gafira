@@ -16,6 +16,8 @@ pub(crate) fn drawn(node: &Node) -> bool {
     // The outline is drawn by the renderer too (spec 123).
     FinishStack::supports(&node.kind)
         && (gafira_raster::finish::is_drawn(&node.base.finish)
+            // Its colours mix with what is under it (spec 160).
+            || blends(node)
             || node.base.finish.outline.is_some()
             // And the people of a photo (spec 125).
             || node.base.finish.people.is_some())
@@ -35,7 +37,8 @@ pub(crate) fn cover(node: &Node, scale: f32) -> [f64; 4] {
         x1 = x1.max(c.x);
         y1 = y1.max(c.y);
     }
-    let bleed = gafira_raster::finish::bleed_of(&node.base.finish, scale, [p.w, p.h]);
+    let bleed =
+        gafira_raster::finish::bleed_of(&node.base.finish, scale, [p.w, p.h], [x1 - x0, y1 - y0]);
     let px = f64::from(scale.max(f32::MIN_POSITIVE));
     // The shadow of «Editar imagen» reaches past the box (spec 085), with a
     // pixel to spare for its rounding.
@@ -144,17 +147,32 @@ fn alone(
     .ok()
 }
 
-/// Whether `node` shows what is under it (spec 129: glass), so its preview
-/// draws the page under it too, where it is.
+/// Whether `node` shows what is under it (spec 129: glass; spec 160: a
+/// blend mode), so its preview draws the page under it too, where it is.
 pub(crate) fn sees_under(node: &Node) -> bool {
-    node.base.finish.glass.is_some()
+    node.base.finish.glass.is_some() || (blends(node) && FinishStack::supports(&node.kind))
+}
+
+/// Whether the colours of `node` mix with what is under it (spec 160).
+fn blends(node: &Node) -> bool {
+    node.base.blend != gafira_doc::BlendMode::Normal
 }
 
 /// The page with only what is drawn up to `node`: the roots before it, it
 /// and the background, in place.
 fn up_to(page: &Page, node: NodeId) -> Page {
     let mut only = page.clone();
-    if let Some(i) = page.roots.iter().position(|r| *r == node) {
+    // An element of a group: what comes after it goes at every level.
+    let mut at = node;
+    while let Some(parent) = page.nodes.values().find(|n| n.children.contains(&at)) {
+        let mut cut = (**parent).clone();
+        if let Some(i) = cut.children.iter().position(|c| *c == at) {
+            cut.children.truncate(i + 1);
+        }
+        at = parent.base.id;
+        only.nodes.insert(at, Arc::new(cut));
+    }
+    if let Some(i) = page.roots.iter().position(|r| *r == at) {
         only.roots.truncate(i + 1);
     }
     keep_reachable(&mut only);
@@ -181,8 +199,8 @@ fn keep_reachable(page: &mut Page) {
 /// background.
 pub(crate) fn under_key(page: &Page, node: NodeId) -> u64 {
     let mut key = format!("{:?}", page.background);
-    for root in page.roots.iter().take_while(|r| **r != node) {
-        if let Some(n) = page.nodes.get(root) {
+    for id in up_to(page, node).nodes.keys().filter(|id| **id != node) {
+        if let Some(n) = page.nodes.get(id) {
             key.push_str(&format!(" {:p}", Arc::as_ptr(n)));
         }
     }
@@ -219,7 +237,8 @@ pub(crate) fn render(
             time: Default::default(),
             scale,
             region: region(cover, scale),
-            transparent: true,
+            // Colours mix with the page too, as in an export.
+            transparent: !blends(element),
         };
         let whole = pages
             .for_document(&only, images.clone())
@@ -237,6 +256,7 @@ pub(crate) fn render(
             // Its shadow and blur stay: they draw past the silhouette.
             bare.base.finish.glass = None;
             bare.base.opacity = 1.0;
+            bare.base.blend = gafira_doc::BlendMode::Normal;
             lone.nodes.insert(node, Arc::new(bare));
         }
         let only = Document::from_parts_with_assets(
@@ -246,11 +266,19 @@ pub(crate) fn render(
             document.assets().clone(),
         )
         .ok()?;
+        let request = PageRenderRequest {
+            transparent: true,
+            ..request
+        };
         let shape = pages
             .for_document(&only, images)
             .render(&request, &CancelToken::new())
             .ok()?;
-        return cut(&whole, &shape);
+        return if blends(element) {
+            keep(&whole, &shape)
+        } else {
+            cut(&whole, &shape)
+        };
     }
     let extent = (cover[2] - cover[0], cover[3] - cover[1]);
     let only = alone(document, on, node, (cover[0], cover[1]), extent)?;
@@ -264,6 +292,31 @@ pub(crate) fn render(
         transparent: true,
     };
     renderer.render(&request, &CancelToken::new()).ok()
+}
+
+/// `image` whole wherever `shape` has any coverage and nothing elsewhere:
+/// its pixels hold what is under already, so an edge or a fade that let the
+/// canvas through again would show it twice (S160-07). `None` when their
+/// sizes or formats differ.
+fn keep(image: &ImageBuf, shape: &ImageBuf) -> Option<ImageBuf> {
+    fn kept<T: Copy + Default + PartialOrd>(px: &[T], mask: &[T]) -> Vec<T> {
+        px.chunks_exact(4)
+            .zip(mask.chunks_exact(4))
+            .flat_map(|(p, m)| {
+                let there = m[3] > T::default();
+                p.iter().map(move |c| if there { *c } else { T::default() })
+            })
+            .collect()
+    }
+    if (image.width(), image.height()) != (shape.width(), shape.height()) {
+        return None;
+    }
+    let data = match (image.data(), shape.data()) {
+        (PixelBuf::Rgba8(px), PixelBuf::Rgba8(mask)) => PixelBuf::Rgba8(kept(px, mask)),
+        (PixelBuf::RgbaF32(px), PixelBuf::RgbaF32(mask)) => PixelBuf::RgbaF32(kept(px, mask)),
+        _ => return None,
+    };
+    ImageBuf::new(image.width(), image.height(), data).ok()
 }
 
 /// `image` kept only where `shape` has coverage: every channel of each
@@ -320,7 +373,13 @@ pub(crate) fn tile(finish: &FinishStack) -> Option<Document> {
         height: Length::new(side, Unit::Px),
     };
     let mut page = Page::new(page_id, String::new(), size);
-    let mut base = ElementBase::new(node, Placement::new(20.0, 20.0, side - 40.0, side - 40.0));
+    // A reflection needs room under the shape (spec 158).
+    let place = if finish.reflection.is_some() {
+        Placement::new(35.0, 10.0, side - 70.0, side / 2.0 - 10.0)
+    } else {
+        Placement::new(20.0, 20.0, side - 40.0, side - 40.0)
+    };
+    let mut base = ElementBase::new(node, place);
     base.finish = finish.clone();
     let mut shape = ShapeNode::new(ShapeGeometry::Rect);
     shape.corner_radius = 36.0;
@@ -939,5 +998,114 @@ mod tests {
         doc = Document::from_parts(20, gafira_doc::Dpi::new(96), vec![Arc::new(under)])
             .expect("valid: no orphans");
         assert_eq!(doc.pages().len(), 1);
+    }
+
+    // S160-07: the canvas shows a blend mode as an export of the page does:
+    // drawn over what the canvas has already, its fades and edges included.
+    #[test]
+    fn s160_07_blending_on_the_canvas_is_the_export() {
+        let pages = crate::export::tests::pages();
+        let fusion = FinishStack {
+            fusion: Some(gafira_doc::FusionFinish::default()),
+            ..FinishStack::default()
+        };
+        // The stripes of colour under the tile of a glass.
+        let doc = tile(&FinishStack {
+            glass: Some(gafira_doc::GlassFinish::default()),
+            ..FinishStack::default()
+        })
+        .expect("a tile");
+        let (page_id, node) = TILE_AT;
+        for mode in [
+            gafira_doc::BlendMode::Multiply,
+            gafira_doc::BlendMode::Difference,
+            gafira_doc::BlendMode::Luminosity,
+        ] {
+            let mut page = (*doc.pages()[0]).clone();
+            let mut element = (**page.nodes.get(&node).expect("node")).clone();
+            element.base.blend = mode;
+            element.base.finish = fusion.clone();
+            page.nodes.insert(node, Arc::new(element.clone()));
+            let dpi = gafira_doc::Dpi::new(96);
+            let mixed = Document::from_parts(20, dpi, vec![Arc::new(page.clone())]).expect("valid");
+            assert!(drawn(&element) && sees_under(&element));
+            let mut below = page.clone();
+            below.roots.pop();
+            below.nodes.remove(&node);
+            let below = Document::from_parts(20, dpi, vec![Arc::new(below)]).expect("valid");
+            let request = PageRenderRequest {
+                page: page_id,
+                time: Default::default(),
+                scale: 1.0,
+                region: region(cover(&element, 1.0), 1.0),
+                transparent: false,
+            };
+            let draw = |doc: &Document| {
+                let made = pages
+                    .for_document(doc, ImagePixels::new())
+                    .render(&request, &CancelToken::new());
+                bytes(&made.expect("drawn"))
+            };
+            let (want, under) = (draw(&mixed), draw(&below));
+            let canvas = render(
+                pages.as_ref(),
+                &mixed,
+                (page_id, node),
+                1.0,
+                ImagePixels::new(),
+            )
+            .expect("drawn");
+            let mut worst = 0;
+            for ((c, u), w) in bytes(&canvas)
+                .chunks_exact(4)
+                .zip(under.chunks_exact(4))
+                .zip(want.chunks_exact(4))
+            {
+                for i in 0..3 {
+                    let over = u32::from(c[i]) + u32::from(u[i]) * (255 - u32::from(c[3])) / 255;
+                    worst = worst.max(over.abs_diff(u32::from(w[i])));
+                }
+            }
+            assert!(worst <= 2, "{mode:?}: {worst}");
+            assert_ne!(want, under, "{mode:?} shows");
+        }
+    }
+
+    // S160-07: in a group, only what is under the element is drawn with it.
+    #[test]
+    fn s160_07_what_is_under_an_element_of_a_group() {
+        use gafira_doc::{ElementBase, GroupNode, NodeKind, Placement};
+        let doc = tile(&FinishStack {
+            glass: Some(gafira_doc::GlassFinish::default()),
+            ..FinishStack::default()
+        })
+        .expect("a tile");
+        let mut page = (*doc.pages()[0]).clone();
+        let group = NodeId::new(19);
+        let base = ElementBase::new(group, Placement::new(0.0, 0.0, 240.0, 240.0));
+        let mut holder = Node::new(base, NodeKind::Group(GroupNode::default()));
+        // Two stripes, the element, a stripe; then one more over the group.
+        let last = page.roots[4];
+        let glass = TILE_AT.1;
+        holder.children = vec![page.roots[2], glass, page.roots[3]];
+        page.roots = vec![page.roots[0], page.roots[1], group, last];
+        page.nodes.insert(group, Arc::new(holder));
+        let under = up_to(&page, glass);
+        assert_eq!(under.roots.len(), 3);
+        assert_eq!(
+            under.nodes[&group].children,
+            vec![NodeId::new(12), glass],
+            "not what is over it"
+        );
+        assert!(!under.nodes.contains_key(&last));
+        let before = under_key(&page, glass);
+        let mut other = page.clone();
+        let over = (*other.nodes[&last]).clone();
+        other.nodes.insert(last, Arc::new(over));
+        assert_eq!(
+            under_key(&other, glass),
+            before,
+            "what is over changes nothing"
+        );
     }
 }

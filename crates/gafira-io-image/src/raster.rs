@@ -9,13 +9,14 @@ use gafira_doc::msg;
 use gafira_doc::msg::{MessageKey, ToMessage};
 use gafira_doc::{Dpi, Page, PageId};
 use gafira_geom::IRect;
+use gafira_geom::cuts::PixelBounds;
 use gafira_ports::export::{
-    ExportCaps, ExportError, ExportIssue, ExportJob, ExportReport, ExportRequest, ExportScope,
-    ExportSink, ExportedFile, Exporter, IssueSeverity, PageRenderRequest,
+    ExportCaps, ExportError, ExportIssue, ExportJob, ExportPiece, ExportReport, ExportRequest,
+    ExportScope, ExportSink, ExportedFile, Exporter, IssueSeverity, PageRenderRequest,
 };
 use gafira_ports::format::FormatDescriptor;
 use gafira_ports::render::RenderError;
-use gafira_raster::{BufferError, straight_srgb8};
+use gafira_raster::{BufferError, rgba_part, straight_srgb8};
 use gafira_time::Flicks;
 
 /// The largest side of an exported image, in pixels (D-71, FD-55).
@@ -51,6 +52,23 @@ pub fn page_pixels(page: &Page, dpi: Dpi, scale: f64) -> Result<(u32, u32), Expo
             },
         ))),
     }
+}
+
+/// The size in whole pixels of `page` drawn `scale` times its size, as
+/// [`page_pixels`] but with no limit: a page cut into pieces may be larger
+/// than one image (spec 156).
+fn whole_pixels(page: &Page, dpi: Dpi, scale: f64) -> Result<(u32, u32), ExportError> {
+    let size = page
+        .size
+        .to_px(dpi)
+        .map_err(|_| invalid("the page size is not finite"))?;
+    let side = |px: f64| {
+        let scaled = (px * scale).round();
+        (scaled.is_finite() && scaled <= f64::from(i32::MAX)).then(|| (scaled as u32).max(1))
+    };
+    side(size.width())
+        .zip(side(size.height()))
+        .ok_or_else(|| invalid("the page is too large"))
 }
 
 /// An export the request or the document makes impossible.
@@ -125,6 +143,7 @@ impl Exporter for Raster {
     fn capabilities(&self) -> ExportCaps {
         ExportCaps {
             transparency: self.transparency,
+            pieces: true,
             ..ExportCaps::default()
         }
     }
@@ -141,7 +160,7 @@ impl Exporter for Raster {
                 message: error.to_message(),
             });
         }
-        issues.extend(pages_of(request).err());
+        issues.extend(scope_problem(request));
         issues
     }
 
@@ -155,7 +174,17 @@ impl Exporter for Raster {
         let options = self.options(job.request)?;
         let scale = options.float(SCALE).unwrap_or(1.0);
         let transparent = self.transparency && options.bool(TRANSPARENT).unwrap_or(false);
-        let pages = pages_of(job.request).map_err(|_| invalid("no page to export"))?;
+        if scope_problem(job.request).is_some() {
+            return Err(invalid("no page to export"));
+        }
+        let pages = match &job.request.scope {
+            ExportScope::Pieces { page, pieces } => {
+                let drawn = (scale, transparent, &options);
+                return self.export_pieces(job, (*page, pieces), drawn, sink, (progress, cancel));
+            }
+            ExportScope::Pages(pages) => pages.as_slice(),
+            ExportScope::Nodes { .. } => &[],
+        };
         let mut report = ExportReport::default();
         for (at, id) in pages.iter().enumerate() {
             cancel.check()?;
@@ -190,18 +219,156 @@ impl Exporter for Raster {
     }
 }
 
-/// The pages of a request, or why it has none to write.
-fn pages_of(request: &ExportRequest) -> Result<&[PageId], ExportIssue> {
-    let blocking = |message| ExportIssue {
+impl Raster {
+    /// One file per piece of `page` (spec 156). The page is drawn once and
+    /// cut, so the pieces put together are the image of the whole page; a
+    /// page larger than one image is drawn piece by piece.
+    fn export_pieces(
+        &self,
+        job: &ExportJob<'_>,
+        (page, pieces): (PageId, &[ExportPiece]),
+        (scale, transparent, options): (f64, bool, &ParamValues),
+        sink: &mut dyn ExportSink,
+        (progress, cancel): (&dyn Progress, &CancelToken),
+    ) -> Result<ExportReport, ExportError> {
+        let target = job
+            .document
+            .page(page)
+            .ok_or_else(|| invalid("the page is not in the document"))?;
+        let full = whole_pixels(target, job.document.dpi(), scale)?;
+        // Every piece is checked before the first file.
+        let parts: Vec<PixelBounds> = pieces
+            .iter()
+            .map(|piece| {
+                let part = piece
+                    .pixels(scale, full)
+                    .ok_or_else(|| invalid("a piece is thinner than a pixel"))?;
+                if part.width() > MAX_SIDE || part.height() > MAX_SIDE {
+                    return Err(ExportError::Render(RenderError::Buffer(
+                        BufferError::SizeOverflow {
+                            width: part.width(),
+                            height: part.height(),
+                        },
+                    )));
+                }
+                Ok(part)
+            })
+            .collect::<Result<_, _>>()?;
+        let whole = if full.0 <= RENDER_SIDE && full.1 <= RENDER_SIDE {
+            let image = job.pages.render(
+                &PageRenderRequest {
+                    page,
+                    time: Flicks::default(),
+                    scale: scale as f32,
+                    region: IRect::new(0, 0, full.0 as i32, full.1 as i32),
+                    transparent,
+                },
+                cancel,
+            )?;
+            Some(straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?)
+        } else {
+            None
+        };
+        let ext = self.format.extensions.first().copied().unwrap_or("img");
+        let mut report = ExportReport::default();
+        for (at, (piece, part)) in pieces.iter().zip(&parts).enumerate() {
+            cancel.check()?;
+            let pixels = match &whole {
+                Some(whole) => rgba_part(whole, full.0, (part.x0, part.y0), (part.x1, part.y1))
+                    .ok_or_else(|| invalid("the piece is not in the page"))?,
+                None => part_pixels(job, page, (*part, full), (scale, transparent), cancel)?,
+            };
+            let encoded = (self.encode)(part.width(), part.height(), pixels, options)?;
+            let name = format!("{}.{ext}", piece.name);
+            let mut out = sink.create(&name)?;
+            out.write_all(&encoded)?;
+            out.flush()?;
+            report.files.push(ExportedFile {
+                name,
+                bytes: encoded.len() as u64,
+            });
+            progress.report((at + 1) as f32 / pieces.len() as f32);
+        }
+        Ok(report)
+    }
+}
+
+/// The largest side the renderer draws at once, in pixels.
+const RENDER_SIDE: u32 = 8192;
+
+/// The side of a block of [`part_pixels`] and what is drawn around it: both on
+/// the grid of the renderer's tiles, together one [`RENDER_SIDE`].
+const BLOCK: u32 = 4096;
+const AROUND: u32 = 2048;
+
+/// The straight sRGB RGBA pixels of `part` of `page`, `full` pixels large.
+/// They are cut out of blocks on the grid of the renderer's tiles, drawn with
+/// what is [`AROUND`] them: an effect depends on the tile it is worked out in
+/// and reads past it, so a bare region would not have the pixels of the page.
+///
+/// # Errors
+/// What the render of a block fails with, or a `part` out of `full`.
+pub fn part_pixels(
+    job: &ExportJob<'_>,
+    page: PageId,
+    (part, full): (PixelBounds, (u32, u32)),
+    (scale, transparent): (f64, bool),
+    cancel: &CancelToken,
+) -> Result<Vec<u8>, ExportError> {
+    let row = part.width() as usize * 4;
+    let mut out = vec![0_u8; row * part.height() as usize];
+    for by in part.y0 / BLOCK..part.y1.div_ceil(BLOCK) {
+        for bx in part.x0 / BLOCK..part.x1.div_ceil(BLOCK) {
+            cancel.check()?;
+            let (x0, y0) = (bx * BLOCK, by * BLOCK);
+            let (x, y) = (x0.saturating_sub(AROUND), y0.saturating_sub(AROUND));
+            let right = full.0.min(x0 + BLOCK + AROUND);
+            let bottom = full.1.min(y0 + BLOCK + AROUND);
+            let image = job.pages.render(
+                &PageRenderRequest {
+                    page,
+                    time: Flicks::default(),
+                    scale: scale as f32,
+                    // No side is past `i32::MAX`: `whole_pixels` refuses it.
+                    region: IRect::new(x as i32, y as i32, right as i32, bottom as i32),
+                    transparent,
+                },
+                cancel,
+            )?;
+            let block = straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?;
+            let from = (part.x0.max(x0), part.y0.max(y0));
+            let to = (part.x1.min(x0 + BLOCK), part.y1.min(y0 + BLOCK));
+            let cut = rgba_part(
+                &block,
+                right - x,
+                (from.0 - x, from.1 - y),
+                (to.0 - x, to.1 - y),
+            )
+            .ok_or_else(|| invalid("the piece is not in the page"))?;
+            let wide = (to.0 - from.0) as usize * 4;
+            let left = (from.0 - part.x0) as usize * 4;
+            for (line, pixels) in cut.chunks_exact(wide).enumerate() {
+                let at = ((from.1 - part.y0) as usize + line) * row + left;
+                out[at..at + wide].copy_from_slice(pixels);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Why the scope of `request` has nothing to write, if so.
+fn scope_problem(request: &ExportRequest) -> Option<ExportIssue> {
+    let message = match &request.scope {
+        ExportScope::Pages(pages) if pages.is_empty() => msg!("export.no_pages"),
+        ExportScope::Pieces { pieces, .. } if pieces.is_empty() => msg!("export.no_pages"),
+        ExportScope::Pages(_) | ExportScope::Pieces { .. } => return None,
+        // FD-57 «Selección» is not in this cut (spec 030).
+        ExportScope::Nodes { .. } => msg!("export.selection_unsupported"),
+    };
+    Some(ExportIssue {
         severity: IssueSeverity::Error,
         message,
-    };
-    match &request.scope {
-        ExportScope::Pages(pages) if pages.is_empty() => Err(blocking(msg!("export.no_pages"))),
-        ExportScope::Pages(pages) => Ok(pages),
-        // FD-57 «Selección» is not in this cut (spec 030).
-        ExportScope::Nodes { .. } => Err(blocking(msg!("export.selection_unsupported"))),
-    }
+    })
 }
 
 /// Implements [`Exporter`] for a newtype over [`Raster`] by delegation.

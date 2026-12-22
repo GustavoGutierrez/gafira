@@ -84,6 +84,10 @@ pub(crate) enum Icon {
     RotateRight,
     FlipHorizontal,
     FlipVertical,
+    /// «Inclinar» (spec 157).
+    Skew,
+    /// «Recolorear» (spec 161).
+    Swatches,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -190,7 +194,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 118] = [
+    pub(crate) const ALL: [Self; 120] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -231,6 +235,8 @@ impl Icon {
         Self::RotateRight,
         Self::FlipHorizontal,
         Self::FlipVertical,
+        Self::Skew,
+        Self::Swatches,
         Self::AlignLeft,
         Self::AlignCenter,
         Self::AlignRight,
@@ -354,6 +360,8 @@ impl Icon {
             Self::RotateRight => "arrow-clockwise",
             Self::FlipHorizontal => "flip-horizontal",
             Self::FlipVertical => "flip-vertical",
+            Self::Skew => "parallelogram",
+            Self::Swatches => "swatches",
             Self::AlignLeft => "align-left",
             Self::AlignCenter => "align-center-horizontal",
             Self::AlignRight => "align-right",

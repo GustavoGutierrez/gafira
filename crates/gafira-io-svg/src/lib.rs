@@ -19,17 +19,17 @@ use gafira_doc::contract::{CancelToken, ParamDef, ParamKind, ParamSchema, ParamV
 use gafira_doc::msg;
 use gafira_doc::msg::{MessageKey, ToMessage};
 use gafira_doc::{BlendMode, GradientKind, PageId};
-use gafira_geom::IRect;
-use gafira_io_image::page_pixels;
+use gafira_geom::Rect;
+use gafira_geom::cuts::PixelBounds;
+use gafira_io_image::{page_pixels, part_pixels};
 use gafira_ports::common::LegalClass;
 use gafira_ports::export::{
     ExportCaps, ExportError, ExportIssue, ExportJob, ExportReport, ExportRequest, ExportScope,
-    ExportSink, ExportedFile, Exporter, IssueSeverity, PageRenderRequest,
+    ExportSink, ExportedFile, Exporter, IssueSeverity,
 };
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
-use gafira_ports::render::{GlyphRun, RenderOp};
+use gafira_ports::render::{GlyphRun, RenderOp, ops_in};
 use gafira_raster::ImageBuf;
-use gafira_time::Flicks;
 use kurbo::{Affine, BezPath, PathEl};
 
 /// The option ids.
@@ -83,14 +83,32 @@ fn invalid(detail: &str) -> ExportError {
     ExportError::Io(io::Error::new(io::ErrorKind::InvalidInput, detail))
 }
 
-fn pages_of(request: &ExportRequest) -> Result<&[PageId], ExportIssue> {
+/// One file to write: its page, the part of it, its name.
+type Output = (PageId, Option<Rect>, String);
+
+/// The files of a request, or why it has none to write.
+fn outputs(request: &ExportRequest) -> Result<Vec<Output>, ExportIssue> {
     let blocking = |message| ExportIssue {
         severity: IssueSeverity::Error,
         message,
     };
     match &request.scope {
         ExportScope::Pages(pages) if pages.is_empty() => Err(blocking(msg!("export.no_pages"))),
-        ExportScope::Pages(pages) => Ok(pages),
+        ExportScope::Pages(pages) if pages.len() == 1 => {
+            Ok(vec![(pages[0], None, "page.svg".to_owned())])
+        }
+        ExportScope::Pages(pages) => Ok(pages
+            .iter()
+            .enumerate()
+            .map(|(at, id)| (*id, None, format!("page-{}.svg", at + 1)))
+            .collect()),
+        ExportScope::Pieces { pieces, .. } if pieces.is_empty() => {
+            Err(blocking(msg!("export.no_pages")))
+        }
+        ExportScope::Pieces { page, pieces } => Ok(pieces
+            .iter()
+            .map(|piece| (*page, piece.area, format!("{}.svg", piece.name)))
+            .collect()),
         ExportScope::Nodes { .. } => Err(blocking(msg!("export.selection_unsupported"))),
     }
 }
@@ -103,6 +121,7 @@ impl Exporter for SvgExporter {
     fn capabilities(&self) -> ExportCaps {
         ExportCaps {
             transparency: true,
+            pieces: true,
             ..ExportCaps::default()
         }
     }
@@ -119,7 +138,7 @@ impl Exporter for SvgExporter {
                 message: error.to_message(),
             });
         }
-        issues.extend(pages_of(request).err());
+        issues.extend(outputs(request).err());
         issues
     }
 
@@ -136,17 +155,20 @@ impl Exporter for SvgExporter {
             .map_err(|_| invalid("invalid SVG options"))?;
         let transparent = options.bool(TRANSPARENT).unwrap_or(false);
         let outlines = options.bool(TEXT_AS_PATHS).unwrap_or(false);
-        let pages = pages_of(job.request).map_err(|_| invalid("no page to export"))?;
+        let files = outputs(job.request).map_err(|_| invalid("no page to export"))?;
         let dpi = job.document.dpi();
         let mut report = ExportReport::default();
-        for (at, id) in pages.iter().enumerate() {
+        let count = files.len();
+        for (at, (id, area, name)) in files.into_iter().enumerate() {
             cancel.check()?;
             let page = job
                 .document
-                .page(*id)
+                .page(id)
                 .ok_or_else(|| invalid("the page is not in the document"))?;
             let (w, h) = page_pixels(page, dpi, 1.0)?;
-            let mut ops = job.pages.vectors(*id, cancel)?;
+            // The part of the page the file shows (spec 156).
+            let area = area.unwrap_or(Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+            let mut ops = job.pages.vectors(id, cancel)?;
             // `vectors` puts the white of the page first: left out when
             // transparent.
             if transparent
@@ -155,27 +177,25 @@ impl Exporter for SvgExporter {
             {
                 list.remove(0);
             }
-            let svg = match ops.and_then(|ops| page_svg(&ops, (w, h), outlines)) {
+            let svg = match ops
+                .map(|ops| ops_in(ops, area))
+                .and_then(|ops| page_svg(&ops, (area.width(), area.height()), outlines))
+            {
                 Some(svg) => svg,
                 None => {
-                    // No vector form: the page as one image.
-                    let image = job.pages.render(
-                        &PageRenderRequest {
-                            page: *id,
-                            time: Flicks::default(),
-                            scale: 2.0,
-                            region: IRect::new(0, 0, (w * 2) as i32, (h * 2) as i32),
-                            transparent,
-                        },
-                        cancel,
-                    )?;
-                    image_page(&image, (w, h)).ok_or_else(|| invalid("the render is a mask"))?
+                    // No vector form: the page as one image, at twice its
+                    // size; a piece, the pixels it touches.
+                    let part = PixelBounds {
+                        x0: (area.x0 * 2.0).floor() as u32,
+                        y0: (area.y0 * 2.0).floor() as u32,
+                        x1: ((area.x1 * 2.0).ceil() as u32).min(w * 2),
+                        y1: ((area.y1 * 2.0).ceil() as u32).min(h * 2),
+                    };
+                    let how = (2.0, transparent);
+                    let pixels = part_pixels(job, id, (part, (w * 2, h * 2)), how, cancel)?;
+                    image_page(pixels, part, area)
+                        .ok_or_else(|| invalid("a piece is thinner than a pixel"))?
                 }
-            };
-            let name = if pages.len() == 1 {
-                "page.svg".to_owned()
-            } else {
-                format!("page-{}.svg", at + 1)
             };
             let mut out = sink.create(&name)?;
             out.write_all(svg.as_bytes())?;
@@ -184,7 +204,7 @@ impl Exporter for SvgExporter {
                 name,
                 bytes: svg.len() as u64,
             });
-            progress.report((at + 1) as f32 / pages.len() as f32);
+            progress.report((at + 1) as f32 / count as f32);
         }
         Ok(report)
     }
@@ -206,7 +226,7 @@ impl Defs {
 }
 
 /// The page as SVG, or `None` when a step has no vector form.
-fn page_svg(ops: &[RenderOp], (w, h): (u32, u32), outlines: bool) -> Option<String> {
+fn page_svg(ops: &[RenderOp], (w, h): (f64, f64), outlines: bool) -> Option<String> {
     let mut defs = Defs::default();
     let mut body = String::new();
     // Open groups: whether each has a clip waiting to wrap it.
@@ -298,6 +318,7 @@ fn page_svg(ops: &[RenderOp], (w, h): (u32, u32), outlines: bool) -> Option<Stri
         return None;
     }
     let mut svg = String::new();
+    let (w, h) = (num(w), num(h));
     let _ = write!(
         svg,
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">"
@@ -321,11 +342,19 @@ fn page_svg(ops: &[RenderOp], (w, h): (u32, u32), outlines: bool) -> Option<Stri
     Some(svg)
 }
 
-/// A page of pixels as an SVG of one image.
-fn image_page(image: &ImageBuf, (w, h): (u32, u32)) -> Option<String> {
-    let data = png_data(image)?;
+/// The part `area` of a page as an SVG of one image drawn at twice its size,
+/// the `pixels` of `part` of that drawing.
+fn image_page(pixels: Vec<u8>, part: PixelBounds, area: Rect) -> Option<String> {
+    let data = png_of(part.width(), part.height(), pixels)?;
+    let (w, h) = (num(area.width()), num(area.height()));
+    let x = num(f64::from(part.x0) / 2.0 - area.x0);
+    let y = num(f64::from(part.y0) / 2.0 - area.y0);
+    let (iw, ih) = (
+        num(f64::from(part.width()) / 2.0),
+        num(f64::from(part.height()) / 2.0),
+    );
     Some(format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><image width=\"{w}\" height=\"{h}\" href=\"data:image/png;base64,{data}\"/></svg>\n"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"><image x=\"{x}\" y=\"{y}\" width=\"{iw}\" height=\"{ih}\" href=\"data:image/png;base64,{data}\"/></svg>\n"
     ))
 }
 
@@ -537,7 +566,12 @@ fn blend_name(blend: BlendMode) -> &'static str {
 /// `image` as base64 PNG.
 fn png_data(image: &ImageBuf) -> Option<String> {
     let pixels = gafira_raster::straight_srgb8(image)?;
-    let rgba = image::RgbaImage::from_raw(image.width(), image.height(), pixels)?;
+    png_of(image.width(), image.height(), pixels)
+}
+
+/// Straight sRGB `pixels` as base64 PNG.
+fn png_of(width: u32, height: u32, pixels: Vec<u8>) -> Option<String> {
+    let rgba = image::RgbaImage::from_raw(width, height, pixels)?;
     let mut png = Vec::new();
     rgba.write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png)
         .ok()?;

@@ -411,6 +411,12 @@ pub struct ImageLook {
     /// Drawn after the adjustments, before the filter (spec 137).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<ImageArt>,
+    /// Its palette: after the filter, before the cells (spec 161).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recolor: Option<crate::ImageRecolor>,
+    /// Drawn after the filter, before the shadow (spec 159).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixelate: Option<crate::ImagePixelate>,
 }
 
 impl ImageLook {
@@ -434,6 +440,14 @@ impl ImageLook {
             })
             && self.shadow.as_ref().is_none_or(ImageShadow::is_valid)
             && self.art.as_ref().is_none_or(ImageArt::is_valid)
+            && self
+                .pixelate
+                .as_ref()
+                .is_none_or(crate::ImagePixelate::is_valid)
+            && self
+                .recolor
+                .as_ref()
+                .is_none_or(crate::ImageRecolor::is_valid)
     }
 
     /// What the pixels of `asset`, its part `crop` with this look, are kept
@@ -547,7 +561,7 @@ impl ImageCrop {
 
 /// The box of `size` that begins at `from` inside the one of `placement`,
 /// turned as it is.
-fn boxed(placement: &Placement, from: (f64, f64), (w, h): (f64, f64)) -> Placement {
+pub(crate) fn boxed(placement: &Placement, from: (f64, f64), (w, h): (f64, f64)) -> Placement {
     let middle = placement.to_transform() * Point::new(from.0 + w / 2.0, from.1 + h / 2.0);
     Placement {
         x: middle.x - w / 2.0,

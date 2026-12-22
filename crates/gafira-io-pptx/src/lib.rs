@@ -79,6 +79,7 @@ fn pages_of(request: &ExportRequest) -> Result<&[PageId], ExportIssue> {
         ExportScope::Pages(pages) if pages.is_empty() => Err(blocking(msg!("export.no_pages"))),
         ExportScope::Pages(pages) => Ok(pages),
         ExportScope::Nodes { .. } => Err(blocking(msg!("export.selection_unsupported"))),
+        ExportScope::Pieces { .. } => Err(blocking(msg!("export.pieces_unsupported"))),
     }
 }
 
@@ -207,6 +208,41 @@ impl<'a> Media<'a> {
             .push((format!("image{}.png", self.files.len() + 1), png));
         self.by_asset.insert(shown, Some(self.files.len() - 1));
         Some(())
+    }
+
+    /// The photo of `frame`, `w` × `h` px, cut as it leaves it (spec 162),
+    /// as a PNG of its own; its file name, or `None` when it cannot be
+    /// drawn.
+    pub(crate) fn cut(
+        &mut self,
+        frame: &gafira_doc::FrameNode,
+        (w, h): (f64, f64),
+    ) -> Option<String> {
+        let photo = frame.photo()?;
+        let decoder = gafira_io_image::RasterDecoder::new();
+        let drawn = decode_image(&photo, self.store, &decoder, None).ok()?;
+        let size = (drawn.width(), drawn.height());
+        let natural = frame.content?.natural;
+        // From the box of the frame to the px of the photo.
+        let to = gafira_pathops::Affine::scale_non_uniform(
+            f64::from(size.0) / f64::from(natural.0),
+            f64::from(size.1) / f64::from(natural.1),
+        ) * frame.content_transform(w, h)?.inverse();
+        let [a, b, c, d, ..] = to.as_coeffs();
+        let scale = (a * d - b * c).abs().sqrt();
+        let clip = gafira_pathops::pop_paths(frame, (w, h), scale)?.clip;
+        let cover = gafira_pathops::coverage(&clip, to, size);
+        let mut pixels = gafira_raster::straight_srgb8(&drawn)?;
+        for (px, cover) in pixels.chunks_exact_mut(4).zip(cover) {
+            px[3] = ((u16::from(px[3]) * u16::from(cover) + 127) / 255) as u8;
+        }
+        let rgba = image::RgbaImage::from_raw(size.0, size.1, pixels)?;
+        let mut png = Vec::new();
+        rgba.write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .ok()?;
+        let name = format!("image{}.png", self.files.len() + 1);
+        self.files.push((name.clone(), png));
+        Some(name)
     }
 
     /// Draws the 3D model `model` for a `w` × `h` pt box (spec 100) and keeps it as a PNG

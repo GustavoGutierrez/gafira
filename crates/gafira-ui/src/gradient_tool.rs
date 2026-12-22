@@ -12,6 +12,17 @@ use kurbo::Point as KPoint;
 /// How near a handle or the line a press takes it, in screen points.
 const REACH: f32 = 8.0;
 
+/// What is adjusted with a line or an ellipse on the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Adjusted {
+    /// The colours of a gradient.
+    Colours,
+    /// Where a blur is sharp and soft (spec 129).
+    Blur,
+    /// Where an element fades into what is under it (spec 160).
+    Fusion,
+}
+
 /// The gradient of an element being adjusted on the canvas.
 pub(super) struct GradientEdit {
     pub(super) page: PageId,
@@ -22,8 +33,7 @@ pub(super) struct GradientEdit {
     held: Option<Handle>,
     /// The gesture the drag's changes merge into.
     pub(super) gesture: Option<GestureId>,
-    /// Adjusting where a blur is sharp and soft instead (spec 129).
-    pub(super) blur: bool,
+    pub(super) what: Adjusted,
 }
 
 impl GradientEdit {
@@ -34,7 +44,7 @@ impl GradientEdit {
             chosen: None,
             held: None,
             gesture: None,
-            blur: false,
+            what: Adjusted::Colours,
         }
     }
 }
@@ -49,6 +59,8 @@ pub(super) enum Owner {
     /// The zones, direction or centre of a blur, in this stack of
     /// finishes, on an element of this size.
     Blur(Box<gafira_doc::FinishStack>, [f64; 2]),
+    /// The transition of a fusion, in this stack of finishes (spec 160).
+    Fusion(Box<gafira_doc::FinishStack>),
 }
 
 /// A gradient change asked of the document, applied after the frame.
@@ -74,18 +86,45 @@ pub(super) enum Phase {
     Once,
 }
 
+/// A grey stop of the line of a blur or a fusion, whose colours do not show.
+fn zone_stop(offset: f32, v: f32) -> gafira_doc::GradientStop {
+    gafira_doc::GradientStop {
+        offset,
+        color: gafira_color::Color::Srgb(gafira_color::Rgba::new(v, v, v, 1.0)),
+    }
+}
+
 /// The gradient of `node` on `pages`, what it belongs to and the
-/// element's placement; `None` when it has none. With `blur`, the line of
-/// its progressive blur as an axis or an ellipse (spec 129).
+/// element's placement; `None` when it has none. For a progressive blur or
+/// a fusion, its line as an axis or an ellipse (specs 129 and 160).
 fn gradient_of(
     pages: &[Arc<Page>],
     page: PageId,
     node: NodeId,
-    blur: bool,
+    what: Adjusted,
 ) -> Option<(Gradient, Owner, Placement)> {
     let found = pages.iter().find(|p| p.id == page)?.node(node)?;
     let placement = found.base.placement;
-    if blur {
+    if what == Adjusted::Fusion {
+        let stack = &found.base.finish;
+        let f = stack.fusion.as_ref()?;
+        let kind = match f.kind {
+            gafira_doc::FusionKind::Linear => GradientKind::Axis {
+                from: f.from,
+                to: f.to,
+            },
+            gafira_doc::FusionKind::Radial => GradientKind::Ellipse {
+                center: f.center,
+                radii: f.radii,
+                angle_deg: f.angle_deg,
+            },
+            gafira_doc::FusionKind::Brush => return None,
+        };
+        let stops = vec![zone_stop(0.0, 0.0), zone_stop(1.0, 1.0)];
+        let owner = Owner::Fusion(Box::new(stack.clone()));
+        return Some((Gradient { kind, stops }, owner, placement));
+    }
+    if what == Adjusted::Blur {
         let stack = &found.base.finish;
         let b = stack.blur.as_ref()?;
         let (w, h) = (placement.w.abs().max(1e-9), placement.h.abs().max(1e-9));
@@ -117,13 +156,9 @@ fn gradient_of(
             },
             gafira_doc::BlurKind::Uniform => return None,
         };
-        let stop = |offset, v| gafira_doc::GradientStop {
-            offset,
-            color: gafira_color::Color::Srgb(gafira_color::Rgba::new(v, v, v, 1.0)),
-        };
         let gradient = Gradient {
             kind,
-            stops: vec![stop(0.0, 0.0), stop(1.0, 1.0)],
+            stops: vec![zone_stop(0.0, 0.0), zone_stop(1.0, 1.0)],
         };
         return Some((
             gradient,
@@ -140,13 +175,13 @@ fn gradient_of(
 
 impl Editor {
     /// Starts adjusting the gradient of the one selected element.
-    pub(super) fn gradient_start(&mut self, blur: bool) {
+    pub(super) fn gradient_start(&mut self, what: Adjusted) {
         if let Some((page, node)) = self.selected.single() {
             self.pen = None;
             self.points = None;
             self.freehand = None;
             self.gradient_edit = Some(GradientEdit {
-                blur,
+                what,
                 ..GradientEdit::new(page, node)
             });
         }
@@ -166,8 +201,10 @@ impl Editor {
         let Some(state) = self.gradient_edit.as_ref() else {
             return false;
         };
-        let (page, node, blur) = (state.page, state.node, state.blur);
-        let Some((gradient, text, placement)) = gradient_of(pages, page, node, blur) else {
+        let (page, node, what) = (state.page, state.node, state.what);
+        // A blur's or a fusion's zones have no colours to change.
+        let blur = what != Adjusted::Colours;
+        let Some((gradient, text, placement)) = gradient_of(pages, page, node, what) else {
             self.gradient_edit = None;
             return false;
         };
@@ -481,8 +518,8 @@ impl Editor {
             return;
         };
         let (page, node) = (state.page, state.node);
-        if !state.blur
-            && let Some((gradient, text, _)) = gradient_of(pages, page, node, false)
+        if state.what == Adjusted::Colours
+            && let Some((gradient, text, _)) = gradient_of(pages, page, node, Adjusted::Colours)
             && let Some(next) = edit::without_stop(&gradient, i)
         {
             self.gradient_ask = Some(GradientAsk {
@@ -511,17 +548,32 @@ impl Editor {
         let Some(state) = self.gradient_edit.as_ref() else {
             return;
         };
-        let (page, node, chosen, blur) = (state.page, state.node, state.chosen, state.blur);
-        let Some((gradient, text, placement)) = gradient_of(pages, page, node, blur) else {
+        let (page, node, chosen, what) = (state.page, state.node, state.chosen, state.what);
+        let blur = what != Adjusted::Colours;
+        let Some((gradient, text, placement)) = gradient_of(pages, page, node, what) else {
             return;
         };
         let size = (placement.w.abs().max(1e-9), placement.h.abs().max(1e-9));
         ui.label(
-            RichText::new(plain(texts, "gradient_edit.title"))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text")),
+            RichText::new(plain(
+                texts,
+                match what {
+                    Adjusted::Fusion => "finish.fusion",
+                    Adjusted::Blur => "finish.blur",
+                    Adjusted::Colours => "gradient_edit.title",
+                },
+            ))
+            .font(theme.font("ui-label"))
+            .color(theme.c("text")),
         )
-        .on_hover_text(plain(texts, "gradient_edit.hint"));
+        .on_hover_text(plain(
+            texts,
+            match what {
+                Adjusted::Fusion => "finish.fusion_handles",
+                Adjusted::Blur => "gradient_edit.blur_drag",
+                Adjusted::Colours => "gradient_edit.hint",
+            },
+        ));
         bar_gap(ui, theme);
         let linear = edit::is_linear(gradient.kind);
         let mut next: Option<Gradient> = None;
@@ -552,7 +604,9 @@ impl Editor {
                 next = Some(g);
             }
         }
-        bar_gap(ui, theme);
+        if !blur {
+            bar_gap(ui, theme);
+        }
         if !blur
             && ui
                 .button(plain(texts, "gradient_edit.reverse"))
@@ -703,6 +757,29 @@ impl Editor {
                     blur.from = blur.from.map(|v| v.clamp(-1.0, 2.0));
                     blur.to = blur.to.map(|v| v.clamp(-1.0, 2.0));
                     blur.center = blur.center.map(|v| v.clamp(-1.0, 2.0));
+                }
+                Property::Finish(stack)
+            }
+            // And into the transition of a fusion (spec 160).
+            Owner::Fusion(mut stack) => {
+                if let Some(fusion) = stack.fusion.as_mut() {
+                    let at = |p: [f64; 2]| p.map(|v| v.clamp(-1.0, 2.0));
+                    match ask.gradient.kind {
+                        GradientKind::Axis { from, to } => {
+                            fusion.from = at(from);
+                            fusion.to = at(to);
+                        }
+                        GradientKind::Ellipse {
+                            center,
+                            radii,
+                            angle_deg,
+                        } => {
+                            fusion.center = at(center);
+                            fusion.radii = radii.map(|r| r.clamp(0.0, 4.0));
+                            fusion.angle_deg = (angle_deg + 180.0).rem_euclid(360.0) - 180.0;
+                        }
+                        _ => {}
+                    }
                 }
                 Property::Finish(stack)
             }

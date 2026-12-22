@@ -74,12 +74,26 @@ fn node_bytes(node: &Node) -> usize {
                 .map_or(0, |text| rich_bytes(&text.content))
         }
         // A frame's path keeps its orders on the heap too (spec 066).
-        NodeKind::Frame(frame) => match &frame.clip_shape {
-            gafira_doc::ShapeGeometry::Path(path) => {
-                path.commands.len() * size_of::<gafira_doc::PathCommand>()
-            }
-            _ => 0,
-        },
+        NodeKind::Frame(frame) => {
+            let path = match &frame.clip_shape {
+                gafira_doc::ShapeGeometry::Path(path) => {
+                    path.commands.len() * size_of::<gafira_doc::PathCommand>()
+                }
+                _ => 0,
+            };
+            // And the zones of its overflow (spec 162).
+            path + frame.pop.as_ref().map_or(0, |pop| {
+                size_of::<gafira_doc::FramePop>()
+                    + pop
+                        .edits
+                        .iter()
+                        .map(|e| {
+                            size_of::<gafira_doc::PopEdit>()
+                                + e.points.len() * size_of::<[f64; 2]>()
+                        })
+                        .sum::<usize>()
+            })
+        }
         // A mockup keeps its surfaces and their names (spec 151).
         NodeKind::Mockup(mockup) => {
             size_of::<gafira_doc::MockupNode>()
