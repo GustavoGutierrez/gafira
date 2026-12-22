@@ -102,9 +102,7 @@ pub(crate) fn can_save(page: &Page, nodes: &[NodeId]) -> bool {
     };
     all.len() <= MOST_NODES
         && all.iter().any(drawn)
-        && all
-            .iter()
-            .all(|id| page.node(*id).is_some_and(|node| fits(node)))
+        && all.iter().all(|id| page.node(*id).is_some_and(fits))
 }
 
 /// `nodes` of `page` as a diagram; `None` when they cannot be one.
