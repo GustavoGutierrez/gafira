@@ -38,6 +38,7 @@ pub mod design_fit;
 mod design_resize;
 mod design_sizes;
 mod design_themes;
+mod diagrams;
 mod dialogs;
 mod draw;
 mod editor;

@@ -1088,6 +1088,19 @@ version = "2.1.1"
 source_file = "assets/regular/chart-bar.svg"
 
 [[asset]]
+path = "assets/icons/phosphor/regular/tree-structure.svg"
+hash = "490c6d47d0743a1d3b7e6ef86f8c79f55ff58b386b8e15d0340eccc9e7e9f8c2"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/tree-structure.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/tree-structure.svg"
+
+[[asset]]
 path = "assets/icons/phosphor/regular/paint-brush-broad.svg"
 hash = "120d219ecb817d3b6c7eb085245cf49eec3ba90262f1123c9b5fe03c64cfaff7"
 license = "MIT"

@@ -2601,6 +2601,7 @@ dependencies = [
  "gafira-table",
  "gafira-testkit",
  "gafira-theme",
+ "gafira-time",
  "glam",
  "image",
  "kurbo 0.13.1",

@@ -529,6 +529,8 @@ pub(crate) struct Editor {
     /// undo step: the chart, the field, the gesture (spec 083).
     chart_panel: std::cell::RefCell<crate::chart_templates::Panel>,
     chart_edit: Option<charts::Editing>,
+    /// Elementos → Diagramas (spec 153).
+    diagram_panel: std::cell::RefCell<crate::diagrams::Panel>,
     chart_gesture: Option<(NodeId, u64, GestureId)>,
     /// The hands of «Perspectiva» on the texture of an element, and the
     /// gesture that makes the whole mode one undo step (spec 119).
@@ -908,6 +910,7 @@ impl Default for Editor {
             studio: crate::vision::Studio::default(),
             eraser: None,
             chart_panel: std::cell::RefCell::default(),
+            diagram_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
             perspective: None,
@@ -1187,6 +1190,8 @@ struct Asked {
     svg_cancel: bool,
     /// What Elementos → Gráficos asks for (spec 083).
     chart_chosen: Option<crate::chart_templates::Chosen>,
+    /// The diagram to insert and where it was dropped (spec 153).
+    insert_diagram: Option<crate::diagrams::Chosen>,
     /// The panel «Gráfico» opens on this chart, or closes.
     chart_open: Option<(PageId, NodeId)>,
     chart_close: bool,
@@ -3903,6 +3908,21 @@ impl Editor {
                                 ui.set_max_width(ui.available_width() - 12.0);
                                 let mut panel = self.chart_panel.borrow_mut();
                                 asked.chart_chosen = panel.show(ui, theme, texts, &over);
+                            });
+                        return;
+                    }
+                    if category == Category::Diagrams {
+                        // Spec 153: like a chart, with a click or a drag.
+                        let rects = self.page_rects.clone();
+                        let zoom = self.zoom;
+                        let over = move |at: Pos2| canvas::drop_point(&rects, zoom, at).is_some();
+                        egui::ScrollArea::vertical()
+                            .id_salt("editor.diagrams")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_max_width(ui.available_width() - 12.0);
+                                let mut panel = self.diagram_panel.borrow_mut();
+                                asked.insert_diagram = panel.show(ui, theme, texts, &over);
                             });
                         return;
                     }
@@ -10967,6 +10987,9 @@ impl Editor {
         self.qr_codes(engine, asked, window);
         self.tables(engine, asked, window);
         self.charts(engine, asked, window);
+        if let Some((template, at)) = asked.insert_diagram {
+            self.put_diagram(engine, template, at);
+        }
         if let Some((page, nodes)) = &asked.texture_import {
             self.import_texture(engine, (*page, nodes), window);
         }
@@ -15361,6 +15384,25 @@ impl Editor {
     ) {
         self.put_table(engine, at, |page_px, _, point| {
             crate::chart_templates::spec(chart, page_px, point, name)
+        });
+    }
+
+    /// A ready-made diagram as a group, centred where it was dropped or in
+    /// the middle of the current page, selected; one undo step (S153-04).
+    fn put_diagram(
+        &mut self,
+        engine: &mut Gafira,
+        template: crate::diagrams::Template,
+        at: Option<Pos2>,
+    ) {
+        let Some(next) = engine.edit().document().map(|d| d.next_id()) else {
+            return;
+        };
+        let texts = Texts::new(engine.settings().locale().locale);
+        let name = plain(&texts, template.key);
+        let sheet = template.sheet(texts.locale);
+        self.put_table(engine, at, |page_px, _, point| {
+            sheet.spec(page_px, point, next, name)
         });
     }
 
@@ -25142,6 +25184,68 @@ pub(crate) mod tests {
         assert!(editor.sheets.is_empty());
         assert_eq!(undo_depth(&mut engine), depth + 2);
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S153-04: a diagram goes in as one group, selected, inside the page and
+    // in one undo step; moving a shape takes the ends of its arrows along.
+    #[test]
+    fn s153_04_a_diagram_is_inserted_and_its_arrows_follow() {
+        use crate::diagrams::TEMPLATES;
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, _, _) = two_pieces(&mut engine, &mut editor);
+        let depth = undo_depth(&mut engine);
+        let insert = Asked {
+            insert_diagram: Some((TEMPLATES[0], None)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let at = editor.selected.single().expect("the diagram");
+        assert_eq!(at.0, page);
+        let document = engine.edit().document().expect("doc");
+        let on = document.page(page).expect("page");
+        let size = on.size.to_px(document.dpi()).expect("px");
+        let group = on.node(at.1).expect("the group");
+        assert!(matches!(group.kind, gafira_doc::NodeKind::Group(_)));
+        assert!(!group.children.is_empty());
+        let mut stuck = None;
+        for child in &group.children {
+            let node = on.node(*child).expect("a part");
+            let p = &node.base.placement;
+            assert!(p.x >= -1e-6 && p.y >= -1e-6);
+            assert!(p.x + p.w <= size.width() + 1e-6 && p.y + p.h <= size.height() + 1e-6);
+            if let gafira_doc::NodeKind::Line(line) = &node.kind {
+                for end in [&line.start, &line.end] {
+                    let to = end.attached.expect("stuck").node;
+                    assert!(group.children.contains(&to) && to != *child);
+                }
+                stuck.get_or_insert((*child, line.start.attached.expect("stuck").node));
+            }
+        }
+        let (line, shape) = stuck.expect("an arrow");
+        let start = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let on = document.page(page).expect("page");
+            let node = on.node(line).expect("the arrow");
+            let gafira_doc::NodeKind::Line(l) = &node.kind else {
+                panic!("a line")
+            };
+            l.ends(on, &node.base.placement)[0]
+        };
+        let before = start(&mut engine);
+        let mut to = on.node(shape).expect("the shape").base.placement;
+        (to.x, to.y) = (to.x + 30.0, to.y + 12.0);
+        let command = gafira_edit::SetProperty::new(
+            page,
+            vec![shape],
+            gafira_edit::Property::Placement(to),
+            None,
+        );
+        engine.edit().execute(Box::new(command)).expect("a move");
+        let after = start(&mut engine);
+        assert!((after.x - before.x - 30.0).abs() < 1e-6);
+        assert!((after.y - before.y - 12.0).abs() < 1e-6);
     }
 
     // S83-06, S83-07: a chart inserted is selected, its field is one undo

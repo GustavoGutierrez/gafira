@@ -60,6 +60,17 @@ No alcance:
 
 Pruebas `s153_*` en verde, gates de `AGENTS.md`, capturas de la galería y de diagramas insertados, y la prueba del titular.
 
+Evidencia (2026-12-21):
+
+- 46 diagramas en los nueve grupos, en español e inglés, en estilos distintos (clásico, pastel con borde negro, contorno de color, plano, oscuro).
+- Pruebas `s153_*` en verde. Además de lo pedido, comprueban en los dos idiomas que el texto de cada forma cabe dentro de su contorno sin cortar palabras.
+- Los 46 diagramas revisados a la vista en los dos idiomas (`GAFIRA_DIAGRAMS=<carpeta>` con `s153_05_every_diagram_has_a_picture` los escribe como PNG).
+- App real (pantalla anidada): la tarjeta «Diagramas», la galería con sus miniaturas, insertar con un clic, deshacer, y arrastrar un medidor a la página.
+- La revisión destapó un rodeo de los codos entre formas cercanas; arreglado en la spec 152.
+- Un diagrama ocupa hasta el 80 % de la página; un medidor, hasta la mitad.
+- Gates: `cargo fmt --check`, clippy del workspace con `-D warnings`, `cargo test --workspace --locked --no-fail-fast` (334 grupos en verde, 0 fallos) y `cargo deny check`. Después de arrancar la suite solo cambiaron el tamaño de los medidores y cuatro nombres; se repitieron clippy y las pruebas `s153_*` y de textos.
+- Falta: la prueba del titular.
+
 ## Riesgos y decisiones abiertas
 
 - Si el titular quiere que los diagramas sigan el tema de la página, se añade con roles (spec 136) en otra spec.
