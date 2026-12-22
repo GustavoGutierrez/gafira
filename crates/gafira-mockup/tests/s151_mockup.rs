@@ -154,6 +154,32 @@ fn s151_03_the_cylinder_unrolls() {
     }
 }
 
+// S151-03: on a jar seen from above the print follows the rings of the photo:
+// its upper edge sags at the centre as its lower one does, and so does the
+// design between them.
+#[test]
+fn s151_03_a_label_wraps_around_the_jar() {
+    for id in ["m01", "m02", "m07", "m09", "m11"] {
+        let (node, assets) = mockup(id);
+        let surface = &node.surfaces[0];
+        let (w, h, mask) = rgba(&assets[&surface.mask]);
+        let [[left, _], [right, _], ..] = surface.quad_px;
+        let inked = |x: f64| {
+            let x = x as usize;
+            let rows = (0..h as usize).filter(|y| mask[4 * (y * w as usize + x)] > 127);
+            (rows.clone().min().expect("ink"), rows.max().expect("ink"))
+        };
+        let centre = inked((left + right) / 2.0);
+        for side in [
+            inked(left + (right - left) * 0.04),
+            inked(right - (right - left) * 0.04),
+        ] {
+            assert!(centre.0 >= side.0 + 5, "{id}: top {centre:?} {side:?}");
+            assert!(centre.1 >= side.1 + 8, "{id}: bottom {centre:?} {side:?}");
+        }
+    }
+}
+
 // S151-03 (QA-07): a 2:1 design on a 1:1 surface at zoom 1: «Ajustar»
 // spans the width and half the height, «Rellenar» shows the middle half of
 // the width.
