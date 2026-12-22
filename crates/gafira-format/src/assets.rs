@@ -1,6 +1,9 @@
 //! The `assets/<blake3-hex>.<ext>` entries of a `.gaf` (02 §7.1, spec 026).
 
+use std::collections::BTreeSet;
+
 use gafira_doc::AssetRef;
+use serde_json::{Map, Value};
 use zip::CompressionMethod;
 
 /// The folder of the embedded assets.
@@ -58,6 +61,43 @@ pub(crate) fn parse(entry: &str) -> Option<AssetRef> {
     (reference.hex() == hex && usable(ext)).then_some(reference)
 }
 
+/// How many hex digits a hash is written with.
+const HEX: usize = 64;
+
+/// Adds to `used` the hashes of `table` that `value` names, in any key or
+/// text of it and also inside a longer one (spec 155). A reference is always
+/// written as its hash, and this looks for it without knowing what holds it,
+/// so data of an extension or of a later version keeps its assets too.
+pub(crate) fn named(value: &Value, table: &Map<String, Value>, used: &mut BTreeSet<String>) {
+    match value {
+        Value::String(text) => named_in(text, table, used),
+        Value::Array(items) => items.iter().for_each(|item| named(item, table, used)),
+        Value::Object(fields) => {
+            for (key, item) in fields {
+                named_in(key, table, used);
+                named(item, table, used);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
+/// [`named`] of one text.
+fn named_in(text: &str, table: &Map<String, Value>, used: &mut BTreeSet<String>) {
+    if text.len() < HEX {
+        return;
+    }
+    // The runs of hex digits are ASCII: cutting them is safe.
+    for run in text.split(|c: char| !c.is_ascii_hexdigit()) {
+        for at in 0..(run.len() + 1).saturating_sub(HEX) {
+            let hash = run[at..at + HEX].to_ascii_lowercase();
+            if table.contains_key(&hash) {
+                used.insert(hash);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gafira_doc::ContentHash;
@@ -74,6 +114,27 @@ mod tests {
         assert_eq!(extension("long.abcdefghijk"), "bin");
         assert_eq!(method("png"), CompressionMethod::Stored);
         assert_eq!(method("svg"), CompressionMethod::Deflated);
+    }
+
+    // S155-02: a hash is found wherever it is written, in either case and
+    // next to other hex digits.
+    #[test]
+    fn s155_02_a_hash_is_found_wherever_it_is() {
+        let hash = |n: u8| AssetRef::new(ContentHash([n; 32])).hex();
+        let mut table = Map::new();
+        for n in 1..=6 {
+            table.insert(hash(n), Value::Null);
+        }
+        let value = serde_json::json!({
+            "a": [hash(1), null, 4, { "b": format!("é/{}.png", hash(2)) }],
+            hash(3): hash(0xEE),
+            "upper": hash(4).to_uppercase(),
+            "long": format!("abc{}def", hash(5)),
+            "short": hash(6)[1..].to_owned(),
+        });
+        let mut used = BTreeSet::new();
+        named(&value, &table, &mut used);
+        assert_eq!(used, (1..=5).map(hash).collect());
     }
 
     #[test]

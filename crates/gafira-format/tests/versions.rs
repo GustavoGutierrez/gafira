@@ -85,7 +85,7 @@ fn version(id: u64, name: &str, kind: VersionKind, document: Document) -> Versio
 }
 
 /// The document, a named version of it and an automatic one that also
-/// embeds [`EXTRA`].
+/// shows [`EXTRA`].
 fn project() -> (Document, Vec<Version>) {
     let document = golden(|_| {});
     let named = version(1, "Primera idea", VersionKind::Named, golden(|_| {}));
@@ -96,6 +96,12 @@ fn project() -> (Document, Vec<Version>) {
         golden(|value| {
             value["dpi"] = json!(300);
             value["assets"][hex(EXTRA)] = json!({ "name": "extra.png", "storage": "embedded" });
+            value["next_id"] = json!(14);
+            value["sequences"][0]["tracks"][1]["clips"] = json!([{
+                    "id": 13, "source": { "media": hex(EXTRA) },
+                    "place": { "start": 0, "duration": 29_400_000 }, "source_in": 0,
+            "speed": { "num": 1, "den": 1 }, "volume": 1.0,
+                }]);
         }),
     );
     (document, vec![named, auto])
