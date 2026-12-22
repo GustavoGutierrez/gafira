@@ -1,6 +1,6 @@
 # 155 — Archivos `.gaf` más ligeros, sin perder calidad ni información
 
-> **Estado:** in-progress — 2026-12-21 — pedido por el titular. En curso en `feat/155-gaf-mas-ligeros`.
+> **Estado:** in-progress — 2026-12-21 — pedido por el titular. Implementada y con los gates en verde en `feat/155-gaf-mas-ligeros`; falta la prueba del titular.
 
 ## Objetivo
 
@@ -55,11 +55,33 @@ No alcance:
 
 ## Casos TDD
 
-- `s155_01_*`, `s155_02_*`, `s155_04_*` y `s155_05_*` en `gafira-format`; `s155_03_*` en `gafira-engine`.
+- `s155_01_*` a `s155_05_*` en `gafira-format` (`tests/lighter.rs` y `src/assets.rs`).
 
 ## Evidencia esperada
 
 Pruebas en verde, gates de `AGENTS.md` y el tamaño antes y después de una copia de los archivos medidos, abiertos y guardados.
+
+### Resultados (2026-12-21)
+
+Copias de archivos reales leídas y vueltas a escribir. En todas, las páginas, las secuencias y las versiones se leen iguales.
+
+| Archivo | Antes | Después |
+| --- | --- | --- |
+| Documento de texto con una imagen borrada | 4 800 KB | 54 KB |
+| Prueba de creación en lote | 13 216 KB | 37 KB |
+| Lote con imágenes | 22 402 KB | 4 652 KB |
+| Folleto de varias páginas | 51 016 KB | 7 147 KB |
+| Diseño de Navidad | 60 595 KB | 24 956 KB |
+| Modelos 3D, con modelos sin usar | 108 984 KB | 62 786 KB |
+| Menú | 5 593 KB | 3 645 KB |
+| Plantilla pequeña | 457 KB | 313 KB |
+| Objetos 3D, todos en uso | 55 401 KB | 56 056 KB |
+
+El último sube un 1 % porque sus modelos `.glb` ya estaban comprimidos con otro nivel en el archivo original; no tiene recursos sin usar.
+
+- `cargo fmt --check` y `cargo clippy --workspace --all-targets --locked -- -D warnings`: limpios.
+- `cargo test --workspace --locked --no-fail-fast`: 4459 pasan, 0 fallan, 4 omitidas.
+- `gafira-testkit` con `ports`, `cargo deny --offline check`, pasos de política de CI, `tools/sync_agents.py --check` y `tests/test_gafpack.py`: en verde.
 
 ## Riesgos y decisiones abiertas
 
