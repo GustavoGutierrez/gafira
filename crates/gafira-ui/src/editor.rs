@@ -4529,6 +4529,16 @@ impl Editor {
                             text_fields(ui, theme, texts, text, asked);
                             ui.add_space(16.0);
                         }
+                        // The steps of a diagram (spec 154), before
+                        // its colours, which take the whole panel.
+                        if !shape.locked
+                            && !shape.group
+                            && let Some(page) = document.and_then(|d| d.page(shape.page))
+                        {
+                            let at = (page, shape.node);
+                            let act = crate::diagrams::step_fields(ui, (theme, texts), at.0, at.1);
+                            asked.diagram_act = act.or(asked.diagram_act);
+                        }
                         // The colours of a group (an SVG brought in as shapes),
                         // each one changed everywhere in it (spec 067).
                         if shape.group
@@ -4627,15 +4637,6 @@ impl Editor {
                             if let Some(inner) = &shape.inner {
                                 font_button(ui, theme, texts, inner.content.first_style(), asked);
                             }
-                        }
-                        // The steps of a diagram (spec 154).
-                        if !shape.locked
-                            && !shape.group
-                            && let Some(page) = document.and_then(|d| d.page(shape.page))
-                        {
-                            let at = (page, shape.node);
-                            let act = crate::diagrams::step_fields(ui, (theme, texts), at.0, at.1);
-                            asked.diagram_act = act.or(asked.diagram_act);
                         }
                         // A text has its relief and texture in «Efectos»
                         // (spec 119).
@@ -15491,10 +15492,19 @@ impl Editor {
                 .as_deref()
                 .and_then(|d| d.page(*page)?.node(*nodes.first()?)?.base.name.clone())
                 .unwrap_or_default();
+            // A diagram with a value is most likely a gauge.
+            let dial = document
+                .as_deref()
+                .and_then(|d| d.page(*page))
+                .is_some_and(|page| {
+                    nodes
+                        .iter()
+                        .any(|id| !crate::diagrams::dials(page, *id).is_empty())
+                });
             self.diagram_dialog = Some(DiagramDialog::Save(SaveDialog {
                 at: (*page, nodes.clone()),
                 name,
-                group: Group::Process,
+                group: if dial { Group::Gauges } else { Group::Process },
             }));
         }
         if !asked.diagram_done {
@@ -21457,13 +21467,19 @@ fn group_colors(
         return;
     }
     ui.label(plain(texts, "inspector.colors"));
-    ui.horizontal_wrapped(|ui| {
-        for old in colors {
-            if let Some(new) = color_button(ui, Some(old)) {
-                asked.recolor = Some((group, old, new));
+    // As many as fit in each row: a picker and its dropper do not wrap.
+    let side = ui.spacing().interact_size.y.max(24.0);
+    let each = 2.0 * side + 6.0 + ui.spacing().item_spacing.x;
+    let row = (ui.available_width() / each).floor().max(1.0) as usize;
+    for colors in colors.chunks(row) {
+        ui.horizontal(|ui| {
+            for old in colors {
+                if let Some(new) = color_button(ui, Some(*old)) {
+                    asked.recolor = Some((group, *old, new));
+                }
             }
-        }
-    });
+        });
+    }
     ui.add_space(8.0);
 }
 

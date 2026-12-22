@@ -52,7 +52,11 @@ fn dialog(
     body: impl FnOnce(&mut Ui) -> bool,
 ) -> Answer {
     let mut answer = Answer::Open;
-    let shown = egui::Modal::new(Id::new(id)).show(ctx, |ui| {
+    let frame = egui::Frame::popup(&ctx.style())
+        .inner_margin(egui::Margin::same(24))
+        .corner_radius(theme.radius_md());
+    let modal = egui::Modal::new(Id::new(id)).frame(frame);
+    let shown = modal.show(ctx, |ui| {
         ui.set_width(460.0);
         ui.label(egui::RichText::new(plain(texts, title)).font(theme.font("h3")));
         ui.add_space(12.0);
