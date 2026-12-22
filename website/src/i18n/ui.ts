@@ -74,6 +74,17 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  popout: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    /** In the order of the grid: hibiscus, fox, ice cream, robin, orchid, cupcake. */
+    alts: string[];
+  };
   diagrams: {
     badge: string;
     title: string;
@@ -368,6 +379,43 @@ const es: Copy = {
         },
       ],
     },
+  },
+  popout: {
+    badge: 'Nuevo en Gafira 2.3',
+    title: 'Imágenes que se salen del marco',
+    lead: 'Elige una imagen con fondo transparente y pulsa una vez: queda sobre una forma de color y su parte de arriba sobresale. Sin duplicar fotos ni borrar píxeles.',
+    points: [
+      {
+        icon: 'star-four',
+        title: 'La forma que quieras',
+        text: 'Destello, círculo, corazón, arco y más, con una vista previa de tu propia imagen. También sirve una forma que hayas dibujado.',
+      },
+      {
+        icon: 'selection',
+        title: 'Tú decides qué sobresale',
+        text: 'Elige un lado y arrastra la guía hasta donde quieras, o rodea a mano las partes que se muestran y las que no.',
+      },
+      {
+        icon: 'palette',
+        title: 'Fotos con los colores de tu marca',
+        text: '«Recolorear» lleva cualquier foto a una paleta de uno a ocho colores en un clic.',
+      },
+      {
+        icon: 'magic-wand',
+        title: 'Reflejos, píxeles y fusiones',
+        text: 'Añade un reflejo, convierte la foto en píxeles o fúndela con lo que tiene debajo. La original no cambia.',
+      },
+    ],
+    also: 'También en la 2.3: exporta una página cortada por sus guías, ideal para carruseles, e inclina imágenes, formas y textos.',
+    cta: 'Descargar Gafira',
+    alts: [
+      'Hibisco rojo que sobresale de un destello azul',
+      'Zorro con suéter que asoma por encima de un círculo menta',
+      'Helado de dos bolas que sale de un cuadro redondeado',
+      'Petirrojo con gorro navideño que sobresale de un arco',
+      'Orquídea amarilla que sale de un hexágono violeta',
+      'Cupcake con una cereza que sobresale de un corazón',
+    ],
   },
   diagrams: {
     badge: 'Nuevo en Gafira 2.2',
@@ -1005,6 +1053,43 @@ const en: Copy = {
         },
       ],
     },
+  },
+  popout: {
+    badge: 'New in Gafira 2.3',
+    title: 'Pictures that pop out of the frame',
+    lead: 'Pick a picture with a transparent background and click once: it sits on a coloured shape with its top popping out. No duplicate photos, no erasing.',
+    points: [
+      {
+        icon: 'star-four',
+        title: 'Any shape you like',
+        text: 'Sparkle, circle, heart, arch and more, previewed with your own picture. A shape you drew works too.',
+      },
+      {
+        icon: 'selection',
+        title: 'You decide what pops out',
+        text: 'Choose a side and drag the guide as far as you want, or draw around the parts to show and to hide.',
+      },
+      {
+        icon: 'palette',
+        title: 'Photos in your brand colours',
+        text: '“Recolor” brings any photo to a palette of one to eight colours in one click.',
+      },
+      {
+        icon: 'magic-wand',
+        title: 'Reflections, pixels and blends',
+        text: 'Add a reflection, turn the photo into pixels or fade it into what is under it. The original never changes.',
+      },
+    ],
+    also: 'Also in 2.3: export a page cut by its guides, ideal for carousels, and slant images, shapes and texts.',
+    cta: 'Download Gafira',
+    alts: [
+      'Red hibiscus popping out of a blue sparkle',
+      'Fox in a sweater peeking over a mint circle',
+      'Two-scoop ice cream coming out of a rounded square',
+      'Robin in a Christmas hat popping out of an arch',
+      'Yellow orchid coming out of a violet hexagon',
+      'Cupcake with a cherry popping out of a heart',
+    ],
   },
   diagrams: {
     badge: 'New in Gafira 2.2',
