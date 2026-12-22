@@ -255,6 +255,39 @@ fn s152_04_elbow_l() {
     );
 }
 
+// S152-04: two shapes closer than two stubs still join by the short way:
+// straight when they face each other, a Z when they are off, an L when the
+// sides are square to each other.
+#[test]
+fn s152_04_elbow_between_close_shapes() {
+    for gap in [3.0, 12.0, 39.0] {
+        let above = Rect::new(0.0, 0.0, 200.0, 80.0);
+        let below = |x: f64| Rect::new(x, 80.0 + gap, x + 200.0, 200.0 + gap);
+        let down = Vec2::new(0.0, 1.0);
+        let from = (Point::new(100.0, 80.0), Some(down));
+        let to = |x: f64| (Point::new(x + 100.0, 80.0 + gap), Some(-down));
+        let route = elbow_route(from, to(0.0), [Some(above), Some(below(0.0))]);
+        assert!(
+            same(&route, &[(100.0, 80.0), (100.0, 80.0 + gap)]),
+            "{route:?}"
+        );
+        let route = elbow_route(from, to(60.0), [Some(above), Some(below(60.0))]);
+        let half = 80.0 + gap / 2.0;
+        let z = [
+            (100.0, 80.0),
+            (100.0, half),
+            (160.0, half),
+            (160.0, 80.0 + gap),
+        ];
+        assert!(same(&route, &z), "{route:?}");
+        let side = Rect::new(100.0 + gap, 90.0, 300.0, 200.0);
+        let into = (Point::new(100.0 + gap, 145.0), Some(Vec2::new(-1.0, 0.0)));
+        let route = elbow_route(from, into, [Some(above), Some(side)]);
+        let l = [(100.0, 80.0), (100.0, 145.0), (100.0 + gap, 145.0)];
+        assert!(same(&route, &l), "{route:?}");
+    }
+}
+
 // S152-04: from the bottom of A to the bottom of B (the owner's example):
 // down, across under both and up, a U, never through a shape.
 #[test]

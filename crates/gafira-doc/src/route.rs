@@ -268,8 +268,8 @@ fn axis(v: Vec2) -> Option<Vec2> {
 /// The route of an elbow from `start` to `end`, each a point and the way it
 /// leaves its shape (outwards; `None`, a loose end: towards the other end),
 /// around the shapes `boxes` of the start and of the end: only across and
-/// down, out of each side for at least [`ELBOW_STUB`] px, through no shape,
-/// the shortest with the fewest turns. Its corners are its points.
+/// down, out of each side for at least [`ELBOW_STUB`] px (less towards an
+/// end closer than that), through no shape, the shortest with the fewest turns. Its corners are its points.
 #[must_use]
 pub fn elbow_route(
     (a, ha): (Point, Option<Vec2>),
@@ -287,7 +287,18 @@ pub fn elbow_route(
         .and_then(axis)
         .or_else(|| axis(a - b))
         .unwrap_or(Vec2::new(-1.0, 0.0));
-    let (sa, sb) = (a + ha * ELBOW_STUB, b + hb * ELBOW_STUB);
+    // Straight out for a stub, or less when the other end is closer ahead:
+    // half way when both face each other, up to its line otherwise.
+    let share = if ha.dot(hb) < -0.5 { 0.5 } else { 1.0 };
+    let stub = |ahead: f64| {
+        if ahead > EPS {
+            ELBOW_STUB.min(ahead * share)
+        } else {
+            ELBOW_STUB
+        }
+    };
+    let sa = a + ha * stub((b - a).dot(ha));
+    let sb = b + hb * stub((a - b).dot(hb));
     // The places a turn may sit: half way first, so a tie keeps the middle.
     let mut xs = vec![(a.x + b.x) / 2.0, (sa.x + sb.x) / 2.0, sa.x, sb.x];
     let mut ys = vec![(a.y + b.y) / 2.0, (sa.y + sb.y) / 2.0, sa.y, sb.y];
