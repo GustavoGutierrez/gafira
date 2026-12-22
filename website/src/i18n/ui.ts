@@ -721,6 +721,15 @@ const es: Copy = {
     },
     items: [
       {
+        name: 'Mockups de envases, mugs y bolsas',
+        text: '8 mugs, 5 vasos y termos para sublimar, 4 latas de gaseosa, 6 cajas de comida, 5 bolsas de papel, 9 envases más y 24 frascos, botellas y bolsas, con fondo transparente. Suelta tu diseño y toma la curva, la luz y las sombras del producto. Requiere Gafira 2.1.0 o posterior.',
+        alt: 'Una lata de gaseosa rodeada de mugs, bolsas de compras, un vaso de café, un balde de pollo, un termo y una botella de cerveza, todos con diseños impresos',
+        samples: ['Una lata cubierta por completo con un diseño de frutas', 'Un mug con interior y asa turquesa y un estampado de flores', 'Un mug negro brillante con una luna dorada', 'Un balde de pollo con rayas naranjas', 'Una caja de hamburguesa en cartón kraft', 'Una bolsa de compras blanca con flores', 'Un gotero ámbar con etiqueta de sérum facial', 'Una botella con manga termoencogible completa'],
+        includes: 'distintos de los 28 que ya trae Gafira',
+        unit: 'mockups',
+        added: 'nuevos',
+      },
+      {
         name: 'Clip art navideño',
         text: 'Animales tiernos, personajes, dulces y decoraciones de Navidad en varios estilos.',
         alt: 'Papá Noel con un árbol, un panda rojo, un reno con luces, un muñeco de nieve y una bola de nieve',
@@ -1348,6 +1357,14 @@ const en: Copy = {
       slides: 'Illustrations in the pack',
     },
     items: [
+      {
+        name: 'Containers, mugs & bags mockups',
+        text: '8 mugs, 5 tumblers and cups for sublimation, 4 soda cans, 6 food boxes, 5 paper bags, 9 more containers and 24 jars, bottles and pouches, with transparent backgrounds. Drop your design and it takes the curve, the light and the shadows of the product. Requires Gafira 2.1.0 or later.',
+        alt: 'A soda can surrounded by mugs, shopping bags, a coffee cup, a chicken bucket, a tumbler and a beer bottle, all with printed designs',
+        samples: ['A soda can fully covered with a fruit design', 'A mug with a turquoise inside and handle and a flower pattern', 'A glossy black mug with a gold moon', 'A chicken bucket with orange stripes', 'A kraft burger box', 'A white shopping bag with flowers', 'An amber dropper bottle with a face serum label', 'A bottle with a full shrink sleeve'],
+        includes: 'different from the 28 already in Gafira',
+        unit: 'mockups',
+      },
       {
         name: 'Christmas clip art',
         text: 'Cute animals, characters, sweets and Christmas decorations in several styles.',

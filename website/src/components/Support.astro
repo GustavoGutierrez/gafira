@@ -33,6 +33,7 @@ import foodBundleCover from '../assets/packs/full-world-food-complete.webp';
 import cardsCover from '../assets/packs/full-cards-notes.webp';
 import papersCover from '../assets/packs/full-papers-backgrounds.webp';
 import deviceFramesCover from '../assets/packs/full-device-frames.webp';
+import mockupsCover from '../assets/packs/full-containers-mugs-bags.webp';
 
 interface Props {
   locale: Locale;
@@ -69,6 +70,26 @@ const sample = (pack: string, file: string): ImageMetadata => {
 };
 
 const packs: FullPack[] = [
+  {
+    id: 'mockups',
+    url: 'https://gusdev.gumroad.com/l/containers-mugs-bags-full',
+    price: 15,
+    count: 61,
+    // No free version: all of them add to the 28 built into Gafira.
+    added: 61,
+    tint: 'var(--mint)',
+    cover: mockupsCover,
+    samples: [
+      'lata-diseno-completo',
+      'mug-interior-turquesa',
+      'mug-negro-brillante',
+      'balde-pollo',
+      'caja-hamburguesa',
+      'bolsa-compras-blanca',
+      'gotero-ambar',
+      'botella-manga-completa',
+    ],
+  },
   {
     id: 'christmas',
     url: 'https://gusdev.gumroad.com/l/christmas-clip-art-full',
