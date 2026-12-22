@@ -66,6 +66,7 @@ fn page() -> Page {
         effect: None,
         drawn_with: None,
         pattern: None,
+        gauge: None,
     });
     page.nodes
         .insert(NodeId::new(1), Arc::new(Node::new(base, kind)));

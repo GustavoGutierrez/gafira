@@ -104,6 +104,7 @@ fn square_document(fill: Color) -> Document {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }),
     ));
     let mut page = Page::new(
@@ -347,6 +348,7 @@ fn standing_bar() -> Document {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }),
     ));
     let mut page = Page::new(

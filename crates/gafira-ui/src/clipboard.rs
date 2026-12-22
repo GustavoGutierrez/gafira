@@ -25,6 +25,7 @@ pub(crate) const COPY_OFFSET: f64 = 10.0;
 /// images in them, and the plain text put on the system clipboard.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Clip {
+    /// Joined among themselves (see [`group::copies`]).
     pub(crate) specs: Vec<NodeSpec>,
     pub(crate) assets: Vec<(AssetRef, AssetEntry)>,
     /// What went to the system clipboard; a paste whose text is this one
@@ -67,10 +68,7 @@ pub(crate) fn tops(page: &Page, nodes: &[NodeId]) -> Vec<NodeId> {
 /// The clip of `nodes` of `page` in `document`; `None` with nothing to copy.
 pub(crate) fn copy(document: &Document, page: PageId, nodes: &[NodeId]) -> Option<Clip> {
     let page = document.page(page)?;
-    let specs: Vec<NodeSpec> = tops(page, nodes)
-        .into_iter()
-        .filter_map(|id| group::spec_of(page, id))
-        .collect();
+    let specs = group::copies(page, &tops(page, nodes));
     if specs.is_empty() {
         return None;
     }
@@ -148,15 +146,15 @@ pub(crate) fn duplicate_command_by(
     let front = *tops.last()?;
     let parent = *group::parents(page).get(&front)?;
     let index = list(page, parent)?.iter().position(|id| *id == front)? + 1;
-    let specs: Vec<NodeSpec> = tops
-        .iter()
-        .filter_map(|id| group::spec_of(page, *id))
+    let specs: Vec<NodeSpec> = group::copies(page, &tops)
+        .into_iter()
         .map(|spec| {
             let mut copy = group::translated(&spec, dx, dy);
             copy.name = spec.name.as_deref().map(&rename);
             copy
         })
         .collect();
+    let specs = group::numbered(specs, next);
     let ids = group::top_ids(next, &specs);
     Some((
         Box::new(InsertNodes::new(page.id, parent, index, specs)),
@@ -253,6 +251,7 @@ pub(crate) fn paste_command(
         .iter()
         .map(|spec| group::translated(spec, dx, dy))
         .collect();
+    let specs = group::numbered(specs, document.next_id());
     let ids = group::top_ids(document.next_id(), &specs);
     let mut commands: Vec<Box<dyn Command>> = clip
         .assets

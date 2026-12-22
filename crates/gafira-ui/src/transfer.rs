@@ -116,10 +116,13 @@ pub(crate) fn transfer_command(
     let source = document.page(from)?;
     let target = document.page(to)?;
     let tops = clipboard::tops(source, nodes);
-    let specs: Vec<NodeSpec> = tops
+    if tops.iter().any(|id| source.node(*id).is_none()) {
+        return None;
+    }
+    let specs: Vec<NodeSpec> = group::numbered(group::copies(source, &tops), document.next_id())
         .iter()
-        .map(|id| Some(group::translated(&group::spec_of(source, *id)?, dx, dy)))
-        .collect::<Option<_>>()?;
+        .map(|spec| group::translated(spec, dx, dy))
+        .collect();
     if specs.is_empty() {
         return None;
     }

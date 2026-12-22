@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gafira_doc::msg::MessageKey;
-use gafira_doc::{GroupNode, NodeId, NodeKind, Page, Placement};
+use gafira_doc::{GroupNode, LineNode, NodeId, NodeKind, Page, Placement};
 use gafira_edit::{Command, InsertNodes, NodeSpec, RemoveNodes, Reparent, Transaction};
 use gafira_geom::Point;
 
@@ -601,6 +601,7 @@ pub(crate) fn spec_of(page: &Page, id: NodeId) -> Option<NodeSpec> {
         }
         Some(NodeSpec {
             finish: node.base.finish.clone(),
+            theme: node.base.theme.clone(),
             name: node.base.name.clone(),
             placement: node.base.placement,
             opacity: node.base.opacity,
@@ -634,6 +635,61 @@ pub(crate) fn translated(spec: &NodeSpec, dx: f64, dy: f64) -> NodeSpec {
 /// How many nodes `spec` holds, itself included.
 fn size(spec: &NodeSpec) -> u64 {
     1 + spec.children.iter().map(size).sum::<u64>()
+}
+
+/// The subtrees of `ids` as nodes to insert elsewhere, joined among
+/// themselves (S154-10): a line end stuck to one of the nodes copied sticks
+/// to its place in the copy, in preorder from 0, which [`numbered`] turns
+/// into an id; one stuck to anything else is loose, where it was.
+pub(crate) fn copies(page: &Page, ids: &[NodeId]) -> Vec<NodeSpec> {
+    let mut order = Vec::new();
+    let mut specs = Vec::new();
+    for id in ids {
+        if let Some(spec) = spec_of(page, *id) {
+            order.extend(crate::diagrams::below(page, *id));
+            specs.push(spec);
+        }
+    }
+    let place = |id: NodeId| order.iter().position(|other| *other == id);
+    each_line(&mut specs, &mut |line, placement| {
+        let ends = line.ends(page, placement);
+        let (at, spots) = crate::diagrams::between((ends[0].x, ends[0].y), (ends[1].x, ends[1].y));
+        if line.start.attached.is_some() || line.end.attached.is_some() {
+            *placement = at;
+            (line.start.at, line.end.at) = (spots[0], spots[1]);
+        }
+        for end in [&mut line.start, &mut line.end] {
+            end.attached = end.attached.and_then(|attached| {
+                Some(gafira_doc::Attachment {
+                    node: NodeId::new(place(attached.node)? as u64),
+                    ..attached
+                })
+            });
+        }
+    });
+    specs
+}
+
+/// `specs` of [`copies`] with their line ends stuck to the ids
+/// `InsertNodes` gives their shapes when its first id is `first`.
+pub(crate) fn numbered(mut specs: Vec<NodeSpec>, first: u64) -> Vec<NodeSpec> {
+    each_line(&mut specs, &mut |line, _| {
+        for end in [&mut line.start, &mut line.end] {
+            if let Some(attached) = &mut end.attached {
+                attached.node = NodeId::new(first + attached.node.get());
+            }
+        }
+    });
+    specs
+}
+
+fn each_line(specs: &mut [NodeSpec], edit: &mut impl FnMut(&mut LineNode, &mut Placement)) {
+    for spec in specs {
+        if let NodeKind::Line(line) = &mut spec.kind {
+            edit(line, &mut spec.placement);
+        }
+        each_line(&mut spec.children, edit);
+    }
 }
 
 /// The ids `InsertNodes` gives the roots of `specs` when its first id is

@@ -932,17 +932,22 @@ fn held(inner: &Node, outer: &Node) -> f64 {
 pub(crate) fn suggest(page: &Page, (w, h): (f64, f64)) -> Suggestion {
     let nodes = in_order(page);
     let page_area = w * h;
-    let mut ground = None;
+    // The white of a page without a background is its ground too.
+    let ground = page.ground();
     let mut ground_color: Option<Color> = None;
     if let Some(PageBackground::Solid(color)) = page.background {
-        ground = Some(color);
         ground_color = Some(color);
     }
     // The fills, by what they are.
     let mut fills: BTreeMap<NodeId, ColorRole> = BTreeMap::new();
     let mut surface_color: Option<Color> = None;
     let mut areas: Vec<(Color, f64)> = Vec::new();
-    for node in &nodes {
+    // The bands of a gauge say something with their colours (S154-03).
+    let banded = |node: &Node| {
+        matches!(&node.kind, NodeKind::Shape(shape)
+            if shape.gauge.as_ref().is_some_and(|g| g.role == gafira_doc::GaugeRole::Band))
+    };
+    for node in nodes.iter().filter(|node| !banded(node)) {
         let Some(color) = PaintSlot::Fill.color(node) else {
             continue;
         };
@@ -982,6 +987,7 @@ pub(crate) fn suggest(page: &Page, (w, h): (f64, f64)) -> Suggestion {
     };
     for node in &nodes {
         if let Some(color) = PaintSlot::Fill.color(node)
+            && !banded(node)
             && !fills.contains_key(&node.base.id)
             && let Some(role) = role_of(color)
         {
@@ -1177,6 +1183,23 @@ pub(crate) fn pending(page: &Page, size: (f64, f64)) -> Suggestion {
     Suggestion {
         nodes,
         ground: suggested.ground.filter(|_| page.ground_link.is_none()),
+    }
+}
+
+/// How a diagram goes on `page`: whether it follows the theme, and the
+/// colour of the ground to link along with it. The ground follows too when
+/// all that is on the page does; where it cannot, a diagram on a page with a
+/// theme keeps its own colours, which read on that ground (S154-03).
+pub(crate) fn with_diagram(page: &Page) -> (bool, Option<Color>) {
+    if page.ground_link.is_some() {
+        return (true, None);
+    }
+    let linked = |node: &std::sync::Arc<Node>| {
+        matches!(node.kind, NodeKind::Group(_)) || !node.base.theme.is_empty()
+    };
+    match page.ground() {
+        Some(color) if page.nodes.values().all(linked) => (true, Some(color)),
+        _ => (page.theme.is_none(), None),
     }
 }
 

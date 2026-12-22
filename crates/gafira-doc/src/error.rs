@@ -206,6 +206,8 @@ pub enum ValidationError {
     },
     /// P4: the pattern of a shape is not well formed (spec 149).
     InvalidPattern { node: NodeId },
+    /// P4: the piece of a gauge a shape is has no valid dial (spec 154).
+    InvalidGauge { node: NodeId },
     /// P4: a gradient fill is not well formed (spec 063).
     InvalidGradient {
         node: NodeId,
@@ -315,6 +317,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidPattern { node } => {
                 write!(f, "node {node}: the pattern is not valid")
+            }
+            Self::InvalidGauge { node } => {
+                write!(f, "node {node}: the gauge is not valid")
             }
             Self::InvalidGradient { node, problem } => {
                 write!(f, "node {node}: the gradient is not valid ({problem:?})")
