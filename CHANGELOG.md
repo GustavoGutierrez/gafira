@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-22
+
+Pictures pop out of their frame, and photos get new colours, pixels, reflections and blends. A page can also be exported in pieces cut by its guides.
+
+### Added
+
+- «Dividir por guías» in Exportar (spec 156): a page goes out in numbered pieces, one per area between its guides, in PNG, JPEG, WebP, AVIF, SVG and PDF. A «Guías» card adds, moves, repeats, locks and deletes guides, or splits the page into equal parts.
+- «Inclinar» (spec 157): slant images, shapes, texts and frames sideways or up and down, from the context bar or with Ctrl+Shift on a side handle.
+- «Reflejo» (spec 158): reflections with four styles, on any side, that start where the visible part ends.
+- «Pixelado» (spec 159): five pixel styles for photos, with shape, size, gap and number of colours.
+- «Fusión» (spec 160): fade an element with a line, a circle or a brush, and mix it with what is under it with 16 blend modes and its opacity.
+- «Recolorear» in Editar imagen (spec 161): a photo in the colours of a palette of one to eight, with eleven ready-made ones, exact colours for flat graphics and the light of the photo kept as much as you want.
+- «Marco con desborde» (spec 162): one click puts a cut-out picture on a coloured shape and lets its head pop out. Choose the shape, the colour, the side and how far, or draw by hand which parts show; it exports as vectors in SVG and PDF.
+
 ## [2.2.0] - 2026-12-22
 
 Diagrams arrive in Elementos: flowcharts, mind maps, comparisons and gauges, all editable, joined by connectors that bend and carry words. Files weigh much less, and the labels of the mockups wrap around the container.
