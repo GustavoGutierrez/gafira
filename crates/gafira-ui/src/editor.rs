@@ -49,9 +49,13 @@ use crate::zoom::{self, Zoom, ZoomAsk};
 mod freehand_tool;
 #[path = "gradient_tool.rs"]
 mod gradient_tool;
-use gradient_tool::{GradientAsk, GradientEdit};
+use gradient_tool::{Adjusted, GradientAsk, GradientEdit};
+#[path = "fusion_tool.rs"]
+mod fusion_tool;
 #[path = "pen_tool.rs"]
 mod pen_tool;
+#[path = "pop_tool.rs"]
+mod pop_tool;
 #[path = "shape_pattern.rs"]
 mod shape_pattern;
 #[path = "stroke_bar.rs"]
@@ -118,6 +122,7 @@ const SHOW_UNFINISHED: bool = false;
 
 /// A colour for the letters of a text, a shape or a page: one colour, or a
 /// gradient over the box (specs 070, 098).
+use crate::guide_panel;
 use crate::presets::Fill as TextFill;
 
 use crate::color_field::{ColorField, Picked};
@@ -440,6 +445,10 @@ pub(crate) struct Editor {
     guide_drag: Option<GuideDrag>,
     /// Ver → Agregar guías, while its card is open (owner request).
     guide_card: Option<crate::guide_layout::Card>,
+    /// The card «Guías» while it is open (spec 156).
+    guide_panel: Option<guide_panel::Panel>,
+    /// The menu of a guide: which one, where, and whether it just opened.
+    guide_menu: Option<(usize, Pos2, bool)>,
     /// What the magnet snapped to in the drag in progress, for the smart
     /// guides (spec 044).
     snapped: Option<(PageId, Snap)>,
@@ -504,6 +513,9 @@ pub(crate) struct Editor {
     /// A note about the last 3D import (its catalog key) and when it came.
     model3d_note: Option<(&'static str, f64, bool)>,
     /// The box each curved text texture covers, by its key (FD-44).
+    /// The part of the box each drawing of a frame with overflow covers
+    /// (spec 162).
+    pop_covers: std::cell::RefCell<std::collections::HashMap<u64, kurbo::Rect>>,
     curved_covers: std::cell::RefCell<std::collections::BTreeMap<u64, Placement>>,
     /// The font pairings drawn for their cards, once per wording, by
     /// their index in [`pairings::PAIRINGS`].
@@ -542,6 +554,8 @@ pub(crate) struct Editor {
     /// gesture that makes the whole mode one undo step (spec 119).
     perspective: Option<crate::perspective::Editing>,
     perspective_gesture: Option<GestureId>,
+    /// A drag of «Marco con desborde» (spec 162).
+    pop_drag: Option<pop_tool::PopDrag>,
     /// The panel «Editar imagen», its undo step, and the images with a look
     /// as they are shown (spec 085).
     image_edit: Option<crate::image_panel::Editing>,
@@ -587,6 +601,8 @@ pub(crate) struct Editor {
     /// The section of «Acabados» unfolded, one at a time, and its family
     /// and «Avanzado» (specs 117, 118).
     finish_ui: crate::finish_panel::PanelState,
+    /// The stroke of the brush of «Fusión» being painted (spec 160).
+    fusion_draft: Option<fusion_tool::FusionDraft>,
     /// Whether the panel «Acabados» is open at the left, for the selection
     /// (spec 119: out of Propiedades, like «Editar imagen»).
     finish_open: bool,
@@ -850,6 +866,8 @@ impl Default for Editor {
             shown_loaded: false,
             guide_drag: None,
             guide_card: None,
+            guide_panel: None,
+            guide_menu: None,
             snapped: None,
             renaming: None,
             row_drag: None,
@@ -878,6 +896,7 @@ impl Default for Editor {
             model3d_tab: crate::model3d::Tab::default(),
             model3d_gesture: None,
             model3d_note: None,
+            pop_covers: Default::default(),
             curved_covers: std::cell::RefCell::default(),
             pairing_samples: std::cell::RefCell::default(),
             pairings_shown: std::cell::Cell::new(PAIRINGS_PAGE),
@@ -903,6 +922,7 @@ impl Default for Editor {
             spell_menu: None,
             spell_ignored: std::collections::BTreeSet::new(),
             finish_ui: crate::finish_panel::PanelState::default(),
+            fusion_draft: None,
             finish_open: false,
             finish_notice: None,
             artistic_new: None,
@@ -926,6 +946,7 @@ impl Default for Editor {
             perspective_gesture: None,
             image_edit: None,
             image_gesture: None,
+            pop_drag: None,
             text_edit: None,
             text_gesture: None,
             looks: crate::looks::Looks::default(),
@@ -1066,9 +1087,16 @@ struct Asked {
     guides: Option<(PageId, GuideSet)>,
     /// Open the card «Agregar guías» (owner request).
     guide_card: bool,
+    /// Open the card «Guías»: its list, or a new guide on an axis.
+    guide_panel: Option<Option<GuideAxis>>,
+    /// Open «Exportar» with «Dividir por guías» on (spec 156).
+    export_pieces: bool,
     /// Turn every selected element by these degrees about its centre
     /// (Edición, Inspector; spec 041).
     turn: Option<f64>,
+    /// The slant of the selection, across and up and down, in degrees; none
+    /// leaves that one as each element has it (spec 157).
+    skew: Option<(Option<f64>, Option<f64>)>,
     /// Flip every selected element about its centre (Mayús+H, Mayús+V).
     flip: Option<Axis>,
     /// Align the selection, or one element to its page (spec 042).
@@ -1173,6 +1201,10 @@ struct Asked {
     gradient_adjust: bool,
     /// «Ajustar desenfoque»: the sharp and soft zones of its blur.
     blur_adjust: bool,
+    /// The handles of its fusion (spec 160).
+    fusion_adjust: bool,
+    /// How the colours of the selection mix with what is under (spec 160).
+    blend: Option<gafira_doc::BlendMode>,
     /// An asset of an installed package to place, at a screen point when
     /// dropped (spec 097).
     pack_insert: Option<(crate::packs::PackUse, Option<Pos2>)>,
@@ -1269,6 +1301,10 @@ struct Asked {
     /// «Separar imagen» of the menu of an element: the photo of this frame
     /// comes out as an image where it is seen, and the frame is emptied.
     separate_photo: Option<(PageId, NodeId)>,
+    /// «Marco con desborde» (spec 162): open it on this element, putting it
+    /// on, and what its page or the canvas asked for.
+    pop_open: Option<(PageId, NodeId)>,
+    pop: Option<(PageId, NodeId, crate::pop_panel::Ask)>,
     /// A new text element of this preset (Texto tab, spec 027).
     /// With the words it starts with, already in the interface language.
     insert_text: Option<(canvas::TextPreset, String)>,
@@ -1532,6 +1568,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         image: None,
         locked: crate::layers::locked(page, node),
         zoned_blur: false,
+        seen: None,
         inner: None,
         line: None,
         route: None,
@@ -2681,6 +2718,7 @@ impl Editor {
         let focused = ctx.memory(|m| m.focused());
         asked.chart_field = focused.map_or(0, |id| id.value());
         asked.controls_rest = asked.image.is_none()
+            && asked.pop.is_none()
             && asked.text_effects.is_none()
             && focused.is_none()
             && !ctx.input(|i| i.pointer.any_down())
@@ -2739,10 +2777,13 @@ impl Editor {
         }
         self.settle_drawing_tool(texts);
         if asked.gradient_adjust {
-            self.gradient_start(false);
+            self.gradient_start(Adjusted::Colours);
         }
         if asked.blur_adjust {
-            self.gradient_start(true);
+            self.gradient_start(Adjusted::Blur);
+        }
+        if asked.fusion_adjust {
+            self.gradient_start(Adjusted::Fusion);
         }
         if asked.select_tool
             || asked.pen_toggle
@@ -2993,7 +3034,9 @@ impl Editor {
                 arrange_menu(ui, theme, texts, can, asked);
             });
             widgets::topbar_menu(ui, theme, texts.t(&gafira_doc::msg!("menu.view")), |ui| {
-                ui.set_min_width(200.0);
+                // Its longest entry with its shortcut and no more: the
+                // guides fill the width they are given.
+                ui.set_width(270.0);
                 // Reglas, Guías and Imán (03 §2.2, spec 044).
                 let now = self.shown;
                 for (key, keys, on, flip) in [
@@ -3035,8 +3078,7 @@ impl Editor {
                 // Agregar, Borrar and Bloquear guías (owner request): the
                 // last two while the page has guides.
                 ui.separator();
-                if ui.button(plain(texts, "view.add_guides")).clicked() {
-                    asked.guide_card = true;
+                if guide_items(ui, theme, texts, asked) {
                     ui.close();
                 }
                 let page = document
@@ -4850,6 +4892,49 @@ impl Editor {
                     asked.set_finish = Some((page, stacks));
                 }
             }
+            // Spec 158.
+            crate::finish_panel::Ask::Reflection(reflection) => {
+                let stacks = crate::finish_panel::with_change(&targets, false, |s| {
+                    s.reflection = Some(reflection);
+                });
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            // Spec 160: a transition is chosen with its handles, or its
+            // brush, ready on the canvas.
+            crate::finish_panel::Ask::FusionKind(kind) => {
+                let first = found.first().map(|n| n.base.placement);
+                let size = first.map_or((1.0, 1.0), |p| (p.w, p.h));
+                let stacks = crate::finish_panel::with_change(&targets, false, |s| {
+                    let next = crate::fusion_panel::fusion_of(s.fusion.as_ref(), kind);
+                    s.fusion = Some(crate::fusion_panel::rounded(next, size));
+                });
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+                self.finish_ui.open = Some(crate::finish_panel::Section::Fusion);
+                let brush = kind == gafira_doc::FusionKind::Brush;
+                let one = found.len() == 1;
+                self.finish_ui.fusion.on = brush && one;
+                self.finish_ui.fusion.shown = true;
+                self.finish_ui.fusion.restore = false;
+                asked.fusion_adjust = !brush && one;
+                if brush {
+                    self.gradient_edit = None;
+                }
+            }
+            crate::finish_panel::Ask::Fusion(fusion) => {
+                let stacks = crate::finish_panel::with_change(&targets, false, |s| {
+                    s.fusion = Some(fusion.clone());
+                });
+                if !stacks.is_empty() {
+                    asked.set_finish = Some((page, stacks));
+                }
+            }
+            crate::finish_panel::Ask::FusionHandles => asked.fusion_adjust = true,
+            crate::finish_panel::Ask::Blend(mode) => asked.blend = Some(mode),
+            crate::finish_panel::Ask::Opacity(opacity) => asked.opacity = Some(opacity),
             crate::finish_panel::Ask::People(people) => {
                 let stacks: Vec<(NodeId, gafira_doc::FinishStack)> = targets
                     .iter()
@@ -6024,6 +6109,7 @@ impl Editor {
                     image: None,
                     locked: false,
                     zoned_blur: false,
+                    seen: None,
                     inner: None,
                     line: None,
                     route: None,
@@ -6350,6 +6436,13 @@ impl Editor {
                                 if ui.button(plain(texts, "image.title")).clicked() {
                                     asked.image_open = Some(at);
                                 }
+                                if frame.pop.is_some() {
+                                    let pop =
+                                        IconButton::new(Icon::Stars, plain(texts, "pop.title"));
+                                    if pop.small().show(ui, theme).clicked() {
+                                        asked.pop_open = Some(at);
+                                    }
+                                }
                                 bar_separator(ui, theme);
                             }
                             if let Some(at) = self.selected.single()
@@ -6364,6 +6457,10 @@ impl Editor {
                                 let crop = IconButton::new(Icon::Crop, plain(texts, "image.crop"));
                                 if crop.small().show(ui, theme).clicked() {
                                     asked.crop_open = Some(at);
+                                }
+                                let pop = IconButton::new(Icon::Stars, plain(texts, "pop.title"));
+                                if pop.small().show(ui, theme).clicked() {
+                                    asked.pop_open = Some(at);
                                 }
                                 bar_separator(ui, theme);
                             }
@@ -8277,6 +8374,7 @@ impl Editor {
             return;
         }
         self.guide_card_view(ctx, (theme, texts), document, asked);
+        self.guide_panel_view(ctx, (theme, texts), document, asked);
         // The wheel over the element being edited in 3D zooms its camera,
         // not the page (spec 100 §3.4).
         if let Some(session) = self.model3d_session.as_mut() {
@@ -8385,6 +8483,8 @@ impl Editor {
                 // guides (spec 044).
                 let mut page_rects: Vec<(PageId, Rect)> = Vec::new();
                 let mut guide_hit: Option<GuideDrag> = None;
+                // The guide a click chose, locked or not (spec 156).
+                let mut guide_click: Option<(PageId, usize, bool)> = None;
                 // The cursor of the handle under the pointer or held (spec
                 // 045); it wins over a guide's.
                 let mut grip_cursor: Option<egui::CursorIcon> = None;
@@ -8528,6 +8628,17 @@ impl Editor {
                             }
                             if let Some(page_doc) = pages.get(index) {
                                 let mut shapes = canvas::shapes(page_doc);
+                                // What leaves its frame can be clicked
+                                // where it is seen (S162-07).
+                                for shape in &mut shapes {
+                                    let popped = shape.frame.as_ref().filter(|f| f.pop.is_some());
+                                    if let Some(content) = popped.and_then(|f| f.content)
+                                        && let Some(Some(photo)) =
+                                            self.photos.get(&content.asset.as_hash())
+                                    {
+                                        shape.seen = Some(canvas::Seen(Arc::clone(photo)));
+                                    }
+                                }
                                 // The strokes the eraser has gone over fade
                                 // until it lets go (spec 079).
                                 if let Some((page, erased)) = &self.draw.borrow().erasing
@@ -8816,7 +8927,38 @@ impl Editor {
                                             ^ looked.as_ref().map_or(0, |(_, whole)| {
                                                 1 + u64::from(*whole)
                                             });
-                                        if let Some(texture) = self.path_texture(ctx, key, || {
+                                        // One that lets its photo out is
+                                        // drawn past its box (spec 162).
+                                        if let Some(popped) =
+                                            shape.frame.as_ref().filter(|f| f.pop.is_some())
+                                        {
+                                            let size = (shape.placement.w, shape.placement.h);
+                                            let sharp = zoom * ctx.pixels_per_point();
+                                            let key = key ^ u64::from(sharp.to_bits());
+                                            let texture = self.path_texture(ctx, key, || {
+                                                let look = looked.as_ref().and_then(|(p, _)| {
+                                                    crate::finished::color_image(p)
+                                                });
+                                                let photo = look.as_ref().unwrap_or(photo);
+                                                let (image, cover) =
+                                                    canvas::pop_image(popped, size, photo, sharp)?;
+                                                self.pop_covers.borrow_mut().insert(key, cover);
+                                                Some(image)
+                                            });
+                                            let cover = self.pop_covers.borrow().get(&key).copied();
+                                            if let (Some(texture), Some(cover)) = (texture, cover) {
+                                                let at = gafira_doc::FrameNode::part_of(
+                                                    &shape.placement,
+                                                    cover,
+                                                );
+                                                clip.add(canvas::image_mesh(
+                                                    texture,
+                                                    rotation::to_screen(page, zoom, &at),
+                                                    &at,
+                                                    Color32::WHITE.gamma_multiply(shape.alpha()),
+                                                ));
+                                            }
+                                        } else if let Some(texture) = self.path_texture(ctx, key, || {
                                             match &looked {
                                                 Some((pixels, _)) => {
                                                     let pixels =
@@ -9243,6 +9385,13 @@ impl Editor {
                                         zoom,
                                     );
                                 }
+                                if let Some(panel) = &self.guide_panel
+                                    && let Some(sheet) =
+                                        document.and_then(|d| guide_panel::Sheet::of(d, page_doc))
+                                {
+                                    let guides = panel.preview(&sheet);
+                                    draw_guide_preview(painter, theme, &guides, page, zoom);
+                                }
                                 if self.shown.margins {
                                     let lit = self
                                         .snapped
@@ -9267,7 +9416,10 @@ impl Editor {
                                     let held = self
                                         .guide_drag
                                         .filter(|g| g.page == page_doc.id)
-                                        .and_then(|g| g.index);
+                                        .and_then(|g| g.index)
+                                        .or(self.guide_panel.as_ref().and_then(|p| p.moving()));
+                                    let chosen =
+                                        self.guide_panel.as_ref().and_then(|p| p.selected());
                                     draw_guides(
                                         painter,
                                         theme,
@@ -9275,7 +9427,7 @@ impl Editor {
                                         dpi,
                                         (page, rect),
                                         zoom,
-                                        held,
+                                        (held, chosen),
                                     );
                                 }
                                 if let Some((_, snap)) =
@@ -9293,6 +9445,15 @@ impl Editor {
                                         axis: page_doc.guides.0[index].axis,
                                         index: Some(index),
                                     });
+                                }
+                                if self.shown.guides
+                                    && (response.clicked() || response.secondary_clicked())
+                                    && let Some(at) = pointer
+                                    && let Some(index) =
+                                        ruler::hit_any(page_doc, dpi, page, zoom, at)
+                                {
+                                    let locked = page_doc.guides.0[index].locked;
+                                    guide_click = Some((page_doc.id, index, locked));
                                 }
                                 if self.shown.guides
                                     && self.guide_drag.is_none()
@@ -9321,7 +9482,7 @@ impl Editor {
                             let chosen = chosen(page_doc, &self.selected);
                             // The frame of what is cropped is in its place.
                             let cropping = self.image_edit.as_ref();
-                            let cropping = cropping.is_some_and(|e| e.is_cropping());
+                            let cropping = cropping.is_some_and(|e| e.is_cropping() || e.pop_holds());
                             for shape in chosen.iter().filter(|_| !cropping) {
                                 // A line shows its two ends, which can be
                                 // dragged (spec 058).
@@ -9960,6 +10121,7 @@ impl Editor {
                                     finish: None,
                                     drawing: false,
                                     framed,
+                                    pop: None,
                                 };
                                 let what = (&response, turn, &placed);
                                 let took = edit.overlay(ui, &clip, &mut with, what, &image);
@@ -10009,7 +10171,10 @@ impl Editor {
                         // request); hidden while dragging, writing or
                         // cropping.
                         if self.drag.is_none()
-                            && !self.image_edit.as_ref().is_some_and(|e| e.is_cropping())
+                            && !self
+                                .image_edit
+                                .as_ref()
+                                .is_some_and(|e| e.is_cropping() || e.pop_holds())
                             && self.editing.is_none()
                             && self.points.is_none()
                             && self.pen.is_none()
@@ -10129,6 +10294,9 @@ impl Editor {
                         } else if let Some(icon) = grip_cursor {
                             ui.ctx().set_cursor_icon(icon);
                         }
+                        // A locked guide yields to the element under it.
+                        let guide_click =
+                            guide_click.filter(|(_, _, locked)| !locked || picked.is_none());
                         // A press on a page makes it the active one;
                         // outside every page none is. A handle or a
                         // guide keeps it (S50-01).
@@ -10140,9 +10308,25 @@ impl Editor {
                             self.active =
                                 active_after(&page_rects, at, picked.map(|(page, _)| page));
                         }
+                        // A right click on a guide: its menu (spec 156).
+                        if response.secondary_clicked()
+                            && self.drag.is_none()
+                            && !self.right_in_drag
+                            && self.drawing_tool().is_none()
+                            && !self.pen_on()
+                            && self.freehand.is_none()
+                            && let (Some((page, index, _)), Some(at)) = (guide_click, pointer)
+                        {
+                            asked.select = Some(Selection::default());
+                            self.active = Some(page);
+                            self.element_menu = None;
+                            self.page_menu = None;
+                            self.guide_menu = Some((index, at, true));
+                        }
                         // A right click on a page where no element is: the
                         // menu of the page.
                         if response.secondary_clicked()
+                            && guide_click.is_none()
                             && picked.is_none()
                             && self.drag.is_none()
                             && !self.right_in_drag
@@ -10166,6 +10350,7 @@ impl Editor {
                         // Not the right click that drops a move as a copy
                         // (spec 114).
                         if response.secondary_clicked()
+                            && guide_click.is_none()
                             && self.drag.is_none()
                             && !self.right_in_drag
                             && self.drawing_tool().is_none()
@@ -10210,6 +10395,7 @@ impl Editor {
                         // Editing points takes a press on the path's points,
                         // handles and segments; elsewhere editing ends and
                         // the press selects as usual (spec 128).
+                        let brush = self.fusion_brush();
                         let points_took = self.points.is_some()
                             && self.points_input(
                                 ui,
@@ -10228,7 +10414,32 @@ impl Editor {
                                 (pages, &page_rects, zoom),
                                 (theme, texts),
                             );
-                        if points_took || gradient_took {
+                        // And the brush of «Fusión» (spec 160).
+                        let fusion_took = !points_took
+                            && !gradient_took
+                            && brush
+                            && self.fusion_input(
+                                ui,
+                                painter,
+                                &response,
+                                (pages, &page_rects, zoom),
+                                theme,
+                                asked,
+                            );
+                        // And «Marco con desborde» (spec 162).
+                        let pop_took = !points_took
+                            && !gradient_took
+                            && !fusion_took
+                            && self.cropping.is_none()
+                            && self.pop_input(
+                                ui,
+                                painter,
+                                &response,
+                                (document, &page_rects, zoom),
+                                (theme, texts),
+                                asked,
+                            );
+                        if points_took || gradient_took || fusion_took || pop_took {
                             // The points or the gradient took it.
                         } else if self.pen_on() {
                             // «Pluma» in hand: the pointer draws a path.
@@ -10281,7 +10492,19 @@ impl Editor {
                             self.guide_drag = Some(held);
                         } else if on_cells {
                             // The table took it.
+                        } else if response.clicked()
+                            && let Some((page, index, _)) = guide_click
+                        {
+                            // A click on a guide opens it in «Guías».
+                            asked.select = Some(Selection::default());
+                            self.active = Some(page);
+                            self.guide_card = None;
+                            self.guide_panel = Some(guide_panel::Panel::of(index));
                         } else if response.clicked() {
+                            // A click elsewhere is done with the guides.
+                            if self.guide_panel.as_ref().is_some_and(|p| p.is_list()) {
+                                self.guide_panel = None;
+                            }
                             // Click selects one; Shift+click toggles it.
                             let mut next = self.selected.clone();
                             match (picked, shift) {
@@ -10827,12 +11050,7 @@ impl Editor {
             (None, false) => ruler::added(&current.guides, held.axis, px),
         };
         asked.guides = Some((id, next));
-        if !self.shown.guides {
-            asked.shown = Some(
-                ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
-                    .with_margins(self.shown.margins),
-            );
-        }
+        self.show_guides(asked);
     }
 }
 
@@ -10866,6 +11084,10 @@ impl Editor {
         if let Some(edit) = &mut self.image_edit {
             undo = undo && !edit.unmark(false);
             redo = redo && !edit.unmark(true);
+        }
+        // So does a guide the arrows are still moving (spec 156).
+        if let Some(panel) = &mut self.guide_panel {
+            undo = undo && !panel.take_back();
         }
         if undo {
             log("undo", engine.edit().undo().map(drop));
@@ -11059,7 +11281,18 @@ impl Editor {
                 Err(error) => eprintln!("icon: {error}"),
             }
         }
+        if let Some(new) = asked.guide_panel {
+            self.guide_card = None;
+            let sheet = document
+                .as_deref()
+                .and_then(|d| guide_panel::Sheet::of(d, self.current_page(d)?));
+            self.guide_panel = Some(match new.zip(sheet) {
+                Some((axis, sheet)) => guide_panel::Panel::new_guide(axis, &sheet),
+                None => guide_panel::Panel::list(),
+            });
+        }
         if asked.guide_card {
+            self.guide_panel = None;
             self.guide_card = Some(crate::guide_layout::Card::default());
         }
         if asked.grid_toggle {
@@ -11943,7 +12176,18 @@ impl Editor {
                 drag.origins
                     .iter()
                     .flat_map(|(node, origin)| {
+                        let grouped = start.is_some_and(|page| group::is_group(page, *node));
                         let to = match drag.hold {
+                            // Ctrl and Shift with the middle of a side:
+                            // it slants instead (spec 157).
+                            Some(Hold::Resize(handle))
+                                if asked.snap
+                                    && asked.free
+                                    && !resize::is_corner(handle)
+                                    && !grouped =>
+                            {
+                                rotation::skew_dragged(origin, handle, drag.offset, zoom)
+                            }
                             Some(Hold::Resize(handle)) => {
                                 // A corner keeps the proportions; Shift frees
                                 // them (D-89, spec 045). Alt resizes from the
@@ -12171,31 +12415,8 @@ impl Editor {
         {
             self.nudge(engine, page, dx, dy);
         }
-        if let Some((page, guides)) = &asked.guides {
-            // The guides are the same on every page (D-99): the new set
-            // goes to all of them, in a gesture of its own, one undo step
-            // that never merges with the next guide (FD-03).
-            let gesture = engine.edit().begin_gesture().ok();
-            let pages: Vec<PageId> = engine
-                .edit()
-                .document()
-                .map(|d| d.pages().iter().map(|p| p.id).collect())
-                .unwrap_or_else(|| vec![*page]);
-            let commands: Vec<Box<dyn Command>> = pages
-                .into_iter()
-                .map(|id| {
-                    Box::new(SetProperty::page(
-                        id,
-                        Property::Guides(guides.clone()),
-                        gesture,
-                    )) as Box<dyn Command>
-                })
-                .collect();
-            let command = Transaction::new(MessageKey("edit.guides"), commands);
-            log("guides", engine.edit().execute(Box::new(command)).map(drop));
-            if gesture.is_some() {
-                log("end gesture", engine.edit().end_gesture());
-            }
+        if let Some((_, guides)) = &asked.guides {
+            guide_panel::set_guides(engine, guides);
         }
         if let Some(view) = asked.shown {
             self.shown = view;
@@ -12208,6 +12429,11 @@ impl Editor {
             && let Some(page) = self.selected.page()
         {
             self.reshape(engine, page, asked.turn, asked.flip);
+        }
+        if let Some((across, down)) = asked.skew
+            && let Some(page) = self.selected.page()
+        {
+            self.slant(engine, page, across, down);
         }
         if let Some(page) = self.selected.page() {
             self.arrange(engine, page, asked);
@@ -12355,6 +12581,7 @@ impl Editor {
                     asked.corner_radius.map(Property::CornerRadius),
                 ),
                 ("opacity", asked.opacity.map(Property::Opacity)),
+                ("blend", asked.blend.map(Property::Blend)),
             ];
             for (what, value) in values {
                 if let Some(value) = value {
@@ -12459,6 +12686,8 @@ impl Editor {
             Go::SaveVersion(name.clone())
         } else if asked.export {
             Go::Export(self.selected.page())
+        } else if asked.export_pieces {
+            Go::ExportPieces(self.selected.page().or(self.active))
         } else if asked.print {
             Go::Print(self.selected.page())
         } else if asked.poster {
@@ -12502,6 +12731,25 @@ impl Editor {
             })
             .collect();
         place_in_one_step(engine, page, placements, "turn or flip");
+    }
+
+    /// Slants every selected element that can be (spec 157). The commands
+    /// carry no gesture, so a drag of a slider is one undo step (02 §4.3).
+    fn slant(&self, engine: &mut Gafira, page: PageId, across: Option<f64>, down: Option<f64>) {
+        let now = engine.edit().document();
+        let commands = selected_shapes(now.as_deref(), &self.selected)
+            .iter()
+            .filter(|shape| slants(shape))
+            .map(|shape| {
+                let to = Property::Placement(rotation::skewed(&shape.placement, across, down));
+                Box::new(SetProperty::new(page, vec![shape.node], to, None)) as Box<dyn Command>
+            })
+            .collect();
+        if let Some(command) = batch(commands)
+            && let Err(error) = engine.edit().execute(command)
+        {
+            eprintln!("skew: {error}");
+        }
     }
 
     /// Move every selected element by `(dx, dy)` px of page (03 §9.2), a
@@ -16072,15 +16320,80 @@ impl Editor {
                     set = ruler::added(&set, axis, px);
                 }
                 asked.guides = Some((page.id, set));
-                if !self.shown.guides {
-                    asked.shown = Some(
-                        ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
-                            .with_margins(self.shown.margins),
-                    );
-                }
                 self.guide_card = None;
+                self.show_guides(asked);
             }
             Some(crate::guide_layout::Ask::Cancel) => self.guide_card = None,
+            None => {}
+        }
+    }
+
+    /// Turns «Guías» on, so what is asked for is seen.
+    fn show_guides(&self, asked: &mut Asked) {
+        if !self.shown.guides {
+            asked.shown = Some(
+                ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
+                    .with_margins(self.shown.margins),
+            );
+        }
+    }
+
+    /// The card «Guías» and the menu of a guide while they are open (spec
+    /// 156); the guides are the same on every page (D-99).
+    fn guide_panel_view(
+        &mut self,
+        ctx: &egui::Context,
+        (theme, texts): (&Theme, &Texts),
+        document: Option<&Document>,
+        asked: &mut Asked,
+    ) {
+        if self.guide_panel.is_none() && self.guide_menu.is_none() {
+            return;
+        }
+        let Some((page, sheet)) = document.and_then(|d| {
+            let page = self.current_page(d)?;
+            Some((page.id, guide_panel::Sheet::of(d, page)?))
+        }) else {
+            return;
+        };
+        if self.guide_panel.is_some() {
+            self.show_guides(asked);
+        }
+        // Esc closes the menu first, then the card.
+        if self.guide_menu.is_some()
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.guide_menu = None;
+        }
+        if let Some(panel) = &mut self.guide_panel {
+            match panel.show(ctx, (theme, texts), &sheet) {
+                Some(guide_panel::Ask::Set(set)) => asked.guides = Some((page, set)),
+                Some(guide_panel::Ask::Menu(index, at)) => {
+                    self.guide_menu = Some((index, at, true));
+                }
+                Some(guide_panel::Ask::Export) => {
+                    asked.export_pieces = true;
+                    self.guide_panel = None;
+                }
+                Some(guide_panel::Ask::Close) => self.guide_panel = None,
+                None => {}
+            }
+        }
+        let Some((index, at, fresh)) = self.guide_menu else {
+            return;
+        };
+        let (open, ask) = guide_panel::menu(ctx, (theme, texts), &sheet, (index, at), fresh);
+        self.guide_menu = open.then_some((index, at, false));
+        match ask {
+            Some(guide_panel::MenuAsk::Properties) => {
+                self.guide_card = None;
+                self.guide_panel = Some(guide_panel::Panel::of(index));
+            }
+            Some(guide_panel::MenuAsk::Copy) => {
+                self.guide_card = None;
+                self.guide_panel = Some(guide_panel::Panel::copy_of(index));
+            }
+            Some(guide_panel::MenuAsk::Set(set)) => asked.guides = Some((page, set)),
             None => {}
         }
     }
@@ -16577,7 +16890,9 @@ impl Editor {
             let same = asked
                 .image
                 .as_ref()
-                .is_none_or(|(_, of, _)| *of == node && asked.chart_field == field);
+                .map(|(_, of, _)| of)
+                .or(asked.pop.as_ref().map(|(_, of, _)| of))
+                .is_none_or(|of| *of == node && asked.chart_field == field);
             if asked.controls_rest || asked.image_step.is_some() || !same {
                 self.end_image_step(engine);
             }
@@ -16628,6 +16943,12 @@ impl Editor {
             self.finish_open = false;
             self.image_edit = Some(crate::image_panel::Editing::cropping(page, node));
         }
+        self.pop_asked(engine, asked);
+        if let Some((page, node)) = asked.pop_open {
+            self.font_panel = false;
+            self.finish_open = false;
+            self.image_edit = Some(crate::image_panel::Editing::pops(page, node, true));
+        }
         if let Some((page, node)) = asked.image_open {
             self.font_panel = false;
             self.finish_open = false;
@@ -16656,6 +16977,7 @@ impl Editor {
             return false;
         };
         let at = (edit.page, edit.node);
+        let popping = edit.popping();
         let Some(image) = document.and_then(|d| photo_of(d, at.0, at.1)) else {
             return false;
         };
@@ -16707,6 +17029,25 @@ impl Editor {
                 .map(|stack| (stack, &mut part as &mut crate::image_panel::FinishPart<'_>)),
             drawing,
             framed,
+            pop: node
+                .filter(|n| {
+                    matches!(
+                        n.kind,
+                        gafira_doc::NodeKind::Image(_) | gafira_doc::NodeKind::Frame(_)
+                    )
+                })
+                .map(|n| crate::image_panel::PopPart {
+                    at: n.base.placement,
+                    frame: match &n.kind {
+                        gafira_doc::NodeKind::Frame(frame) => Some(frame),
+                        _ => None,
+                    },
+                    own: document
+                        .and_then(|d| d.page(at.0))
+                        .filter(|_| popping)
+                        .map(|page| own_shapes(page, texts))
+                        .unwrap_or_default(),
+                }),
         };
         let mut finish_ask = None;
         egui::SidePanel::left("editor.image")
@@ -16723,6 +17064,9 @@ impl Editor {
                 asked.vision = asks.vision;
                 asked.image_close = asks.close;
                 finish_ask = asks.finish;
+                if let Some(ask) = asks.pop {
+                    asked.pop = Some((at.0, at.1, ask));
+                }
             });
         // All of what the panel keeps (the groups, the confirmation of the
         // page), not only some of it: the page open is the panel's own
@@ -18357,7 +18701,7 @@ fn draw_guides(
     dpi: f64,
     (page, row): (Rect, Rect),
     zoom: f32,
-    held: Option<usize>,
+    (held, chosen): (Option<usize>, Option<usize>),
 ) {
     let color = theme.c("canvas.guide");
     for (index, guide) in page_doc.guides.0.iter().enumerate() {
@@ -18379,8 +18723,29 @@ fn draw_guides(
             ],
         };
         // Locked or not, a guide is the same plain line (owner request); a
-        // locked one only does not move.
-        painter.line_segment(points, Stroke::new(1.0, color));
+        // locked one only does not move. The chosen one is thicker, with a
+        // handle, or a padlock when it is locked (spec 156).
+        if chosen != Some(index) {
+            painter.line_segment(points, Stroke::new(1.0, color));
+            continue;
+        }
+        painter.line_segment(points, Stroke::new(3.0, color));
+        let centre = match guide.axis {
+            GuideAxis::Vertical => Pos2::new(points[0].x, page.center().y),
+            GuideAxis::Horizontal => Pos2::new(page.center().x, points[0].y),
+        };
+        painter.circle(centre, 10.0, theme.c("surface"), Stroke::new(2.0, color));
+        if guide.locked {
+            crate::icons::paint(
+                painter,
+                Rect::from_center_size(centre, Vec2::splat(14.0)),
+                Icon::Locked,
+                crate::icons::Weight::Regular,
+                theme.c("text"),
+            );
+        } else {
+            painter.circle_filled(centre, 4.0, color);
+        }
     }
 }
 
@@ -18739,18 +19104,7 @@ fn separated(document: &Document, page: PageId, frame: NodeId) -> Option<gafira_
         return None;
     };
     let content = held.content?;
-    let p = &node.base.placement;
-    let bounds = held.photo_bounds(p.w, p.h)?;
-    // The centre of the photo, turned with the frame about its centre.
-    let (dx, dy) = (bounds.center().x - p.w / 2.0, bounds.center().y - p.h / 2.0);
-    let (sin, cos) = p.rotation_deg.to_radians().sin_cos();
-    let centre = (
-        p.x + p.w / 2.0 + dx * cos - dy * sin,
-        p.y + p.h / 2.0 + dx * sin + dy * cos,
-    );
-    let (w, h) = (bounds.width(), bounds.height());
-    let mut placement = Placement::new(centre.0 - w / 2.0, centre.1 - h / 2.0, w, h);
-    placement.rotation_deg = p.rotation_deg + held.content_rotation_deg;
+    let placement = held.photo_placement(&node.base.placement)?;
     Some(gafira_edit::NodeSpec::new(
         // With its effects (S148-04).
         gafira_doc::NodeKind::Image(
@@ -18759,6 +19113,39 @@ fn separated(document: &Document, page: PageId, frame: NodeId) -> Option<gafira_
         ),
         placement,
     ))
+}
+
+/// The closed shapes of `page`, to be the frame of a picture (S162-02): an
+/// open one is closed.
+fn own_shapes(page: &Page, texts: &Texts) -> Vec<crate::pop_panel::Own> {
+    let mut out = Vec::new();
+    for shape in canvas::shapes(page).iter().rev() {
+        let Some(node) = page.node(shape.node) else {
+            continue;
+        };
+        let gafira_doc::NodeKind::Shape(found) = &node.kind else {
+            continue;
+        };
+        let mut geometry = found.geometry.clone();
+        if let ShapeGeometry::Path(path) = &mut geometry
+            && path.commands.last() != Some(&gafira_doc::PathCommand::Close)
+        {
+            if path.commands.len() < 3 {
+                continue;
+            }
+            path.commands.push(gafira_doc::PathCommand::Close);
+        }
+        let kind = match &geometry {
+            ShapeGeometry::Rect => "pieces.rect",
+            ShapeGeometry::Ellipse => "pieces.ellipse",
+            ShapeGeometry::Path(_) => "pop.own_path",
+        };
+        let name = node.base.name.clone().unwrap_or_else(|| plain(texts, kind));
+        let p = &node.base.placement;
+        let radius = found.corner_radius / p.w.min(p.h).max(1e-9);
+        out.push((name, geometry, radius.clamp(0.0, 0.5)));
+    }
+    out
 }
 
 fn frame_of(document: &Document, page: PageId, node: NodeId) -> Option<gafira_doc::FrameNode> {
@@ -20300,10 +20687,22 @@ fn node_image(node: &gafira_doc::Node) -> Option<gafira_doc::timeline::AssetRef>
 pub(crate) fn menu_item(
     ui: &mut egui::Ui,
     theme: &Theme,
-    (icon, text): (Icon, String),
+    what: (Icon, String),
     keys: Option<String>,
     enabled: bool,
 ) -> bool {
+    menu_response(ui, theme, what, keys, enabled).clicked()
+}
+
+/// [`menu_item`], for what needs more than its click; a click closes the
+/// menu.
+pub(crate) fn menu_response(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    (icon, text): (Icon, String),
+    keys: Option<String>,
+    enabled: bool,
+) -> egui::Response {
     let image = crate::icons::image(
         ui.ctx(),
         icon,
@@ -20322,9 +20721,36 @@ pub(crate) fn menu_item(
             .background_color(theme.c("surface.sunken"));
         item = item.shortcut_text(pill);
     }
-    let chosen = ui.add_enabled(enabled, item).clicked();
-    if chosen {
+    let item = ui.add_enabled(enabled, item);
+    if item.clicked() {
         ui.close();
+    }
+    item
+}
+
+/// The ways into the guides of the menus: a new one, the card «Guías» and
+/// the columns and rows of «Agregar guías». `true` when one was chosen.
+fn guide_items(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) -> bool {
+    let mut chosen = false;
+    for (icon, key, open) in [
+        (
+            Icon::PageAdd,
+            "guides.menu_vertical",
+            Some(Some(GuideAxis::Vertical)),
+        ),
+        (
+            Icon::PageAdd,
+            "guides.menu_horizontal",
+            Some(Some(GuideAxis::Horizontal)),
+        ),
+        (Icon::CategoryCollage, "guides.manage", Some(None)),
+        (Icon::PageAdd, "view.add_guides", None),
+    ] {
+        if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+            asked.guide_panel = open;
+            asked.guide_card = open.is_none();
+            chosen = true;
+        }
     }
     chosen
 }
@@ -20567,7 +20993,9 @@ fn crop_fields(
     });
     ui.add_space(16.0);
     let mut zoom = frame.content_scale * 100.0;
-    if crate::slider::Slider::new(plain(texts, "crop.zoom"), &mut zoom, (100.0, 400.0))
+    // One that lets its photo out may show less than its shape (spec 162).
+    let least = if frame.pop.is_some() { 10.0 } else { 100.0 };
+    if crate::slider::Slider::new(plain(texts, "crop.zoom"), &mut zoom, (least, 400.0))
         .rest(100.0)
         .suffix(crate::slider::percent(texts))
         .show(ui, theme)
@@ -21224,6 +21652,10 @@ fn bar_one(
     if changed {
         asked.place = Some(placement);
     }
+    // «Inclinar» (spec 157).
+    if slants(shape) {
+        skew_menu(ui, theme, texts, &shape.placement, asked);
+    }
     turn_menu(ui, theme, texts, asked);
 }
 
@@ -21302,6 +21734,144 @@ fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked)
     .on_hover_text(plain(texts, "context.turn"));
 }
 
+/// Whether `shape` can be slanted (spec 157): not a group, whose elements
+/// are, nor a line, which goes from an end to the other.
+fn slants(shape: &Shape) -> bool {
+    !shape.group && shape.line.is_none() && !shape.locked
+}
+
+/// The slants made with one click, Gafira's own: as the sides of a box and
+/// as a stretched word (spec 157).
+const SLANTS: [(&str, f64, f64); 4] = [
+    ("skew.left_face", 0.0, 20.0),
+    ("skew.right_face", 0.0, -20.0),
+    ("skew.lean", -15.0, 0.0),
+    ("skew.floor", -35.0, 10.0),
+];
+
+/// «Inclinar» in the context bar (spec 157): the slants of one click, each
+/// drawn, the two angles and back to straight.
+fn skew_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, now: &Placement, asked: &mut Asked) {
+    use egui::containers::menu::{MenuButton, MenuConfig};
+    // A slider is dragged in it: it stays until a click outside.
+    let config = MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let image = crate::icons::image(
+        ui.ctx(),
+        Icon::Skew,
+        crate::icons::Weight::Regular,
+        px(theme.tokens.size.icon.sm),
+        theme.c("text"),
+    );
+    let (button, _) = MenuButton::new(image).config(config).ui(ui, |ui| {
+        // A menu stretches what it holds to its width.
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            skew_panel(ui, theme, texts, now, asked);
+        });
+    });
+    let name = plain(texts, "skew.title");
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, button.enabled(), &name)
+    });
+    button.on_hover_ui(|ui| {
+        ui.strong(&name);
+        ui.label(plain(texts, "skew.hint"));
+    });
+}
+
+/// What «Inclinar» holds.
+fn skew_panel(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, now: &Placement, asked: &mut Asked) {
+    ui.set_width(300.0);
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (key, across, down) in SLANTS {
+            let on = (now.skew - across).abs() < 0.05 && (now.skew_y - down).abs() < 0.05;
+            if slant_tile(ui, theme, plain(texts, key), (across, down), on) {
+                asked.skew = Some((Some(across), Some(down)));
+            }
+        }
+    });
+    ui.add_space(8.0);
+    let most = (-rotation::MOST_SKEW, rotation::MOST_SKEW);
+    let (mut across, mut down) = (now.skew, now.skew_y);
+    for (key, value, first) in [
+        ("skew.across", &mut across, true),
+        ("skew.down", &mut down, false),
+    ] {
+        let moved = crate::slider::Slider::new(plain(texts, key), value, most)
+            .rest(0.0)
+            .suffix(crate::slider::degrees(texts))
+            .show(ui, theme);
+        if moved {
+            asked.skew = Some(if first {
+                (Some(*value), None)
+            } else {
+                (None, Some(*value))
+            });
+        }
+    }
+    let slanted = now.skew != 0.0 || now.skew_y != 0.0;
+    ui.add_enabled_ui(slanted, |ui| {
+        // The menu leaves its buttons no room at the sides.
+        ui.spacing_mut().button_padding = Vec2::new(14.0, 8.0);
+        if widgets::secondary(ui, theme, plain(texts, "skew.reset")).clicked() {
+            asked.skew = Some((Some(0.0), Some(0.0)));
+        }
+    });
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(plain(texts, "skew.drag_hint"))
+            .font(theme.font("caption"))
+            .color(theme.c("text.muted")),
+    );
+}
+
+/// A square slanted as the click would, with its name under it.
+fn slant_tile(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    name: String,
+    (across, down): (f64, f64),
+    on: bool,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(68.0, 90.0), egui::Sense::click());
+    let edge = if on || response.has_focus() {
+        Stroke::new(2.0, theme.c("accent"))
+    } else {
+        Stroke::new(1.0, theme.c("border"))
+    };
+    let fill = if response.hovered() {
+        theme.c("surface.raised")
+    } else {
+        theme.c("surface")
+    };
+    ui.painter()
+        .rect(rect, 8.0, fill, edge, egui::StrokeKind::Inside);
+    let mut card = Placement::new(-13.0, -13.0, 26.0, 26.0);
+    card.skew = across;
+    card.skew_y = down;
+    let turn = kurbo::Affine::translate((f64::from(rect.center().x), f64::from(rect.top()) + 30.0))
+        * card.to_transform();
+    let corners = [(0.0, 0.0), (26.0, 0.0), (26.0, 26.0), (0.0, 26.0)]
+        .map(|(x, y)| rotation::screen(turn, x, y));
+    ui.painter().add(egui::Shape::convex_polygon(
+        corners.to_vec(),
+        theme.c("accent").gamma_multiply(0.35),
+        Stroke::new(1.5, theme.c("text")),
+    ));
+    let ink = theme.c("text");
+    let mut job = egui::text::LayoutJob::simple(name.clone(), theme.font("caption"), ink, 62.0);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let at = Pos2::new(rect.center().x, rect.bottom() - 4.0 - galley.size().y);
+    ui.painter().galley(at, galley, ink);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.clone()));
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
 /// A thin divider between the groups of the context bar, closer than the
 /// bottom bar's so the row stays short.
 fn bar_gap(ui: &mut egui::Ui, theme: &Theme) {
@@ -21359,6 +21929,9 @@ fn bar_many(
     }
     arrange_row(ui, theme, texts, can, asked);
     bar_gap(ui, theme);
+    if let Some(first) = shapes.iter().find(|s| slants(s)) {
+        skew_menu(ui, theme, texts, &first.placement, asked);
+    }
     turn_menu(ui, theme, texts, asked);
 }
 
@@ -23413,16 +23986,7 @@ impl Editor {
                 (Icon::CategoryCollage, plain(texts, "view.guides")),
                 |ui| {
                     ui.set_width(220.0);
-                    if menu_item(
-                        ui,
-                        theme,
-                        (Icon::PageAdd, plain(texts, "view.add_guides")),
-                        None,
-                        true,
-                    ) {
-                        asked.guide_card = true;
-                        chosen = true;
-                    }
+                    chosen |= guide_items(ui, theme, texts, asked);
                     ui.separator();
                     for (key, on, flip) in [
                         (
@@ -29379,6 +29943,61 @@ pub(crate) mod tests {
         editor.spell_menu = None;
         click(&mut engine, &mut editor);
         assert!(editor.spell_menu.is_none(), "ignored");
+    }
+
+    // S157-02, S157-03: «Inclinar» slants everything chosen in one step, one
+    // angle at a time leaving the other; Ctrl and Shift with the middle of a
+    // side slants too, one step.
+    #[test]
+    fn s157_02_slant_the_selection_and_by_hand() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, a, b) = two_pieces(&mut engine, &mut editor);
+        let slants = |engine: &mut Gafira| -> Vec<(f64, f64)> {
+            the_shapes(engine)
+                .iter()
+                .map(|s| (s.placement.skew, s.placement.skew_y))
+                .collect()
+        };
+        editor.selected = Selection::one(page, a);
+        editor.selected.toggle(page, b);
+        let depth = undo_depth(&mut engine);
+        let skew = |across, down| Asked {
+            skew: Some((across, down)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, skew(Some(0.0), Some(20.0)));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        ask(&mut engine, &mut editor, skew(Some(-75.0), None));
+        assert_eq!(slants(&mut engine), vec![(-60.0, 20.0); 2]);
+        ask(&mut engine, &mut editor, skew(Some(0.0), Some(0.0)));
+        assert_eq!(slants(&mut engine), vec![(0.0, 0.0); 2]);
+
+        editor.selected = Selection::one(page, a);
+        editor.zoom = 1.0;
+        let depth = undo_depth(&mut engine);
+        let top = canvas::Handle { x: 0, y: -1 };
+        let steps = vec![
+            Asked {
+                drag_begin: Some(Some(Hold::Resize(top))),
+                ..Asked::default()
+            },
+            Asked {
+                drag_to: Some(Vec2::new(20.0, 0.0)),
+                snap: true,
+                free: true,
+                ..Asked::default()
+            },
+            Asked {
+                drag_end: true,
+                ..Asked::default()
+            },
+        ];
+        gesture(&mut engine, &mut editor, steps);
+        let now = slants(&mut engine);
+        assert!(now[0].0 < 0.0 && now[0].1 == 0.0, "{now:?}");
+        assert_eq!(now[1], (0.0, 0.0));
+        assert_eq!(undo_depth(&mut engine), depth + 1);
     }
 
     // Owner rule: a corner of a text box scales the box and its letters

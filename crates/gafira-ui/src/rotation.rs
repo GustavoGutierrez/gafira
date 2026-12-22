@@ -36,6 +36,57 @@ pub(crate) fn turned_by(origin: &Placement, delta: f64) -> Placement {
     placement
 }
 
+/// The most an element slants from the interface, in degrees (spec 157):
+/// past it a box is a sliver.
+pub(crate) const MOST_SKEW: f64 = 60.0;
+
+/// `origin` slanted to `across` and `down` degrees, each one left as it is
+/// when there is none (spec 157). The centre stays.
+pub(crate) fn skewed(origin: &Placement, across: Option<f64>, down: Option<f64>) -> Placement {
+    let within = |v: f64| v.clamp(-MOST_SKEW, MOST_SKEW) + 0.0;
+    let mut placement = *origin;
+    if let Some(v) = across {
+        placement.skew = within(v);
+    }
+    if let Some(v) = down {
+        placement.skew_y = within(v);
+    }
+    placement
+}
+
+/// `origin` slanted by dragging the middle of a side (`handle`) `offset`
+/// screen px at `zoom` (spec 157): the top and the bottom slant across, the
+/// left and the right up and down, and the side follows the pointer.
+pub(crate) fn skew_dragged(
+    origin: &Placement,
+    handle: crate::canvas::Handle,
+    offset: egui::Vec2,
+    zoom: f32,
+) -> Placement {
+    let (sin, cos) = origin.rotation_deg.to_radians().sin_cos();
+    let (dx, dy) = (f64::from(offset.x / zoom), f64::from(offset.y / zoom));
+    // The drag before the turn.
+    let (dx, dy) = (dx * cos + dy * sin, dy * cos - dx * sin);
+    let side = |mirrored: bool, handle: i8, long: f64| {
+        f64::from(handle) * long / 2.0 * if mirrored { -1.0 } else { 1.0 }
+    };
+    let slant = |now: f64, by: f64, arm: f64| {
+        let next = (now.to_radians().tan() + by / arm).atan().to_degrees();
+        next.is_finite().then_some(next)
+    };
+    match (handle.x, handle.y) {
+        (0, y) if y != 0 => {
+            let arm = side(origin.flip.y, y, origin.h);
+            skewed(origin, slant(origin.skew, dx, arm), None)
+        }
+        (x, 0) if x != 0 => {
+            let arm = side(origin.flip.x, x, origin.w);
+            skewed(origin, None, slant(origin.skew_y, dy, arm))
+        }
+        _ => *origin,
+    }
+}
+
 /// The axis of a flip, in page space (spec 041).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Axis {
@@ -57,6 +108,7 @@ pub(crate) fn flipped(origin: &Placement, axis: Axis) -> Placement {
     }
     placement.rotation_deg = normalized(-origin.rotation_deg);
     placement.skew = -origin.skew + 0.0;
+    placement.skew_y = -origin.skew_y + 0.0;
     placement
 }
 
@@ -64,6 +116,7 @@ pub(crate) fn flipped(origin: &Placement, axis: Axis) -> Placement {
 pub(crate) fn upright(placement: &Placement) -> bool {
     normalized(placement.rotation_deg) == 0.0
         && placement.skew == 0.0
+        && placement.skew_y == 0.0
         && !placement.flip.x
         && !placement.flip.y
 }
@@ -173,6 +226,46 @@ mod tests {
         (a - b).length() < 1e-3
     }
 
+    // S157-04: the middle of the dragged side goes where the pointer goes
+    // along it, whatever the turn, the flip and the other slant; the centre
+    // and the size stay.
+    #[test]
+    fn s157_04_the_dragged_side_follows_the_pointer() {
+        use crate::canvas::Handle;
+        for (turn, flip) in [(0.0, false), (30.0, false), (90.0, true), (215.0, true)] {
+            let mut p = place(40.0, 30.0, 200.0, 100.0, turn);
+            p.flip = Flip { x: flip, y: flip };
+            p.skew = 12.0;
+            let (sin, cos) = turn.to_radians().sin_cos();
+            let zoom = 2.0;
+            for (handle, along) in [
+                (Handle { x: 0, y: -1 }, (cos, sin)),
+                (Handle { x: 0, y: 1 }, (cos, sin)),
+                (Handle { x: 1, y: 0 }, (-sin, cos)),
+                (Handle { x: -1, y: 0 }, (-sin, cos)),
+            ] {
+                // 25 px of page along the side.
+                let by = ScreenVec::new((along.0 * 50.0) as f32, (along.1 * 50.0) as f32);
+                let to = skew_dragged(&p, handle, by, zoom);
+                let at = |p: &Placement| {
+                    let (x, y) = (f64::from(handle.x), f64::from(handle.y));
+                    p.to_transform() * Point::new((x + 1.0) * p.w / 2.0, (y + 1.0) * p.h / 2.0)
+                };
+                let d = at(&to) - at(&p);
+                let went = d.x * along.0 + d.y * along.1;
+                assert!((went - 25.0).abs() < 1e-3, "{turn} {handle:?}: {went}");
+                assert_eq!((to.x, to.y, to.w, to.h), (p.x, p.y, p.w, p.h));
+            }
+            // A corner does not slant, and no drag goes past the most.
+            assert_eq!(
+                skew_dragged(&p, Handle { x: 1, y: 1 }, ScreenVec::splat(9.0), 1.0),
+                p
+            );
+            let far = skew_dragged(&p, Handle { x: 0, y: 1 }, ScreenVec::splat(1e6), 1.0);
+            assert!(far.skew.abs() <= MOST_SKEW);
+        }
+    }
+
     // S41-01: every rotation the interface writes is in [0, 360).
     #[test]
     fn s41_01_rotations_are_normalized_to_one_turn() {
@@ -239,6 +332,7 @@ mod tests {
         ) {
             let mut origin = place(x, y, w, h, rot);
             origin.skew = skew;
+            origin.skew_y = -skew / 2.0;
             origin.flip = Flip { x: fx, y: fy };
             let axis = if horizontal { Axis::Horizontal } else { Axis::Vertical };
             let flipped = flipped(&origin, axis);

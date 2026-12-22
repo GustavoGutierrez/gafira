@@ -23,6 +23,27 @@ pub fn straight_srgb8(image: &ImageBuf) -> Option<Vec<u8>> {
     }
 }
 
+/// The rows and columns `[x0, x1) × [y0, y1)` of `rgba`, 8-bit RGBA pixels
+/// `width` across (spec 156). `None` when they are not all there.
+#[must_use]
+pub fn rgba_part(
+    rgba: &[u8],
+    width: u32,
+    (x0, y0): (u32, u32),
+    (x1, y1): (u32, u32),
+) -> Option<Vec<u8>> {
+    if x0 >= x1 || y0 >= y1 || x1 > width {
+        return None;
+    }
+    let row = width as usize * 4;
+    let (from, to) = (x0 as usize * 4, x1 as usize * 4);
+    let mut out = Vec::with_capacity((to - from) * (y1 - y0) as usize);
+    for y in y0 as usize..y1 as usize {
+        out.extend_from_slice(rgba.get(y * row + from..y * row + to)?);
+    }
+    Some(out)
+}
+
 /// A value in `[0, 1]` as a byte, rounded to the nearest.
 fn byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0 + 0.5).floor() as u8

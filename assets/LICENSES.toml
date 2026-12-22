@@ -489,6 +489,32 @@ version = "2.1.1"
 source_file = "assets/regular/flip-vertical.svg"
 
 [[asset]]
+path = "assets/icons/phosphor/regular/parallelogram.svg"
+hash = "6e21b82353c1216cd9123022376719a0624aaa65a1b7ee13811d9e1e9889e4de"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/parallelogram.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/parallelogram.svg"
+
+[[asset]]
+path = "assets/icons/phosphor/regular/swatches.svg"
+hash = "64e1fbf3986a7e15ccc43d8ff9b8e035c92cf61cb1adc11fa14146e245ba7cb5"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/swatches.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/swatches.svg"
+
+[[asset]]
 path = "assets/icons/phosphor/regular/house.svg"
 hash = "16e4eea5d87c109563c322646e6b4509771deb8df32e95eecd14601d5fc245fe"
 license = "MIT"

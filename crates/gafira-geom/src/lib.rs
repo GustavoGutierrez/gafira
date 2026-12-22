@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cuts;
 mod irect;
 mod length;
 pub mod poster;

@@ -260,6 +260,7 @@ fn pages_of(request: &ExportRequest) -> Result<&[PageId], ExportIssue> {
         ExportScope::Pages(pages) if pages.is_empty() => Err(blocking(msg!("export.no_pages"))),
         ExportScope::Pages(pages) => Ok(pages),
         ExportScope::Nodes { .. } => Err(blocking(msg!("export.selection_unsupported"))),
+        ExportScope::Pieces { .. } => Err(blocking(msg!("export.pieces_unsupported"))),
     }
 }
 

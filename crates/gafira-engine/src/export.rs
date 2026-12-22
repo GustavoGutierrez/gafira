@@ -30,8 +30,8 @@ use gafira_doc::contract::{CancelToken, Progress};
 use gafira_doc::{AssetRef, Document, NodeKind, PageId};
 use gafira_geom::IRect;
 use gafira_ports::export::{
-    ExportError, ExportJob, ExportReport, ExportRequest, ExportScope, ExportSink, Exporter,
-    ImageDecoder, ImagePixels, PageRenderRequest, PageRenderers, decode_image,
+    ExportError, ExportJob, ExportPiece, ExportReport, ExportRequest, ExportScope, ExportSink,
+    Exporter, ImageDecoder, ImagePixels, PageRenderRequest, PageRenderers, decode_image,
 };
 use gafira_ports::format::FormatRegistry;
 use gafira_ports::store::ContentStore;
@@ -408,7 +408,7 @@ impl PreparedExport {
     ) -> Result<ExportReport, EngineError> {
         let pages: Vec<PageId> = match &self.request.scope {
             ExportScope::Pages(pages) => pages.clone(),
-            ExportScope::Nodes { page, .. } => vec![*page],
+            ExportScope::Nodes { page, .. } | ExportScope::Pieces { page, .. } => vec![*page],
         };
         let images = decode_images_until(
             &self.document,
@@ -426,6 +426,9 @@ impl PreparedExport {
             pages: renderer.as_ref(),
         };
         let mut sink = FileSink::new(&*self.filesystem, &self.to);
+        if let ExportScope::Pieces { pieces, .. } = &self.request.scope {
+            sink.names = piece_paths(&self.to, pieces);
+        }
         let outcome = self
             .exporter
             .export(&job, &mut sink, progress, cancel)
@@ -630,6 +633,8 @@ struct Pending {
 struct FileSink<'a> {
     filesystem: &'a dyn FileSystem,
     target: &'a Path,
+    /// The final names, when each output has its own (spec 156).
+    names: Vec<PathBuf>,
     files: Vec<Pending>,
 }
 
@@ -638,6 +643,7 @@ impl<'a> FileSink<'a> {
         Self {
             filesystem,
             target,
+            names: Vec::new(),
             files: Vec::new(),
         }
     }
@@ -681,7 +687,11 @@ impl<'a> FileSink<'a> {
 
 impl ExportSink for FileSink<'_> {
     fn create(&mut self, _name: &str) -> io::Result<Box<dyn WriteSeek + Send>> {
-        let path = numbered(self.target, self.files.len());
+        let path = self
+            .names
+            .get(self.files.len())
+            .cloned()
+            .unwrap_or_else(|| numbered(self.target, self.files.len()));
         let temp = temporary(&path);
         let file = Arc::new(Mutex::new(self.filesystem.create(&temp)?));
         self.files.push(Pending {
@@ -716,6 +726,20 @@ impl Seek for SharedFile {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
         self.file().seek(pos)
     }
+}
+
+/// The file of each of `pieces`, in the folder of `target` and with its
+/// extension (spec 156).
+#[must_use]
+pub fn piece_paths(target: &Path, pieces: &[ExportPiece]) -> Vec<PathBuf> {
+    let ext = target
+        .extension()
+        .map(|ext| format!(".{}", ext.to_string_lossy()))
+        .unwrap_or_default();
+    pieces
+        .iter()
+        .map(|piece| target.with_file_name(format!("{}{ext}", piece.name)))
+        .collect()
 }
 
 /// The final name of output number `index`: `target` for the first, then
@@ -992,6 +1016,23 @@ mod tests {
                 FsOp::Write(path("/out/poster.fake.tmp"), 4),
                 FsOp::SyncAll(path("/out/poster.fake.tmp")),
                 FsOp::Replace(path("/out/poster.fake.tmp"), path("/out/poster.fake")),
+            ]
+        );
+    }
+
+    // S156-10: each piece goes to the folder chosen, with its own name and
+    // the extension of the format.
+    #[test]
+    fn s156_10_a_piece_has_its_name_in_the_folder() {
+        let piece = |name: &str| gafira_ports::export::ExportPiece {
+            name: name.to_owned(),
+            area: None,
+        };
+        assert_eq!(
+            super::piece_paths(Path::new("/w/post.png"), &[piece("a_01"), piece("v1.2_02")]),
+            [
+                PathBuf::from("/w/a_01.png"),
+                PathBuf::from("/w/v1.2_02.png")
             ]
         );
     }

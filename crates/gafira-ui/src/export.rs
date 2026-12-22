@@ -21,9 +21,11 @@ use gafira_doc::contract::{
 use gafira_doc::msg::{Message, MsgArg, ToMessage};
 use gafira_doc::{Document, Page, PageId};
 use gafira_engine::{EngineError, Gafira, PreparedExport};
-use gafira_ports::export::{ExportError, ExportRequest, ExportScope, Exporter};
+use gafira_ports::export::{ExportError, ExportPiece, ExportRequest, ExportScope, Exporter};
 
+use crate::export_split::{self, Problem, Split};
 use crate::files::{Outcome, project_name};
+use crate::guide_panel::Sheet;
 use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
@@ -43,6 +45,8 @@ pub(crate) struct Format {
     pub(crate) extension: &'static str,
     /// One file for every page (PDF), not one file per page.
     pub(crate) multipage: bool,
+    /// It can write the pieces of a page (spec 156).
+    pub(crate) pieces: bool,
     pub(crate) schema: ParamSchema,
 }
 
@@ -57,6 +61,7 @@ impl Format {
                 .copied()
                 .unwrap_or(descriptor.id),
             multipage: exporter.capabilities().multipage,
+            pieces: exporter.capabilities().pieces,
             schema: exporter.options_schema().clone(),
         }
     }
@@ -152,6 +157,8 @@ pub(crate) struct Dialog {
     presets: std::collections::HashMap<String, Vec<(String, PresetValue)>>,
     /// «Recordar esta configuración para este formato» (spec 074).
     pub(crate) remember: bool,
+    /// «Dividir por guías» (spec 156).
+    pub(crate) split: Split,
 }
 
 impl Dialog {
@@ -169,6 +176,7 @@ impl Dialog {
             protect: false,
             presets: std::collections::HashMap::new(),
             remember: false,
+            split: Split::default(),
         };
         dialog.pick(0);
         dialog
@@ -247,6 +255,75 @@ impl Dialog {
         self.chose_pages = true;
     }
 
+    /// Whether the page goes out in pieces: asked for, and the format can.
+    pub(crate) fn splits(&self) -> bool {
+        self.split.on && self.format().is_some_and(|format| format.pieces)
+    }
+
+    /// The pieces to write, with the scale of an image format.
+    fn pieces(&self, document: &Document) -> Result<Vec<ExportPiece>, Problem> {
+        let raster = self.format().filter(|f| !f.multipage);
+        let raster = raster.filter(|f| f.schema.get(SCALE).is_some());
+        let scale = raster.and_then(|_| {
+            let page = document.page(current(document, self.page)?)?;
+            let scale = self.values.float(SCALE).unwrap_or(1.0);
+            let (w, h) = pixels(page, document, scale)?;
+            let side = |px| u32::try_from(px).unwrap_or(u32::MAX);
+            Some((scale, (side(w), side(h))))
+        });
+        self.split.files(scale)
+    }
+
+    /// The files of the pieces, once their folder is chosen.
+    fn piece_paths(&self, document: &Document) -> Option<Vec<PathBuf>> {
+        let pieces = self.pieces(document).ok()?;
+        let target = self.split_target(document)?;
+        Some(gafira_engine::piece_paths(&target, &pieces))
+    }
+
+    /// The first file of the pieces: the export writes the others beside it.
+    pub(crate) fn split_target(&self, document: &Document) -> Option<PathBuf> {
+        let first = self.pieces(document).ok()?.into_iter().next()?;
+        let ext = self.format()?.extension;
+        Some(
+            self.split
+                .folder
+                .as_ref()?
+                .join(format!("{}.{ext}", first.name)),
+        )
+    }
+
+    /// The system dialog that chooses the folder of the pieces.
+    pub(crate) fn choose_folder(&mut self, engine: &mut Gafira, window: &eframe::Frame) {
+        let mut picker = crate::files::picker(Some(window));
+        let near = self.split.folder.clone().or_else(|| {
+            let path = engine.projects().path()?;
+            path.parent().map(Path::to_path_buf)
+        });
+        if let Some(near) = near {
+            picker = picker.set_directory(near);
+        }
+        if let Some(folder) = picker.pick_folder() {
+            self.split.folder = Some(folder);
+        }
+    }
+
+    /// Whether the export can start: a page in one piece always; the pieces
+    /// once they have a folder and replace no file unasked.
+    pub(crate) fn folder_ready(&mut self, engine: &mut Gafira, window: &eframe::Frame) -> bool {
+        if !self.splits() {
+            return true;
+        }
+        if self.split.folder.is_none() {
+            self.choose_folder(engine, window);
+        }
+        let Some(document) = engine.edit().document() else {
+            return false;
+        };
+        self.piece_paths(&document)
+            .is_some_and(|paths| self.split.may_write(paths))
+    }
+
     /// Whether the chosen format draws the page without its background.
     fn transparent(&self) -> bool {
         self.format()
@@ -310,6 +387,8 @@ pub(crate) enum Refusal {
     Range(RangeError),
     /// An Excel file of pages with no table (S81-14).
     NoTables,
+    /// The pieces of «Dividir por guías» (spec 156).
+    Split(Problem),
 }
 
 /// The page «Página actual» means: the page of the selection when it is
@@ -347,10 +426,21 @@ pub(crate) fn scope(dialog: &Dialog, document: &Document) -> Result<Vec<PageId>,
 /// and the options of the schema of the format, and nothing else (S39-04).
 pub(crate) fn request(dialog: &Dialog, document: &Document) -> Result<ExportRequest, Refusal> {
     let format = dialog.format().ok_or(Refusal::Nothing)?;
-    let pages = scope(dialog, document)?;
-    if format.id == "xlsx" && !gafira_io_xlsx::has_tables(document, &pages) {
-        return Err(Refusal::NoTables);
-    }
+    let scope = if dialog.splits() {
+        ExportScope::Pieces {
+            // A hidden page is not exported (FD-02 b).
+            page: current(document, dialog.page)
+                .filter(|id| document.page(*id).is_some_and(|page| !page.hidden))
+                .ok_or(Refusal::Nothing)?,
+            pieces: dialog.pieces(document).map_err(Refusal::Split)?,
+        }
+    } else {
+        let pages = scope(dialog, document)?;
+        if format.id == "xlsx" && !gafira_io_xlsx::has_tables(document, &pages) {
+            return Err(Refusal::NoTables);
+        }
+        ExportScope::Pages(pages)
+    };
     let mut options = ParamValues::new();
     for def in format.schema.params() {
         if let Some(value) = dialog.values.get(def.id) {
@@ -359,7 +449,7 @@ pub(crate) fn request(dialog: &Dialog, document: &Document) -> Result<ExportRequ
     }
     Ok(ExportRequest {
         format_id: format.id.to_owned(),
-        scope: ExportScope::Pages(pages),
+        scope,
         options,
     })
 }
@@ -561,6 +651,13 @@ pub(crate) fn start(
         return Start::Cancelled;
     };
     let ext = format.extension;
+    let split = engine.edit().document().filter(|_| dialog.splits());
+    if let Some(document) = split {
+        return match dialog.split_target(&document) {
+            Some(path) => begin(engine, dialog, path, ctx),
+            None => Start::Cancelled,
+        };
+    }
     let start = engine.projects().path();
     // Over Gafira's window, centred on it (owner report: it opened behind).
     let mut picker = rfd::FileDialog::new()
@@ -574,6 +671,11 @@ pub(crate) fn start(
     let Some(path) = picker.save_file().map(|path| with_extension(path, format)) else {
         return Start::Cancelled;
     };
+    begin(engine, dialog, path, ctx)
+}
+
+/// The checks of the engine and the export to `path` on its thread.
+fn begin(engine: &mut Gafira, dialog: &Dialog, path: PathBuf, ctx: &egui::Context) -> Start {
     match prepare(engine, dialog, path) {
         Ok(job) => {
             let waker = ctx.clone();
@@ -674,6 +776,8 @@ pub(crate) enum Answer {
     Open,
     Cancel,
     Export,
+    /// «Cambiar…» of the folder of the pieces (spec 156).
+    ChooseFolder,
 }
 
 /// The message of a catalog key with no arguments.
@@ -696,6 +800,18 @@ pub(crate) fn show(
     let mut answer = Answer::Open;
     let document = engine.edit().document();
     refresh_preview(ctx, engine, dialog, document.as_deref());
+    let mut cut = None;
+    if let Some(sheet) = document.as_deref().and_then(|d| sheet(dialog.page, d)) {
+        let path = engine.projects().path();
+        dialog
+            .split
+            .sync(&sheet, &export_split::base_name(path.as_deref()));
+        if dialog.split.folder.is_none() {
+            let folder = path.as_deref().and_then(Path::parent);
+            dialog.split.folder = folder.map(Path::to_path_buf);
+        }
+    }
+    let splits = dialog.splits();
     // Room inside the window (owner request): nothing touches its edges.
     let frame = egui::Frame::popup(&ctx.style())
         .inner_margin(egui::Margin::same(24))
@@ -703,7 +819,8 @@ pub(crate) fn show(
     egui::Modal::new(egui::Id::new("export"))
         .frame(frame)
         .show(ctx, |ui| {
-            ui.set_width(660.0);
+            let side = if splits { 380.0 } else { 220.0 };
+            ui.set_width(440.0 + side);
             ui.label(
                 RichText::new(texts.t(&gafira_doc::msg!("export.title"))).font(theme.font("h3")),
             );
@@ -713,23 +830,35 @@ pub(crate) fn show(
                 .map_or(Err(Refusal::Nothing), |document| request(dialog, document));
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(220.0);
-                    preview_column(ui, theme, texts, dialog, document.as_deref());
+                    ui.set_width(side);
+                    cut = preview_column(ui, theme, texts, dialog, document.as_deref());
                 });
                 ui.add_space(24.0);
                 ui.vertical(|ui| {
-                    options_column(ui, theme, texts, dialog, document.as_deref(), &refused);
+                    if options_column(ui, theme, texts, dialog, document.as_deref(), &refused) {
+                        answer = Answer::ChooseFolder;
+                    }
                 });
             });
             ui.add_space(20.0);
             ui.separator();
             ui.add_space(12.0);
             // The actions at the bottom right: «Exportar» the one that leads.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Their own height and no more: a layout centred in the height
+            // left would keep the dialog as tall as it ever was.
+            let row = egui::vec2(ui.available_width(), 40.0);
+            let actions = egui::Layout::right_to_left(egui::Align::Center);
+            ui.allocate_ui_with_layout(row, actions, |ui| {
                 let ready = refused.is_ok();
+                let action = if splits {
+                    let paths = document.as_deref().and_then(|d| dialog.piece_paths(d));
+                    dialog.split.action(texts, paths.as_deref())
+                } else {
+                    texts.t(&gafira_doc::msg!("export.action"))
+                };
                 let export = ui.add_enabled_ui(ready, |ui| {
                     let button = egui::Button::new(
-                        RichText::new(texts.t(&gafira_doc::msg!("export.action")))
+                        RichText::new(action)
                             .font(theme.font("ui-label"))
                             .color(theme.c("primary.fg")),
                     )
@@ -761,10 +890,22 @@ pub(crate) fn show(
                 }
             });
         });
+    // «Dividir» with no guides on the page: they are made here.
+    if let (Some(by), Some(document)) = (cut, document.as_deref())
+        && let Some(sheet) = sheet(dialog.page, document)
+    {
+        export_split::cut(engine, &sheet, by);
+        ctx.request_repaint();
+    }
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         answer = Answer::Cancel;
     }
     answer
+}
+
+/// The guides and the size of the page the dialog shows.
+fn sheet(page: Option<PageId>, document: &Document) -> Option<Sheet<'_>> {
+    Sheet::of(document, document.page(current(document, page)?)?)
 }
 
 /// Draw the preview again when its page or its background changed.
@@ -808,24 +949,32 @@ fn refresh_preview(
 }
 
 /// The preview of the current page, on a checkerboard when the background
-/// is transparent, and the size that goes out.
+/// is transparent, and the size that goes out; with «Dividir por guías» the
+/// pieces over it and their list. The equal cut asked for, if any.
 fn preview_column(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    dialog: &Dialog,
+    dialog: &mut Dialog,
     document: Option<&Document>,
-) {
+) -> Option<(u32, u32)> {
+    let splits = dialog.splits();
     ui.label(
         RichText::new(texts.t(&gafira_doc::msg!("export.preview"))).font(theme.font("ui-label")),
     );
-    let side = 240.0;
-    let (frame, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    let side = if splits { 380.0 } else { 240.0 };
+    // A click on a piece switches it; the keyboard has the list for it.
+    let sense = if splits {
+        egui::Sense::CLICK
+    } else {
+        egui::Sense::hover()
+    };
+    let (frame, pressed) = ui.allocate_exact_size(egui::vec2(side, 240.0), sense);
     let painter = ui.painter_at(frame);
     painter.rect_filled(frame, 0.0, theme.c("surface.sunken"));
     if let Some(texture) = dialog.preview.as_ref().and_then(|p| p.texture.as_ref()) {
         let size = texture.size_vec2();
-        let fit = (side / size.x.max(size.y)).min(1.0);
+        let fit = (side / size.x).min(240.0 / size.y).min(1.0);
         let at = egui::Rect::from_center_size(frame.center(), size * fit);
         if dialog.transparent() {
             checkerboard(&painter, at, theme.c("surface"), theme.c("border"));
@@ -838,6 +987,15 @@ fn preview_column(
             egui::Stroke::new(1.0, theme.c("border")),
             egui::StrokeKind::Outside,
         );
+        if splits && let Some(sheet) = document.and_then(|d| sheet(dialog.page, d)) {
+            let clicked = pressed
+                .clicked()
+                .then(|| pressed.interact_pointer_pos())
+                .flatten();
+            dialog
+                .split
+                .over_preview((&painter, theme), (at, sheet.size), clicked);
+        }
     }
     ui.add_space(8.0);
     let scale = dialog.values.float(SCALE).unwrap_or(1.0);
@@ -856,6 +1014,21 @@ fn preview_column(
         );
     }
     let multipage = dialog.format().is_some_and(|format| format.multipage);
+    if splits {
+        // A PDF has the size of the page: its scale is of flattening.
+        let scale = if multipage { 1.0 } else { scale };
+        let size = document.and_then(|document| {
+            let page = document.page(current(document, dialog.page)?)?;
+            pixels(page, document, scale)
+        });
+        let (w, h) = size.unwrap_or((1, 1));
+        let side = |px| u32::try_from(px).unwrap_or(u32::MAX);
+        let full = (side(w), side(h));
+        return dialog.split.list(ui, theme, texts, |area| {
+            gafira_geom::cuts::pixel_bounds(*area, scale, full)
+                .map_or((0, 0), |px| (px.width().into(), px.height().into()))
+        });
+    }
     let files = document.and_then(|document| scope(dialog, document).ok());
     if let Some(files) = files.filter(|files| !multipage && files.len() > 1) {
         ui.label(
@@ -866,6 +1039,7 @@ fn preview_column(
             .color(theme.c("text.muted")),
         );
     }
+    None
 }
 
 /// A checkerboard of 8 px squares over `rect`: what a transparent
@@ -896,7 +1070,8 @@ fn options_column(
     dialog: &mut Dialog,
     document: Option<&Document>,
     refused: &Result<ExportRequest, Refusal>,
-) {
+) -> bool {
+    let mut choose = false;
     // Two columns: what each choice is, and its control (owner request:
     // drop-down lists and switches, with room between rows).
     let name = |ui: &mut egui::Ui, key: &Message| {
@@ -930,6 +1105,44 @@ fn options_column(
                 dialog.protect = false;
             }
             ui.end_row();
+
+            // «Dividir por guías» (spec 156): of the page in view, so the
+            // pages are not asked for.
+            name(ui, &gafira_doc::msg!("export.split"));
+            let can = dialog.format().is_some_and(|f| f.pieces);
+            ui.horizontal(|ui| {
+                let mut on = dialog.splits();
+                let toggle = ui.add_enabled_ui(can, |ui| widgets::toggle(ui, theme, &mut on));
+                if toggle.inner.changed() {
+                    dialog.split.on = on;
+                }
+                let split = texts.t(&gafira_doc::msg!("export.split"));
+                toggle.inner.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::WidgetType::Checkbox, can, on, &split)
+                });
+                info(
+                    ui,
+                    theme,
+                    texts.t(&if can {
+                        gafira_doc::msg!("export.split_hint")
+                    } else {
+                        gafira_doc::msg!("export.split_unavailable")
+                    }),
+                );
+            });
+            ui.end_row();
+            if dialog.splits() {
+                let problem = match refused {
+                    Err(Refusal::Split(problem)) => Some(*problem),
+                    _ => None,
+                };
+                let paths = document.and_then(|d| dialog.piece_paths(d));
+                choose = dialog
+                    .split
+                    .rows(ui, theme, texts, problem, paths.as_deref());
+                format_options(ui, theme, texts, dialog, WIDE);
+                return;
+            }
 
             name(ui, &gafira_doc::msg!("export.pages"));
             let pages = [
@@ -989,6 +1202,7 @@ fn options_column(
             }
             format_options(ui, theme, texts, dialog, WIDE);
         });
+    choose
 }
 
 /// The options of the chosen format, rows of a two-column grid already open:
@@ -1993,5 +2207,244 @@ pub(crate) mod tests {
         assert_eq!(fraction.get(), 1.0);
         fraction.report(0.25);
         assert_eq!(fraction.get(), 0.25);
+    }
+
+    /// The engine on one page of `w` × `h` px, and the page.
+    fn on_page(w: f64, h: f64) -> (crate::editor::tests::TestEngine, PageId) {
+        use gafira_geom::{Length, Unit};
+        let mut engine = document_engine(1);
+        let size = gafira_doc::PageSize {
+            width: Length::new(w, Unit::Px),
+            height: Length::new(h, Unit::Px),
+        };
+        let insert = gafira_edit::InsertPage::new(1, String::new(), size);
+        engine.edit().execute(Box::new(insert)).expect("a page");
+        let page = engine.edit().document().expect("a document").pages()[1].id;
+        (engine, page)
+    }
+
+    /// `dialog` with what the window reads of the document each frame.
+    fn synced(dialog: &mut Dialog, engine: &mut Gafira) -> Arc<Document> {
+        let document = engine.edit().document().expect("a document");
+        let sheet = sheet(dialog.page, &document).expect("a page");
+        dialog.split.sync(&sheet, "Diseño");
+        document
+    }
+
+    fn names(request: &ExportRequest) -> Vec<String> {
+        match &request.scope {
+            ExportScope::Pieces { pieces, .. } => pieces.iter().map(|p| p.name.clone()).collect(),
+            other => panic!("not pieces: {other:?}"),
+        }
+    }
+
+    // S156-09: the acceptance table of the spec: 6 files, 12 with a
+    // horizontal guide, 11 without the first and numbered as they were.
+    #[test]
+    fn s156_09_the_guides_say_the_files() {
+        use crate::guide_panel::{even, set_guides};
+        let (mut engine, page) = on_page(6480.0, 1920.0);
+        let mut dialog = dialog_on(&engine, "png", Some(page));
+        let document = synced(&mut dialog, &mut engine);
+        assert!(matches!(
+            request(&dialog, &document).expect("a page").scope,
+            ExportScope::Pages(_)
+        ));
+        dialog.split.on = true;
+        let none = Err(Refusal::Split(Problem::NoGuides));
+        assert_eq!(request(&dialog, &document).map(drop), none);
+
+        set_guides(&mut engine, &even((6480.0, 1920.0), (6, 1)));
+        let document = synced(&mut dialog, &mut engine);
+        let six = request(&dialog, &document).expect("six pieces");
+        assert_eq!(names(&six)[0], "Diseño_01");
+        assert_eq!(names(&six).len(), 6);
+        let area = dialog.split.pieces[5].area;
+        assert_eq!((area.width(), area.height()), (1080.0, 1920.0));
+
+        set_guides(&mut engine, &even((6480.0, 1920.0), (6, 2)));
+        let document = synced(&mut dialog, &mut engine);
+        assert_eq!(
+            names(&request(&dialog, &document).expect("twelve")).len(),
+            12
+        );
+        dialog.split.pieces[0].chosen = false;
+        synced(&mut dialog, &mut engine);
+        let eleven = names(&request(&dialog, &document).expect("eleven"));
+        assert_eq!((eleven.len(), eleven[0].as_str()), (11, "Diseño_02"));
+        assert_eq!(eleven[10], "Diseño_12");
+        dialog.split.whole = true;
+        let whole = names(&request(&dialog, &document).expect("the page too"));
+        assert_eq!((whole.len(), whole[11].as_str()), (12, "Diseño"));
+
+        // A format that writes no pieces keeps its pages.
+        let pptx = dialog.formats.iter().position(|f| f.id == "pptx");
+        dialog.pick(pptx.expect("registered"));
+        assert!(!dialog.splits());
+    }
+
+    // S156-09: what cannot be written is refused with its reason.
+    #[test]
+    fn s156_09_wrong_pieces_are_refused() {
+        use crate::guide_panel::{even, set_guides};
+        let (mut engine, page) = on_page(6480.0, 1920.0);
+        set_guides(&mut engine, &even((6480.0, 1920.0), (3, 1)));
+        let mut dialog = dialog_on(&engine, "png", Some(page));
+        dialog.split.on = true;
+        let document = synced(&mut dialog, &mut engine);
+        let refused = |dialog: &Dialog| match request(dialog, &document) {
+            Err(Refusal::Split(problem)) => Some(problem),
+            _ => None,
+        };
+        dialog.split.pieces[1].name = "DISEÑO_01".to_owned();
+        assert_eq!(refused(&dialog), Some(Problem::Names), "without case");
+        dialog.split.pieces[1].name = " . ".to_owned();
+        assert_eq!(refused(&dialog), Some(Problem::Names), "empty");
+        dialog.split.pieces[1].chosen = false;
+        assert_eq!(refused(&dialog), None, "it does not go out");
+        for piece in &mut dialog.split.pieces {
+            piece.chosen = false;
+        }
+        assert_eq!(refused(&dialog), Some(Problem::NoneChosen));
+        dialog.split.pieces[0].chosen = true;
+        dialog.split.whole = true;
+        dialog.values.set(SCALE, ParamValue::Float(4.0));
+        assert_eq!(refused(&dialog), Some(Problem::Large), "the whole page");
+        dialog.split.whole = false;
+        assert_eq!(refused(&dialog), None, "the piece alone fits");
+    }
+
+    // S156-10: the files land in the folder with their names, and nothing
+    // there is replaced before the person is told.
+    #[test]
+    fn s156_10_the_pieces_land_in_their_folder() {
+        use crate::guide_panel::{even, set_guides};
+        let (mut engine, page) = on_page(300.0, 100.0);
+        set_guides(&mut engine, &even((300.0, 100.0), (3, 1)));
+        let dir = std::env::temp_dir().join(format!("gafira-ui-pieces-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let mut dialog = dialog_on(&engine, "png", Some(page));
+        dialog.split.on = true;
+        dialog.split.whole = true;
+        let document = synced(&mut dialog, &mut engine);
+        assert_eq!(dialog.split_target(&document), None, "no folder yet");
+        dialog.split.folder = Some(dir.clone());
+        dialog.split.pieces[1].name = "centro v1.2".to_owned();
+        let paths = dialog.piece_paths(&document).expect("the files");
+        let first = dialog.split.may_write(paths.clone());
+        let target = dialog.split_target(&document).expect("a file");
+        let result = export_to(&mut engine, &dialog, &target);
+        let sizes: Vec<_> = paths
+            .iter()
+            .map(|path| image::image_dimensions(path).ok())
+            .collect();
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        let again = dialog.split.may_write(paths.clone());
+        let told = dialog.split.may_write(paths);
+        dialog.split.pieces[0].name = "Diseño_03".to_owned();
+        dialog.split.pieces[2].name = "otra".to_owned();
+        let other = dialog.piece_paths(&document).expect("the files");
+        let changed = dialog.split.may_write(other);
+        let _ = std::fs::remove_dir_all(&dir);
+        result.expect("the export runs");
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "Diseño.png",
+                "Diseño_01.png",
+                "Diseño_03.png",
+                "centro v1.2.png"
+            ]
+        );
+        let piece = Some((100, 100));
+        assert_eq!(sizes, [piece, piece, piece, Some((300, 100))]);
+        assert!(first, "nothing there");
+        assert!(!again && told, "told once, then it goes on");
+        assert!(!changed, "other files are told of again");
+    }
+
+    // S156-11: the dialog draws in both states, and «Dividir» with no guides
+    // makes them in one undo step.
+    // S156-04: the limit the dialog warns of is the one of the formats.
+    #[test]
+    fn s156_04_the_limit_is_the_one_of_the_formats() {
+        assert_eq!(export_split::MOST, gafira_io_image::MAX_SIDE);
+    }
+
+    #[test]
+    fn s156_11_the_dialog_draws_the_pieces() {
+        let (mut engine, page) = on_page(6480.0, 1920.0);
+        let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let ctx = egui::Context::default();
+        theme.apply(&ctx);
+        let mut dialog = dialog_on(&engine, "png", Some(page));
+        dialog.split.on = true;
+        for _ in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let answer = show(ctx, &theme, &texts, &mut engine, &mut dialog);
+                assert_eq!(answer, Answer::Open);
+            });
+        }
+        assert_eq!(dialog.split.pieces.len(), 1);
+        let document = engine.edit().document().expect("a document");
+        let before = sheet(dialog.page, &document).expect("a page");
+        export_split::cut(&mut engine, &before, (6, 1));
+        for _ in 0..3 {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                show(ctx, &theme, &texts, &mut engine, &mut dialog);
+            });
+        }
+        assert_eq!(dialog.split.action(&texts, None), "Exportar 6 piezas");
+        engine.edit().undo().expect("an undo");
+        let document = engine.edit().document().expect("a document");
+        let guides = document
+            .pages()
+            .iter()
+            .map(|p| p.guides.0.len())
+            .sum::<usize>();
+        assert_eq!(guides, 0);
+    }
+
+    // S156-09: the dialog grows with its pieces and goes back to its size
+    // without them (owner report).
+    #[test]
+    fn s156_09_the_dialog_shrinks_back_without_the_pieces() {
+        use crate::guide_panel::{even, set_guides};
+        let (mut engine, page) = on_page(1080.0, 1080.0);
+        set_guides(&mut engine, &even((1080.0, 1080.0), (3, 3)));
+        let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let ctx = egui::Context::default();
+        theme.apply(&ctx);
+        let mut dialog = dialog_on(&engine, "png", Some(page));
+        let mut height = |on: bool| {
+            dialog.split.on = on;
+            for _ in 0..6 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1440.0, 900.0),
+                    )),
+                    ..egui::RawInput::default()
+                };
+                let _ = ctx.run(input, |ctx| {
+                    show(ctx, &theme, &texts, &mut engine, &mut dialog);
+                });
+            }
+            ctx.memory(|m| m.area_rect(egui::Id::new("export")))
+                .expect("the dialog")
+                .height()
+        };
+        let whole = height(false);
+        let split = height(true);
+        assert!(split > whole + 100.0, "{split} against {whole}");
+        let back = height(false);
+        assert!((back - whole).abs() < 1.0, "{back} against {whole}");
     }
 }

@@ -11,6 +11,8 @@ publish.workspace = true
 gafira-mockup.workspace = true
 gafira-ports.workspace = true
 gafira-doc.workspace = true
+# Spec 162: the cut of a frame that lets its photo out.
+gafira-pathops.workspace = true
 gafira-color.workspace = true
 gafira-raster.workspace = true
 # Spec 080: a QR code goes as its shapes.

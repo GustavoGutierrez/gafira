@@ -90,6 +90,8 @@ fn full() -> FinishStack {
         // Spec 129.
         blur: Some(gafira_doc::BlurFinish::default()),
         glass: Some(gafira_doc::GlassFinish::default()),
+        reflection: Some(gafira_doc::ReflectionFinish::default()),
+        fusion: Some(gafira_doc::FusionFinish::default()),
     }
 }
 

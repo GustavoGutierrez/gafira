@@ -31,13 +31,14 @@ use gafira_time::Flicks;
 
 type Flag = fn(&mut ExportCaps);
 
-const FLAGS: [(&str, Flag); 6] = [
+const FLAGS: [(&str, Flag); 7] = [
     ("transparency", |c| c.transparency = true),
     ("multipage", |c| c.multipage = true),
     ("animation", |c| c.animation = true),
     ("cmyk", |c| c.cmyk = true),
     ("bleed", |c| c.bleed = true),
     ("notes", |c| c.notes = true),
+    ("pieces", |c| c.pieces = true),
 ];
 
 fn only(flag: Flag) -> ExportCaps {
@@ -65,11 +66,12 @@ fn p8_caps_default_is_all_false() {
             cmyk: false,
             bleed: false,
             notes: false,
+            pieces: false,
         }
     );
 }
 
-// P8: each of the 6 flags alone, against every flag alone.
+// P8: each of the 7 flags alone, against every flag alone.
 #[test]
 fn p8_contains_each_flag_alone() {
     for (i, (have_name, have)) in FLAGS.iter().enumerate() {

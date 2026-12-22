@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
 use gafira_color::Color;
 use gafira_doc::{
-    AssetRef, ImageArt, ImageArtMedium, ImageCrop, ImageFilter, ImageLook, ImageNode, ImageShadow,
-    NodeId, ShadowKind,
+    AssetRef, ImageArt, ImageArtMedium, ImageCrop, ImageFilter, ImageLook, ImageNode,
+    ImagePixelate, ImageRecolor, ImageShadow, NodeId, PixelShape, ShadowKind,
 };
 use gafira_ports::store::ContentStore;
 use gafira_raster::effects::{AutoAdjust, auto_adjust};
@@ -88,6 +88,10 @@ pub(crate) enum Set {
     Shadows,
     /// The artistic effects of spec 137.
     Art,
+    /// «Pixelado» (spec 159).
+    Pixels,
+    /// «Recolorear» (spec 161).
+    Recolor,
 }
 
 #[derive(Default)]
@@ -320,6 +324,111 @@ fn thumbnail(small: &ImageBuf) -> Option<(ImageBuf, f32)> {
     Some((made, share as f32))
 }
 
+/// The styles of «Pixelado», Gafira's own, by the key of their name.
+pub(crate) fn pixel_styles() -> [(&'static str, ImagePixelate); 5] {
+    let classic = ImagePixelate::default();
+    let dark = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.06, 0.07, 0.1, 1.0));
+    let light = gafira_color::Color::Srgb(gafira_color::Rgba::new(0.96, 0.95, 0.92, 1.0));
+    [
+        ("image.pixel_classic", classic),
+        (
+            "image.pixel_retro",
+            ImagePixelate {
+                size: 0.012,
+                colors: 16,
+                dither: 0.7,
+                ..classic
+            },
+        ),
+        (
+            "image.pixel_lights",
+            ImagePixelate {
+                shape: PixelShape::Circle,
+                size: 0.022,
+                gap: 0.15,
+                background: Some(dark),
+                ..classic
+            },
+        ),
+        (
+            "image.pixel_mosaic",
+            ImagePixelate {
+                size: 0.028,
+                gap: 0.1,
+                background: Some(light),
+                ..classic
+            },
+        ),
+        (
+            "image.pixel_honeycomb",
+            ImagePixelate {
+                shape: PixelShape::Hexagon,
+                size: 0.03,
+                gap: 0.06,
+                background: Some(light),
+                ..classic
+            },
+        ),
+    ]
+}
+
+/// The palettes of «Recolorear», Gafira's own, by the key of their name;
+/// their colours from light to dark.
+pub(crate) fn palettes() -> [(&'static str, ImageRecolor); 11] {
+    let made = |colors: &[u32], depth: f64, exact: bool| ImageRecolor {
+        colors: colors.iter().map(|c| palette_color(*c)).collect(),
+        depth,
+        exact,
+        ..ImageRecolor::default()
+    };
+    [
+        ("image.recolor_bw", made(&[0xffffff, 0x000000], 0.0, false)),
+        (
+            "image.recolor_sepia",
+            made(&[0xfff3dc, 0xc79a63, 0x2b1a0e], 0.3, false),
+        ),
+        ("image.recolor_blue", made(&[0x2f6bff], 1.0, false)),
+        (
+            "image.recolor_lagoon",
+            made(&[0xdffdfd, 0x264246], 0.5, false),
+        ),
+        (
+            "image.recolor_sunset",
+            made(&[0xffb86b, 0xff4f79, 0x2b1055], 0.2, false),
+        ),
+        (
+            "image.recolor_neon",
+            made(&[0xf9f871, 0xff2e93, 0x1b0b5a], 0.0, false),
+        ),
+        (
+            "image.recolor_forest",
+            made(&[0xf7f9f2, 0xa9c48b, 0x1f5e2c], 0.4, false),
+        ),
+        (
+            "image.recolor_sand",
+            made(&[0xeec891, 0x97a6a8, 0x101418], 0.3, false),
+        ),
+        (
+            "image.recolor_coral",
+            made(&[0xb9b9b9, 0xff7762], 1.0, true),
+        ),
+        (
+            "image.recolor_violet",
+            made(&[0xc4c4c4, 0x8a78b5], 1.0, true),
+        ),
+        (
+            "image.recolor_poster",
+            made(&[0xfafaf7, 0xffd166, 0xff6b57, 0x18243b], 0.0, true),
+        ),
+    ]
+}
+
+/// The colour written `0xRRGGBB`.
+pub(crate) fn palette_color(rgb: u32) -> gafira_color::Color {
+    let [_, r, g, b] = rgb.to_be_bytes().map(|v| f32::from(v) / 255.0);
+    gafira_color::Color::Srgb(gafira_color::Rgba::new(r, g, b, 1.0))
+}
+
 /// The name of the thumbnail of an artistic effect.
 pub(crate) fn art_id(medium: ImageArtMedium) -> String {
     format!("{medium:?}")
@@ -526,6 +635,8 @@ impl Looks {
         match set {
             Set::Filters => look.filter = None,
             Set::Art => look.art = None,
+            Set::Pixels => look.pixelate = None,
+            Set::Recolor => look.recolor = None,
             Set::Shadows => {}
         }
         let part = image.part();
@@ -641,6 +752,30 @@ fn thumbs_of(
                     ..ImageLook::default()
                 };
                 Some((art_id(*medium), draw(look)?))
+            })
+            .collect(),
+        Set::Pixels => pixel_styles()
+            .into_iter()
+            .filter_map(|(key, pixelate)| {
+                // Larger cells than on the photo: a thumbnail is small.
+                let look = ImageLook {
+                    pixelate: Some(ImagePixelate {
+                        size: pixelate.size.max(0.045),
+                        ..pixelate
+                    }),
+                    ..ImageLook::default()
+                };
+                Some((key.to_owned(), draw(look)?))
+            })
+            .collect(),
+        Set::Recolor => palettes()
+            .into_iter()
+            .filter_map(|(key, recolor)| {
+                let look = ImageLook {
+                    recolor: Some(recolor),
+                    ..ImageLook::default()
+                };
+                Some((key.to_owned(), draw(look)?))
             })
             .collect(),
     }

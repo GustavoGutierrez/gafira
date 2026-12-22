@@ -16,8 +16,8 @@ use gafira_geom::{Length, Unit};
 use gafira_io_image::{MAX_SIDE, PngExporter, RasterDecoder, SCALE, TRANSPARENT, page_pixels};
 use gafira_ports::common::UnixTime;
 use gafira_ports::export::{
-    ExportError, ExportJob, ExportReport, ExportRequest, ExportScope, ExportSink, Exporter,
-    ImageDecoder, ImagePixels, PageRenderers,
+    ExportError, ExportJob, ExportPiece, ExportReport, ExportRequest, ExportScope, ExportSink,
+    Exporter, ImageDecoder, ImagePixels, PageRenderers,
 };
 use gafira_ports::store::{ContentStore, StoreError};
 use gafira_ports::system::{Clock, ReadSeek, WriteSeek};
@@ -485,4 +485,129 @@ fn s41_20_a_png_draws_the_image_turned_and_flipped() {
     let (width, both) = turned_png(90.0, true);
     assert_eq!(pixel(&both, width, 30, 4), BLUE);
     assert_eq!(pixel(&both, width, 30, 36), RED);
+}
+
+/// Every piece of page 1 of `document` cut at `xs` and `ys`.
+fn cut_request(document: &Document, scale: f64, xs: &[f64], ys: &[f64]) -> ExportRequest {
+    let size = document.pages()[0].size.to_px(document.dpi()).expect("px");
+    let pieces = gafira_geom::cuts::pieces((size.width(), size.height()), xs, ys)
+        .into_iter()
+        .enumerate()
+        .map(|(at, area)| ExportPiece {
+            name: format!("cut_{:02}", at + 1),
+            area: Some(area),
+        })
+        .collect();
+    let mut out = request(&[1], scale, false);
+    out.scope = ExportScope::Pieces {
+        page: PageId::new(1),
+        pieces,
+    };
+    out
+}
+
+// S156-04: the pieces put back together are the export of the whole page,
+// also where an element crosses the cuts and at a scale that is not whole.
+#[test]
+fn s156_04_the_pieces_join_into_the_whole_page() {
+    let document = square_document();
+    for scale in [1.0, 1.5, 2.0] {
+        let mut sink = MemSink::default();
+        export(&document, &request(&[1], scale, false), &mut sink).expect("the page");
+        let (w, h, whole, _) = decode(&sink.bytes(0));
+        let (xs, ys) = ([15.3, 20.0, 61.7], [19.9]);
+        let request = cut_request(&document, scale, &xs, &ys);
+        let mut sink = MemSink::default();
+        let report = export(&document, &request, &mut sink).expect("the pieces");
+        assert_eq!(report.files.len(), 8);
+        assert_eq!(report.files[1].name, "cut_02.png");
+        let mut joined = vec![0_u8; whole.len()];
+        let ExportScope::Pieces { pieces, .. } = &request.scope else {
+            unreachable!()
+        };
+        for (at, piece) in pieces.iter().enumerate() {
+            let part = piece.pixels(scale, (w, h)).expect("pixels");
+            let (pw, ph, pixels, _) = decode(&sink.bytes(at));
+            assert_eq!((pw, ph), (part.width(), part.height()));
+            for y in 0..ph {
+                let from = (y * pw * 4) as usize;
+                let to = (((part.y0 + y) * w + part.x0) * 4) as usize;
+                let row = (pw * 4) as usize;
+                joined[to..to + row].copy_from_slice(&pixels[from..from + row]);
+            }
+        }
+        assert!(joined == whole, "at {scale}x");
+    }
+}
+
+// S156-04: a long page may be past the limit of one image when its pieces
+// are not; a piece past it, or thinner than a pixel, writes nothing.
+#[test]
+fn s156_04_the_limit_is_of_each_piece() {
+    let long = Document::from_parts(2, Dpi::default(), vec![page(1, 10_000.0, 4.0, vec![])])
+        .expect("the document validates");
+    let mut sink = MemSink::default();
+    let request = cut_request(&long, 2.0, &[5000.0], &[]);
+    export(&long, &request, &mut sink).expect("two pieces of 10 000 px");
+    assert_eq!(decode(&sink.bytes(1)).0, 10_000);
+    for xs in [&[1.0][..], &[5000.0, 5000.1]] {
+        let mut sink = MemSink::default();
+        assert!(export(&long, &cut_request(&long, 2.0, xs, &[]), &mut sink).is_err());
+        assert!(sink.files.is_empty());
+    }
+}
+
+// S156-04: a page past the 8192 px the renderer draws at once is drawn in
+// blocks; they have the pixels a whole drawing has, also under a wide shadow
+// and a blur that cross the blocks and the cuts.
+#[test]
+fn s156_04_a_page_drawn_in_blocks_has_the_same_pixels() {
+    use gafira_doc::{BlurFinish, FinishStack, ShadowFinish};
+    let finished = |id: u64, x: f64, finish: FinishStack| {
+        let mut shape = ShapeNode::new(ShapeGeometry::Ellipse);
+        shape.fill = Some(RED);
+        let mut base = ElementBase::new(NodeId::new(id), Placement::new(x, 60.0, 180.0, 90.0));
+        base.finish = finish;
+        Arc::new(Node::new(base, NodeKind::Shape(shape)))
+    };
+    let shadow = FinishStack {
+        shadow: Some(ShadowFinish {
+            blur: 40.0,
+            distance: 30.0,
+            opacity: 0.8,
+            ..ShadowFinish::default()
+        }),
+        ..FinishStack::default()
+    };
+    let blur = FinishStack {
+        blur: Some(BlurFinish::default()),
+        ..FinishStack::default()
+    };
+    // The same start of a page, short enough to be drawn at once and not.
+    let of_width = |width: f64| {
+        let nodes = vec![
+            finished(2, 4000.0, shadow.clone()),
+            finished(3, 4400.0, blur.clone()),
+        ];
+        Document::from_parts(4, Dpi::default(), vec![page(1, width, 220.0, nodes)])
+            .expect("the document validates")
+    };
+    let cuts = ([4071.0, 4490.0, 5000.0], [101.0]);
+    let files = |document: &Document| {
+        let mut sink = MemSink::default();
+        let request = cut_request(document, 1.0, &cuts.0, &cuts.1);
+        export(document, &request, &mut sink).expect("the pieces");
+        // The pieces before x = 5000: the last column has another width.
+        [0, 1, 2, 4, 5, 6].map(|at| decode(&sink.bytes(at)).2)
+    };
+    let (once, blocks) = (files(&of_width(8192.0)), files(&of_width(9000.0)));
+    assert!(
+        once[1]
+            .chunks_exact(4)
+            .any(|p| p != [255; 4] && p != [255, 0, 0, 255])
+    );
+    for (at, (a, b)) in once.iter().zip(&blocks).enumerate() {
+        let off = a.iter().zip(b).filter(|(a, b)| a != b).count();
+        assert_eq!(off, 0, "piece {at}");
+    }
 }

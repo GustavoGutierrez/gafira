@@ -75,6 +75,9 @@ pub(crate) struct Shape {
     /// Its blur is a progressive one, whose zones move on the canvas
     /// (spec 129).
     pub(crate) zoned_blur: bool,
+    /// The photo of a frame that lets it out, once it is read: where it
+    /// can be clicked (spec 162).
+    pub(crate) seen: Option<Seen>,
 }
 
 /// The visible shapes of `page`, back to front: roots in order, each node
@@ -177,6 +180,7 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                     NodeKind::Frame(frame) => Some(frame.clone()),
                     _ => None,
                 },
+                seen: None,
             });
         }
         let below = inherited * node.base.opacity.clamp(0.0, 1.0);
@@ -391,7 +395,7 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
                 }
             }
         };
-        inside.then_some(shape.node)
+        (inside || popped_at(shape, local)).then_some(shape.node)
     })
 }
 
@@ -1196,6 +1200,136 @@ pub(crate) fn frame_image(
         [pw as usize, ph as usize],
         pixmap.data(),
     ))
+}
+
+/// A frame that lets its photo out (spec 162), over its
+/// [`gafira_doc::FrameNode::drawn_box`] and a pixel more: the picture and
+/// the part of the page it covers, in px of the box of the frame. The same
+/// outlines and order as the export.
+pub(crate) fn pop_image(
+    frame: &gafira_doc::FrameNode,
+    (w, h): (f64, f64),
+    photo: &egui::ColorImage,
+    zoom: f32,
+) -> Option<(egui::ColorImage, kurbo::Rect)> {
+    let content = frame.content?;
+    let zoom = f64::from(zoom);
+    if !(w > 0.0 && h > 0.0 && zoom.is_finite() && zoom > 0.0) {
+        return None;
+    }
+    let drawn = frame.drawn_box(w, h);
+    let scale = zoom.min(FRAME_TEXTURE_MAX / drawn.width().max(drawn.height()));
+    let cover = drawn.inflate(1.0 / scale, 1.0 / scale);
+    // Within 1..=2050: the casts are exact.
+    let side = |v: f64| (v * scale).ceil().max(1.0) as u32;
+    let (pw, ph) = (side(cover.width()), side(cover.height()));
+    // Whole px, so nothing is stretched.
+    let cover = kurbo::Rect::from_origin_size(
+        cover.origin(),
+        (f64::from(pw) / scale, f64::from(ph) / scale),
+    );
+    let paths = gafira_pathops::pop_paths(frame, (w, h), scale)?;
+    let to = kurbo::Affine::scale(scale) * kurbo::Affine::translate((-cover.x0, -cover.y0));
+    let mut pixmap = tiny_skia::Pixmap::new(pw, ph)?;
+    let still = tiny_skia::Transform::identity();
+    let winding = tiny_skia::FillRule::Winding;
+    if let Some(fill) = frame.pop.as_ref()?.fill {
+        let [r, g, b, a] = picker_rgba(Some(fill));
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(r, g, b, a);
+        paint.anti_alias = true;
+        if let Some(path) = skia_path(&(to * paths.fill)) {
+            pixmap.fill_path(&path, &paint, winding, still, None);
+        }
+    }
+    let [iw, ih] = photo.size;
+    let bytes: Vec<u8> = photo.pixels.iter().flat_map(|c| c.to_array()).collect();
+    let source = tiny_skia::Pixmap::from_vec(
+        bytes,
+        tiny_skia::IntSize::from_wh(u32::try_from(iw).ok()?, u32::try_from(ih).ok()?)?,
+    )?;
+    let natural = kurbo::Affine::scale_non_uniform(
+        f64::from(content.natural.0) / iw as f64,
+        f64::from(content.natural.1) / ih as f64,
+    );
+    let place = to * frame.content_transform(w, h)? * natural;
+    let [a, b, c, d, e, f] = place.as_coeffs();
+    let paint = tiny_skia::Paint {
+        shader: tiny_skia::Pattern::new(
+            source.as_ref(),
+            tiny_skia::SpreadMode::Pad,
+            tiny_skia::FilterQuality::Bilinear,
+            1.0,
+            tiny_skia::Transform::from_row(
+                a as f32, b as f32, c as f32, d as f32, e as f32, f as f32,
+            ),
+        ),
+        anti_alias: true,
+        ..tiny_skia::Paint::default()
+    };
+    let whole = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, iw as f64, ih as f64), 0.1);
+    pixmap.fill_path(&skia_path(&(place * whole))?, &paint, winding, still, None);
+    let mut mask = tiny_skia::Mask::new(pw, ph)?;
+    if let Some(path) = skia_path(&(to * paths.clip)) {
+        mask.fill_path(&path, winding, true, still);
+    }
+    pixmap.apply_mask(&mask);
+    let image =
+        egui::ColorImage::from_rgba_premultiplied([pw as usize, ph as usize], pixmap.data());
+    Some((image, cover))
+}
+
+/// The photo of a frame, to tell where it can be clicked (spec 162). Two
+/// are the same when they are the same pixels.
+#[derive(Clone)]
+pub(crate) struct Seen(pub(crate) std::sync::Arc<egui::ColorImage>);
+
+impl PartialEq for Seen {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for Seen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Seen{:?}", self.0.size)
+    }
+}
+
+/// Whether the part of the photo out of `shape` is at `local`, in px of
+/// its box (S162-07): what is clear does not take the click.
+fn popped_at(shape: &Shape, local: kurbo::Point) -> bool {
+    use kurbo::Shape as _;
+    let (w, h) = (shape.placement.w, shape.placement.h);
+    let Some(frame) = shape.frame.as_ref().filter(|f| f.pop.is_some()) else {
+        return false;
+    };
+    if !frame.drawn_box(w, h).contains(local) {
+        return false;
+    }
+    let (Some(content), Some(to)) = (frame.content, frame.content_transform(w, h)) else {
+        return false;
+    };
+    let clear = shape.seen.as_ref().is_some_and(|Seen(photo)| {
+        let [iw, ih] = photo.size;
+        let at = to.inverse() * local;
+        let x = (at.x / f64::from(content.natural.0) * iw as f64).floor();
+        let y = (at.y / f64::from(content.natural.1) * ih as f64).floor();
+        // A thin hair is taken from beside it too.
+        let reach = (iw.max(ih) / 200) as i64;
+        !(-reach..=reach).step_by(reach.max(1) as usize).any(|dy| {
+            (-reach..=reach).step_by(reach.max(1) as usize).any(|dx| {
+                let (x, y) = (x as i64 + dx, y as i64 + dy);
+                usize::try_from(x)
+                    .ok()
+                    .zip(usize::try_from(y).ok())
+                    .is_some_and(|(x, y)| x < iw && y < ih && photo.pixels[y * iw + x].a() > 25)
+            })
+        })
+    });
+    !clear
+        && gafira_pathops::pop_paths(frame, (w, h), 1.0)
+            .is_some_and(|paths| paths.clip.contains(local))
 }
 
 pub(crate) fn piece_at(page_px: Vec2, piece: Piece, fill: Color, at: (f64, f64)) -> NodeSpec {
@@ -2807,6 +2941,7 @@ mod s41_tests {
             image: None,
             locked: false,
             zoned_blur: false,
+            seen: None,
             inner: None,
             line: None,
             route: None,
@@ -3304,6 +3439,56 @@ mod s41_tests {
     fn only(page: &Page, id: u64) -> Vec<Shape> {
         let mut page = page.clone();
         page.roots = vec![NodeId::new(id)];
+        shapes(&page)
+    }
+
+    // S162-07: what is let out takes the click where it is seen, also turned;
+    // the clear part of the photo and what is held back do not.
+    #[test]
+    fn s162_07_what_pops_out_is_clicked_where_it_is_seen() {
+        let photo = gafira_doc::ContentHash([3; 32]);
+        let mut frame = gafira_doc::FrameNode::new(crate::pop_panel::sparkle());
+        frame.content = Some(gafira_doc::FrameContent {
+            asset: gafira_doc::timeline::AssetRef::new(photo),
+            natural: (100, 100),
+        });
+        frame.pop = Some(Box::new(gafira_doc::FramePop::new(None)));
+        let mut at = Placement::new(0.0, 0.0, 100.0, 100.0);
+        // The left half of the photo is clear.
+        let clear = |i: usize| i % 100 < 50;
+        let pixels = (0..100 * 100)
+            .map(|i| {
+                if clear(i) {
+                    Color32::TRANSPARENT
+                } else {
+                    Color32::RED
+                }
+            })
+            .collect();
+        let seen = egui::ColorImage::new([100, 100], pixels);
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::splat(100.0));
+        for degrees in [0.0, 90.0] {
+            at.rotation_deg = degrees;
+            let mut shapes = shapes_of(NodeKind::Frame(frame.clone()), at);
+            shapes[0].seen = Some(Seen(std::sync::Arc::new(seen.clone())));
+            let to = at.to_transform();
+            let taken = |x: f64, y: f64| {
+                let p = to * gafira_geom::Point::new(x, y);
+                hit(&shapes, screen, 1.0, Pos2::new(p.x as f32, p.y as f32)).is_some()
+            };
+            assert!(taken(90.0, 10.0), "let out");
+            assert!(!taken(10.0, 10.0), "clear");
+            assert!(!taken(90.0, 90.0), "held back");
+            assert!(taken(40.0, 50.0), "inside the shape");
+        }
+    }
+
+    fn shapes_of(kind: NodeKind, at: Placement) -> Vec<Shape> {
+        let mut page = turned_page(0.0);
+        let id = NodeId::new(2);
+        let node = gafira_doc::Node::new(gafira_doc::ElementBase::new(id, at), kind);
+        page.nodes = std::iter::once((id, std::sync::Arc::new(node))).collect();
+        page.roots = vec![id];
         shapes(&page)
     }
 

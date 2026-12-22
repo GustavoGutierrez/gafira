@@ -30,10 +30,14 @@ pub(crate) enum Section {
     Blur,
     /// «Vidrio líquido» (spec 129).
     Glass,
+    /// «Reflejo» (spec 158).
+    Reflection,
+    /// «Fusión» (spec 160).
+    Fusion,
 }
 
 impl Section {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Relief,
         Self::Texture,
         Self::Shadow,
@@ -41,6 +45,8 @@ impl Section {
         Self::Outline,
         Self::Blur,
         Self::Glass,
+        Self::Reflection,
+        Self::Fusion,
     ];
 
     pub(crate) fn key(self) -> &'static str {
@@ -52,6 +58,8 @@ impl Section {
             Self::Outline => "finish.outline",
             Self::Blur => "finish.blur",
             Self::Glass => "finish.glass",
+            Self::Reflection => "finish.reflection",
+            Self::Fusion => "finish.fusion",
         }
     }
 
@@ -64,6 +72,8 @@ impl Section {
             Self::Outline => stack.outline.is_some(),
             Self::Blur => stack.blur.is_some(),
             Self::Glass => stack.glass.is_some(),
+            Self::Reflection => stack.reflection.is_some(),
+            Self::Fusion => stack.fusion.is_some(),
         }
     }
 
@@ -87,7 +97,7 @@ pub(crate) enum State {
 }
 
 /// The open section, the open family of reliefs and «Avanzado».
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct PanelState {
     pub(crate) open: Option<Section>,
     pub(crate) family: crate::relief_panel::Family,
@@ -108,6 +118,8 @@ pub(crate) struct PanelState {
     pub(crate) shadow_group: crate::shadow_panel::Group,
     /// The group of «Contorno» shown (spec 123).
     pub(crate) outline_group: crate::outline_panel::Group,
+    /// The brush of «Fusión» (spec 160).
+    pub(crate) fusion: crate::fusion_panel::Brush,
 }
 
 /// What a click in the panel asks for.
@@ -143,6 +155,19 @@ pub(crate) enum Ask {
     Blur(gafira_doc::BlurFinish),
     /// The glass of the selection (spec 129).
     Glass(gafira_doc::GlassFinish),
+    /// The reflection of the selection (spec 158).
+    Reflection(gafira_doc::ReflectionFinish),
+    /// The transition of the selection to this kind, with its handles or
+    /// its brush ready on the canvas (spec 160).
+    FusionKind(gafira_doc::FusionKind),
+    /// The fusion of the selection (spec 160).
+    Fusion(gafira_doc::FusionFinish),
+    /// The handles of the fusion on the canvas (spec 160).
+    FusionHandles,
+    /// How the colours of the selection mix with what is under it, and how
+    /// opaque it is (spec 160).
+    Blend(gafira_doc::BlendMode),
+    Opacity(f32),
 }
 
 /// Whether elements of this kind take finishes, and whether a light blocks
@@ -200,6 +225,16 @@ pub(crate) fn edited(stack: &FinishStack, section: Section, on: bool) -> FinishS
                 .get_or_insert_with(gafira_doc::GlassFinish::default);
         }
         (Section::Glass, false) => out.glass = None,
+        (Section::Reflection, true) => {
+            out.reflection
+                .get_or_insert_with(gafira_doc::ReflectionFinish::default);
+        }
+        (Section::Reflection, false) => out.reflection = None,
+        (Section::Fusion, true) => {
+            out.fusion
+                .get_or_insert_with(gafira_doc::FusionFinish::default);
+        }
+        (Section::Fusion, false) => out.fusion = None,
     }
     out
 }
@@ -512,12 +547,14 @@ pub(crate) fn panel(
 
 /// The finishes the panel offers, in its order; the others come with
 /// their specs.
-pub(crate) const SHOWN: [Section; 7] = [
+pub(crate) const SHOWN: [Section; 9] = [
     Section::Relief,
     Section::Texture,
     Section::Outline,
     Section::Artistic,
     Section::Shadow,
+    Section::Reflection,
+    Section::Fusion,
     Section::Blur,
     Section::Glass,
 ];
@@ -727,9 +764,37 @@ pub(crate) fn home(
                     ask = Some(chosen.map_or(Ask::Set(Section::Glass, false), Ask::Glass));
                 }
             }
+            Section::Reflection => {
+                let now = shown_reflection(takers);
+                let chosen =
+                    crate::fusion_panel::reflection_tiles(ui, (theme, texts), false, now, preview);
+                if let Some(Some(reflection)) = chosen {
+                    ask = Some(Ask::Reflection(reflection));
+                }
+            }
+            Section::Fusion => {
+                let now = shown_fusion(takers);
+                let chosen =
+                    crate::fusion_panel::fusion_tiles(ui, (theme, texts), false, now, preview);
+                if let Some(Some(kind)) = chosen {
+                    ask = Some(Ask::FusionKind(kind));
+                }
+            }
         }
     }
     ask
+}
+
+/// The reflection the first element with one shows.
+fn shown_reflection<'n>(takers: &[&'n Node]) -> Option<&'n gafira_doc::ReflectionFinish> {
+    takers
+        .iter()
+        .find_map(|n| n.base.finish.reflection.as_ref())
+}
+
+/// The fusion the first element with one shows.
+fn shown_fusion<'n>(takers: &[&'n Node]) -> Option<&'n gafira_doc::FusionFinish> {
+    takers.iter().find_map(|n| n.base.finish.fusion.as_ref())
 }
 
 /// The page of `section`: its tiles, «Ninguno» first, and its settings.
@@ -934,6 +999,53 @@ fn page(
                     crate::soften_panel::glass_settings(ui, (theme, texts), advanced, glass)
                 {
                     ask = Some(Ask::Glass(next));
+                }
+            }
+        }
+        Section::Reflection => {
+            let now = shown_reflection(takers);
+            if let Some(chosen) =
+                crate::fusion_panel::reflection_tiles(ui, (theme, texts), true, now, preview)
+            {
+                ask = Some(chosen.map_or(Ask::Set(Section::Reflection, false), Ask::Reflection));
+            }
+            if let Some(now) = now {
+                crate::image_panel::heading(ui, theme, plain(texts, "finish.settings"));
+                if let Some(next) =
+                    crate::fusion_panel::reflection_settings(ui, (theme, texts), now)
+                {
+                    ask = Some(Ask::Reflection(next));
+                }
+            }
+        }
+        Section::Fusion => {
+            panel_state.fusion.shown = true;
+            let now = shown_fusion(takers);
+            if let Some(chosen) =
+                crate::fusion_panel::fusion_tiles(ui, (theme, texts), true, now, preview)
+            {
+                ask = Some(chosen.map_or(Ask::Set(Section::Fusion, false), Ask::FusionKind));
+            }
+            if let Some(now) = now {
+                let brush = &mut panel_state.fusion;
+                let one = takers.len() == 1;
+                let (next, handles) =
+                    crate::fusion_panel::fusion_settings(ui, (theme, texts), brush, now, one);
+                if handles {
+                    ask = Some(Ask::FusionHandles);
+                }
+                if let Some(next) = next {
+                    ask = Some(Ask::Fusion(next));
+                }
+            }
+            if let Some(first) = takers.first() {
+                let how = (first.base.blend, first.base.opacity);
+                let (mode, opacity) = crate::fusion_panel::blending(ui, (theme, texts), how);
+                if let Some(mode) = mode {
+                    ask = Some(Ask::Blend(mode));
+                }
+                if let Some(opacity) = opacity {
+                    ask = Some(Ask::Opacity(opacity));
                 }
             }
         }

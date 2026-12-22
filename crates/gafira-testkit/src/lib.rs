@@ -100,6 +100,7 @@ fn placement() -> impl Strategy<Value = Placement> {
             let mut p = Placement::new(v.0, v.1, v.2, v.3);
             p.rotation_deg = v.4;
             p.skew = skew;
+            p.skew_y = skew / 2.0;
             p.flip = Flip { x: fx, y: fy };
             p
         })

@@ -13,7 +13,8 @@ use gafira_doc::contract::{CancelToken, Cancelled, ParamSchema, ParamValues, Pro
 use gafira_doc::msg;
 use gafira_doc::msg::{Message, ToMessage};
 use gafira_doc::{AssetRef, Document, ImageNode, NodeId, PageId};
-use gafira_geom::IRect;
+use gafira_geom::cuts::{PixelBounds, pixel_bounds};
+use gafira_geom::{IRect, Rect};
 use gafira_raster::ImageBuf;
 use gafira_raster::look::{ArtFrame, apply_look_in, cropped, cropped_mask, mask_of, reduced};
 use gafira_time::Flicks;
@@ -33,6 +34,8 @@ pub struct ExportCaps {
     pub cmyk: bool,
     pub bleed: bool,
     pub notes: bool,
+    /// One page cut into several files (spec 156).
+    pub pieces: bool,
 }
 
 impl ExportCaps {
@@ -45,6 +48,7 @@ impl ExportCaps {
             && (!required.cmyk || self.cmyk)
             && (!required.bleed || self.bleed)
             && (!required.notes || self.notes)
+            && (!required.pieces || self.pieces)
     }
 }
 
@@ -62,10 +66,45 @@ pub struct ExportRequest {
 }
 
 /// The part of the document to export; ranges are resolved by the caller.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ExportScope {
     Pages(Vec<PageId>),
-    Nodes { page: PageId, nodes: Vec<NodeId> },
+    Nodes {
+        page: PageId,
+        nodes: Vec<NodeId>,
+    },
+    /// One file per piece of `page`, in order (spec 156). Only an exporter
+    /// with [`ExportCaps::pieces`] takes it.
+    Pieces {
+        page: PageId,
+        pieces: Vec<ExportPiece>,
+    },
+}
+
+/// One file of a page cut along its guides (spec 156).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportPiece {
+    /// The name of its file, without extension.
+    pub name: String,
+    /// The part of the page it shows, in px of page; `None` for all of it.
+    pub area: Option<Rect>,
+}
+
+impl ExportPiece {
+    /// The pixels of the piece in its page drawn at `scale`, `full` pixels
+    /// large; `None` when it is thinner than a pixel there.
+    #[must_use]
+    pub fn pixels(&self, scale: f64, full: (u32, u32)) -> Option<PixelBounds> {
+        match self.area {
+            Some(area) => pixel_bounds(area, scale, full),
+            None => Some(PixelBounds {
+                x0: 0,
+                y0: 0,
+                x1: full.0,
+                y1: full.1,
+            }),
+        }
+    }
 }
 
 /// How serious an [`ExportIssue`] is (FD-58).

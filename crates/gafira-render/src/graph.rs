@@ -977,12 +977,34 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                             );
                             let drawn = transform * at * fit;
                             check_transform(&drawn)?;
+                            // One that lets its photo out: its colour under
+                            // the photo, and both cut once (spec 162).
+                            let [a, b, c, d, ..] = transform.as_coeffs();
+                            let device = (a * d - b * c).abs().sqrt();
+                            let pop = gafira_pathops::pop_paths(
+                                frame,
+                                (placement.w, placement.h),
+                                device,
+                            );
+                            let fill = frame.pop.as_ref().and_then(|pop| pop.fill);
+                            if let (Some(pop), Some(color)) = (&pop, fill) {
+                                check_color(&color, "frame")?;
+                                sub.ops.push(RenderOp::FillPath {
+                                    path: Arc::new(pop.fill.clone()),
+                                    color,
+                                    transform,
+                                });
+                            }
                             sub.ops.push(RenderOp::DrawImage {
                                 image: Arc::clone(image),
                                 transform: drawn,
                             });
+                            let cut = pop.map_or_else(
+                                || shape_path(&frame.clip_shape, rect, radius),
+                                |pop| pop.clip,
+                            );
                             sub.ops.push(RenderOp::ClipPath {
-                                path: Arc::new(shape_path(&frame.clip_shape, rect, radius)),
+                                path: Arc::new(cut),
                                 transform,
                             });
                         }
