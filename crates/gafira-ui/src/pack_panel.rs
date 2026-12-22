@@ -422,14 +422,14 @@ fn tile(
             egui::Id::new("pack.ghost"),
         ));
         painter.rect_filled(ghost, 8.0, theme.c("secondary.bg").gamma_multiply(0.7));
-        if let Some(texture) = image.and_then(|i| {
+        if let Some((texture, size)) = image.and_then(|i| {
             i.load_for_size(ui.ctx(), ghost.size())
                 .ok()
-                .and_then(|p| p.texture_id())
+                .and_then(|p| Some((p.texture_id()?, p.size()?)))
         }) {
             painter.image(
                 texture,
-                ghost.shrink(side / 10.0),
+                crate::mockups::whole(size, ghost.shrink(side / 10.0)),
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 egui::Color32::from_white_alpha(200),
             );

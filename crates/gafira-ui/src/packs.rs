@@ -18,8 +18,12 @@ pub const PACK_EXTENSION: &str = "gafpack";
 pub const PACK_FORMAT: &str = "gafpack";
 
 /// Every manifest version this version reads: 1.2 adds the mockups (spec
-/// 151), and a package with mockups must say 1.2.
-pub const PACK_FORMAT_VERSIONS: [&str; 2] = ["1.1", "1.2"];
+/// 151), and a package with mockups must say 1.2 or later; 1.3 adds the
+/// diagrams (spec 154), and a package with diagrams must say 1.3.
+pub const PACK_FORMAT_VERSIONS: [&str; 3] = ["1.1", "1.2", "1.3"];
+
+/// The manifest version that brings the diagrams (spec 154).
+pub const PACK_DIAGRAMS_VERSION: &str = "1.3";
 
 /// The manifest version that brings the mockups (spec 151).
 pub const PACK_MOCKUPS_VERSION: &str = "1.2";
@@ -157,11 +161,13 @@ pub enum PackType {
     Templates,
     /// Photo mockups (spec 151, manifest 1.2).
     Mockups,
+    /// Diagrams (spec 154, manifest 1.3).
+    Diagrams,
     Mixed,
 }
 
 impl PackType {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Clipart,
         Self::Illustrations,
         Self::Icons,
@@ -171,6 +177,7 @@ impl PackType {
         Self::Collages,
         Self::Templates,
         Self::Mockups,
+        Self::Diagrams,
         Self::Mixed,
     ];
 
@@ -192,6 +199,7 @@ impl PackType {
             Self::Collages => "collages",
             Self::Templates => "templates",
             Self::Mockups => "mockups",
+            Self::Diagrams => "diagrams",
             Self::Mixed => "mixed",
         }
     }
@@ -209,6 +217,7 @@ impl PackType {
             Self::Collages => "packs.type_collages",
             Self::Templates => "packs.type_templates",
             Self::Mockups => "packs.type_mockups",
+            Self::Diagrams => "packs.type_diagrams",
             Self::Mixed => "packs.type_mixed",
         }
     }
@@ -225,6 +234,7 @@ impl PackType {
             Self::Collages => PackSection::Collages,
             Self::Templates => PackSection::Templates,
             Self::Mockups => PackSection::Mockups,
+            Self::Diagrams => PackSection::Diagrams,
             Self::Mixed => return None,
         })
     }
@@ -242,10 +252,12 @@ pub enum PackSection {
     Templates,
     /// «Mockups» in Elementos (spec 151).
     Mockups,
+    /// «Diagramas» in Elementos (spec 154).
+    Diagrams,
 }
 
 impl PackSection {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Illustrations,
         Self::Icons,
         Self::Shapes,
@@ -254,6 +266,7 @@ impl PackSection {
         Self::Collages,
         Self::Templates,
         Self::Mockups,
+        Self::Diagrams,
     ];
 
     #[must_use]
@@ -273,6 +286,7 @@ impl PackSection {
             Self::Collages => "collages",
             Self::Templates => "templates",
             Self::Mockups => "mockups",
+            Self::Diagrams => "diagrams",
         }
     }
 
@@ -288,6 +302,7 @@ impl PackSection {
             Self::Collages => "packs.section_collages",
             Self::Templates => "packs.section_templates",
             Self::Mockups => "packs.section_mockups",
+            Self::Diagrams => "packs.section_diagrams",
         }
     }
 
@@ -303,6 +318,7 @@ impl PackSection {
             Self::Collages => "packs.section_collages_one",
             Self::Templates => "packs.section_templates_one",
             Self::Mockups => "packs.section_mockups_one",
+            Self::Diagrams => "packs.section_diagrams_one",
         }
     }
 
@@ -328,6 +344,8 @@ pub enum AssetKind {
     Template,
     /// A photo mockup (spec 151): a `gafira.mockup` descriptor.
     Mockup,
+    /// A diagram (spec 154): a `gafira.diagram` file.
+    Diagram,
 }
 
 impl AssetKind {
@@ -343,6 +361,7 @@ impl AssetKind {
             "collage" => Self::Collage,
             "template" => Self::Template,
             "mockup" => Self::Mockup,
+            "diagram" => Self::Diagram,
             _ => return None,
         })
     }
@@ -359,6 +378,7 @@ impl AssetKind {
             Self::Collage => PackSection::Collages,
             Self::Template => PackSection::Templates,
             Self::Mockup => PackSection::Mockups,
+            Self::Diagram => PackSection::Diagrams,
         }
     }
 
@@ -504,9 +524,12 @@ pub fn manifest_problems(
     if !PACK_FORMAT_VERSIONS.contains(&manifest.format_version.as_str()) {
         problem("packs.bad_format_version", &manifest.format_version);
     }
-    // Mockups came with 1.2: a 1.1 manifest cannot hold them (spec 151).
-    if manifest.format_version != PACK_MOCKUPS_VERSION
-        && manifest.assets.iter().any(|a| a.kind == "mockup")
+    // Mockups came with 1.2 and diagrams with 1.3: an older manifest cannot
+    // hold them (specs 151 and 154).
+    let holds = |kind: &str| manifest.assets.iter().any(|a| a.kind == kind);
+    let said = manifest.format_version.as_str();
+    if said != PACK_DIAGRAMS_VERSION
+        && (holds("diagram") || (said != PACK_MOCKUPS_VERSION && holds("mockup")))
     {
         problem("packs.bad_format_version", &manifest.format_version);
     }
@@ -600,7 +623,7 @@ pub fn manifest_problems(
         // template a `.gaf`.
         let needs_definition = matches!(
             kind,
-            AssetKind::Powerclip | AssetKind::Collage | AssetKind::Mockup
+            AssetKind::Powerclip | AssetKind::Collage | AssetKind::Mockup | AssetKind::Diagram
         ) || (kind == AssetKind::Frame && asset.definition.is_some());
         if needs_definition {
             match &asset.definition {
@@ -1047,6 +1070,17 @@ pub fn asset_problems(
             None => out.push(PackProblem::new("packs.missing_file", def.clone())),
             Some(bytes) => out.extend(mockup_problems(&bytes, def, present, &mut read)),
         }
+    } else if let (Some(def), Some(AssetKind::Diagram)) =
+        (&asset.definition, AssetKind::parse(&asset.kind))
+    {
+        // A diagram: nodes a document takes (spec 154).
+        match read(def) {
+            None => out.push(PackProblem::new("packs.missing_file", def.clone())),
+            Some(bytes) if crate::diagrams::read(&bytes).is_none() => {
+                out.push(PackProblem::new("packs.bad_descriptor", def.clone()));
+            }
+            Some(_) => {}
+        }
     } else if let (Some(def), Some(kind)) = (&asset.definition, AssetKind::parse(&asset.kind)) {
         let Some(bytes) = read(def) else {
             out.push(PackProblem::new("packs.missing_file", def.clone()));
@@ -1358,6 +1392,13 @@ pub trait PackStore: Send + Sync {
 
     /// The installed packages, by name.
     fn installed(&self) -> Vec<InstalledPack>;
+
+    /// Writes a package of `files`, by their path in it, to `path`, once it
+    /// is checked as one to install would be (spec 154).
+    ///
+    /// # Errors
+    /// What makes it invalid, or what failed on disk.
+    fn create(&self, path: &Path, files: &[(String, Vec<u8>)]) -> Result<(), Vec<PackProblem>>;
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 //! Writing a `.gaf` (02 §7.1, D-68).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use gafira_doc::{AssetRef, AssetStorage, Document};
@@ -56,11 +56,47 @@ impl Split {
             .ok_or_else(|| io("a document serialises to an object"))?;
         let pages = take_list(object, "pages");
         let sequences = take_list(object, "sequences");
-        Ok(Self {
+        let mut split = Self {
             root,
             pages,
             sequences,
-        })
+        };
+        split.drop_unused();
+        Ok(split)
+    }
+
+    /// Takes the embedded assets nothing in the document names out of its
+    /// table (spec 155): a deleted picture leaves no bytes in the file. The
+    /// document in memory keeps them, so an undo after a save still works
+    /// and the next save writes them again.
+    fn drop_unused(&mut self) {
+        let Some(Value::Object(mut table)) = self
+            .root
+            .as_object_mut()
+            .and_then(|root| root.remove("assets"))
+        else {
+            return;
+        };
+        let mut used = BTreeSet::new();
+        for part in std::iter::once(&self.root)
+            .chain(&self.pages)
+            .chain(&self.sequences)
+        {
+            assets::named(part, &table, &mut used);
+        }
+        table.retain(|hash, entry| {
+            used.contains(hash) || entry.get("storage").and_then(Value::as_str) != Some("embedded")
+        });
+        if let Some(root) = self.root.as_object_mut() {
+            root.insert("assets".to_owned(), Value::Object(table));
+        }
+    }
+
+    /// Whether the table written holds `reference`.
+    fn has(&self, reference: AssetRef) -> bool {
+        self.root
+            .get("assets")
+            .is_some_and(|table| table.get(reference.hex()).is_some())
     }
 
     fn page_ids(&self) -> Vec<Value> {
@@ -107,8 +143,8 @@ fn index_entry(version: &Version, split: &Split) -> Value {
 /// with a `thumbnail`, `thumbs/<page_id>.webp`, stored, unless it cannot
 /// be encoded: then it is left out and the write goes on (spec 033);
 /// last, one `assets/<blake3-hex>.<ext>` per embedded asset of the document
-/// or of any version, once per hash and in hash order, with the bytes
-/// `store` holds (spec 026).
+/// or of any version that something in it names (spec 155), once per hash
+/// and in hash order, with the bytes `store` holds (spec 026).
 ///
 /// # Errors
 /// [`RepositoryError::Io`] when the sink fails, the document does not
@@ -146,12 +182,19 @@ fn write<W: Write + Seek>(
     template: Option<&TemplateMeta>,
     store: &dyn ContentStore,
 ) -> Result<(), RepositoryError> {
+    let main = Split::of(document)?;
+    let splits = versions
+        .iter()
+        .map(|version| Split::of(&version.document))
+        .collect::<Result<Vec<_>, _>>()?;
     // The document names an asset first; a version adds only the ones the
     // document does not have.
     let mut embedded: BTreeMap<AssetRef, String> = BTreeMap::new();
-    for doc in std::iter::once(document).chain(versions.iter().map(|v| v.document.as_ref())) {
+    let documents = std::iter::once((document, &main))
+        .chain(versions.iter().map(|v| v.document.as_ref()).zip(&splits));
+    for (doc, split) in documents {
         for (reference, entry) in doc.assets() {
-            if entry.storage == AssetStorage::Embedded {
+            if entry.storage == AssetStorage::Embedded && split.has(*reference) {
                 embedded
                     .entry(*reference)
                     .or_insert_with(|| assets::entry_name(*reference, &entry.name));
@@ -166,7 +209,6 @@ fn write<W: Write + Seek>(
         sizes.insert(reference.hex(), size);
     }
 
-    let main = Split::of(document)?;
     let table = main.root.get("assets").cloned().unwrap_or(Value::Null);
     let schema = main
         .root
@@ -187,10 +229,6 @@ fn write<W: Write + Seek>(
     if let (Some(meta), Some(fields)) = (template, manifest.as_object_mut()) {
         fields.insert("template".to_owned(), manifest::template_value(meta));
     }
-    let splits = versions
-        .iter()
-        .map(|version| Split::of(&version.document))
-        .collect::<Result<Vec<_>, _>>()?;
 
     let thumb = thumbnail.and_then(|t| thumbs::encode(t).map(|bytes| (t.page, bytes)));
 

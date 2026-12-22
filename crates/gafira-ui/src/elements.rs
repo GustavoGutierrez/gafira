@@ -32,6 +32,8 @@ pub(crate) enum Category {
     QrCodes,
     Tables,
     Charts,
+    /// Ready-made diagrams (spec 153).
+    Diagrams,
     Illustrations,
     /// «Luces y efectos» (spec 065, D-103).
     Lights,
@@ -44,7 +46,7 @@ pub(crate) enum Category {
 impl Category {
     /// The categories in the order of the grid: those that work first,
     /// those still to come last (owner request).
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Shapes,
         Self::Collage,
         Self::Frames,
@@ -56,6 +58,7 @@ impl Category {
         Self::QrCodes,
         Self::Tables,
         Self::Charts,
+        Self::Diagrams,
     ];
 
     /// The catalogue key of its name.
@@ -68,6 +71,7 @@ impl Category {
             Self::QrCodes => "elements.qr_codes",
             Self::Tables => "elements.tables",
             Self::Charts => "elements.charts",
+            Self::Diagrams => "elements.diagrams",
             Self::Illustrations => "elements.illustrations",
             Self::Lights => "elements.lights",
             Self::Photos => "elements.photos",
@@ -84,6 +88,7 @@ impl Category {
             Self::QrCodes => Icon::CategoryQrCodes,
             Self::Tables => Icon::CategoryTables,
             Self::Charts => Icon::CategoryCharts,
+            Self::Diagrams => Icon::CategoryDiagrams,
             Self::Illustrations => Icon::CategoryIllustrations,
             Self::Lights => Icon::CategoryLights,
             Self::Photos => Icon::CategoryPhotos,

@@ -1,14 +1,15 @@
 //! The `thumbs/` folder of a `.gaf` (02 §7.1, D-68, spec 033): one
 //! `thumbs/<page_id>.webp` per page that has a thumbnail; this build writes
-//! the first page's only. Each one is a lossless WebP of straight 8-bit
-//! sRGB RGBA, at most `THUMBNAIL_SIDE` on each side.
+//! the first page's only. Each one is a still WebP of straight 8-bit sRGB
+//! RGBA, at most `THUMBNAIL_SIDE` on each side, with or without loss,
+//! whichever is smaller (spec 155).
 
 use std::io::{Cursor, Read, Seek};
 
 use gafira_doc::PageId;
 use gafira_ports::repository::{RepositoryError, THUMBNAIL_SIDE, TemplateMeta, Thumbnail};
 use gafira_raster::straight_srgb8;
-use image_webp::{ColorType, WebPDecoder, WebPEncoder};
+use image_webp::{ColorType, EncoderParams, WebPDecoder, WebPEncoder};
 use serde_json::Value;
 use zip::ZipArchive;
 use zip::result::ZipError;
@@ -52,19 +53,47 @@ fn fits(width: u32, height: u32) -> bool {
     (1..=THUMBNAIL_SIDE).contains(&width) && (1..=THUMBNAIL_SIDE).contains(&height)
 }
 
-/// The lossless WebP of `thumbnail`, or `None` when it cannot be one: a
-/// mask, an empty image or a side above [`THUMBNAIL_SIDE`].
+/// The quality of a thumbnail with loss, of 100: at this one the texts of a
+/// page read as they did.
+const QUALITY: u8 = 90;
+
+/// The WebP of `thumbnail`, without loss or at [`QUALITY`], whichever is
+/// smaller, or `None` when it cannot be one: a mask, an empty image or a
+/// side above [`THUMBNAIL_SIDE`].
 pub(crate) fn encode(thumbnail: &Thumbnail) -> Option<Vec<u8>> {
     let image = &thumbnail.image;
     if !fits(image.width(), image.height()) {
         return None;
     }
     let pixels = straight_srgb8(image)?;
-    let mut out = Vec::new();
-    WebPEncoder::new(&mut out)
-        .encode(&pixels, image.width(), image.height(), ColorType::Rgba8)
-        .ok()?;
-    Some(out)
+    // A picture without holes needs no alpha of its own.
+    let opaque = pixels.chunks_exact(4).all(|p| p[3] == u8::MAX);
+    let solid: Vec<u8>;
+    let (color, pixels) = if opaque {
+        solid = pixels
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        (ColorType::Rgb8, &solid)
+    } else {
+        (ColorType::Rgba8, &pixels)
+    };
+    let written = |lossy: bool| {
+        let mut params = EncoderParams::default();
+        params.use_lossy = lossy;
+        params.lossy_quality = QUALITY;
+        let mut out = Vec::new();
+        let mut encoder = WebPEncoder::new(&mut out);
+        encoder.set_params(params);
+        encoder
+            .encode(pixels, image.width(), image.height(), color)
+            .ok()?;
+        Some(out)
+    };
+    [written(false), written(true)]
+        .into_iter()
+        .flatten()
+        .min_by_key(Vec::len)
 }
 
 /// The pixels of the WebP `bytes`; anything but one still picture of

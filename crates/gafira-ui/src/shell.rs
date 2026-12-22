@@ -96,6 +96,8 @@ pub struct UiConfig {
     pub brand: Box<dyn crate::BrandStore>,
     /// The installed asset packages (spec 097).
     pub packs: Box<dyn crate::PackStore>,
+    /// The diagrams the person saved (spec 154).
+    pub diagrams: Box<dyn crate::DiagramStore>,
     /// Updates of this copy (spec 131); none turns them off.
     pub updates: Option<Arc<dyn gafira_ports::update::UpdateService>>,
 }
@@ -287,6 +289,8 @@ struct Shell {
     brand: std::rc::Rc<dyn crate::BrandStore>,
     /// The installed asset packages (spec 097).
     packs: Arc<dyn crate::PackStore>,
+    /// The diagrams the person saved (spec 154).
+    diagrams: std::rc::Rc<dyn crate::DiagramStore>,
     /// Where the templates come from, to read them again when a package
     /// adds or takes some (spec 097).
     template_store: Option<Arc<dyn crate::TemplateStore>>,
@@ -410,6 +414,7 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 thumbs: Thumbs::default(),
                 brand: std::rc::Rc::from(config.brand),
                 packs: Arc::from(config.packs),
+                diagrams: std::rc::Rc::from(config.diagrams),
                 pack_dialog: None,
                 updates: crate::updates::Updates::new(config.updates),
                 template_store: config.templates.clone(),
@@ -439,6 +444,7 @@ impl Shell {
         editor.templates = Some(std::rc::Rc::clone(&self.catalogue));
         editor.brand = Some(std::rc::Rc::clone(&self.brand));
         editor.packs = Some(Arc::clone(&self.packs));
+        editor.diagrams = Some(std::rc::Rc::clone(&self.diagrams));
         editor
             .photo_panel
             .get_mut()

@@ -74,6 +74,15 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  mockups: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    cta: string;
+    /** In the order of the grid: honey jar, sleeve, T-shirt, pouch, jar, bottle. */
+    alts: string[];
+  };
   model3d: {
     title: string;
     lead: string;
@@ -326,6 +335,8 @@ const es: Copy = {
             { icon: 'file-arrow-down', label: 'Importa SVG y PDF' },
             { icon: 'chart-bar', label: 'Tablas, gráficos y QR' },
             { icon: 'package', label: 'Paquetes de recursos' },
+            { icon: 't-shirt', label: 'Mockups fotorrealistas' },
+            { icon: 'dots-nine', label: 'Formas con patrones' },
           ],
         },
         {
@@ -345,6 +356,42 @@ const es: Copy = {
         },
       ],
     },
+  },
+  mockups: {
+    badge: 'Nuevo en Gafira 2.1',
+    title: 'Mockups fotorrealistas',
+    lead: 'Pon tu diseño en botellas, tarros, bolsas, camisetas y cajas. Gafira lo curva con el envase, lo pliega con la tela y le aplica la luz, las sombras y los brillos de la foto, sin salir del programa.',
+    points: [
+      {
+        icon: 'images-square',
+        title: '28 mockups incluidos',
+        text: 'Ropa, hogar, envases y embalaje en Elementos › Mockups. Arrastra una imagen sobre la zona de impresión y listo.',
+      },
+      {
+        icon: 'arrows-clockwise',
+        title: 'Mangas de 360°',
+        text: 'La etiqueta da la vuelta completa a la botella y la giras para elegir qué parte se ve.',
+      },
+      {
+        icon: 'sliders-horizontal',
+        title: 'Ajusta el diseño',
+        text: 'Muévelo y escálalo sobre la vista previa, alinéalo, voltéalo, ponle un color de fondo y aplícale los ajustes y efectos de las imágenes.',
+      },
+      {
+        icon: 'package',
+        title: 'Más con paquetes',
+        text: 'Instala paquetes de mockups, como «Envases naturales», y conviértelos en imagen con «Rasterizar mockup».',
+      },
+    ],
+    cta: 'Descargar Gafira',
+    alts: [
+      'Tarro de miel con la etiqueta Dorada, compuesto en Gafira',
+      'Botella con una manga de 360° color frutos rojos',
+      'Camiseta blanca con el logotipo Isla en el pecho',
+      'Bolsa de pie negra con la etiqueta Verde',
+      'Tarro blanco con el logotipo Isla',
+      'Botella de miel con su etiqueta',
+    ],
   },
   model3d: {
     title: 'Objetos 3D en tus diseños',
@@ -878,6 +925,8 @@ const en: Copy = {
             { icon: 'file-arrow-down', label: 'Import SVG and PDF' },
             { icon: 'chart-bar', label: 'Tables, charts and QR codes' },
             { icon: 'package', label: 'Resource packs' },
+            { icon: 't-shirt', label: 'Photorealistic mockups' },
+            { icon: 'dots-nine', label: 'Shapes filled with patterns' },
           ],
         },
         {
@@ -897,6 +946,42 @@ const en: Copy = {
         },
       ],
     },
+  },
+  mockups: {
+    badge: 'New in Gafira 2.1',
+    title: 'Photorealistic mockups',
+    lead: 'Put your design on bottles, jars, bags, T-shirts and boxes. Gafira curves it with the container, folds it with the fabric and gives it the light, shadows and highlights of the photo, without leaving the app.',
+    points: [
+      {
+        icon: 'images-square',
+        title: '28 mockups included',
+        text: 'Apparel, home, containers and packaging in Elements › Mockups. Drag an image onto the print area and you are done.',
+      },
+      {
+        icon: 'arrows-clockwise',
+        title: '360° sleeves',
+        text: 'The label wraps all the way round the bottle, and you turn it to choose which part shows.',
+      },
+      {
+        icon: 'sliders-horizontal',
+        title: 'Adjust the design',
+        text: 'Move and scale it on the preview, align it, flip it, give it a background colour and apply the adjustments and effects of images.',
+      },
+      {
+        icon: 'package',
+        title: 'More with packs',
+        text: 'Install mockup packs such as «Natural Containers», and turn a mockup into an image with «Rasterize mockup».',
+      },
+    ],
+    cta: 'Download Gafira',
+    alts: [
+      'Honey jar with the Dorada label, composed in Gafira',
+      'Bottle with a berry-coloured 360° sleeve',
+      'White T-shirt with the Isla logo on the chest',
+      'Black stand-up pouch with the Verde label',
+      'White jar with the Isla logo',
+      'Honey bottle with its label',
+    ],
   },
   model3d: {
     title: '3D objects in your designs',

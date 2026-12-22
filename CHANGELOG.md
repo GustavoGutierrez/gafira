@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-22
+
+Diagrams arrive in Elementos: flowcharts, mind maps, comparisons and gauges, all editable, joined by connectors that bend and carry words. Files weigh much less, and the labels of the mockups wrap around the container.
+
+### Added
+
+- Connectors (spec 152): with a shape selected, drag one of the handles at its sides to join it to another shape. A line can be straight, curved or with elbows; drag the points in the middle of its parts to bend it, and double-click it to write on it.
+- «Diagramas» in Elementos (spec 153): 46 ready-made diagrams in nine groups (processes, swimlanes, hierarchy, ideas, analysis, comparison, stages, education and gauges), made of shapes, text and connectors that you can edit and ungroup.
+- Diagrams that make room (spec 154): «Añadir paso», «Añadir rama» and «Quitar paso» move the rest of the diagram; the colours follow the theme of the page, which can be turned off for each one; and a gauge has a value that moves its needle.
+- «Guardar como diagrama…» keeps your own diagrams, and «Crear paquete…» makes a `.gafpack` with them. Packages of diagrams install into the same category; they need Gafira 2.2.0.
+
+### Changed
+
+- A `.gaf` keeps only the images and resources that its pages and versions use, and a lighter thumbnail (spec 155). In files with deleted or replaced images the size drops a lot, with no loss of quality. A file gets lighter the next time it is saved.
+
+### Fixed
+
+- The labels of the cylindrical mockups follow the curve and the perspective of each container.
+- The previews of the mockups keep their proportions in the cards and while they are dragged.
+- Shapes made of overlapping parts have a single outline around them.
+- The canvas draws the dash and the corners of the outline of rectangles and ellipses.
+- The cursor of an empty shape starts where its first letter goes.
+- Copies of connected shapes stay joined to each other, not to the originals.
+- The white background of a page follows its theme.
+
 ## [2.1.0] - 2026-12-20
 
 Photo mockups arrive in Elementos: put your design on bottles, mugs, bags, shirts and boxes with their real light, shadows and folds. Frames take the image editor, and shapes fill with patterns.

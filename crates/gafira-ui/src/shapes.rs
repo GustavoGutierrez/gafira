@@ -12,7 +12,7 @@ use gafira_doc::{LineCap, PathCommand, ShapeGeometry, ShapePath};
 use kurbo::{Affine, BezPath, Circle, Ellipse, PathEl, Point, RoundedRect, Shape};
 
 /// A shape of the Formas panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Piece {
     /// The lines (spec 058): circles at both ends, hollow diamonds, filled
     /// diamonds, no caps, and a square start with an arrow end.
@@ -1241,6 +1241,25 @@ pub(crate) fn paged(len: usize, first: usize, pages: isize) -> usize {
 /// The path of `piece` in the unit box and its aspect; `None` for the
 /// shapes the document draws without a path (rectangle and ellipse).
 pub(crate) fn built(piece: Piece) -> Option<(ShapePath, f64)> {
+    // Joining overlapping parts takes a while and the panel draws every
+    // shape on every frame: each one is built once.
+    type Built = Option<(ShapePath, f64)>;
+    static BUILT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Piece, Built>>> =
+        std::sync::OnceLock::new();
+    let cache = BUILT.get_or_init(Default::default);
+    if let Some(done) = cache.lock().ok().and_then(|c| c.get(&piece).cloned()) {
+        return done;
+    }
+    let done = build(piece);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(piece, done.clone());
+    }
+    done
+}
+
+/// The outline of `piece` and its width over its height, made anew; see
+/// [`built`].
+fn build(piece: Piece) -> Option<(ShapePath, f64)> {
     let path = match piece {
         Piece::Square | Piece::RoundedSquare | Piece::Circle => return None,
         Piece::LineCircles
@@ -2795,14 +2814,52 @@ fn oriented(path: BezPath, positive: bool) -> BezPath {
     }
 }
 
-/// The union of `parts` under the non-zero rule: all turned the same way.
+/// The union of `parts`: one outline around all of them, so an outline
+/// drawn on it follows the edge of the whole shape and not the edge of
+/// every part inside it (S152-01). Should the join fail, the parts all
+/// turned the same way, which the non-zero rule fills the same.
 fn union(parts: Vec<BezPath>) -> BezPath {
+    let parts: Vec<BezPath> = parts.into_iter().map(|p| oriented(p, true)).collect();
+    let mut all = BezPath::new();
+    for part in &parts {
+        all.extend(part.iter());
+    }
+    let Some(first) = parts.first() else {
+        return all;
+    };
+    let rule = gafira_pathops::FillRule::NonZero;
+    // Every part closed: an ellipse's path ends at its start unclosed.
+    let closed = |path: &BezPath| gafira_pathops::Path::new(path.clone(), rule).close_subpaths();
+    closed(&all)
+        .union(&closed(first), UNION_TOLERANCE)
+        .map_or(all, |joined| without_slivers(joined.as_bez_path()))
+}
+
+/// `path` without the outlines of next to no area the join leaves where
+/// parts meet.
+fn without_slivers(path: &BezPath) -> BezPath {
+    let mut outlines: Vec<BezPath> = Vec::new();
+    for el in path.elements() {
+        if matches!(el, PathEl::MoveTo(_)) || outlines.is_empty() {
+            outlines.push(BezPath::new());
+        }
+        if let Some(last) = outlines.last_mut() {
+            last.push(*el);
+        }
+    }
+    let whole: f64 = outlines.iter().map(|o| o.area().abs()).sum();
     let mut out = BezPath::new();
-    for part in parts {
-        out.extend(oriented(part, true));
+    for outline in outlines {
+        if outline.area().abs() > whole * 1e-6 {
+            out.extend(outline.iter());
+        }
     }
     out
 }
+
+/// The accuracy of the join of the parts of a shape, in units of its box
+/// (about one unit across).
+const UNION_TOLERANCE: f64 = 1e-6;
 
 /// `path` scaled so its exact bounds are the unit box, as a document path,
 /// with the width over the height it had.
@@ -2857,6 +2914,41 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+
+    // S152-01: a shape made of overlapping parts is one outline, so its
+    // stroke follows the edge of the whole shape, not the edge of every
+    // part inside it; a hole stays a second outline.
+    #[test]
+    fn s152_01_overlapping_parts_make_one_outline() {
+        let outlines = |piece: Piece| {
+            let (path, _) = built(piece).expect("a path");
+            path.commands
+                .iter()
+                .filter(|c| matches!(c, PathCommand::MoveTo(_)))
+                .count()
+        };
+        for piece in [
+            Piece::Flower6,
+            Piece::Flower8,
+            Piece::FlowerThin,
+            Piece::FlowerLong,
+            Piece::Clover,
+            Piece::Asterisk,
+            Piece::Asterisk8,
+            Piece::AsteriskBold8,
+            Piece::AsteriskBlock5,
+            Piece::Asterisk5,
+            Piece::Asterisk6Bar,
+            Piece::Asterisk12,
+            Piece::AsteriskRound,
+            Piece::AsteriskX,
+        ] {
+            assert_eq!(outlines(piece), 1, "{piece:?}");
+        }
+        assert_eq!(outlines(Piece::FlowerHole), 2, "the body and its hole");
+        // Four leaves that only touch at the middle stay four.
+        assert_eq!(outlines(Piece::PetalCross), 4);
+    }
 
     // S96-01: a section shows five shapes in its row; the arrows move a
     // whole row at a time and stop at either end; «Ver todo» is only for

@@ -66,6 +66,8 @@ pub enum NodeField {
     TextColorAlpha,
     /// A coordinate of a point of a shape path (spec 054).
     PathCoordinate,
+    /// A bend of a line or the shift of an elbow segment (spec 152).
+    LineBend,
     /// How much a text bends (FD-44).
     TextCurve,
     /// The letter spacing of a text (FD-41).
@@ -91,6 +93,7 @@ impl fmt::Display for NodeField {
             Self::StrokeWidth => "stroke width",
             Self::StrokeMarkSize => "stroke mark size",
             Self::PathCoordinate => "path coordinate",
+            Self::LineBend => "line bend",
             Self::TextCurve => "text curve",
             Self::LetterSpacing => "letter spacing",
             Self::LineHeight => "line height",
@@ -203,6 +206,8 @@ pub enum ValidationError {
     },
     /// P4: the pattern of a shape is not well formed (spec 149).
     InvalidPattern { node: NodeId },
+    /// P4: the piece of a gauge a shape is has no valid dial (spec 154).
+    InvalidGauge { node: NodeId },
     /// P4: a gradient fill is not well formed (spec 063).
     InvalidGradient {
         node: NodeId,
@@ -312,6 +317,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidPattern { node } => {
                 write!(f, "node {node}: the pattern is not valid")
+            }
+            Self::InvalidGauge { node } => {
+                write!(f, "node {node}: the gauge is not valid")
             }
             Self::InvalidGradient { node, problem } => {
                 write!(f, "node {node}: the gradient is not valid ({problem:?})")

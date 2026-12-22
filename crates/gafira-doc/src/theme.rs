@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Node, NodeKind, Page, PageBackground, RichText};
 
+/// The colour of a page without a background.
+pub const PAPER: Color = Color::Srgb(gafira_color::Rgba::new(1.0, 1.0, 1.0, 1.0));
+
 /// What a colour is for in a design.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,7 +80,7 @@ pub enum PaintSlot {
     Stroke,
     /// The letters of a text: those of the colour of its first letters.
     Text,
-    /// The letters inside a shape, likewise.
+    /// The letters inside a shape or on a line, likewise.
     InnerText,
     /// A line.
     Line,
@@ -171,6 +174,9 @@ impl PaintSlot {
             (Self::InnerText, NodeKind::Shape(shape)) => {
                 shape.text.as_ref().and_then(|t| first_color(&t.content))
             }
+            (Self::InnerText, NodeKind::Line(line)) => {
+                line.label.as_ref().and_then(|t| first_color(&t.content))
+            }
             (Self::Line, NodeKind::Line(line)) if line.stroke_gradient.is_none() => {
                 Some(line.color)
             }
@@ -198,6 +204,11 @@ impl PaintSlot {
             (Self::Text, NodeKind::Text(text)) => recolor(&mut text.content, from, to),
             (Self::InnerText, NodeKind::Shape(shape)) => {
                 if let Some(text) = &mut shape.text {
+                    recolor(&mut text.content, from, to);
+                }
+            }
+            (Self::InnerText, NodeKind::Line(line)) => {
+                if let Some(text) = &mut line.label {
                     recolor(&mut text.content, from, to);
                 }
             }
@@ -267,6 +278,17 @@ impl Node {
 }
 
 impl Page {
+    /// The plain colour under everything on the page: its solid background,
+    /// or the white of a page without one.
+    #[must_use]
+    pub fn ground(&self) -> Option<Color> {
+        match self.background {
+            None => Some(PAPER),
+            Some(PageBackground::Solid(color)) => Some(color),
+            _ => None,
+        }
+    }
+
     /// The page as its theme shows it, or `None` when it has no theme or
     /// the theme changes nothing. The table, the links and everything
     /// else stay as they are: only the colours and families shown differ.
@@ -276,7 +298,7 @@ impl Page {
         let mut out: Option<Self> = None;
         if let Some(at) = self.ground_link
             && let Some(&to) = theme.colors.get(&ColorRole::Canvas)
-            && self.background == Some(PageBackground::Solid(at))
+            && self.ground() == Some(at)
             && to != at
         {
             out.get_or_insert_with(|| self.clone()).background = Some(PageBackground::Solid(to));
@@ -444,6 +466,24 @@ mod tests {
         let text = shown.node(NodeId::new(3)).expect("text");
         assert_eq!(text_family(text), Some("Poppins"));
         assert_eq!(PaintSlot::Text.color(text), Some(rgb(1.0, 1.0, 1.0)));
+    }
+
+    // S154-03: a page without a background is white, and its white follows
+    // the theme as a solid one does.
+    #[test]
+    fn s154_03_the_white_of_a_page_follows_the_theme() {
+        let mut page = page();
+        page.background = None;
+        page.theme = Some(theme());
+        page.ground_link = None;
+        assert_eq!(page.themed().expect("the letters").background, None);
+        page.ground_link = Some(PAPER);
+        let canvas = theme().colors[&ColorRole::Canvas];
+        let shown = page.themed().expect("a theme");
+        assert_eq!(shown.background, Some(PageBackground::Solid(canvas)));
+        // Linked with another colour, taken away by hand.
+        page.ground_link = Some(color(RED));
+        assert_eq!(page.themed().expect("the letters").background, None);
     }
 
     // RF-12, CA-14: the theme and the links are written with the design

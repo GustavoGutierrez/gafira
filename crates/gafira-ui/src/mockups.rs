@@ -265,13 +265,24 @@ fn color_image(width: u32, height: u32, rgba: &[u8]) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], rgba)
 }
 
+/// Where a picture of `size` goes to be seen whole and in its own
+/// proportions in `within`: as large as fits, centred.
+pub(crate) fn whole(size: egui::Vec2, within: egui::Rect) -> egui::Rect {
+    let by = (within.width() / size.x).min(within.height() / size.y);
+    if !by.is_finite() {
+        return within;
+    }
+    egui::Rect::from_center_size(within.center(), size * by)
+}
+
 impl Studio {
-    /// The texture of the preview of `entry`, decoded the first time.
+    /// The texture of the preview of `entry` and its size, decoded the
+    /// first time.
     pub(crate) fn preview(
         &mut self,
         ctx: &egui::Context,
         entry: &Entry,
-    ) -> Option<egui::TextureId> {
+    ) -> Option<(egui::TextureId, egui::Vec2)> {
         let key = entry.key();
         let handle = self.previews.entry(key.clone()).or_insert_with(|| {
             let bytes = entry.preview()?;
@@ -283,7 +294,7 @@ impl Studio {
                 egui::TextureOptions::LINEAR,
             ))
         });
-        handle.as_ref().map(egui::TextureHandle::id)
+        handle.as_ref().map(|h| (h.id(), h.size_vec2()))
     }
 
     /// The texture of the design `asset`, no longer than 512 px, decoded
@@ -892,4 +903,23 @@ pub(crate) fn surface_outline(
             .map(|[x, y]| (x / f64::from(pw) * w, y / f64::from(ph) * h))
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // S151: the preview of a sleeve is a tall picture; its card shows it
+    // whole, not stretched to the square of the card.
+    #[test]
+    fn s151_a_tall_preview_keeps_its_proportions() {
+        let card = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(100.0, 100.0));
+        for (w, h) in [(212.0, 520.0), (520.0, 212.0), (420.0, 420.0), (40.0, 20.0)] {
+            let at = whole(egui::vec2(w, h), card);
+            assert!((at.width() / at.height() - w / h).abs() < 1e-3, "{w} x {h}");
+            assert!((at.width().max(at.height()) - 100.0).abs() < 1e-3);
+            assert!((at.center() - card.center()).length() < 1e-3);
+        }
+        assert_eq!(whole(egui::Vec2::ZERO, card), card);
+    }
 }

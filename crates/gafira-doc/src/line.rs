@@ -5,7 +5,7 @@ use gafira_color::Color;
 use gafira_geom::Point;
 use serde::{Deserialize, Serialize};
 
-use crate::{NodeId, Page, Placement};
+use crate::{LineRoute, NodeId, Page, Placement, SegmentShift};
 
 /// What a line draws at one of its ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +155,8 @@ impl LineEnd {
     }
 }
 
-/// A straight line between two ends (spec 058).
+/// A line between two ends (spec 058), straight, curved or in elbows
+/// (spec 152).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LineNode {
     pub start: LineEnd,
@@ -170,11 +171,44 @@ pub struct LineNode {
     /// over the box of the line. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_gradient: Option<crate::Gradient>,
+    /// How it runs between its ends (spec 152). Written only when not
+    /// straight.
+    #[serde(default, skip_serializing_if = "LineRoute::is_straight")]
+    pub route: LineRoute,
+    /// The points a straight or curved line passes through, from its start,
+    /// each relative to its ends (see [`crate::bend_point`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bends: Vec<[f64; 2]>,
+    /// The middle segments of an elbow moved by hand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shifts: Vec<SegmentShift>,
+    /// The words written on it, half way along (spec 152), laid out like
+    /// the words of a shape (D-96).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<crate::ShapeText>,
 }
 
 impl LineNode {
     /// The widest line a document holds, in px.
     pub const MAX_WIDTH: f64 = 1000.0;
+
+    /// A straight, solid line from `start` to `end` in `color`, `width` px
+    /// wide, with nothing else.
+    #[must_use]
+    pub fn new(start: LineEnd, end: LineEnd, color: Color, width: f64) -> Self {
+        Self {
+            start,
+            end,
+            color,
+            width,
+            dash: LineDash::Solid,
+            stroke_gradient: None,
+            route: LineRoute::Straight,
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
+        }
+    }
 
     /// Where the point `at` of the unit box of `node` lies on `page`, in
     /// page px: turned and flipped with the node. `None` when the node is

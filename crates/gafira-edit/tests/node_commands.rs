@@ -506,3 +506,67 @@ fn an_insert_revert_never_lowers_the_counter_under_live_ids() {
     assert_eq!(doc, before);
     assert_eq!(doc.validate(), Ok(()));
 }
+
+// S154-01: the piece of a gauge changes its box, its outline and its value
+// as one step, and a broken one is refused.
+#[test]
+fn s154_01_a_gauge_takes_another_value() {
+    use gafira_doc::{Document, Dpi, ElementBase, GaugePart, GaugeRole, Node, NodeKind, Page};
+    use gafira_doc::{PageId, PageSize, Placement, ShapeGeometry, ShapeNode};
+    use gafira_edit::{History, Property, SetProperty};
+    use gafira_geom::{Length, Unit};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let (page, node) = (PageId::new(1), gafira_doc::NodeId::new(2));
+    let seed = GaugePart {
+        role: GaugeRole::Needle,
+        dial: 0,
+        center: [0.5, 0.5],
+        radius: [0.5, 0.5],
+        inner: 0.7,
+        from: 180.0,
+        to: 360.0,
+        value: 0.25,
+        range: [0.0, 100.0],
+    };
+    let around = Placement::new(100.0, 100.0, 400.0, 400.0);
+    let (at, path, part) = seed.drawn(&around).expect("a needle");
+    let mut shape = ShapeNode::new(ShapeGeometry::Path(path));
+    shape.gauge = Some(Box::new(part));
+    let px = |v| Length::new(v, Unit::Px);
+    let size = PageSize {
+        width: px(600.0),
+        height: px(600.0),
+    };
+    let mut on = Page::new(page, String::new(), size);
+    on.roots.push(node);
+    let made = Node::new(ElementBase::new(node, at), NodeKind::Shape(shape));
+    on.nodes.insert(node, Arc::new(made));
+    let start = Document::from_parts(3, Dpi::new(96), vec![Arc::new(on)]).expect("a document");
+
+    let mut history = History::new(start.clone()).expect("a history");
+    let set = |placement, path, part: GaugePart| {
+        let geometry = ShapeGeometry::Path(path);
+        let value = Property::Gauge(placement, geometry, Some(Box::new(part)));
+        Box::new(SetProperty::new(page, vec![node], value, None))
+    };
+    let (to, outline, next) = part.at_value(&at, 0.75).expect("a needle");
+    let command = set(to, outline.clone(), next);
+    history.execute(command, Duration::ZERO).expect("it runs");
+    let now = history.document().clone();
+    let got = now.page(page).and_then(|p| p.node(node)).expect("a node");
+    assert_eq!(got.base.placement, to);
+    let NodeKind::Shape(shape) = &got.kind else {
+        panic!("a shape")
+    };
+    assert_eq!(shape.gauge.as_deref(), Some(&next));
+    let broken = GaugePart {
+        value: f64::NAN,
+        ..next
+    };
+    let command = set(to, outline, broken);
+    assert!(history.execute(command, Duration::ZERO).is_err());
+    history.undo().expect("an undo");
+    assert_eq!(**history.document(), start);
+}

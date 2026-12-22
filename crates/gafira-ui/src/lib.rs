@@ -38,6 +38,7 @@ pub mod design_fit;
 mod design_resize;
 mod design_sizes;
 mod design_themes;
+mod diagrams;
 mod dialogs;
 mod draw;
 mod editor;
@@ -135,6 +136,7 @@ pub use brand::{
     KIT_EXTENSION, KitError, new_id as new_kit_id, parse_hex as parse_brand_hex,
     template_meta as brand_template_meta,
 };
+pub use diagrams::DiagramStore;
 pub use export::{ExportPresets, PresetValue};
 pub use library::{LibraryEntry, LibraryStore};
 pub use pack_signature::{

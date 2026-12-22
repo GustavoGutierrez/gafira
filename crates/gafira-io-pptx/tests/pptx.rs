@@ -8,7 +8,8 @@ use gafira_doc::contract::{CancelToken, NoProgress, ParamValues};
 use gafira_doc::timeline::{AssetEntry, AssetRef, AssetStorage, AssetTable};
 use gafira_doc::{
     ContentHash, Document, Dpi, ElementBase, GroupNode, ImageNode, LineCap, LineEnd, LineNode,
-    Node, NodeId, NodeKind, Page, PageId, PageSize, Placement, ShapeGeometry, ShapeNode, TextNode,
+    Node, NodeId, NodeKind, Page, PageId, PageSize, Placement, ShapeGeometry, ShapeNode, SpanStyle,
+    TextNode,
 };
 use gafira_geom::{Length, Unit};
 use gafira_io_pptx::{FILE_NAME, PptxExporter};
@@ -90,6 +91,11 @@ fn node(id: u64, placement: Placement, kind: NodeKind) -> Node {
 /// A page with a circle, a text, a photo and a line, the circle and text in
 /// a group.
 fn document() -> Document {
+    document_with(Vec::new())
+}
+
+/// [`document`] with `extra` elements on top.
+fn document_with(extra: Vec<Node>) -> Document {
     let mut page = Page::new(
         PageId::new(1),
         "P".to_owned(),
@@ -134,6 +140,10 @@ fn document() -> Document {
                 color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
                 width: 4.0,
                 dash: Default::default(),
+                route: Default::default(),
+                bends: Vec::new(),
+                shifts: Vec::new(),
+                label: None,
             }),
         ),
     ];
@@ -148,6 +158,11 @@ fn document() -> Document {
     group.children = vec![NodeId::new(2), NodeId::new(3)];
     page.nodes.insert(group.base.id, Arc::new(group));
     page.roots = vec![NodeId::new(6), NodeId::new(4), NodeId::new(5)];
+    let next = if extra.is_empty() { 7 } else { 100 };
+    for n in extra {
+        page.roots.push(n.base.id);
+        page.nodes.insert(n.base.id, Arc::new(n));
+    }
     let mut assets = AssetTable::new();
     assets.insert(
         PHOTO,
@@ -156,7 +171,7 @@ fn document() -> Document {
             storage: AssetStorage::Embedded,
         },
     );
-    Document::from_parts_with_assets(7, Dpi::default(), vec![Arc::new(page)], assets)
+    Document::from_parts_with_assets(next, Dpi::default(), vec![Arc::new(page)], assets)
         .expect("valid")
 }
 
@@ -499,4 +514,49 @@ fn s89_03_a_text_goes_with_its_effects() {
     let at = |what: &str| both.find(what).expect(what);
     assert!(at("<a:glow") < at("<a:outerShdw") && at("<a:ln w=") < at("<a:effectLst>"));
     assert!(!slide(&[]).contains("effectLst"));
+}
+
+// S152-05: a connector that is not straight goes as a free shape along its
+// route, with its pattern and ends, and its words as a text box.
+#[test]
+fn s152_05_a_connector_goes_as_a_free_shape_with_its_words() {
+    use gafira_doc::{LineRoute, ShapeText};
+    let mut line = LineNode::new(
+        LineEnd::new([0.0, 0.0], LineCap::None),
+        LineEnd::new([1.0, 1.0], LineCap::Arrow),
+        Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
+        3.0,
+    );
+    line.route = LineRoute::Elbow;
+    line.dash = gafira_doc::LineDash::Dashed;
+    let style = SpanStyle {
+        font: "Inter".to_owned(),
+        size: 18.0,
+        color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
+        bold: false,
+        italic: false,
+        gradient: None,
+    };
+    line.label = Some(ShapeText::plain("Sí", &style));
+    let n = node(
+        7,
+        Placement::new(100.0, 700.0, 400.0, 200.0),
+        NodeKind::Line(line),
+    );
+    let bytes = pptx_of(&document_with(vec![n]));
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a zip");
+    let mut slide = String::new();
+    zip.by_name("ppt/slides/slide1.xml")
+        .expect("slide")
+        .read_to_string(&mut slide)
+        .expect("utf-8");
+    roxmltree::Document::parse(&slide).expect("reads");
+    assert!(slide.contains("<a:custGeom>"), "a free shape");
+    assert!(slide.contains("prstDash val=\"dash\""), "dashed");
+    assert_eq!(
+        slide.matches("tailEnd type=\"triangle\"").count(),
+        2,
+        "both arrows"
+    );
+    assert!(slide.contains("<a:t>Sí</a:t>"), "its words");
 }

@@ -396,6 +396,7 @@ fn build_node(id: NodeId, spec: &NodeSpec) -> Node {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }),
         KindSpec::Extension(type_id, schema_version, payload) => {
             NodeKind::Extension(ExtensionNode {
@@ -755,6 +756,7 @@ pub fn corrupt(mut doc: Document, kind: Corruption, pick: usize) -> Corrupted {
                     effect: None,
                     drawn_with: None,
                     pattern: None,
+                    gauge: None,
                 });
                 let node = fresh(&mut edit, kind);
                 add_root(&mut edit, page, node);

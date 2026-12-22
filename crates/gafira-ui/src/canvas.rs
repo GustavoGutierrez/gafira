@@ -64,6 +64,9 @@ pub(crate) struct Shape {
     /// A line and its two ends in page px (spec 058); `None` for other
     /// elements.
     pub(crate) line: Option<(gafira_doc::LineNode, [gafira_geom::Point; 2])>,
+    /// The route of a line in page px (spec 152); `None` for other
+    /// elements.
+    pub(crate) route: Option<gafira_doc::LinePath>,
     /// The asset an image element shows (spec 029).
     pub(crate) image: Option<gafira_doc::AssetRef>,
     /// Locked itself or below a locked group (D-91): drawn, but a click or
@@ -144,6 +147,10 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                     NodeKind::Line(line) => {
                         Some((line.clone(), line.ends(page, &node.base.placement)))
                     }
+                    _ => None,
+                },
+                route: match &node.kind {
+                    NodeKind::Line(line) => Some(line.route(page, &node.base.placement)),
                     _ => None,
                 },
                 chart: match &node.kind {
@@ -326,17 +333,36 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
     shapes.iter().rev().filter(|s| !s.locked).find_map(|shape| {
         // A line takes a click within half its width, or 5 screen px, of
         // its segment (spec 058).
+        // Along its route, and on its words (spec 152).
         if let Some((line, ends)) = &shape.line {
-            let [a, b] = ends.map(|p| point_on_screen(page_rect, zoom, p));
-            let q = crate::lines::nearest_on_segment(
-                gafira_geom::Point::new(f64::from(pointer.x), f64::from(pointer.y)),
-                gafira_geom::Point::new(f64::from(a.x), f64::from(a.y)),
-                gafira_geom::Point::new(f64::from(b.x), f64::from(b.y)),
-            );
-            let d =
-                (q - gafira_geom::Point::new(f64::from(pointer.x), f64::from(pointer.y))).hypot();
+            let at = gafira_geom::Point::new(f64::from(pointer.x), f64::from(pointer.y));
+            let route = shape
+                .route
+                .as_ref()
+                .map_or_else(|| ends.to_vec(), |r| r.polyline());
+            let screen: Vec<gafira_geom::Point> = route
+                .iter()
+                .map(|p| {
+                    let q = point_on_screen(page_rect, zoom, *p);
+                    gafira_geom::Point::new(f64::from(q.x), f64::from(q.y))
+                })
+                .collect();
+            let d = screen
+                .windows(2)
+                .map(|w| (crate::lines::nearest_on_segment(at, w[0], w[1]) - at).hypot())
+                .fold(f64::INFINITY, f64::min);
             let reach = (line.width * f64::from(zoom) / 2.0).max(5.0);
-            return (d <= reach).then_some(shape.node);
+            let on_words = line.label.is_some()
+                && shape.route.as_ref().is_some_and(|r| {
+                    let m = point_on_screen(page_rect, zoom, r.middle());
+                    let size = line
+                        .label
+                        .as_ref()
+                        .and_then(|l| l.content.first_style())
+                        .map_or(16.0, |s| s.size as f32);
+                    m.distance(pointer) <= size * zoom
+                });
+            return (d <= reach || on_words).then_some(shape.node);
         }
         let (w, h) = (shape.placement.w, shape.placement.h);
         let transform = rotation::to_screen(page_rect, zoom, &shape.placement);
@@ -429,12 +455,18 @@ pub(crate) fn point_on_screen(page_rect: Rect, zoom: f32, p: gafira_geom::Point)
 /// The upright screen box of a shape: the one around its turned box, or
 /// around the two ends of a line (spec 058).
 pub(crate) fn screen_box_of(shape: &Shape, page_rect: Rect, zoom: f32) -> Rect {
-    match &shape.line {
-        Some((_, [a, b])) => Rect::from_two_pos(
+    match (&shape.line, &shape.route) {
+        (Some(_), Some(route)) => route
+            .polyline()
+            .iter()
+            .map(|p| Rect::from_center_size(point_on_screen(page_rect, zoom, *p), Vec2::ZERO))
+            .reduce(|a, b| a.union(b))
+            .unwrap_or(Rect::NOTHING),
+        (Some((_, [a, b])), None) => Rect::from_two_pos(
             point_on_screen(page_rect, zoom, *a),
             point_on_screen(page_rect, zoom, *b),
         ),
-        None => rotation::screen_box(page_rect, zoom, &shape.placement),
+        _ => rotation::screen_box(page_rect, zoom, &shape.placement),
     }
 }
 
@@ -510,65 +542,187 @@ pub(crate) fn line_shapes(
     }
     for (at, cap, out_dir) in [(a, line.start.cap, -dir), (b, line.end.cap, dir)] {
         // Each mark in the colour of its end.
-        let color = ink(at);
-        let stroke = egui::Stroke::new(width, color);
-        let normal = Vec2::new(-out_dir.y, out_dir.x);
-        let centre = at - out_dir * size;
-        match cap {
-            LineCap::None => {}
-            LineCap::Arrow => {
-                let back = at - out_dir * size * 1.6;
-                out.push(egui::Shape::line(
-                    vec![back + normal * size, at, back - normal * size],
-                    stroke,
-                ));
-            }
-            LineCap::Circle => {
-                out.push(egui::Shape::circle_stroke(centre, size, stroke));
-            }
-            LineCap::CircleFilled => {
-                out.push(egui::Shape::Circle(egui::epaint::CircleShape {
-                    center: centre,
-                    radius: size,
-                    fill: color,
-                    stroke,
-                }));
-            }
-            LineCap::Bar => {
-                out.push(egui::Shape::line_segment(
-                    [at + normal * size, at - normal * size],
-                    stroke,
-                ));
-            }
-            LineCap::Diamond | LineCap::DiamondFilled => {
-                let points = vec![
-                    at,
-                    centre + normal * size,
-                    centre - out_dir * size,
-                    centre - normal * size,
-                ];
-                let fill = if cap == LineCap::DiamondFilled {
-                    color
-                } else {
-                    Color32::TRANSPARENT
-                };
-                out.push(egui::Shape::convex_polygon(points, fill, stroke));
-            }
-            LineCap::Square | LineCap::SquareFilled => {
-                let half = size * 0.8;
-                let points: Vec<Pos2> = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]
-                    .into_iter()
-                    .map(|(u, v)| centre + out_dir * (half * u) + normal * (half * v))
-                    .collect();
-                if cap == LineCap::SquareFilled {
-                    out.push(egui::Shape::convex_polygon(points, color, stroke));
-                } else {
-                    out.push(egui::Shape::closed_line(points, stroke));
-                }
+        out.extend(cap_shapes(cap, at, out_dir, (size, width), ink(at)));
+    }
+    out
+}
+
+/// The mark `cap` at `at`, pointing out along `out_dir`, `size` screen px
+/// across and drawn `width` px thick in `color` (specs 058 and 096).
+fn cap_shapes(
+    cap: gafira_doc::LineCap,
+    at: Pos2,
+    out_dir: Vec2,
+    (size, width): (f32, f32),
+    color: Color32,
+) -> Vec<egui::Shape> {
+    use gafira_doc::LineCap;
+    let mut out = Vec::new();
+    let stroke = egui::Stroke::new(width, color);
+    let normal = Vec2::new(-out_dir.y, out_dir.x);
+    let centre = at - out_dir * size;
+    match cap {
+        LineCap::None => {}
+        LineCap::Arrow => {
+            let back = at - out_dir * size * 1.6;
+            out.push(egui::Shape::line(
+                vec![back + normal * size, at, back - normal * size],
+                stroke,
+            ));
+        }
+        LineCap::Circle => {
+            out.push(egui::Shape::circle_stroke(centre, size, stroke));
+        }
+        LineCap::CircleFilled => {
+            out.push(egui::Shape::Circle(egui::epaint::CircleShape {
+                center: centre,
+                radius: size,
+                fill: color,
+                stroke,
+            }));
+        }
+        LineCap::Bar => {
+            out.push(egui::Shape::line_segment(
+                [at + normal * size, at - normal * size],
+                stroke,
+            ));
+        }
+        LineCap::Diamond | LineCap::DiamondFilled => {
+            let points = vec![
+                at,
+                centre + normal * size,
+                centre - out_dir * size,
+                centre - normal * size,
+            ];
+            let fill = if cap == LineCap::DiamondFilled {
+                color
+            } else {
+                Color32::TRANSPARENT
+            };
+            out.push(egui::Shape::convex_polygon(points, fill, stroke));
+        }
+        LineCap::Square | LineCap::SquareFilled => {
+            let half = size * 0.8;
+            let points: Vec<Pos2> = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)]
+                .into_iter()
+                .map(|(u, v)| centre + out_dir * (half * u) + normal * (half * v))
+                .collect();
+            if cap == LineCap::SquareFilled {
+                out.push(egui::Shape::convex_polygon(points, color, stroke));
+            } else {
+                out.push(egui::Shape::closed_line(points, stroke));
             }
         }
     }
     out
+}
+
+/// What the canvas draws for a line along `pieces` (screen px, its route
+/// cut around its words) at `zoom` (spec 152): each piece solid, dashed or
+/// dotted, cut back where a hollow cap sits, and its caps at the two ends.
+pub(crate) fn connector_shapes(
+    line: &gafira_doc::LineNode,
+    pieces: &[Vec<Pos2>],
+    zoom: f32,
+    color: Color32,
+) -> Vec<egui::Shape> {
+    use gafira_doc::LineCap;
+    let width = line.width as f32 * zoom;
+    let mut pieces: Vec<Vec<Pos2>> = pieces.iter().filter(|p| p.len() >= 2).cloned().collect();
+    if width <= 0.0 || pieces.is_empty() {
+        return Vec::new();
+    }
+    let bounds = pieces
+        .iter()
+        .flatten()
+        .fold(Rect::NOTHING, |r, p| {
+            r.union(Rect::from_center_size(*p, Vec2::ZERO))
+        })
+        .expand(width / 2.0);
+    let fade = f32::from(color.a()) / 255.0;
+    let ink = |p: Pos2| match &line.stroke_gradient {
+        Some(gradient) => {
+            let c = gradient.color_at(
+                f64::from(p.x - bounds.min.x),
+                f64::from(p.y - bounds.min.y),
+                f64::from(bounds.width()),
+                f64::from(bounds.height()),
+            );
+            screen_color(Color::Srgb(c)).gamma_multiply(fade)
+        }
+        None => color,
+    };
+    let size = (line.width as f32 * 2.5).max(5.0) * zoom;
+    let reach = |cap: LineCap| match cap {
+        LineCap::None | LineCap::Arrow | LineCap::Bar => 0.0,
+        _ => size,
+    };
+    let way = |a: Pos2, b: Pos2| (b - a).normalized();
+    let first = &pieces[0];
+    let start = (first[0], way(first[1], first[0]));
+    let last = &pieces[pieces.len() - 1];
+    let end = (
+        last[last.len() - 1],
+        way(last[last.len() - 2], last[last.len() - 1]),
+    );
+    let count = pieces.len();
+    trim(&mut pieces[0], reach(line.start.cap));
+    pieces[count - 1].reverse();
+    trim(&mut pieces[count - 1], reach(line.end.cap));
+    pieces[count - 1].reverse();
+    let mut out = Vec::new();
+    for piece in pieces.iter().filter(|p| p.len() >= 2) {
+        match line.dash {
+            gafira_doc::LineDash::Dotted => {
+                out.extend(egui::Shape::dotted_line(
+                    piece,
+                    ink(piece[0]),
+                    2.0 * width,
+                    width / 2.0,
+                ));
+            }
+            gafira_doc::LineDash::Dashed => {
+                out.extend(egui::Shape::dashed_line(
+                    piece,
+                    egui::Stroke::new(width, ink(piece[0])),
+                    4.0 * width,
+                    2.0 * width,
+                ));
+            }
+            gafira_doc::LineDash::Solid if line.stroke_gradient.is_some() => {
+                for w in piece.windows(2) {
+                    out.push(egui::Shape::line_segment(
+                        [w[0], w[1]],
+                        egui::Stroke::new(width, ink(w[0].lerp(w[1], 0.5))),
+                    ));
+                }
+            }
+            gafira_doc::LineDash::Solid => {
+                out.push(egui::Shape::Path(egui::epaint::PathShape::line(
+                    piece.clone(),
+                    egui::Stroke::new(width, color),
+                )));
+            }
+        }
+    }
+    for ((at, out_dir), cap) in [(start, line.start.cap), (end, line.end.cap)] {
+        out.extend(cap_shapes(cap, at, out_dir, (size, width), ink(at)));
+    }
+    out
+}
+
+/// `points` with `by` screen px cut off its start.
+fn trim(points: &mut Vec<Pos2>, by: f32) {
+    let mut left = by;
+    while left > 0.0 && points.len() >= 2 {
+        let len = points[0].distance(points[1]);
+        if len > left {
+            points[0] = points[0] + (points[1] - points[0]) * (left / len);
+            return;
+        }
+        left -= len;
+        points.remove(0);
+    }
 }
 
 /// The smallest box that holds every box of `rects`: the box drawn around
@@ -771,6 +925,10 @@ pub(crate) fn new_shape(page_px: Vec2, piece: Piece, fill: Color) -> NodeSpec {
             color: Color::Srgb(Rgba::new(0.1, 0.1, 0.1, 1.0)),
             width: 4.0,
             dash: piece.line_dash(),
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         };
         let placement = Placement::new(
             (f64::from(page_px.x) - side) / 2.0,
@@ -822,6 +980,7 @@ pub(crate) fn new_piece(page_px: Vec2, geometry: ShapeGeometry, fill: Color) -> 
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         }),
         placement,
     )
@@ -1654,8 +1813,10 @@ pub(crate) fn with_sample(shape: &Shape, sample: &egui::ColorImage) -> Shape {
     shown
 }
 
-/// True when the canvas draws `shape` from a texture: a path (spec 054) or
-/// a shape filled with a gradient (spec 063).
+/// True when the canvas draws `shape` from a texture: a path (spec 054), a
+/// shape filled with a gradient (spec 063), or one whose outline has a
+/// style the quick egui outline cannot draw (dashes, dots, round or bevelled
+/// corners; spec 128, S152-01).
 pub(crate) fn textured(shape: &Shape) -> bool {
     shape.line.is_none()
         && shape.text.is_none()
@@ -1664,7 +1825,14 @@ pub(crate) fn textured(shape: &Shape) -> bool {
         && (matches!(shape.geometry, ShapeGeometry::Path(_))
             || shape.gradient.is_some()
             || shape.stroke_gradient.is_some()
-            || shape.pattern.is_some())
+            || shape.pattern.is_some()
+            // A closed outline has no ends, so only its dashes and its
+            // corners differ from the plain egui one.
+            || shape.stroke.is_some_and(|s| {
+                s.width > 0.0
+                    && (s.dash != gafira_doc::StrokeDash::Solid
+                        || s.join != gafira_doc::StrokeJoin::Miter)
+            }))
 }
 
 /// The outline of a shape in its local box, as the render draws it: the
@@ -2066,6 +2234,7 @@ mod tests {
                     effect: None,
                     drawn_with: None,
                     pattern: None,
+                    gauge: None,
                 }),
             ))
         };
@@ -2640,6 +2809,7 @@ mod s41_tests {
             zoned_blur: false,
             inner: None,
             line: None,
+            route: None,
             frame: None,
             qr: None,
             table: None,
@@ -2802,6 +2972,65 @@ mod s41_tests {
                     + (f32::from(got.blue()) / 255.0 - want.b).abs();
                 assert!(diff < 0.04, "{kind:?} at ({x}, {y}): {got:?} vs {want:?}");
             }
+        }
+    }
+
+    // S152-01: a rectangle or an ellipse whose outline is dashed, dotted or
+    // has round corners is drawn from its texture, which draws that style;
+    // a plain outline keeps the quick path.
+    #[test]
+    fn s152_01_a_styled_outline_draws_from_a_texture() {
+        use gafira_doc::{ShapeStroke, StrokeDash, StrokeJoin};
+        for geometry in [ShapeGeometry::Rect, ShapeGeometry::Ellipse] {
+            let mut shape = shapes(&{
+                let mut page = Page::new(
+                    PageId::new(1),
+                    String::new(),
+                    gafira_doc::PageSize {
+                        width: gafira_geom::Length::new(400.0, gafira_geom::Unit::Px),
+                        height: gafira_geom::Length::new(400.0, gafira_geom::Unit::Px),
+                    },
+                );
+                let mut node = ShapeNode::new(geometry.clone());
+                node.fill = None;
+                let mut stroke = ShapeStroke::new(Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)), 4.0);
+                stroke.dash = StrokeDash::Dashed;
+                node.stroke = Some(stroke);
+                let base = gafira_doc::ElementBase::new(
+                    NodeId::new(2),
+                    Placement::new(0.0, 0.0, 200.0, 100.0),
+                );
+                page.nodes.insert(
+                    NodeId::new(2),
+                    std::sync::Arc::new(gafira_doc::Node::new(base, NodeKind::Shape(node))),
+                );
+                page.roots = vec![NodeId::new(2)];
+                page
+            })
+            .remove(0);
+            assert!(textured(&shape), "{geometry:?}: dashed");
+            let ink = |shape: &Shape| {
+                let (image, _) = path_image(shape, 1.0).expect("a texture");
+                image.pixels.iter().filter(|p| p.a() > 128).count()
+            };
+            let dashed = ink(&shape);
+            let mut solid = shape.clone();
+            let mut plain = shape.stroke.expect("an outline");
+            plain.dash = StrokeDash::Solid;
+            plain.join = StrokeJoin::Round;
+            solid.stroke = Some(plain);
+            let solid = ink(&solid);
+            assert!(
+                dashed > 0 && (dashed as f64) < 0.85 * solid as f64,
+                "{geometry:?}: the gaps show ({dashed} of {solid})"
+            );
+            let mut stroke = shape.stroke.expect("an outline");
+            stroke.dash = StrokeDash::Solid;
+            shape.stroke = Some(stroke);
+            assert!(!textured(&shape), "{geometry:?}: plain");
+            stroke.join = StrokeJoin::Round;
+            shape.stroke = Some(stroke);
+            assert!(textured(&shape), "{geometry:?}: round corners");
         }
     }
 

@@ -22,6 +22,7 @@ mod element;
 mod error;
 mod finish;
 mod frame;
+mod gauge;
 mod gradient;
 mod ids;
 mod image;
@@ -39,6 +40,7 @@ mod people;
 mod placement;
 mod project_id;
 mod qr;
+mod route;
 mod show_when;
 mod table;
 mod text;
@@ -71,6 +73,7 @@ pub use finish::{
     TextureFinish, TextureMode, TextureSource, TextureWrap,
 };
 pub use frame::{Fit, FrameContent, FrameNode};
+pub use gauge::{GaugePart, GaugeRole};
 pub use gradient::{Gradient, GradientKind, GradientProblem, GradientStop};
 pub use ids::{ClipId, IdSpaceExhausted, MarkerId, NodeId, PageId, SequenceId, TrackId};
 pub use image::{ImageEdit, ImageNode};
@@ -103,6 +106,10 @@ pub use qr::{
     QrBody, QrCoin, QrContact, QrContactFormat, QrContent, QrEcc, QrEyeBall, QrEyeFrame, QrFill,
     QrLogo, QrNode, QrStyle, QrWifiSecurity,
 };
+pub use route::{
+    ELBOW_RADIUS, ELBOW_STUB, LinePath, LineRoute, RoutePiece, SegmentShift, bend_of, bend_point,
+    elbow_route, outside,
+};
 pub use show_when::{Compare, Condition, ShowWhen};
 pub use table::{CellBorders, CellMerge, CellStyle, TableCell, TableNode};
 pub use text::{
@@ -110,8 +117,8 @@ pub use text::{
 };
 pub use text_effect::{TextEffect, TextEffectKind, TextEffectNumber};
 pub use theme::{
-    ColorLink, ColorRole, FontLink, PageTheme, PaintSlot, TextRole, ThemeLinks, set_text_family,
-    text_family,
+    ColorLink, ColorRole, FontLink, PAPER, PageTheme, PaintSlot, TextRole, ThemeLinks,
+    set_text_family, text_family,
 };
 pub use timeline::{
     AssetEntry, AssetRef, AssetStorage, AssetTable, Clip, ClipSource, Marker, PixelSize, Sequence,

@@ -693,8 +693,21 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         // The ends are in page px, so the line is drawn with
                         // the scale of the graph alone (spec 058).
                         let ends = line.ends(self.page, &record.base.placement);
-                        let layers = line_layers(line, ends);
-                        if layers.is_empty() {
+                        // A plain straight line keeps the drawing it always
+                        // had; one with a route, bends or words is drawn
+                        // along its route (spec 152).
+                        let plain = line.route == gafira_doc::LineRoute::Straight
+                            && line.bends.is_empty()
+                            && line.label.is_none();
+                        let route = (!plain).then(|| line.route(self.page, &record.base.placement));
+                        let (layers, label) = match &route {
+                            None => (line_layers(line, ends), None),
+                            Some(route) => connector_layers(line, route, &self.fonts),
+                        };
+                        if let Some((_, color, _)) = &label {
+                            check_color(color, "fill")?;
+                        }
+                        if layers.is_empty() && label.is_none() {
                             sub.ops.truncate(mark);
                             continue;
                         }
@@ -706,6 +719,18 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                             line.end.cap,
                             line.width.to_bits()
                         );
+                        // Its stroke (spec 096) and its route and words
+                        // (spec 152); a plain solid line keeps its key.
+                        if line.dash != gafira_doc::LineDash::Solid {
+                            canonical.push_str(&format!(" dash {:?}", line.dash));
+                        }
+                        if let Some(route) = &route {
+                            canonical
+                                .push_str(&format!(" route {:?} {:?}", route.points, route.curved));
+                        }
+                        if let Some((_, _, words)) = &label {
+                            canonical.push_str(&format!(" label {words}"));
+                        }
                         // The line's gradient (spec 147); a line without one
                         // keeps its key.
                         if let Some(gradient) = &line.stroke_gradient {
@@ -769,6 +794,14 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                                     });
                                 }
                             }
+                        }
+                        // Its words, over the gap left for them (spec 152).
+                        if let Some((path, color, _)) = label {
+                            sub.ops.push(RenderOp::FillPath {
+                                path: Arc::new(path),
+                                color,
+                                transform: line_transform,
+                            });
                         }
                         sub.ops.push(RenderOp::PopLayer {
                             blend: record.base.blend,
@@ -2157,6 +2190,101 @@ fn line_layers(line: &gafira_doc::LineNode, [a, b]: [kurbo::Point; 2]) -> Vec<Be
     out
 }
 
+/// How wide the words of a line may run before they wrap, in px.
+const LABEL_WIDTH: f64 = 320.0;
+
+/// The words of a line (spec 152) centred on `at`, in page px: their
+/// outline, colour and canonical string; `None` when they draw nothing.
+#[must_use]
+pub fn line_label(
+    label: &gafira_doc::ShapeText,
+    at: kurbo::Point,
+    fonts: &FontBook,
+) -> Option<(BezPath, Color, String)> {
+    let size = gafira_geom::Size::new(LABEL_WIDTH, 100_000.0);
+    let LaidText {
+        mut path,
+        color,
+        canonical,
+        ..
+    } = laid_text(
+        &label.content,
+        Laid::plain(gafira_doc::TextAlign::Center),
+        size,
+        fonts,
+    )?;
+    let ink = path.bounding_box();
+    path.apply_affine(Affine::translate((
+        at.x - ink.center().x,
+        at.y - ink.center().y,
+    )));
+    Some((path, color, canonical))
+}
+
+/// The areas a line along `route` covers (spec 152), in page px, with its
+/// stroke, caps and dashes as an outline of spec 128 draws them, and its
+/// words: the line is cut around them.
+fn connector_layers(
+    line: &gafira_doc::LineNode,
+    route: &gafira_doc::LinePath,
+    fonts: &FontBook,
+) -> (Vec<BezPath>, Option<(BezPath, Color, String)>) {
+    let label = line
+        .label
+        .as_ref()
+        .and_then(|label| line_label(label, to_kurbo(route.middle()), fonts));
+    let mut outline = BezPath::new();
+    match &label {
+        // Cut around the words, as straight pieces.
+        Some((words, _, _)) => {
+            let pad = line
+                .label
+                .as_ref()
+                .and_then(|l| l.content.first_style())
+                .map_or(6.0, |s| s.size * 0.3);
+            let hole = words.bounding_box().inflate(pad, pad);
+            let hole = gafira_geom::Rect::new(hole.x0, hole.y0, hole.x1, hole.y1);
+            for piece in gafira_doc::outside(&route.outline(gafira_doc::ELBOW_RADIUS), hole) {
+                for (k, p) in piece.iter().enumerate() {
+                    if k == 0 {
+                        outline.move_to(to_kurbo(*p));
+                    } else {
+                        outline.line_to(to_kurbo(*p));
+                    }
+                }
+            }
+        }
+        None => {
+            if let Some(first) = route.points.first() {
+                outline.move_to(to_kurbo(*first));
+            }
+            for piece in route.pieces(gafira_doc::ELBOW_RADIUS) {
+                match piece {
+                    gafira_doc::RoutePiece::Line(p) => outline.line_to(to_kurbo(p)),
+                    gafira_doc::RoutePiece::Quad(c, p) => outline.quad_to(to_kurbo(c), to_kurbo(p)),
+                    gafira_doc::RoutePiece::Cubic(a, b, p) => {
+                        outline.curve_to(to_kurbo(a), to_kurbo(b), to_kurbo(p));
+                    }
+                }
+            }
+        }
+    }
+    let mut stroke = gafira_doc::ShapeStroke::new(line.color, line.width);
+    stroke.join = gafira_doc::StrokeJoin::Round;
+    stroke.dash = match line.dash {
+        gafira_doc::LineDash::Solid => gafira_doc::StrokeDash::Solid,
+        gafira_doc::LineDash::Dashed => gafira_doc::StrokeDash::Dashed,
+        gafira_doc::LineDash::Dotted => gafira_doc::StrokeDash::Dotted,
+    };
+    stroke.start = line.start.cap;
+    stroke.end = line.end.cap;
+    (crate::stroke_layers(&outline, &stroke), label)
+}
+
+fn to_kurbo(p: gafira_geom::Point) -> kurbo::Point {
+    kurbo::Point::new(p.x, p.y)
+}
+
 /// The size range of `gafira_text::TextStyle::size_pt` (FD-41).
 const TEXT_SIZE_PT: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
 
@@ -2767,6 +2895,7 @@ mod tests {
             effect: None,
             drawn_with: None,
             pattern: None,
+            gauge: None,
         })
     }
 
@@ -3196,6 +3325,10 @@ mod tests {
                 color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
                 width: 4.0,
                 dash: Default::default(),
+                route: Default::default(),
+                bends: Vec::new(),
+                shifts: Vec::new(),
+                label: None,
             };
             let base = ElementBase::new(NodeId::new(2), Placement::new(10.0, 10.0, 20.0, 20.0));
             page.nodes.insert(
@@ -3225,6 +3358,120 @@ mod tests {
         assert!((far.x1 - 300.0).abs() < 3.0, "the line follows: {far:?}");
     }
 
+    /// A page with a 100 × 100 box at (0, 0), another at (300, 0) and a
+    /// line between their right and left sides, made by `make`.
+    fn connector_page(make: impl Fn(&mut gafira_doc::LineNode)) -> Page {
+        use gafira_doc::{Anchor, Attachment, LineCap, LineEnd, LineNode};
+        let mut page = new_page();
+        for (id, x) in [(1, 0.0), (2, 300.0)] {
+            let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+            shape.fill = Some(RED);
+            let base = ElementBase::new(NodeId::new(id), Placement::new(x, 0.0, 100.0, 100.0));
+            page.nodes.insert(
+                NodeId::new(id),
+                Arc::new(Node::new(base, NodeKind::Shape(shape))),
+            );
+        }
+        let mut line = LineNode::new(
+            LineEnd::new([0.0, 0.0], LineCap::None),
+            LineEnd::new([1.0, 1.0], LineCap::Arrow),
+            Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
+            4.0,
+        );
+        line.start.attached = Some(Attachment::anchor(NodeId::new(1), Anchor::Right));
+        line.end.attached = Some(Attachment::anchor(NodeId::new(2), Anchor::Left));
+        make(&mut line);
+        let base = ElementBase::new(NodeId::new(3), Placement::new(100.0, 50.0, 200.0, 0.0));
+        page.nodes.insert(
+            NodeId::new(3),
+            Arc::new(Node::new(base, NodeKind::Line(line))),
+        );
+        page.roots = vec![NodeId::new(1), NodeId::new(2), NodeId::new(3)];
+        page
+    }
+
+    // S152-05: the dash of a line is part of its key, so a line turned
+    // dashed is drawn again.
+    #[test]
+    fn s152_05_the_dash_changes_the_key_of_a_line() {
+        let key = |dash| {
+            let graph = build(&connector_page(|l| l.dash = dash), WalkOrder::PreOrder);
+            graph.nodes().last().expect("the line").key
+        };
+        assert_ne!(
+            key(gafira_doc::LineDash::Solid),
+            key(gafira_doc::LineDash::Dashed)
+        );
+    }
+
+    // S152-05: a line with a bend is drawn through it; an elbow with words
+    // draws them half way and leaves a gap in the line around them.
+    #[test]
+    fn s152_05_a_connector_is_drawn_along_its_route_with_its_words() {
+        use gafira_doc::{LineRoute, ShapeText, SpanStyle};
+        // A bend 100 px below the middle: the line reaches down to it.
+        let bent = build(
+            &connector_page(|l| l.bends = vec![[0.5, 0.5]]),
+            WalkOrder::PreOrder,
+        );
+        let low = fills(&bent)
+            .iter()
+            .skip(2)
+            .map(|f| f.0.y1)
+            .fold(f64::MIN, f64::max);
+        assert!(low > 140.0, "down to the bend: {low}");
+
+        let words = ShapeText::plain(
+            "Sí",
+            &SpanStyle {
+                font: "Inter".into(),
+                size: 20.0,
+                color: RED,
+                bold: false,
+                italic: false,
+                gradient: None,
+            },
+        );
+        let page = connector_page(|l| {
+            l.route = LineRoute::Elbow;
+            l.label = Some(words.clone());
+        });
+        let graph = build_text(&page, 1.0, Some(fonts()));
+        let all = fills(&graph);
+        // The two boxes, the line's pieces and its words, last, in red,
+        // around the middle (200, 50).
+        let (text, color, _) = all.last().expect("the words");
+        assert_eq!(*color, RED);
+        let centre = text.center();
+        assert!(
+            (centre.x - 200.0).abs() < 4.0 && (centre.y - 50.0).abs() < 6.0,
+            "{text:?}"
+        );
+        // The line's areas: none covers the middle of the words, and they
+        // reach both ends.
+        let line: Vec<&BezPath> = graph
+            .ops()
+            .iter()
+            .filter_map(|op| match op {
+                RenderOp::FillPath { path, color, .. } if *color != RED => Some(&**path),
+                _ => None,
+            })
+            .collect();
+        assert!(!line.is_empty());
+        for path in &line {
+            assert_eq!(path.winding(centre), 0, "no line under the words");
+        }
+        let reach = line
+            .iter()
+            .map(|p| p.bounding_box())
+            .reduce(|a, b| a.union(b))
+            .expect("drawn");
+        assert!(
+            reach.x0 < 102.0 && reach.x1 > 298.0,
+            "end to end: {reach:?}"
+        );
+    }
+
     // S96-03: a dashed line is drawn in dashes and a dotted one in dots;
     // a filled circle or square covers its middle, and a bar crosses the
     // end.
@@ -3239,6 +3486,10 @@ mod tests {
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
             width: 4.0,
             dash,
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         };
         let ends = [kurbo::Point::new(0.0, 0.0), kurbo::Point::new(200.0, 0.0)];
         let none = LineCap::None;

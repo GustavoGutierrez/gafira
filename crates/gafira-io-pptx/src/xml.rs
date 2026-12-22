@@ -392,6 +392,15 @@ impl Writer<'_, '_, '_> {
             NodeKind::Table(table) => self.table(out, table, (&p, &name, opacity)),
             // A plug-in's element has no PowerPoint form.
             NodeKind::Extension(_) => self.skipped = true,
+            // A connector that bends or carries words (spec 152): a free
+            // shape along its route and its words as a text box.
+            NodeKind::Line(line)
+                if line.route != gafira_doc::LineRoute::Straight
+                    || !line.bends.is_empty()
+                    || line.label.is_some() =>
+            {
+                self.connector(out, node, line, (&name, opacity));
+            }
             NodeKind::Line(line) => {
                 let [a, b] = line.ends(self.page, &p);
                 let id = self.id();
@@ -430,6 +439,80 @@ impl Writer<'_, '_, '_> {
                     end(line.end.cap, "tailEnd")
                 );
             }
+        }
+    }
+
+    /// A line along its route (spec 152): a free shape with no fill, its
+    /// outline in the line's width, pattern and ends; then its words, half
+    /// way along, as a text box.
+    fn connector(
+        &mut self,
+        out: &mut String,
+        node: &Node,
+        line: &gafira_doc::LineNode,
+        (name, opacity): (&str, f32),
+    ) {
+        let route = line.route(self.page, &node.base.placement);
+        let Some(&first) = route.points.first() else {
+            return;
+        };
+        let outline = route.outline(gafira_doc::ELBOW_RADIUS);
+        let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x, first.y);
+        for q in &outline {
+            (x0, y0, x1, y1) = (x0.min(q.x), y0.min(q.y), x1.max(q.x), y1.max(q.y));
+        }
+        let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        let unit = |x: f64, y: f64| [(x - x0) / w, (y - y0) / h];
+        let mut commands = vec![PathCommand::MoveTo(unit(first.x, first.y))];
+        for piece in route.pieces(gafira_doc::ELBOW_RADIUS) {
+            commands.push(match piece {
+                gafira_doc::RoutePiece::Line(q) => PathCommand::LineTo(unit(q.x, q.y)),
+                gafira_doc::RoutePiece::Quad(c, q) => {
+                    PathCommand::QuadTo(unit(c.x, c.y), unit(q.x, q.y))
+                }
+                gafira_doc::RoutePiece::Cubic(a, b, q) => {
+                    PathCommand::CubicTo(unit(a.x, a.y), unit(b.x, b.y), unit(q.x, q.y))
+                }
+            });
+        }
+        let geometry = self.cust_geom(&ShapePath { commands }, (w, h));
+        let end = |cap: LineCap, tag: &str| match cap {
+            LineCap::Arrow => format!("<a:{tag} type=\"triangle\"/>"),
+            LineCap::Circle | LineCap::CircleFilled => format!("<a:{tag} type=\"oval\"/>"),
+            LineCap::Diamond | LineCap::DiamondFilled => format!("<a:{tag} type=\"diamond\"/>"),
+            _ => String::new(),
+        };
+        let id = self.id();
+        let _ = write!(
+            out,
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"{}\" y=\"{}\"/><a:ext cx=\"{}\" cy=\"{}\"/></a:xfrm>{geometry}<a:noFill/><a:ln w=\"{}\">{}{}{}{}</a:ln></p:spPr></p:sp>",
+            self.emu(x0),
+            self.emu(y0),
+            self.emu(w),
+            self.emu(h),
+            self.emu(line.width).max(1),
+            solid_fill(line.color, opacity),
+            match line.dash {
+                gafira_doc::LineDash::Solid => "",
+                gafira_doc::LineDash::Dashed => "<a:prstDash val=\"dash\"/>",
+                gafira_doc::LineDash::Dotted => "<a:prstDash val=\"sysDot\"/>",
+            },
+            end(line.start.cap, "headEnd"),
+            end(line.end.cap, "tailEnd")
+        );
+        // Its words, centred half way along it.
+        if let Some(label) = &line.label
+            && let Some(style) = label.content.first_style()
+        {
+            let mut text = gafira_doc::TextNode::plain("", style);
+            text.content = label.content.clone();
+            text.align = gafira_doc::TextAlign::Center;
+            let lines = label.content.paragraphs.len().max(1) as f64;
+            let (tw, th) = (320.0, style.size * 1.4 * lines);
+            let mid = route.middle();
+            let mut base = node.base.clone();
+            base.placement = gafira_doc::Placement::new(mid.x - tw / 2.0, mid.y - th / 2.0, tw, th);
+            self.node(out, &Node::new(base, NodeKind::Text(text)));
         }
     }
 

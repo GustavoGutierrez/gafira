@@ -19,6 +19,7 @@ flate2.workspace = true
 
 [dev-dependencies]
 gafira-assets.workspace = true
+gafira-color.workspace = true
 
 [lints]
 workspace = true

@@ -63,7 +63,8 @@ fn hex(hash: ContentHash) -> String {
 }
 
 /// The timeline golden with its embedded clip renamed to the real hash of
-/// [`clip`], an embedded `score-take2.wav` and the linked `score.wav`.
+/// [`clip`], an embedded `score-take2.wav` in a clip of its own and the
+/// linked `score.wav`.
 fn document(clip_hash: ContentHash, wave_hash: ContentHash) -> Document {
     let text = include_str!("../../gafira-doc/tests/golden/timeline.json").replace(
         "abababababababababababababababababababababababababababababababab",
@@ -71,6 +72,12 @@ fn document(clip_hash: ContentHash, wave_hash: ContentHash) -> Document {
     );
     let mut value: Value = serde_json::from_str(&text).expect("json");
     value["assets"][hex(wave_hash)] = json!({ "name": "Score-Take2.WAV", "storage": "embedded" });
+    value["next_id"] = json!(14);
+    value["sequences"][0]["tracks"][1]["clips"] = json!([{
+        "id": 13, "source": { "media": hex(wave_hash) },
+        "place": { "start": 0, "duration": 29_400_000 }, "source_in": 0,
+        "speed": { "num": 1, "den": 1 }, "volume": 1.0,
+    }]);
     Document::from_json(&serde_json::to_vec(&value).expect("json"))
         .expect("the golden loads")
         .with_project_id(ProjectId::from_u128(0xfeed))

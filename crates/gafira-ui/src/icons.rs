@@ -115,6 +115,8 @@ pub(crate) enum Icon {
     CategoryQrCodes,
     CategoryTables,
     CategoryCharts,
+    /// «Diagramas» (spec 153).
+    CategoryDiagrams,
     CategoryIllustrations,
     Back,
     /// «Luces y efectos» and its elements (spec 065): the category, also
@@ -188,7 +190,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 117] = [
+    pub(crate) const ALL: [Self; 118] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -255,6 +257,7 @@ impl Icon {
         Self::CategoryQrCodes,
         Self::CategoryTables,
         Self::CategoryCharts,
+        Self::CategoryDiagrams,
         Self::CategoryIllustrations,
         Self::Back,
         Self::CategoryLights,
@@ -377,6 +380,7 @@ impl Icon {
             Self::CategoryQrCodes => "qr-code",
             Self::CategoryTables => "table",
             Self::CategoryCharts => "chart-bar",
+            Self::CategoryDiagrams => "tree-structure",
             Self::CategoryIllustrations => "paint-brush-broad",
             Self::Back => "arrow-left",
             Self::CategoryLights => "sparkle",
