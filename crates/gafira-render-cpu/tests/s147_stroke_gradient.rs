@@ -134,6 +134,10 @@ fn s147_04_a_line_painted_by_a_gradient() {
         width: 4.0,
         dash: LineDash::default(),
         stroke_gradient: Some(red_blue()),
+        route: Default::default(),
+        bends: Vec::new(),
+        shifts: Vec::new(),
+        label: None,
     };
     let image = pixels(NodeKind::Line(line));
     assert!(reddish(at(&image, 17, 32)), "{:?}", at(&image, 17, 32));

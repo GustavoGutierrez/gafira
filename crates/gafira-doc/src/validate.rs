@@ -444,11 +444,19 @@ fn numbers(node: &Node) -> Vec<(NodeField, f64, Rule)> {
         for v in line.start.at.into_iter().chain(line.end.at).chain(attached) {
             out.push((NodeField::PathCoordinate, v, path_coordinate));
         }
+        // Its bends and moved elbow segments (spec 152): any finite value.
+        for v in line.bends.iter().flatten() {
+            out.push((NodeField::LineBend, *v, any));
+        }
+        for shift in &line.shifts {
+            out.push((NodeField::LineBend, shift.by, any));
+        }
     }
     // The words of a text element or of a shape's text (spec 055).
     let content = match &node.kind {
         NodeKind::Text(text) => Some(&text.content),
         NodeKind::Shape(shape) => shape.text.as_ref().map(|text| &text.content),
+        NodeKind::Line(line) => line.label.as_ref().map(|text| &text.content),
         _ => None,
     };
     if let NodeKind::Text(text) = &node.kind {

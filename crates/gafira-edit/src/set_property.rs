@@ -1669,6 +1669,10 @@ mod tests {
             color: black,
             width,
             dash: Default::default(),
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         };
         doc.edit(&token).node_mut(PAGE, B).expect("a node").kind = NodeKind::Line(line(2.0));
         let original = doc.clone();

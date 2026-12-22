@@ -62,6 +62,10 @@ fn line(gradient: Option<Gradient>) -> NodeKind {
         width: 4.0,
         dash: gafira_doc::LineDash::default(),
         stroke_gradient: gradient,
+        route: Default::default(),
+        bends: Vec::new(),
+        shifts: Vec::new(),
+        label: None,
     })
 }
 

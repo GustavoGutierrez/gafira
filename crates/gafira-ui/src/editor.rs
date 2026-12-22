@@ -529,6 +529,8 @@ pub(crate) struct Editor {
     /// undo step: the chart, the field, the gesture (spec 083).
     chart_panel: std::cell::RefCell<crate::chart_templates::Panel>,
     chart_edit: Option<charts::Editing>,
+    /// Elementos → Diagramas (spec 153).
+    diagram_panel: std::cell::RefCell<crate::diagrams::Panel>,
     chart_gesture: Option<(NodeId, u64, GestureId)>,
     /// The hands of «Perspectiva» on the texture of an element, and the
     /// gesture that makes the whole mode one undo step (spec 119).
@@ -617,6 +619,9 @@ pub(crate) struct Editor {
     mockup_target: Option<MockupTarget>,
     /// What the drag of a line end shows (spec 058).
     line_view: Option<LineView>,
+    /// The connector being drawn out of a side of a shape (spec 152): its
+    /// page, the line and its box.
+    connect_preview: Option<(PageId, gafira_doc::LineNode, Placement)>,
     /// A text whose box takes the height of its words once drawn (a paste,
     /// spec 061), and the height measured when a text is drawn.
     fit_pending: Option<(PageId, NodeId)>,
@@ -737,6 +742,30 @@ enum Hold {
     },
     /// One end of a line (spec 058): 0 the start, 1 the end.
     LineEnd(usize),
+    /// The middle of a segment of a straight or curved line (spec 152):
+    /// dragging it adds a bend there.
+    LineMid(usize),
+    /// A bend of a line (spec 152), by its place among the bends.
+    LineBend(usize),
+    /// A middle segment of an elbow (spec 152), moved across itself.
+    ElbowSegment(usize),
+    /// The handle out of a side of a shape that draws a connector from it
+    /// (spec 152).
+    Connect(gafira_doc::Anchor),
+}
+
+impl Hold {
+    /// A handle of a line, dragged on its own (specs 058 and 152).
+    fn on_line(self) -> bool {
+        matches!(
+            self,
+            Self::LineEnd(_)
+                | Self::LineMid(_)
+                | Self::LineBend(_)
+                | Self::ElbowSegment(_)
+                | Self::Connect(_)
+        )
+    }
 }
 
 /// A marquee on the canvas, in screen px: where the drag started, where the
@@ -881,6 +910,7 @@ impl Default for Editor {
             studio: crate::vision::Studio::default(),
             eraser: None,
             chart_panel: std::cell::RefCell::default(),
+            diagram_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
             perspective: None,
@@ -893,6 +923,7 @@ impl Default for Editor {
             frame_target: None,
             mockup_target: None,
             line_view: None,
+            connect_preview: None,
             fit_pending: None,
             text_measure: None,
             curved_fit: None,
@@ -1072,6 +1103,11 @@ struct Asked {
     /// The width of the lines of the selection, from their bar (owner
     /// request).
     line_width: Option<f64>,
+    /// How the selected lines run, their two ends and their pattern, from
+    /// the bar (spec 152).
+    line_route: Option<gafira_doc::LineRoute>,
+    line_caps: Option<(gafira_doc::LineCap, gafira_doc::LineCap)>,
+    line_dash: Option<gafira_doc::LineDash>,
     /// The gradient of the outline of the selected shapes; `Some(None)`
     /// takes it off (spec 147).
     stroke_gradient: Option<Option<gafira_doc::Gradient>>,
@@ -1154,6 +1190,8 @@ struct Asked {
     svg_cancel: bool,
     /// What Elementos → Gráficos asks for (spec 083).
     chart_chosen: Option<crate::chart_templates::Chosen>,
+    /// The diagram to insert and where it was dropped (spec 153).
+    insert_diagram: Option<crate::diagrams::Chosen>,
     /// The panel «Gráfico» opens on this chart, or closes.
     chart_open: Option<(PageId, NodeId)>,
     chart_close: bool,
@@ -1308,6 +1346,9 @@ struct Asked {
     drop_effect: Option<(elements::LightItem, PageId, (f64, f64))>,
     /// A double click on a text or a shape: write on it (spec 055).
     begin_edit: Option<(PageId, NodeId)>,
+    /// A double click on a bend or a moved elbow segment of a line: put it
+    /// back (spec 152).
+    line_unbend: Option<(PageId, NodeId, lines::Handle)>,
     /// The writing begun by a double click starts with all its words
     /// chosen (spec 115).
     edit_all: bool,
@@ -1477,6 +1518,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         zoned_blur: false,
         inner: None,
         line: None,
+        route: None,
 
         frame: None,
         qr: None,
@@ -3869,6 +3911,21 @@ impl Editor {
                             });
                         return;
                     }
+                    if category == Category::Diagrams {
+                        // Spec 153: like a chart, with a click or a drag.
+                        let rects = self.page_rects.clone();
+                        let zoom = self.zoom;
+                        let over = move |at: Pos2| canvas::drop_point(&rects, zoom, at).is_some();
+                        egui::ScrollArea::vertical()
+                            .id_salt("editor.diagrams")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.set_max_width(ui.available_width() - 12.0);
+                                let mut panel = self.diagram_panel.borrow_mut();
+                                asked.insert_diagram = panel.show(ui, theme, texts, &over);
+                            });
+                        return;
+                    }
                     if category == Category::QrCodes {
                         // Spec 080: the code is added with a click or
                         // dragged by its preview (D-105).
@@ -5865,6 +5922,10 @@ impl Editor {
                 color: canvas::document_color(color),
                 width: 2.0,
                 dash: piece.line_dash(),
+                route: Default::default(),
+                bends: Vec::new(),
+                shifts: Vec::new(),
+                label: None,
             };
             let y = rect.center().y;
             painter.extend(canvas::line_shapes(
@@ -5919,6 +5980,7 @@ impl Editor {
                     zoned_blur: false,
                     inner: None,
                     line: None,
+                    route: None,
                     frame: None,
                     qr: None,
                     table: None,
@@ -6134,10 +6196,19 @@ impl Editor {
             .iter()
             .all(|node| page.node(*node).is_some_and(|n| n.base.locked));
         let screen = ctx.content_rect();
-        // Clear of the turn handle above the box.
-        let above = around.top() - 84.0 > screen.top() + 56.0;
+        // Clear of the turn handle above the box, and of the handle that
+        // draws a connector from its top when it has one (spec 152).
+        let connectable = !locked
+            && self.selected.single().is_some_and(|(_, node)| {
+                !matches!(
+                    page.node(node).map(|n| &n.kind),
+                    Some(gafira_doc::NodeKind::Line(_) | gafira_doc::NodeKind::Group(_)) | None
+                )
+            });
+        let lift = if connectable { 58.0 } else { 40.0 };
+        let above = around.top() - lift - 44.0 > screen.top() + 56.0;
         let anchor = if above {
-            Pos2::new(around.center().x, around.top() - 40.0)
+            Pos2::new(around.center().x, around.top() - lift)
         } else {
             Pos2::new(around.center().x, around.bottom() + 16.0)
         };
@@ -6828,7 +6899,7 @@ impl Editor {
             return;
         };
         drag.offset += delta;
-        let Some(Hold::LineEnd(which)) = drag.hold else {
+        let Some(hold) = drag.hold else {
             return;
         };
         let Some((node, origin)) = drag.origins.first().copied() else {
@@ -6837,21 +6908,70 @@ impl Editor {
         let Some(start) = drag.start.as_ref().and_then(|d| d.page(drag.page)) else {
             return;
         };
-        let Some(gafira_doc::NodeKind::Line(line)) = start.node(node).map(|n| &n.kind) else {
-            return;
-        };
         let Some(now) = engine.edit().document() else {
             return;
         };
         let Some(page) = now.page(drag.page) else {
             return;
         };
-        let from = line.ends(start, &origin)[which.min(1)];
-        let p = from
-            + gafira_geom::Vec2::new(
-                f64::from(drag.offset.x) / zoom,
-                f64::from(drag.offset.y) / zoom,
+        let moved = gafira_geom::Vec2::new(
+            f64::from(drag.offset.x) / zoom,
+            f64::from(drag.offset.y) / zoom,
+        );
+        // A connector drawn out of a side of the shape (spec 152): shown
+        // while it is drawn, made when it is let go.
+        if let Hold::Connect(anchor) = hold {
+            let from = gafira_doc::LineNode::anchor_point(page, node, anchor.unit());
+            let Some(from) = from else {
+                return;
+            };
+            let p = from + moved;
+            let stuck = (!free)
+                .then(|| lines::connect_target(page, p, lines::SNAP_PX / zoom, node))
+                .flatten();
+            self.connect_preview = lines::connector(page, node, anchor, p, stuck)
+                .map(|(line, placement)| (drag.page, line, placement));
+            self.line_view = Some(LineView {
+                page: drag.page,
+                near: lines::near(page, p, lines::REACH_PX / zoom, node),
+                stuck: stuck.map(|s| s.node),
+                end: stuck.map_or(p, |s| s.point),
+                other: from,
+            });
+            return;
+        }
+        let Some(gafira_doc::NodeKind::Line(line)) = start.node(node).map(|n| &n.kind) else {
+            return;
+        };
+        // A bend or an elbow segment changes the line alone (spec 152).
+        let Hold::LineEnd(which) = hold else {
+            let Some(next) = lines::bent(line, start, &origin, hold_handle(hold), moved) else {
+                return;
+            };
+            let command = SetProperty::new(
+                drag.page,
+                vec![node],
+                Property::Line(Box::new(next)),
+                drag.gesture,
             );
+            match engine.edit().execute(Box::new(Transaction::new(
+                MessageKey("edit.line"),
+                vec![Box::new(command)],
+            ))) {
+                Ok(applied) => drag.moved |= applied == gafira_edit::Applied::Changed,
+                Err(error) => eprintln!("line: {error}"),
+            }
+            return;
+        };
+        // From where the end is drawn: an elbow from the middle of a shape
+        // leaves by its side.
+        let route = line.route(start, &origin);
+        let from = match which {
+            0 => route.points.first().copied(),
+            _ => route.points.last().copied(),
+        }
+        .unwrap_or_else(|| line.ends(start, &origin)[which.min(1)]);
+        let p = from + moved;
         let stuck = (!free)
             .then(|| lines::stick(page, p, lines::SNAP_PX / zoom, node))
             .flatten();
@@ -7420,15 +7540,7 @@ impl Editor {
     /// 055). A whole edit is one undo step: every change carries the
     /// gesture opened when it began.
     fn text_editing(&mut self, engine: &mut Gafira, asked: &Asked, theme: &Theme) {
-        let ink = canvas::document_color(crate::style::color32(theme.tokens.brand.ink));
-        let default = gafira_doc::SpanStyle {
-            font: theme.tokens.typography.ui.clone(),
-            size: 24.0,
-            color: ink,
-            bold: false,
-            italic: false,
-            gradient: None,
-        };
+        let default = shape_text_style(theme);
         if let Some((page, node)) = asked.begin_edit {
             if self.editing.take().is_some_and(|e| e.gesture.is_some()) {
                 let _ = engine.edit().end_gesture();
@@ -7444,6 +7556,12 @@ impl Editor {
                 Some(gafira_doc::NodeKind::Text(text)) => text.content.plain_text(),
                 Some(gafira_doc::NodeKind::Shape(shape)) => shape
                     .text
+                    .as_ref()
+                    .map(|text| text.content.plain_text())
+                    .unwrap_or_default(),
+                // The words on a line (spec 152).
+                Some(gafira_doc::NodeKind::Line(line)) => line
+                    .label
                     .as_ref()
                     .map(|text| text.content.plain_text())
                     .unwrap_or_default(),
@@ -7546,6 +7664,23 @@ impl Editor {
                         text
                     })))
                 }
+                // The words on a line, half way along it (spec 152); none
+                // left, none kept.
+                gafira_doc::NodeKind::Line(line) => {
+                    let mut next = line.clone();
+                    next.label = (!words.is_empty()).then(|| {
+                        let old = line.label.as_ref();
+                        let style = old
+                            .and_then(|text| text.content.first_style().cloned())
+                            .unwrap_or_else(|| line_label_style(theme));
+                        let mut text = gafira_doc::ShapeText::plain(words, &style);
+                        if let Some(old) = old {
+                            text.content = kept_styles(&old.content, words, &style);
+                        }
+                        text
+                    });
+                    Some(Property::Line(Box::new(next)))
+                }
                 _ => None,
             };
             if let Some(property) = property {
@@ -7625,12 +7760,17 @@ impl Editor {
             gafira_doc::NodeKind::Text(text) => {
                 (at, text.content.first_style().cloned(), text.align, None)
             }
+            // A shape without words yet is written in the style its first
+            // words will take, so the caret starts where they will appear.
             gafira_doc::NodeKind::Shape(shape) => (
                 canvas::text_box(at),
-                shape
-                    .text
-                    .as_ref()
-                    .and_then(|t| t.content.first_style().cloned()),
+                Some(
+                    shape
+                        .text
+                        .as_ref()
+                        .and_then(|t| t.content.first_style().cloned())
+                        .unwrap_or_else(|| shape_text_style(theme)),
+                ),
                 shape
                     .text
                     .as_ref()
@@ -7642,6 +7782,26 @@ impl Editor {
                         .map_or(gafira_doc::VerticalAlign::Middle, |t| t.valign),
                 ),
             ),
+            // The words on a line: in a field across its middle (spec 152).
+            gafira_doc::NodeKind::Line(line) => {
+                let style = line
+                    .label
+                    .as_ref()
+                    .and_then(|t| t.content.first_style().cloned())
+                    .unwrap_or_else(|| line_label_style(theme));
+                let mid = canvas::point_on_screen(
+                    rect,
+                    zoom,
+                    line.route(page, &node.base.placement).middle(),
+                );
+                let tall = style.size as f32 * zoom * 1.5;
+                (
+                    Rect::from_center_size(mid, Vec2::new(320.0 * zoom, tall)),
+                    Some(style),
+                    gafira_doc::TextAlign::Center,
+                    Some(gafira_doc::VerticalAlign::Middle),
+                )
+            }
             _ => {
                 asked.end_edit = true;
                 return;
@@ -7759,7 +7919,17 @@ impl Editor {
         // and each line aligned across the box as when it is not written.
         let rich = match &node.kind {
             gafira_doc::NodeKind::Text(text) => Some(text.content.clone()),
-            gafira_doc::NodeKind::Shape(shape) => shape.text.as_ref().map(|t| t.content.clone()),
+            // Without words yet, the field lays out the first ones as the
+            // shape will: across its box, so the caret of an empty field
+            // sits where the first letter is written (centred by default).
+            gafira_doc::NodeKind::Shape(shape) => Some(shape.text.as_ref().map_or_else(
+                || gafira_doc::RichText::plain("", &shape_text_style(theme)),
+                |t| t.content.clone(),
+            )),
+            gafira_doc::NodeKind::Line(line) => Some(line.label.as_ref().map_or_else(
+                || gafira_doc::RichText::plain("", &line_label_style(theme)),
+                |t| t.content.clone(),
+            )),
             _ => None,
         }
         .filter(|rich| rich.first_style().is_some());
@@ -8854,11 +9024,68 @@ impl Editor {
                                     // A line: its stroke and caps between its
                                     // resolved ends (spec 058).
                                     if let Some((line, ends)) = &shape.line {
-                                        let [a, b] =
-                                            ends.map(|p| canvas::point_on_screen(page, zoom, p));
                                         let color = canvas::screen_color(line.color)
                                             .gamma_multiply(shape.alpha());
-                                        clip.extend(canvas::line_shapes(line, a, b, zoom, color));
+                                        let plain = line.route == gafira_doc::LineRoute::Straight
+                                            && line.bends.is_empty()
+                                            && line.label.is_none()
+                                            && !edited;
+                                        match shape.route.as_ref().filter(|_| !plain) {
+                                            None => {
+                                                let [a, b] = ends.map(|p| {
+                                                    canvas::point_on_screen(page, zoom, p)
+                                                });
+                                                clip.extend(canvas::line_shapes(
+                                                    line, a, b, zoom, color,
+                                                ));
+                                            }
+                                            // Along its route, cut around its
+                                            // words (spec 152).
+                                            Some(route) => {
+                                                let mid = canvas::point_on_screen(
+                                                    page,
+                                                    zoom,
+                                                    route.middle(),
+                                                );
+                                                let laid = line.label.as_ref().map(|l| {
+                                                    lay_label(&clip, theme, mid, zoom, shape.alpha(), l)
+                                                });
+                                                let gap = label_gap(laid.as_deref(), mid, line, zoom, edited);
+                                                let outline =
+                                                    route.outline(gafira_doc::ELBOW_RADIUS);
+                                                let pieces = match gap {
+                                                    Some(gap) => gafira_doc::outside(
+                                                        &outline,
+                                                        gafira_geom::Rect::new(
+                                                            f64::from((gap.min.x - page.min.x) / zoom),
+                                                            f64::from((gap.min.y - page.min.y) / zoom),
+                                                            f64::from((gap.max.x - page.min.x) / zoom),
+                                                            f64::from((gap.max.y - page.min.y) / zoom),
+                                                        ),
+                                                    ),
+                                                    None => vec![outline],
+                                                };
+                                                let pieces: Vec<Vec<Pos2>> = pieces
+                                                    .iter()
+                                                    .map(|piece| {
+                                                        piece
+                                                            .iter()
+                                                            .map(|p| {
+                                                                canvas::point_on_screen(page, zoom, *p)
+                                                            })
+                                                            .collect()
+                                                    })
+                                                    .collect();
+                                                clip.extend(canvas::connector_shapes(
+                                                    line, &pieces, zoom, color,
+                                                ));
+                                                for (pos, galley, color) in
+                                                    laid.into_iter().flatten().filter(|_| !edited)
+                                                {
+                                                    clip.galley(pos, galley, color);
+                                                }
+                                            }
+                                        }
                                         continue;
                                     }
                                     if upright {
@@ -8906,6 +9133,7 @@ impl Editor {
                                                 n.kind,
                                                 gafira_doc::NodeKind::Text(_)
                                                     | gafira_doc::NodeKind::Shape(_)
+                                                    | gafira_doc::NodeKind::Line(_)
                                             )
                                         })
                                     {
@@ -9050,28 +9278,146 @@ impl Editor {
                             for shape in chosen.iter().filter(|_| !cropping) {
                                 // A line shows its two ends, which can be
                                 // dragged (spec 058).
-                                if let Some((_, ends)) = &shape.line {
-                                    let [a, b] =
-                                        ends.map(|p| canvas::point_on_screen(page, zoom, p));
-                                    painter.line_segment([a, b], Stroke::new(1.0, selection));
+                                if let Some((line, ends)) = &shape.line {
+                                    let on_screen =
+                                        |p: gafira_geom::Point| canvas::point_on_screen(page, zoom, p);
+                                    // Its route (spec 152), the ends where it
+                                    // is drawn.
+                                    let route = shape.route.clone().unwrap_or(gafira_doc::LinePath {
+                                        points: ends.to_vec(),
+                                        curved: false,
+                                        elbow: false,
+                                    });
+                                    let drawn: Vec<Pos2> = route
+                                        .outline(gafira_doc::ELBOW_RADIUS)
+                                        .into_iter()
+                                        .map(on_screen)
+                                        .collect();
+                                    painter.add(egui::Shape::line(
+                                        drawn,
+                                        Stroke::new(1.0, selection),
+                                    ));
                                     if single == Some((shape.page, shape.node)) && !shape.locked {
-                                        for (which, at) in [a, b].into_iter().enumerate() {
-                                            painter.circle(
-                                                at,
-                                                canvas::HANDLE_HALF,
-                                                theme.c("surface"),
-                                                Stroke::new(1.5, selection),
-                                            );
-                                            let near = |p: Option<Pos2>| {
-                                                p.is_some_and(|p| {
-                                                    p.distance(at) <= canvas::HANDLE_HALF * 2.5
-                                                })
+                                        let a = route.points.first().copied().unwrap_or(ends[0]);
+                                        let b = route.points.last().copied().unwrap_or(ends[1]);
+                                        // Every handle: the ends first, then
+                                        // the bends, then the middles.
+                                        let mut offered: Vec<(Hold, Pos2, f32)> = vec![
+                                            (Hold::LineEnd(0), on_screen(a), canvas::HANDLE_HALF),
+                                            (Hold::LineEnd(1), on_screen(b), canvas::HANDLE_HALF),
+                                        ];
+                                        for (handle, at) in lines::handles(line, &route) {
+                                            let (hold, half) = match handle {
+                                                lines::Handle::Bend(i) => {
+                                                    (Hold::LineBend(i), canvas::HANDLE_HALF * 0.85)
+                                                }
+                                                lines::Handle::Mid(i) => {
+                                                    (Hold::LineMid(i), canvas::HANDLE_HALF * 0.75)
+                                                }
+                                                lines::Handle::Segment(i) => (
+                                                    Hold::ElbowSegment(i),
+                                                    canvas::HANDLE_HALF * 0.7,
+                                                ),
                                             };
-                                            if response.drag_started() && near(pointer) {
-                                                grabbed = Some(Hold::LineEnd(which));
+                                            // A middle too near another
+                                            // handle is not offered.
+                                            let p = on_screen(at);
+                                            let crowded = offered
+                                                .iter()
+                                                .any(|(_, q, _)| q.distance(p) < canvas::HANDLE_HALF * 3.0);
+                                            if matches!(hold, Hold::LineMid(_)) && crowded {
+                                                continue;
                                             }
-                                            if near(response.hover_pos()) {
-                                                grip_cursor = Some(egui::CursorIcon::Grab);
+                                            offered.push((hold, p, half));
+                                        }
+                                        for (hold, at, half) in &offered {
+                                            match hold {
+                                                // A middle: a soft dot, as a
+                                                // place to pull from.
+                                                Hold::LineMid(_) => {
+                                                    painter.circle(
+                                                        *at,
+                                                        *half,
+                                                        selection.gamma_multiply(0.45),
+                                                        Stroke::new(1.0, theme.c("surface")),
+                                                    );
+                                                }
+                                                // A moved elbow segment is
+                                                // hollow, a free one solid.
+                                                Hold::ElbowSegment(i) => {
+                                                    let moved = line
+                                                        .shifts
+                                                        .iter()
+                                                        .any(|s| s.segment as usize == *i);
+                                                    painter.circle(
+                                                        *at,
+                                                        *half,
+                                                        if moved {
+                                                            theme.c("surface")
+                                                        } else {
+                                                            selection.gamma_multiply(0.6)
+                                                        },
+                                                        Stroke::new(1.5, selection),
+                                                    );
+                                                }
+                                                _ => {
+                                                    painter.circle(
+                                                        *at,
+                                                        *half,
+                                                        theme.c("surface"),
+                                                        Stroke::new(1.5, selection),
+                                                    );
+                                                }
+                                            }
+                                        }
+                                        // The nearest handle within reach.
+                                        let nearest = |p: Option<Pos2>| {
+                                            let p = p?;
+                                            offered
+                                                .iter()
+                                                .filter(|(_, at, _)| {
+                                                    at.distance(p) <= canvas::HANDLE_HALF * 2.0
+                                                })
+                                                .min_by(|x, y| {
+                                                    x.1.distance(p).total_cmp(&y.1.distance(p))
+                                                })
+                                                .map(|(hold, _, _)| *hold)
+                                        };
+                                        if response.drag_started()
+                                            && let Some(hold) = nearest(pointer)
+                                        {
+                                            grabbed = Some(hold);
+                                        }
+                                        if let Some(hold) = nearest(response.hover_pos()) {
+                                            grip_cursor = Some(match hold {
+                                                Hold::ElbowSegment(i) => {
+                                                    let p = route.points.get(i).zip(route.points.get(i + 1));
+                                                    if p.is_some_and(|(p, q)| (p.y - q.y).abs() < 1e-9) {
+                                                        egui::CursorIcon::ResizeVertical
+                                                    } else {
+                                                        egui::CursorIcon::ResizeHorizontal
+                                                    }
+                                                }
+                                                _ => egui::CursorIcon::Grab,
+                                            });
+                                        }
+                                        // A double click on a bend or a moved
+                                        // segment puts it back, and writes
+                                        // nothing.
+                                        if response.double_clicked()
+                                            && let Some(hold) = nearest(pointer)
+                                        {
+                                            let handle = match hold {
+                                                Hold::LineBend(i) => Some(lines::Handle::Bend(i)),
+                                                Hold::ElbowSegment(i) => {
+                                                    Some(lines::Handle::Segment(i))
+                                                }
+                                                _ => None,
+                                            };
+                                            if let Some(handle) = handle {
+                                                asked.line_unbend =
+                                                    Some((shape.page, shape.node, handle));
+                                                asked.begin_edit = None;
                                             }
                                         }
                                     }
@@ -9142,7 +9488,14 @@ impl Editor {
                                         Some(Some(Hold::Resize(handle))) => {
                                             Some(resize::cursor(turn, handle))
                                         }
-                                        Some(Some(Hold::Rotate { .. } | Hold::LineEnd(_))) => {
+                                        Some(Some(
+                                            Hold::Rotate { .. }
+                                            | Hold::LineEnd(_)
+                                            | Hold::LineMid(_)
+                                            | Hold::LineBend(_)
+                                            | Hold::ElbowSegment(_)
+                                            | Hold::Connect(_),
+                                        )) => {
                                             Some(egui::CursorIcon::Grabbing)
                                         }
                                         Some(None) => grip_cursor,
@@ -9199,6 +9552,45 @@ impl Editor {
                                                 from: pos,
                                             },
                                         });
+                                    }
+                                    // The handles out of its sides that draw
+                                    // a connector from it (spec 152); the top
+                                    // one beyond the rotate handle.
+                                    if !shape.group && self.drag.is_none() {
+                                        for anchor in [
+                                            gafira_doc::Anchor::Top,
+                                            gafira_doc::Anchor::Right,
+                                            gafira_doc::Anchor::Bottom,
+                                            gafira_doc::Anchor::Left,
+                                        ] {
+                                            let gap = lines::CONNECT_GAP_PX
+                                                + if anchor == gafira_doc::Anchor::Top {
+                                                    f64::from(rotation::ROTATE_GAP)
+                                                } else {
+                                                    0.0
+                                                };
+                                            let Some(at) = lines::connect_handle(
+                                                page_doc,
+                                                shape.node,
+                                                anchor,
+                                                gap / f64::from(zoom),
+                                            ) else {
+                                                continue;
+                                            };
+                                            let at = canvas::point_on_screen(page, zoom, at);
+                                            let hot = response
+                                                .hover_pos()
+                                                .is_some_and(|p| p.distance(at) <= 9.0);
+                                            paint_connect_handle(painter, theme, at, anchor, hot);
+                                            if hot {
+                                                grip_cursor = Some(egui::CursorIcon::Crosshair);
+                                            }
+                                            if response.drag_started()
+                                                && pointer.is_some_and(|p| p.distance(at) <= 9.0)
+                                            {
+                                                grabbed = Some(Hold::Connect(anchor));
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -9610,6 +10002,26 @@ impl Editor {
                         // While a line end is dragged: the five points of
                         // the shapes near it, the outline of the one it
                         // sticks to, and its length and angle (spec 058).
+                        // The connector being drawn from a side (spec 152).
+                        if let Some((on, line, placement)) = &self.connect_preview
+                            && let Some((_, rect)) = page_rects.iter().find(|(id, _)| id == on)
+                            && let Some(page_doc) = pages.iter().find(|p| p.id == *on)
+                        {
+                            let route = line.route(page_doc, placement);
+                            let pieces = vec![
+                                route
+                                    .outline(gafira_doc::ELBOW_RADIUS)
+                                    .into_iter()
+                                    .map(|p| canvas::point_on_screen(*rect, zoom, p))
+                                    .collect::<Vec<Pos2>>(),
+                            ];
+                            painter.extend(canvas::connector_shapes(
+                                line,
+                                &pieces,
+                                zoom,
+                                canvas::screen_color(line.color),
+                            ));
+                        }
                         if let Some(view) = &self.line_view
                             && let Some((_, rect)) =
                                 page_rects.iter().find(|(id, _)| *id == view.page)
@@ -10575,6 +10987,9 @@ impl Editor {
         self.qr_codes(engine, asked, window);
         self.tables(engine, asked, window);
         self.charts(engine, asked, window);
+        if let Some((template, at)) = asked.insert_diagram {
+            self.put_diagram(engine, template, at);
+        }
         if let Some((page, nodes)) = &asked.texture_import {
             self.import_texture(engine, (*page, nodes), window);
         }
@@ -11377,10 +11792,11 @@ impl Editor {
             }
         }
         // The end of a line is dragged on its own (spec 058).
-        let line_end = matches!(
-            self.drag.as_ref().and_then(|d| d.hold),
-            Some(Hold::LineEnd(_))
-        );
+        let line_end = self
+            .drag
+            .as_ref()
+            .and_then(|d| d.hold)
+            .is_some_and(Hold::on_line);
         if line_end && let Some(delta) = asked.drag_to {
             self.drag_line_end(engine, delta, asked.free);
         }
@@ -11603,7 +12019,13 @@ impl Editor {
                                 asked.snap,
                             ),
                             // Handled by `drag_line_end`.
-                            Some(Hold::LineEnd(_)) => *origin,
+                            Some(
+                                Hold::LineEnd(_)
+                                | Hold::LineMid(_)
+                                | Hold::LineBend(_)
+                                | Hold::ElbowSegment(_)
+                                | Hold::Connect(_),
+                            ) => *origin,
                             None => {
                                 let mut to = canvas::moved(origin, drag.offset, zoom);
                                 to.x += snap.dx;
@@ -11648,6 +12070,24 @@ impl Editor {
             && drag.hold.is_none()
         {
             drag.copy = !drag.copy;
+        }
+        // A connector drawn from a side is made, selected, when let go
+        // (spec 152); a press without a drag makes nothing.
+        if asked.drag_end
+            && let Some((page, line, placement)) = self.connect_preview.take()
+            && let Some(document) = engine.edit().document()
+            && let Some(on) = document.page(page)
+        {
+            let long = line.route(on, &placement).length() * f64::from(self.zoom) > 8.0;
+            if long {
+                let spec = gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Line(line), placement);
+                let next = NodeId::new(document.next_id());
+                let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
+                match engine.edit().execute(Box::new(command)) {
+                    Ok(_) => self.selected = Selection::one(page, next),
+                    Err(error) => eprintln!("connect: {error}"),
+                }
+            }
         }
         if asked.drag_end
             && let Some(drag) = self.drag.take()
@@ -11734,7 +12174,10 @@ impl Editor {
         // The colour of the selected lines, one undo step (owner request).
         if (asked.line_color.is_some()
             || asked.line_gradient.is_some()
-            || asked.line_width.is_some())
+            || asked.line_width.is_some()
+            || asked.line_route.is_some()
+            || asked.line_caps.is_some()
+            || asked.line_dash.is_some())
             && let Some(page) = self.selected.page()
             && let Some(on) = engine
                 .edit()
@@ -11757,6 +12200,24 @@ impl Editor {
                         }
                         if let Some(gradient) = &asked.line_gradient {
                             next.stroke_gradient.clone_from(gradient);
+                        }
+                        if let Some((start, end)) = asked.line_caps {
+                            next.start.cap = start;
+                            next.end.cap = end;
+                        }
+                        if let Some(dash) = asked.line_dash {
+                            next.dash = dash;
+                        }
+                        // A curve without bends gets one, so it bends at
+                        // once; an elbow starts from its own route.
+                        if let Some(route) = asked.line_route
+                            && route != next.route
+                        {
+                            next.route = route;
+                            next.shifts.clear();
+                            if route == gafira_doc::LineRoute::Curved && next.bends.is_empty() {
+                                next.bends.push([0.5, -0.2]);
+                            }
                         }
                         Some(Box::new(SetProperty::new(
                             page,
@@ -11867,6 +12328,17 @@ impl Editor {
             );
         }
         self.layer_changes(engine, asked);
+        if let Some((page, node, handle)) = asked.line_unbend
+            && let Some(document) = engine.edit().document()
+            && let Some(gafira_doc::NodeKind::Line(line)) = document
+                .page(page)
+                .and_then(|p| p.node(node))
+                .map(|n| &n.kind)
+            && let Some(next) = lines::unbent(line, handle)
+        {
+            let command = SetProperty::new(page, vec![node], Property::Line(Box::new(next)), None);
+            log("line", engine.edit().execute(Box::new(command)).map(drop));
+        }
         self.text_editing(engine, asked, theme);
         if let Some(open) = asked.font_panel {
             self.font_panel = open;
@@ -14915,6 +15387,25 @@ impl Editor {
         });
     }
 
+    /// A ready-made diagram as a group, centred where it was dropped or in
+    /// the middle of the current page, selected; one undo step (S153-04).
+    fn put_diagram(
+        &mut self,
+        engine: &mut Gafira,
+        template: crate::diagrams::Template,
+        at: Option<Pos2>,
+    ) {
+        let Some(next) = engine.edit().document().map(|d| d.next_id()) else {
+            return;
+        };
+        let texts = Texts::new(engine.settings().locale().locale);
+        let name = plain(&texts, template.key);
+        let sheet = template.sheet(texts.locale);
+        self.put_table(engine, at, |page_px, _, point| {
+            sheet.spec(page_px, point, next, name)
+        });
+    }
+
     /// The images of a frame (spec 084).
     fn images(&mut self, engine: &mut Gafira, asked: &Asked) {
         use crate::vision::Ask;
@@ -17078,7 +17569,14 @@ fn group_change(origin: &Placement, to: &Placement, hold: Option<Hold>) -> Chang
             degrees: to.rotation_deg - origin.rotation_deg,
         },
         // A line end never drags a group; a move keeps it where it is.
-        None | Some(Hold::LineEnd(_)) => Change::Move {
+        None
+        | Some(
+            Hold::LineEnd(_)
+            | Hold::LineMid(_)
+            | Hold::LineBend(_)
+            | Hold::ElbowSegment(_)
+            | Hold::Connect(_),
+        ) => Change::Move {
             dx: to.x - origin.x,
             dy: to.y - origin.y,
         },
@@ -21625,6 +22123,78 @@ fn lay_inner(
     laid
 }
 
+/// The words of a line (spec 152) laid out centred on `mid` (screen px),
+/// each paragraph in its first style, at most 320 page px wide.
+fn lay_label(
+    painter: &egui::Painter,
+    theme: &Theme,
+    mid: Pos2,
+    zoom: f32,
+    opacity: f32,
+    text: &gafira_doc::ShapeText,
+) -> Vec<(Pos2, Arc<egui::Galley>, Color32)> {
+    let wide = 320.0 * zoom;
+    let mut laid = Vec::new();
+    let mut y = 0.0;
+    for paragraph in &text.content.paragraphs {
+        let Some(style) = paragraph.spans.first().map(|span| &span.style) else {
+            continue;
+        };
+        let words: String = paragraph
+            .spans
+            .iter()
+            .map(|span| span.text.as_str())
+            .collect();
+        let size = (style.size as f32 * zoom).max(1.0);
+        let color = canvas::screen_color(style.color).gamma_multiply(opacity.clamp(0.0, 1.0));
+        let mut job = egui::text::LayoutJob::simple(
+            words,
+            egui::FontId::new(size, text_family(painter.ctx(), theme, style)),
+            color,
+            wide.max(1.0),
+        );
+        job.halign = Align::Center;
+        let galley = painter.layout_job(job);
+        let height = galley.size().y.max(size);
+        laid.push((Pos2::new(mid.x, y), galley, color));
+        y += height;
+    }
+    for (pos, _, _) in &mut laid {
+        pos.y += mid.y - y / 2.0;
+    }
+    laid
+}
+
+/// The gap a line leaves around its words, in screen px: around the words
+/// laid out, a third of their size wider; while they are written, at least
+/// around the caret in the middle. `None` without words.
+fn label_gap(
+    laid: Option<&[(Pos2, Arc<egui::Galley>, Color32)]>,
+    mid: Pos2,
+    line: &gafira_doc::LineNode,
+    zoom: f32,
+    edited: bool,
+) -> Option<Rect> {
+    let size = line
+        .label
+        .as_ref()
+        .and_then(|l| l.content.first_style())
+        .map_or(24.0, |s| s.size as f32)
+        * zoom;
+    let words = laid
+        .into_iter()
+        .flatten()
+        .filter(|(_, galley, _)| !galley.is_empty())
+        .map(|(pos, galley, _)| galley.rect.translate(pos.to_vec2()))
+        .reduce(|a, b| a.union(b));
+    let caret = edited.then(|| Rect::from_center_size(mid, Vec2::splat(size)));
+    let gap = match (words, caret) {
+        (Some(w), Some(c)) => Some(w.union(c)),
+        (w, c) => w.or(c),
+    }?;
+    Some(gap.expand(size * 0.3))
+}
+
 /// The height of `laid` text in px of page: from the top of its box `at`
 /// to the bottom of its last line, at `zoom`.
 fn laid_height(laid: &[(Pos2, Arc<egui::Galley>, Color32)], at: Rect, zoom: f32) -> Option<f64> {
@@ -22983,6 +23553,11 @@ fn styled_job(
 /// its origin (to its left, or half to each side); a text field places a
 /// galley by its left edge, so such lines would sit outside the box.
 /// `down` lowers every line (or lifts them, when negative).
+///
+/// Each line is moved across by moving its letters, its row left at the
+/// left edge: the field puts its caret by the letters alone, without the
+/// place of their row, so a row moved across would leave the caret and the
+/// spelling marks where the line would start at the left (S152-02).
 fn across_the_box(
     galley: Arc<egui::Galley>,
     wide: f32,
@@ -22994,15 +23569,26 @@ fn across_the_box(
         Align::Center => wide / 2.0,
         Align::Max => wide,
     };
-    if !across.is_finite() || !down.is_finite() || (across == 0.0 && down == 0.0) {
+    let placed_across = galley.rows.iter().any(|row| row.pos.x != 0.0);
+    if !across.is_finite() || !down.is_finite() || (across == 0.0 && down == 0.0 && !placed_across)
+    {
         return galley;
     }
-    let shift = Vec2::new(across, down);
     let mut placed = (*galley).clone();
-    for row in &mut placed.rows {
-        row.pos += shift;
+    for placed_row in &mut placed.rows {
+        let dx = placed_row.pos.x + across;
+        placed_row.pos = Pos2::new(0.0, placed_row.pos.y + down);
+        if dx != 0.0 {
+            let row = Arc::make_mut(&mut placed_row.row);
+            for glyph in &mut row.glyphs {
+                glyph.pos.x += dx;
+            }
+            row.size.x += dx;
+            row.visuals.mesh.translate(Vec2::new(dx, 0.0));
+            row.visuals.mesh_bounds = row.visuals.mesh_bounds.translate(Vec2::new(dx, 0.0));
+        }
     }
-    placed.mesh_bounds = placed.mesh_bounds.translate(shift);
+    placed.mesh_bounds = placed.mesh_bounds.translate(Vec2::new(across, down));
     let wide = if across == 0.0 {
         placed.rect.width()
     } else {
@@ -23013,6 +23599,66 @@ fn across_the_box(
         Vec2::new(wide, (placed.rect.height() + down).max(1.0)),
     );
     Arc::new(placed)
+}
+
+/// The style of the first words written in a shape without text (S55-04):
+/// the interface font, 24 px, in the brand's ink.
+fn shape_text_style(theme: &Theme) -> gafira_doc::SpanStyle {
+    gafira_doc::SpanStyle {
+        font: theme.tokens.typography.ui.clone(),
+        size: 24.0,
+        color: canvas::document_color(crate::style::color32(theme.tokens.brand.ink)),
+        bold: false,
+        italic: false,
+        gradient: None,
+    }
+}
+
+/// The handle out of a side of a shape that draws a connector (spec 152):
+/// a small disc in the selection colour with a chevron pointing out of the
+/// side, larger while the pointer is on it.
+fn paint_connect_handle(
+    painter: &egui::Painter,
+    theme: &Theme,
+    at: Pos2,
+    anchor: gafira_doc::Anchor,
+    hot: bool,
+) {
+    let selection = theme.c("canvas.selection");
+    let radius = if hot { 8.0 } else { 6.5 };
+    painter.circle(at, radius, selection, Stroke::new(1.0, theme.c("surface")));
+    let out = match anchor {
+        gafira_doc::Anchor::Top => Vec2::new(0.0, -1.0),
+        gafira_doc::Anchor::Right => Vec2::new(1.0, 0.0),
+        gafira_doc::Anchor::Bottom => Vec2::new(0.0, 1.0),
+        _ => Vec2::new(-1.0, 0.0),
+    };
+    let side = Vec2::new(-out.y, out.x);
+    let tip = at + out * 2.5;
+    let back = at - out * 1.5;
+    painter.line(
+        vec![back + side * 3.0, tip, back - side * 3.0],
+        Stroke::new(1.5, theme.c("surface")),
+    );
+}
+
+/// What a held handle of a line moves (spec 152).
+fn hold_handle(hold: Hold) -> lines::Handle {
+    match hold {
+        Hold::LineMid(i) => lines::Handle::Mid(i),
+        Hold::LineBend(i) => lines::Handle::Bend(i),
+        Hold::ElbowSegment(i) => lines::Handle::Segment(i),
+        _ => lines::Handle::Mid(usize::MAX),
+    }
+}
+
+/// The style of the first words written on a line (spec 152): the
+/// interface font, 18 px, in the brand's ink.
+fn line_label_style(theme: &Theme) -> gafira_doc::SpanStyle {
+    gafira_doc::SpanStyle {
+        size: 18.0,
+        ..shape_text_style(theme)
+    }
 }
 
 /// `content` with `words` as its letters, the styles of what stayed kept
@@ -23351,6 +23997,7 @@ pub(crate) mod tests {
     #[test]
     fn the_lines_of_the_field_stay_inside_the_box() {
         let ctx = egui::Context::default();
+        theme().apply(&ctx);
         let _ = ctx.run(egui::RawInput::default(), |_| {});
         let lay = |halign| {
             let mut job = egui::text::LayoutJob::simple(
@@ -23372,15 +24019,43 @@ pub(crate) mod tests {
                 );
             }
         }
+        // The letters of a line, from the left of the box.
+        let letters = |row: &egui::epaint::text::PlacedRow| {
+            let first = row.glyphs.first().expect("letters");
+            let last = row.glyphs.last().expect("letters");
+            (
+                row.pos.x + first.pos.x,
+                row.pos.x + last.pos.x + last.advance_width,
+            )
+        };
         // Centred: the middle of each line is the middle of the box.
         let centred = lay(Align::Center);
         for row in &centred.rows {
-            assert!((row.rect().center().x - 200.0).abs() < 1.0);
+            let (a, b) = letters(row);
+            assert!(((a + b) / 2.0 - 200.0).abs() < 1.0, "{a} {b}");
         }
         // To the right: each line ends at the right edge.
         let right = lay(Align::RIGHT);
         for row in &right.rows {
-            assert!((row.rect().max.x - 400.0).abs() < 1.0);
+            assert!((letters(row).1 - 400.0).abs() < 1.0);
+        }
+        // S152-02: the caret sits at the letters, wherever the line is:
+        // before the first one and after the last one.
+        for halign in [Align::LEFT, Align::Center, Align::RIGHT] {
+            let galley = lay(halign);
+            let (a, b) = letters(&galley.rows[0]);
+            let caret = |i| galley.pos_from_cursor(egui::text::CCursor::new(i)).min.x;
+            assert!((caret(0) - a).abs() < 1.0, "{halign:?} {} {a}", caret(0));
+            let end = "a long line".chars().count();
+            assert!(
+                (caret(end) - b).abs() < 1.0,
+                "{halign:?} {} {b}",
+                caret(end)
+            );
+            // And a click on a letter finds that letter.
+            let middle = (a + b) / 2.0;
+            let picked = galley.cursor_from_pos(Vec2::new(middle, 5.0)).index;
+            assert!((4..=7).contains(&picked), "{halign:?} {picked}");
         }
         assert_eq!(centred.rect.width(), 400.0);
         // Lowered: every line 6 points down, the rest as it was.
@@ -24509,6 +25184,68 @@ pub(crate) mod tests {
         assert!(editor.sheets.is_empty());
         assert_eq!(undo_depth(&mut engine), depth + 2);
         std::fs::remove_dir_all(dir).expect("clean up");
+    }
+
+    // S153-04: a diagram goes in as one group, selected, inside the page and
+    // in one undo step; moving a shape takes the ends of its arrows along.
+    #[test]
+    fn s153_04_a_diagram_is_inserted_and_its_arrows_follow() {
+        use crate::diagrams::TEMPLATES;
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, _, _) = two_pieces(&mut engine, &mut editor);
+        let depth = undo_depth(&mut engine);
+        let insert = Asked {
+            insert_diagram: Some((TEMPLATES[0], None)),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, insert);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let at = editor.selected.single().expect("the diagram");
+        assert_eq!(at.0, page);
+        let document = engine.edit().document().expect("doc");
+        let on = document.page(page).expect("page");
+        let size = on.size.to_px(document.dpi()).expect("px");
+        let group = on.node(at.1).expect("the group");
+        assert!(matches!(group.kind, gafira_doc::NodeKind::Group(_)));
+        assert!(!group.children.is_empty());
+        let mut stuck = None;
+        for child in &group.children {
+            let node = on.node(*child).expect("a part");
+            let p = &node.base.placement;
+            assert!(p.x >= -1e-6 && p.y >= -1e-6);
+            assert!(p.x + p.w <= size.width() + 1e-6 && p.y + p.h <= size.height() + 1e-6);
+            if let gafira_doc::NodeKind::Line(line) = &node.kind {
+                for end in [&line.start, &line.end] {
+                    let to = end.attached.expect("stuck").node;
+                    assert!(group.children.contains(&to) && to != *child);
+                }
+                stuck.get_or_insert((*child, line.start.attached.expect("stuck").node));
+            }
+        }
+        let (line, shape) = stuck.expect("an arrow");
+        let start = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let on = document.page(page).expect("page");
+            let node = on.node(line).expect("the arrow");
+            let gafira_doc::NodeKind::Line(l) = &node.kind else {
+                panic!("a line")
+            };
+            l.ends(on, &node.base.placement)[0]
+        };
+        let before = start(&mut engine);
+        let mut to = on.node(shape).expect("the shape").base.placement;
+        (to.x, to.y) = (to.x + 30.0, to.y + 12.0);
+        let command = gafira_edit::SetProperty::new(
+            page,
+            vec![shape],
+            gafira_edit::Property::Placement(to),
+            None,
+        );
+        engine.edit().execute(Box::new(command)).expect("a move");
+        let after = start(&mut engine);
+        assert!((after.x - before.x - 30.0).abs() < 1e-6);
+        assert!((after.y - before.y - 12.0).abs() < 1e-6);
     }
 
     // S83-06, S83-07: a chart inserted is selected, its field is one undo
@@ -29448,6 +30185,67 @@ pub(crate) mod tests {
         assert_eq!(inner(&mut engine), None);
     }
 
+    // S152-08: a double click on a line writes words on it, half way along;
+    // emptied, they go; each change is one undo step.
+    #[test]
+    fn s152_08_words_on_a_line() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let document = engine.edit().document().expect("a document");
+        let page = document.pages()[0].id;
+        let node = NodeId::new(document.next_id());
+        let line = gafira_doc::LineNode::new(
+            gafira_doc::LineEnd::new([0.0, 0.5], gafira_doc::LineCap::None),
+            gafira_doc::LineEnd::new([1.0, 0.5], gafira_doc::LineCap::Arrow),
+            gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0)),
+            2.0,
+        );
+        let spec = gafira_edit::NodeSpec::new(
+            gafira_doc::NodeKind::Line(line),
+            Placement::new(100.0, 100.0, 300.0, 0.0),
+        );
+        engine
+            .edit()
+            .execute(Box::new(InsertNodes::new(page, None, 0, vec![spec])))
+            .expect("a line");
+        let label = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("a document");
+            match &document.pages()[0].node(node).expect("the line").kind {
+                gafira_doc::NodeKind::Line(line) => {
+                    line.label.as_ref().map(|l| l.content.plain_text())
+                }
+                _ => panic!("not a line"),
+            }
+        };
+        let write = |engine: &mut Gafira, editor: &mut Editor, words: &str| {
+            for asked in [
+                Asked {
+                    begin_edit: Some((page, node)),
+                    ..Asked::default()
+                },
+                Asked {
+                    edit_text: Some(words.to_owned()),
+                    ..Asked::default()
+                },
+                Asked {
+                    end_edit: true,
+                    ..Asked::default()
+                },
+            ] {
+                ask(engine, editor, asked);
+            }
+        };
+        write(&mut engine, &mut editor, "Sí");
+        assert_eq!(label(&mut engine).as_deref(), Some("Sí"));
+        write(&mut engine, &mut editor, "");
+        assert_eq!(label(&mut engine), None, "emptied");
+        engine.edit().undo().expect("an undo");
+        assert_eq!(label(&mut engine).as_deref(), Some("Sí"));
+        engine.edit().undo().expect("an undo");
+        assert_eq!(label(&mut engine), None);
+    }
+
     // S56-02: «Duplicar» in the header copies the page with everything on
     // it: same number of elements, same kinds, same places.
     #[test]
@@ -29648,6 +30446,10 @@ pub(crate) mod tests {
             color: gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 0.0, 1.0)),
             width: 4.0,
             dash: Default::default(),
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         };
         let id = NodeId::new(engine.edit().document().expect("a document").next_id());
         engine

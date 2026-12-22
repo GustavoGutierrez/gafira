@@ -75,6 +75,112 @@ pub(super) fn line_bar(
     if let Some(width) = width_field(ui, theme, texts, (line.width, max)) {
         asked.line_width = Some(width);
     }
+    // How it runs, its pattern and its two ends (spec 152).
+    let ink = theme.c("text");
+    if let Some(v) = choice(
+        ui,
+        theme,
+        texts,
+        ("bar.line.route", "inspector.route"),
+        line.route,
+        &ROUTES,
+        &|p, r, v| paint_route(p, r, v, ink),
+    ) {
+        asked.line_route = Some(v);
+    }
+    let dash = match line.dash {
+        gafira_doc::LineDash::Solid => StrokeDash::Solid,
+        gafira_doc::LineDash::Dashed => StrokeDash::Dashed,
+        gafira_doc::LineDash::Dotted => StrokeDash::Dotted,
+    };
+    if let Some(v) = choice(
+        ui,
+        theme,
+        texts,
+        ("bar.line.dash", "inspector.dash"),
+        dash,
+        &DASHES[..3],
+        &|p, r, v| paint_dash(p, r, v, ink),
+    ) {
+        asked.line_dash = Some(match v {
+            StrokeDash::Dashed => gafira_doc::LineDash::Dashed,
+            StrokeDash::Dotted => gafira_doc::LineDash::Dotted,
+            _ => gafira_doc::LineDash::Solid,
+        });
+    }
+    bar_gap(ui, theme);
+    let (mut start, mut end) = (line.start.cap, line.end.cap);
+    if let Some(v) = choice(
+        ui,
+        theme,
+        texts,
+        ("bar.line.start", "inspector.start_mark"),
+        start,
+        &MARKS,
+        &|p, r, v| paint_mark(p, r, v, false, ink),
+    ) {
+        start = v;
+    }
+    let swap = IconButton::new(Icon::ArrowsLeftRight, plain(texts, "inspector.swap_marks"))
+        .small()
+        .show(ui, theme);
+    if swap.clicked() {
+        std::mem::swap(&mut start, &mut end);
+    }
+    if let Some(v) = choice(
+        ui,
+        theme,
+        texts,
+        ("bar.line.end", "inspector.end_mark"),
+        end,
+        &MARKS,
+        &|p, r, v| paint_mark(p, r, v, true, ink),
+    ) {
+        end = v;
+    }
+    if (start, end) != (line.start.cap, line.end.cap) {
+        asked.line_caps = Some((start, end));
+    }
+}
+
+const ROUTES: [(gafira_doc::LineRoute, &str); 3] = [
+    (gafira_doc::LineRoute::Straight, "inspector.route_straight"),
+    (gafira_doc::LineRoute::Curved, "inspector.route_curved"),
+    (gafira_doc::LineRoute::Elbow, "inspector.route_elbow"),
+];
+
+/// A sample of how a line runs (spec 152): a straight diagonal, a curve or
+/// an elbow, from the bottom left to the top right of `rect`.
+fn paint_route(painter: &egui::Painter, rect: Rect, route: gafira_doc::LineRoute, ink: Color32) {
+    let r = rect.shrink(2.0);
+    let (a, b) = (r.left_bottom(), r.right_top());
+    let stroke = Stroke::new(1.5, ink);
+    match route {
+        gafira_doc::LineRoute::Straight => {
+            painter.line_segment([a, b], stroke);
+        }
+        gafira_doc::LineRoute::Curved => {
+            let points: Vec<Pos2> = (0..=16)
+                .map(|k| {
+                    let t = k as f32 / 16.0;
+                    let c = Pos2::new(r.left() + r.width() * 0.15, r.top());
+                    let u = 1.0 - t;
+                    Pos2::new(
+                        u * u * a.x + 2.0 * u * t * c.x + t * t * b.x,
+                        u * u * a.y + 2.0 * u * t * c.y + t * t * b.y,
+                    )
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+        }
+        gafira_doc::LineRoute::Elbow => {
+            let mid = r.center().x;
+            painter.add(egui::Shape::line(
+                vec![a, Pos2::new(mid, a.y), Pos2::new(mid, b.y), b],
+                stroke,
+            ));
+        }
+    }
 }
 
 /// The width of a frame's outline in its bar (owner request), once it

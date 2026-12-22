@@ -27,6 +27,10 @@ fn line(width: f64, attached: Option<Attachment>) -> LineNode {
         color: black(),
         width,
         dash: Default::default(),
+        route: Default::default(),
+        bends: Vec::new(),
+        shifts: Vec::new(),
+        label: None,
     }
 }
 

@@ -72,6 +72,10 @@ fn template() -> Vec<Page> {
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
             width: 2.0,
             dash: Default::default(),
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         }),
     );
     first.nodes.insert(NodeId::new(3), Arc::new(group));
