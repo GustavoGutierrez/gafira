@@ -153,9 +153,19 @@ fn links(parts: &[Part]) -> Vec<ThemeLinks> {
                     && within(&part.at, middle(&other.at))
             })
             .count();
-        let role = if holds >= 2 && shape.gauge.is_none() && part.opacity >= 1.0 {
+        let rest = shape
+            .gauge
+            .as_ref()
+            .is_some_and(|g| g.role == GaugeRole::Rest);
+        let role = if rest {
+            // The track of a dial is quiet: the other of the two grounds.
+            match under(&grounds, middle(&part.at)) {
+                Ground::Role(ColorRole::Surface) => ColorRole::Canvas,
+                _ => ColorRole::Surface,
+            }
+        } else if holds >= 2 && shape.gauge.is_none() && part.opacity >= 1.0 {
             ColorRole::Surface
-        } else if vivid(color) || light(color) < 0.45 {
+        } else if (vivid(color) && light(color) < 0.85) || light(color) < 0.45 {
             accents.of(color)
         } else if light(color) > 0.97 {
             ColorRole::Canvas

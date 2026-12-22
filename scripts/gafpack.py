@@ -2,7 +2,7 @@
 """Build a Gafira asset package (`.gafpack`, spec 097) from a folder.
 
 The script reads the resources of a folder, writes `manifest.json` (format
-1.1, or 1.2 when it holds mockups), the package thumbnail `thumb.webp` and a
+1.1, 1.2 when it holds mockups or 1.3 when it holds diagrams), the package thumbnail `thumb.webp` and a
 small preview of each image,
 and packs everything as Gafira installs it. It applies the same rules as
 Gafira before writing anything, so a package it builds installs.
@@ -41,10 +41,11 @@ The package type decides what each file becomes:
     templates   .gaf template files saved from Gafira.
     mockups     Photo mockups (spec 151), one per `assets/<id>/` folder; see
                 "Mockups" below.
+    diagrams    `gafira.diagram` files (spec 154); see "Diagrams" below.
     mixed       Subfolders named after the types above (illustrations/,
                 clipart/, icons/, shapes/, frames/, powerclips/, collages/,
-                templates/); each file takes its folder's type. Mockups are
-                not taken in a mixed package.
+                templates/); each file takes its folder's type. Mockups
+                and diagrams are not taken in a mixed package.
 
 Devices (S97-15): a `frames/<name>.json` (or a .json in a frames package)
 holding
@@ -82,11 +83,22 @@ defaults to it and a lower one is refused. metadata.json is keyed by the
 mockup id: {"n01": {"name": "Botella de miel", "tags": [...], "keywords":
 [...]}}; without a name, the id becomes one.
 
+Diagrams (spec 154): in a `--type diagrams` build, SOURCE holds the files
+Gafira writes with "Guardar como diagrama…" (the `diagrams` folder of its
+data), at any depth, as `<id>.json` or `<id>/diagram.json`. An image beside
+one, `<id>.webp|png` or `<id>/preview.webp|png`, is its preview; with none at
+all the package needs its own thumbnail. Each file is checked as far as a
+script can; Gafira checks the rest when it installs the package. A package
+with diagrams is written as format 1.3 and needs Gafira DIAGRAM_MIN_GAFIRA or
+later. metadata.json is keyed by the id. Gafira itself makes these packages
+too ("Crear paquete…"); `sign` signs them like any other.
+
 Optional files in SOURCE:
 
     metadata.json  Per file overrides, keyed by the file's path relative to
                    SOURCE: {"santa.webp": {"name": "Papá Noel", "tags":
-                   ["navidad"], "keywords": ["santa"]}} (by id for mockups).
+                   ["navidad"], "keywords": ["santa"]}} (by id for mockups and
+                   diagrams).
     LICENSE.txt    The licence text; required for a LicenseRef-* licence.
     thumb.webp|png|jpg  The package thumbnail; without it, a mosaic of the
                    first images is made.
@@ -128,7 +140,9 @@ FORMAT = "gafpack"
 FORMAT_VERSION = "1.1"
 # Mockups came with format 1.2: a manifest with one says 1.2 (spec 151).
 MOCKUP_FORMAT_VERSION = "1.2"
-FORMAT_VERSIONS = (FORMAT_VERSION, MOCKUP_FORMAT_VERSION)
+# Diagrams came with format 1.3 (spec 154).
+DIAGRAM_FORMAT_VERSION = "1.3"
+FORMAT_VERSIONS = (FORMAT_VERSION, MOCKUP_FORMAT_VERSION, DIAGRAM_FORMAT_VERSION)
 THUMBNAIL = "thumb.webp"
 THUMB_SIDE = 1024
 THUMB_SIDES = range(256, 2049)
@@ -145,6 +159,16 @@ DEVICE_MIN_GAFIRA = "1.8.0"
 DEFAULT_MIN_GAFIRA = "0.1.0-beta.4"
 # The first Gafira that reads photo mockups (spec 151).
 MOCKUP_MIN_GAFIRA = "2.1.0"
+# The first Gafira that reads diagrams, and what a diagram may be: keep in
+# step with crates/gafira-ui/src/diagrams/file.rs (spec 154).
+DIAGRAM_MIN_GAFIRA = "2.2.0"
+DIAGRAM_SCHEMA = "gafira.diagram"
+DIAGRAM_VERSION = 1
+DIAGRAM_MOST_BYTES = 2 * 1024 * 1024
+DIAGRAM_MOST_NODES = 400
+DIAGRAM_KINDS = {"group", "shape", "text", "line"}
+DIAGRAM_GROUPS = {"process", "lanes", "hierarchy", "ideas", "analysis", "comparison", "stages", "education",
+                  "gauges"}
 MOCKUP_FORMAT = "gafira.mockup"
 MOCKUP_VERSIONS = (2, 3)
 MOCKUP_SLEEVE_VERSION = 3
@@ -167,8 +191,9 @@ PACKAGE_TYPES = {
     "collages": ("collage", "collages"),
     "templates": ("template", "templates"),
     "mockups": ("mockup", "mockups"),
+    "diagrams": ("diagram", "diagrams"),
 }
-FOLDER_TYPES = {name: value for name, value in PACKAGE_TYPES.items() if name != "mockups"}
+FOLDER_TYPES = {name: value for name, value in PACKAGE_TYPES.items() if name not in ("mockups", "diagrams")}
 FOLDER_TYPES.update({"illustration": PACKAGE_TYPES["illustrations"], "icon": PACKAGE_TYPES["icons"]})
 IMAGE_EXTENSIONS = {".png", ".webp", ".svg"}
 SKIP = {"metadata.json", "license.txt", "thumb.webp", "thumb.png", "thumb.jpg", "thumb.jpeg"}
@@ -599,6 +624,51 @@ def mockup_problems(data: bytes, exists, size) -> list[str]:
     return problems
 
 
+def diagram_problem(data: bytes) -> str | None:
+    """Why a `gafira.diagram` file is refused (file.rs, read), or None. The
+    nodes are read in full only by Gafira."""
+    if len(data) > DIAGRAM_MOST_BYTES:
+        return "larger than 2 MiB"
+    try:
+        # A project has no NaN or Infinity, which Python would read.
+        def refuse(value):
+            raise ValueError(f"{value} is not a number")
+
+        diagram = json.loads(data, parse_constant=refuse)
+    except (ValueError, UnicodeDecodeError) as error:
+        return f"does not read as JSON ({error})"
+    if not isinstance(diagram, dict) or diagram.get("schema") != DIAGRAM_SCHEMA:
+        return "not a gafira.diagram file"
+    if diagram.get("version") != DIAGRAM_VERSION:
+        return f"unsupported version {diagram.get('version')}"
+    if diagram.get("group") not in DIAGRAM_GROUPS:
+        return f"unknown group {diagram.get('group')}"
+    if not _within(diagram.get("share", 0.8), 0.05, 1.0):
+        return "share must be 0.05 to 1"
+    nodes, roots = diagram.get("nodes"), diagram.get("roots")
+    if not isinstance(nodes, list) or not 1 <= len(nodes) <= DIAGRAM_MOST_NODES:
+        return f"a diagram has 1 to {DIAGRAM_MOST_NODES} nodes"
+    kinds = {}
+    for node in nodes:
+        try:
+            ident, kind = node["base"]["id"], node["kind"]["type"]
+        except (KeyError, TypeError):
+            return "a node without id or type"
+        if kind not in DIAGRAM_KINDS:
+            return f"a diagram takes no {kind}"
+        if not isinstance(ident, int) or ident in kinds:
+            return f"node {ident}: repeated or invalid id"
+        kinds[ident] = kind
+    if not isinstance(roots, list) or not roots or not all(isinstance(r, int) and r in kinds for r in roots):
+        return "a root that is not one of its nodes"
+    for node in nodes:
+        for end in ("start", "end"):
+            attached = (node["kind"].get(end) or {}).get("attached") if node["kind"]["type"] == "line" else None
+            if attached and kinds.get(attached.get("node"), "line") == "line":
+                return "a connector stuck to nothing in the diagram"
+    return None
+
+
 def image_info(data: bytes, kind: str) -> tuple[int, int]:
     """The size of a PNG or WebP, after checking it decodes within limits."""
     image = Image.open(io.BytesIO(data))
@@ -726,7 +796,59 @@ def make_mockup_assets(args, source: Path, metadata: dict) -> list[Asset]:
     return assets
 
 
+def make_diagram_assets(args, source: Path, metadata: dict) -> list[Asset]:
+    """One diagram per `<id>.json` or `<id>/diagram.json` of `source`."""
+    assets: list[Asset] = []
+    base_tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    used: set[str] = set()
+    for path in sorted(source.rglob("*.json")):
+        if path.name.startswith(".") or path.relative_to(source).as_posix().lower() in SKIP | {"manifest.json"}:
+            continue
+        own_folder = path.name == "diagram.json"
+        key = path.parent.name if own_folder else path.stem
+        data = path.read_bytes()
+        problem = diagram_problem(data)
+        if problem:
+            raise PackError(f"{path.relative_to(source)}: {problem}")
+        meta = metadata.get(key, {})
+        ident = slug(meta.get("id", key))
+        while ident in used:
+            ident += "-2"
+        used.add(ident)
+        said = json.loads(data).get("name") or {}
+        name = (meta.get("name") or said.get("es") or said.get("en") or nice_name(key)).strip()
+        definition = f"assets/{ident}/diagram.json"
+        asset = Asset(
+            id=ident,
+            type="diagram",
+            section="diagrams",
+            name=name[:200],
+            source=path,
+            definition=definition,
+            tags=list(dict.fromkeys(base_tags + meta.get("tags", []))),
+            keywords=meta.get("keywords", []),
+            copies={definition: path},
+        )
+        beside = path.with_name("preview") if own_folder else path.with_suffix("")
+        for ext in (".webp", ".png"):
+            picture = beside.with_name(beside.name + ext)
+            if picture.is_file():
+                try:
+                    image_info(picture.read_bytes(), ext)
+                except Exception as error:  # noqa: BLE001 - any decode failure
+                    raise PackError(f"{picture.relative_to(source)}: not a readable image ({error})") from None
+                asset.preview = f"assets/{ident}/preview{ext}"
+                asset.copies[asset.preview] = picture
+                break
+        assets.append(asset)
+    if not assets:
+        raise PackError("no diagrams found: SOURCE needs the .json files Gafira saves")
+    return assets
+
+
 def make_assets(args, source: Path, metadata: dict) -> list[Asset]:
+    if args.type == "diagrams":
+        return make_diagram_assets(args, source, metadata)
     if args.type == "mockups":
         return make_mockup_assets(args, source, metadata)
     assets: list[Asset] = []
@@ -935,7 +1057,9 @@ def make_thumbnail(source: Path, assets: list[Asset], given: str | None) -> byte
     pictures = [a.source for a in assets if a.file and Path(a.file).suffix.lower() in (".png", ".webp")]
     # Mockups: their previews, made or given.
     pictures += [io.BytesIO(a.extra[a.preview]) if a.preview in a.extra else a.copies[a.preview]
-                 for a in assets if a.type == "mockup" and a.preview]
+                 for a in assets if a.type in ("mockup", "diagram") and a.preview]
+    if not pictures and any(a.type == "diagram" for a in assets):
+        raise PackError("diagrams without previews need a thumbnail (--thumbnail or SOURCE/thumb.webp)")
     thumb = Image.new("RGBA", (THUMB_SIDE, THUMB_SIDE), (250, 250, 247, 255))
     if pictures:
         step = max(1, len(pictures) // 16)
@@ -987,13 +1111,17 @@ def build(args) -> None:
     assets = make_assets(args, source, metadata)
     has_devices = any(a.definition and a.definition in a.extra and DEVICE_SCHEMA.encode() in a.extra[a.definition] for a in assets)
     has_mockups = any(a.type == "mockup" for a in assets)
+    has_diagrams = any(a.type == "diagram" for a in assets)
     if args.min_gafira is None:
-        args.min_gafira = (MOCKUP_MIN_GAFIRA if has_mockups else
+        args.min_gafira = (DIAGRAM_MIN_GAFIRA if has_diagrams else
+                           MOCKUP_MIN_GAFIRA if has_mockups else
                            DEVICE_MIN_GAFIRA if has_devices else DEFAULT_MIN_GAFIRA)
     elif has_devices and version_key(args.min_gafira) < version_key(DEVICE_MIN_GAFIRA):
         raise PackError(f"devices need --min-gafira {DEVICE_MIN_GAFIRA} or later, not {args.min_gafira}")
     elif has_mockups and version_key(args.min_gafira) < version_key(MOCKUP_MIN_GAFIRA):
         raise PackError(f"mockups need --min-gafira {MOCKUP_MIN_GAFIRA} or later, not {args.min_gafira}")
+    elif has_diagrams and version_key(args.min_gafira) < version_key(DIAGRAM_MIN_GAFIRA):
+        raise PackError(f"diagrams need --min-gafira {DIAGRAM_MIN_GAFIRA} or later, not {args.min_gafira}")
     workers = args.workers or max(1, (os.cpu_count() or 2) - 1)
     files, copies = check_assets(assets, not args.no_previews, workers)
     sections = sorted({a.section for a in assets})
@@ -1010,7 +1138,7 @@ def build(args) -> None:
     files[THUMBNAIL] = thumbnail
     manifest = {
         "format": FORMAT,
-        "formatVersion": MOCKUP_FORMAT_VERSION if has_mockups else FORMAT_VERSION,
+        "formatVersion": DIAGRAM_FORMAT_VERSION if has_diagrams else MOCKUP_FORMAT_VERSION if has_mockups else FORMAT_VERSION,
         "id": args.id,
         "version": args.version,
         "packageType": args.type,
@@ -1228,10 +1356,17 @@ def check(path: Path, report: list[str] | None = None) -> list[str]:
             if manifest.get(key) != value:
                 problems.append(f"{key} must be {value!r}")
         has_mockups = any(a.get("type") == "mockup" for a in manifest.get("assets", []))
+        has_diagrams = any(a.get("type") == "diagram" for a in manifest.get("assets", []))
         if manifest.get("formatVersion") not in FORMAT_VERSIONS:
             problems.append(f"formatVersion must be one of {', '.join(map(repr, FORMAT_VERSIONS))}")
-        elif has_mockups and manifest.get("formatVersion") != MOCKUP_FORMAT_VERSION:
-            problems.append(f"a package with mockups has formatVersion {MOCKUP_FORMAT_VERSION!r}")
+        elif has_diagrams and manifest.get("formatVersion") != DIAGRAM_FORMAT_VERSION:
+            problems.append(f"a package with diagrams has formatVersion {DIAGRAM_FORMAT_VERSION!r}")
+        elif has_mockups and manifest.get("formatVersion") == FORMAT_VERSION:
+            problems.append(f"a package with mockups has formatVersion {MOCKUP_FORMAT_VERSION!r} or later")
+        if has_diagrams:
+            minimum = manifest.get("minGafiraVersion", "")
+            if not valid_version(minimum) or version_key(minimum) < version_key(DIAGRAM_MIN_GAFIRA):
+                problems.append(f"diagrams need minGafiraVersion {DIAGRAM_MIN_GAFIRA} or later")
         if has_mockups:
             minimum = manifest.get("minGafiraVersion", "")
             if not valid_version(minimum) or version_key(minimum) < version_key(MOCKUP_MIN_GAFIRA):
@@ -1285,6 +1420,17 @@ def check(path: Path, report: list[str] | None = None) -> list[str]:
                             return image.size
 
                     for problem in mockup_problems(archive.read(definition), names.__contains__, size):
+                        problems.append(f"{about}: {problem}")
+                continue
+            if asset.get("type") == "diagram":
+                about = asset.get("id") or "?"
+                if not str(asset.get("name", "")).strip():
+                    problems.append(f"{about}: the diagram has no name")
+                if not definition or not safe_path(definition) or not definition.lower().endswith(".json"):
+                    problems.append(f"{about}: a diagram needs a .json definition")
+                elif definition in names:
+                    problem = diagram_problem(archive.read(definition))
+                    if problem:
                         problems.append(f"{about}: {problem}")
                 continue
             if definition in names:
@@ -1342,7 +1488,7 @@ def main() -> int:
     b.add_argument("--license", required=True, help="SPDX id (CC0-1.0, CC-BY-4.0...) or LicenseRef-*")
     b.add_argument("--license-file", help="licence text; default SOURCE/LICENSE.txt")
     b.add_argument("--min-gafira", help=f"the oldest Gafira it works in (default {DEFAULT_MIN_GAFIRA}, "
-                   f"{DEVICE_MIN_GAFIRA} with devices, {MOCKUP_MIN_GAFIRA} with mockups)")
+                   f"{DEVICE_MIN_GAFIRA} with devices, {MOCKUP_MIN_GAFIRA} with mockups, {DIAGRAM_MIN_GAFIRA} with diagrams)")
     b.add_argument("--tags", help="comma-separated tags for every asset")
     b.add_argument("--homepage")
     b.add_argument("--thumbnail", help="an image for thumb.webp; default a mosaic")

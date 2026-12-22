@@ -280,6 +280,7 @@ fn files(chosen: &[&Arc<Entry>], about: &About, app: &str) -> Option<Vec<(String
         assets.push(PackAsset {
             id,
             kind: "diagram".to_owned(),
+            placement: Some(PackSection::Diagrams.code().to_owned()),
             name: entry.saved.name.es.clone(),
             definition: Some(definition),
             preview: Some(preview),

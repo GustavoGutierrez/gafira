@@ -470,7 +470,12 @@ fn s154_04_a_new_step_makes_its_room() {
         let had = joined(&page);
         for (id, _) in &had {
             for step in [Step::Next, Step::Branch] {
-                assert!(can(&page, *id, step));
+                if !can(&page, *id, step) {
+                    // The middle of the five forces and the bones of a fish.
+                    let odd = ["diagram.forces", "diagram.fishbone"];
+                    assert!(odd.contains(&template.key), "{}", template.key);
+                    continue;
+                }
                 let (after, new) = steps::after(&page, *id, step, size).expect("a step");
                 tried += 1;
                 let what = format!("{} {id:?} {step:?}", template.key);
@@ -485,6 +490,18 @@ fn s154_04_a_new_step_makes_its_room() {
                     if b.x0 < -0.5 || b.y0 < -0.5 || b.x1 > size.0 + 0.5 || b.y1 > size.1 + 0.5 {
                         wrong.push(format!("{what}: leaves the page"));
                         break;
+                    }
+                }
+                // No connector but its own runs through it.
+                let area = now.iter().find(|(n, _)| *n == new).expect("it").1;
+                for node in after.nodes.values() {
+                    if let NodeKind::Line(line) = &node.kind
+                        && [&line.start, &line.end]
+                            .iter()
+                            .all(|e| e.attached.is_none_or(|a| a.node != new))
+                        && steps::through(&after, node.base.id, area.inset(-2.0))
+                    {
+                        wrong.push(format!("{what}: under a connector"));
                     }
                 }
                 let NodeKind::Shape(shape) = &after.node(new).expect("the shape").kind else {
@@ -736,6 +753,87 @@ fn s154_09_the_package_it_makes_is_a_good_one() {
             manifest.format_version = old.to_owned();
             let found = manifest_problems(&manifest, &present, &app);
             assert!(found.iter().any(|p| p.key == "packs.bad_format_version"));
+        }
+    }
+}
+
+/// Where the connectors out of `id` go.
+fn next_of(page: &Page, id: NodeId) -> BTreeSet<NodeId> {
+    page.nodes
+        .values()
+        .filter_map(|n| match &n.kind {
+            NodeKind::Line(l) if l.start.attached?.node == id => Some(l.end.attached?.node),
+            _ => None,
+        })
+        .collect()
+}
+
+// S154-04 and S154-05: with several shapes after one, a step between takes
+// them all, and one taken out leaves none of them loose.
+#[test]
+fn s154_05_the_branches_follow_the_step() {
+    let size = (1920.0, 1080.0);
+    for key in ["diagram.org_chart", "diagram.mind_map"] {
+        let page = inserted(TEMPLATES.into_iter().find(|t| t.key == key).expect("one"));
+        let parted = joined(&page)
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| next_of(&page, *id).len() == 2);
+        for id in parted {
+            let after = next_of(&page, id);
+            let (more, new) = steps::after(&page, id, Step::Next, size).expect("a step");
+            assert_eq!(next_of(&more, id), BTreeSet::from([new]), "{key}");
+            assert_eq!(next_of(&more, new), after, "{key}");
+            let (less, before) = steps::after(&page, id, Step::Remove, size).expect("out");
+            assert!(next_of(&less, before).is_superset(&after), "{key}");
+        }
+    }
+}
+
+// S154-05: the first of a column taken out leaves the others where they were.
+#[test]
+fn s154_05_the_first_of_several_leaves_no_gap_to_close() {
+    let key = "diagram.cause_effect";
+    let page = inserted(TEMPLATES.into_iter().find(|t| t.key == key).expect("one"));
+    let firsts = joined(&page).into_iter().map(|(id, _)| id).filter(|id| {
+        !next_of(&page, *id).is_empty()
+            && joined(&page)
+                .iter()
+                .all(|(other, _)| !next_of(&page, *other).contains(id))
+    });
+    let mut tried = 0;
+    for id in firsts {
+        tried += 1;
+        let (less, _) = steps::after(&page, id, Step::Remove, (1920.0, 1080.0)).expect("out");
+        for (other, area) in joined(&page).into_iter().filter(|(other, _)| *other != id) {
+            let now = less.node(other).expect("kept").base.placement;
+            assert!((now.x - area.x0).abs() < 1e-6 && (now.y - area.y0).abs() < 1e-6);
+        }
+    }
+    assert_eq!(tried, 3);
+}
+
+// S154-04: a curve that was an S is one again wherever its ends go.
+#[test]
+fn s154_04_the_curves_keep_their_form() {
+    let key = "diagram.mind_map";
+    let page = inserted(TEMPLATES.into_iter().find(|t| t.key == key).expect("one"));
+    for (id, _) in joined(&page) {
+        for step in [Step::Next, Step::Branch, Step::Remove] {
+            let Some((after, _)) = steps::after(&page, id, step, (1920.0, 1080.0)) else {
+                continue;
+            };
+            for node in after.nodes.values() {
+                let NodeKind::Line(line) = &node.kind else {
+                    continue;
+                };
+                let [a, b] = line.ends(&after, &node.base.placement);
+                let area = kurbo::Rect::from_points((a.x, a.y), (b.x, b.y)).inset(12.0);
+                for p in line.route(&after, &node.base.placement).outline(0.0) {
+                    let inside = area.contains(kurbo::Point::new(p.x, p.y));
+                    assert!(inside, "{id:?} {step:?} {:?}", node.base.id);
+                }
+            }
         }
     }
 }

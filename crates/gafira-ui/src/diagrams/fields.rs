@@ -69,27 +69,21 @@ pub(crate) fn step_fields(
     page: &Page,
     node: NodeId,
 ) -> Option<Act> {
-    if !can(page, node, Step::Next) {
+    let steps = [Step::Next, Step::Branch, Step::Remove];
+    let able = steps.map(|step| can(page, node, step));
+    if !able.contains(&true) {
         return None;
     }
     let mut act = None;
     ui.add_space(12.0);
     widgets::subsection_heading(ui, theme, plain(texts, "diagram.steps"));
     ui.horizontal_wrapped(|ui| {
-        for (step, key, hint) in [
-            (Step::Next, "diagram.add_step", "diagram.add_step_hint"),
-            (
-                Step::Branch,
-                "diagram.add_branch",
-                "diagram.add_branch_hint",
-            ),
-            (
-                Step::Remove,
-                "diagram.remove_step",
-                "diagram.remove_step_hint",
-            ),
-        ] {
-            let on = step != Step::Remove || can(page, node, step);
+        let words = [
+            ("diagram.add_step", "diagram.add_step_hint"),
+            ("diagram.add_branch", "diagram.add_branch_hint"),
+            ("diagram.remove_step", "diagram.remove_step_hint"),
+        ];
+        for ((step, on), (key, hint)) in steps.into_iter().zip(able).zip(words) {
             let button = ui.add_enabled(on, egui::Button::new(plain(texts, key)));
             if button.on_hover_text(plain(texts, hint)).clicked() {
                 act = Some(Act::Step(node, step));

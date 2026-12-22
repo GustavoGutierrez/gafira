@@ -1,5 +1,5 @@
-"""Tests for scripts/gafpack.py device frames (spec 097, S97-15). Every test
-builds into a temporary folder."""
+"""Tests for scripts/gafpack.py: device frames (spec 097, S97-15) and
+diagrams (spec 154). Every test builds into a temporary folder."""
 
 import json
 import subprocess
@@ -139,6 +139,89 @@ class DeviceFrameTests(unittest.TestCase):
         self.assertLess(older("1.8.0-beta.1"), older("1.8.0"))
         self.assertLess(older("0.1.0-beta.4"), older("1.8.0"))
         self.assertLess(older("1.8.0"), older("1.10.0"))
+
+
+def diagram(**change):
+    def node(ident, kind):
+        placement = {"x": 0.0, "y": 0.0, "w": 100.0, "h": 50.0}
+        return {"base": {"id": ident, "placement": placement}, "kind": kind, "children": []}
+
+    end = {"at": [0.0, 0.0], "cap": "none", "attached": {"node": 1, "at": [1.0, 0.5]}}
+    made = {
+        "schema": "gafira.diagram", "version": 1, "group": "process", "name": {"es": "Uno", "en": "One"},
+        "roots": [1, 2], "nodes": [node(1, {"type": "shape"}), node(2, {"type": "line", "start": end, "end": end})],
+    }
+    made.update(change)
+    return made
+
+
+class DiagramTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "src"
+        (self.source / "two").mkdir(parents=True)
+        gafpack.Image.new("RGB", (80, 60), "white").save(self.source / "one.png")
+        (self.source / "one.json").write_text(json.dumps(diagram()), encoding="utf-8")
+        (self.source / "two" / "diagram.json").write_text(json.dumps(diagram()), encoding="utf-8")
+
+    def build(self, *extra):
+        out = self.root / "out.gafpack"
+        args = [
+            sys.executable, str(SCRIPT), "build", str(self.source), str(out),
+            "--type", "diagrams", "--id", "com.test.diagrams",
+            "--name-es", "Diagramas", "--name-en", "Diagrams",
+            "--description-es", "Unos diagramas de prueba.", "--description-en", "Some test diagrams.",
+            "--author", "Test", "--license", "CC0-1.0", *extra,
+        ]
+        return subprocess.run(args, capture_output=True, text=True), out
+
+    # S154-07: a folder of saved diagrams becomes a 1.3 package.
+    def test_s154_07_a_folder_of_diagrams(self):
+        result, out = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        with zipfile.ZipFile(out) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            names = set(archive.namelist())
+        self.assertEqual(manifest["formatVersion"], "1.3")
+        self.assertEqual(manifest["minGafiraVersion"], gafpack.DIAGRAM_MIN_GAFIRA)
+        self.assertEqual(manifest["categories"], ["diagrams"])
+        one, two = manifest["assets"]
+        self.assertEqual((one["id"], one["type"], one["name"]), ("one", "diagram", "Uno"))
+        self.assertEqual(one["preview"], "assets/one/preview.png")
+        self.assertEqual(two["definition"], "assets/two/diagram.json")
+        self.assertTrue({one["definition"], one["preview"], two["definition"]} <= names)
+        self.assertEqual(gafpack.check(out), [])
+        result, _ = self.build("--min-gafira", "2.1.0")
+        self.assertIn(gafpack.DIAGRAM_MIN_GAFIRA, result.stderr)
+
+    # S154-06: what Gafira refuses is not packed.
+    def test_s154_06_bad_diagrams_are_refused(self):
+        self.assertIsNone(gafpack.diagram_problem(json.dumps(diagram()).encode()))
+        image = {"base": {"id": 9}, "kind": {"type": "image"}}
+        for bad in (
+            diagram(schema="other"), diagram(version=2), diagram(group="other"), diagram(share=2),
+            diagram(nodes=[]), diagram(roots=[7]), diagram(nodes=[*diagram()["nodes"], image]),
+            diagram(roots=[2], nodes=diagram()["nodes"][1:]), diagram(nodes=diagram()["nodes"] * 2),
+        ):
+            self.assertIsNotNone(gafpack.diagram_problem(json.dumps(bad).encode()), bad)
+        (self.source / "one.json").write_text(json.dumps(diagram(version=2)), encoding="utf-8")
+        result, _ = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("one.json", result.stderr)
+
+    # S154-07: an older manifest cannot hold diagrams.
+    def test_s154_07_check_wants_format_1_3(self):
+        _, out = self.build()
+        old = self.root / "old.gafpack"
+        with zipfile.ZipFile(out) as source, zipfile.ZipFile(old, "w") as target:
+            for info in source.infolist():
+                data = source.read(info)
+                if info.filename == "manifest.json":
+                    data = data.replace(b'"formatVersion": "1.3"', b'"formatVersion": "1.2"')
+                target.writestr(info.filename, data)
+        self.assertTrue(any("1.3" in p for p in gafpack.check(old)))
 
 
 if __name__ == "__main__":

@@ -118,6 +118,8 @@ struct Diagram {
     parent: Option<NodeId>,
     units: Vec<NodeId>,
     joins: Vec<Join>,
+    /// The connectors that are an S, drawn again when their ends move.
+    curves: BTreeSet<NodeId>,
 }
 
 impl Diagram {
@@ -160,7 +162,21 @@ impl Diagram {
                 .filter(|id| reached.contains(id))
                 .collect()
         };
+        let curves =
+            joins
+                .iter()
+                .filter(|join| {
+                    s_of(page, join).is_some_and(|(line, s)| {
+                        line.bends.len() == s.len()
+                            && line.bends.iter().zip(&s).all(|(a, b)| {
+                                (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3
+                            })
+                    })
+                })
+                .map(|join| join.line)
+                .collect();
         Some(Self {
+            curves,
             page: page.clone(),
             next,
             parent,
@@ -297,15 +313,19 @@ impl Diagram {
             .or(out.first());
         match main {
             Some(join) => (Way::side(join.from.at), Some(*join)),
-            None => (came.unwrap_or(Way::Down), None),
+            None => {
+                let on = came.unwrap_or(Way::Down);
+                (self.way_out(node, on).unwrap_or(on), None)
+            }
         }
     }
 
-    fn line(&self, id: NodeId) -> Option<&LineNode> {
-        match &self.page.node(id)?.kind {
-            NodeKind::Line(line) => Some(line),
-            _ => None,
-        }
+    /// The side of `node` nothing comes in by, `on` when it is free.
+    fn way_out(&self, node: NodeId, on: Way) -> Option<Way> {
+        let came = self.came_to(node);
+        [on, Way::Right, Way::Down, Way::Left, Way::Up]
+            .into_iter()
+            .find(|way| came.iter().all(|j| Way::side(j.to.at) != *way))
     }
 
     /// The point of `node` a connector sticks to on the side of `way`.
@@ -398,6 +418,9 @@ impl Diagram {
         (line.bends, line.shifts) = (Vec::new(), Vec::new());
         let id = NodeId::new(self.next);
         (base.id, base.name) = (id, None);
+        if model.is_some_and(|id| self.curves.contains(&id)) {
+            self.curves.insert(id);
+        }
         self.add(Node::new(base, NodeKind::Line(line)), under);
         self.joins.push(Join { line: id, from, to });
         Some(id)
@@ -470,9 +493,18 @@ impl Diagram {
             let into = self.stick(made, way.back())?;
             if let Some(main) = main {
                 // The one there was keeps its way out and its words.
-                self.rejoin(main.line, [main.from, into]);
                 let out = self.stick(made, way)?;
+                let beside: Vec<Join> = self
+                    .out_of(node)
+                    .into_iter()
+                    .filter(|j| j.line != main.line && Way::side(j.from.at) == way)
+                    .collect();
+                self.rejoin(main.line, [main.from, into]);
                 self.connect(Some(main.line), [out, main.to], node)?;
+                // The others that came out of there come out of it too.
+                for join in beside {
+                    self.rejoin(join.line, [out, join.to]);
+                }
             } else {
                 let style = self.came_to(node).first().map(|j| j.line);
                 let out = self.stick(node, way)?;
@@ -489,7 +521,9 @@ impl Diagram {
             return self.next_step(node, words);
         };
         let side = Way::side(main.from.at);
-        // Beside the last of the shapes that come out of the same side.
+        // Beside the shapes that come out of the same side: after the last,
+        // before the first, or past everything; the first place no other
+        // connector runs through.
         let way = if side.across() { Way::Down } else { Way::Right };
         let mut kin: Vec<(Join, Rect)> = self
             .out_of(node)
@@ -498,39 +532,167 @@ impl Diagram {
             .filter_map(|j| Some((j, self.rect(j.to.node)?)))
             .collect();
         kin.sort_by(|a, b| way.span(&a.1).1.total_cmp(&way.span(&b.1).1));
-        let (last, b) = *kin.last()?;
-        let (start, cut) = way.span(&b);
+        let (last, end) = *kin.last()?;
+        let (first, start) = *kin.first()?;
+        let model = if self.out_of(last.to.node).len() > 1 {
+            self.model(node, None)
+        } else {
+            last.to.node
+        };
+        let size = self.rect(model)?;
         let gap = kin
             .iter()
             .rev()
             .nth(1)
-            .map(|(_, a)| start - way.span(a).1)
+            .map(|(_, a)| way.span(&end).0 - way.span(a).1)
             .filter(|gap| *gap > 0.0)
-            .unwrap_or((cut - start) * 0.3)
-            .clamp(16.0, (cut - start).max(16.0));
-        let long = cut - start;
-        let (dx, dy) = way.go(long + gap);
-        let at = (b.center().x + dx, b.center().y + dy);
-        self.room(way, cut, long + gap);
-        let made = self.shape(last.to.node, at, words, last.to.node)?;
-        let into = Attachment {
-            node: made,
-            at: last.to.at,
+            .unwrap_or((way.span(&size).1 - way.span(&size).0) * 0.3)
+            .clamp(16.0, (way.span(&size).1 - way.span(&size).0).max(16.0));
+        let all = |way: Way| {
+            self.units
+                .iter()
+                .filter(|id| !self.is_line(**id) && !self.is_board(**id))
+                .filter_map(|id| self.rect(*id))
+                .map(|b| way.span(&b).1)
+                .fold(f64::MIN, f64::max)
         };
-        let line = self.connect(Some(last.line), [last.from, into], node)?;
-        // A curve leaves and comes in straight, as the ones beside it.
-        if self.line(line)?.route == LineRoute::Curved {
-            let ends = self
-                .line(line)?
-                .ends(&self.page, &Placement::new(0.0, 0.0, 0.0, 0.0));
-            let [a, b] = ends.map(|p| kurbo::Point::new(p.x, p.y));
-            if let Some(node) = self.page.nodes.get_mut(&line)
-                && let NodeKind::Line(l) = &mut Arc::make_mut(node).kind
+        let back = way.back();
+        let places = [
+            (last, end, way, way.span(&end).1),
+            (first, start, back, back.span(&start).1),
+            (last, end, way, all(way)),
+            (first, start, back, all(back)),
+        ];
+        let before = (
+            self.page.clone(),
+            self.units.clone(),
+            self.joins.clone(),
+            self.curves.clone(),
+            self.next,
+        );
+        let mut best: Option<(usize, usize)> = None;
+        for at in 0..=places.len() {
+            // Tried them all: the one with the fewest.
+            let last_try = at == places.len();
+            let (join, beside, way, cut) = places[if last_try { best?.1 } else { at }];
+            let made = self.sibling((node, model), (join, beside), (way, cut, gap), words)?;
+            let crossed = self.crossed(made);
+            if crossed == 0 || last_try {
+                return Some(made);
+            }
+            if best.is_none_or(|(least, _)| crossed < least) {
+                best = Some((crossed, at));
+            }
+            let (page, units, joins, curves, next) = before.clone();
+            (self.page, self.units, self.joins) = (page, units, joins);
+            (self.curves, self.next) = (curves, next);
+        }
+        None
+    }
+
+    /// A shape like `model` that comes out of `node` as `join` does, `gap`
+    /// past `cut` along `way` and in line with `beside`.
+    fn sibling(
+        &mut self,
+        (node, model): (NodeId, NodeId),
+        (join, beside): (Join, Rect),
+        (way, cut, gap): (Way, f64, f64),
+        words: &str,
+    ) -> Option<NodeId> {
+        let (from, to) = way.span(&self.rect(model)?);
+        let long = to - from;
+        let (start, end) = way.span(&beside);
+        let (dx, dy) = way.go(cut + gap + long / 2.0 - (start + end) / 2.0);
+        // Its near edge in line with the one beside it, so the connectors
+        // of both turn in the same place.
+        let side = Way::side(join.from.at);
+        let deep = |b: &Rect| side.span(b).1 - side.span(b).0;
+        let (ax, ay) = side.go((deep(&self.rect(model)?) - deep(&beside)) / 2.0);
+        let c = beside.center();
+        let at = (c.x + dx + ax, c.y + dy + ay);
+        self.room(way, cut, long + gap);
+        let made = self.shape(model, at, words, join.to.node)?;
+        let into = self.stick(made, Way::side(join.to.at))?;
+        self.connect(Some(join.line), [join.from, into], node)?;
+        Some(made)
+    }
+
+    /// How many connectors run through the shape `id` without being its own,
+    /// and how many shapes its own run through.
+    fn crossed(&self, id: NodeId) -> usize {
+        let Some(area) = self.rect(id).map(|b| b.inset(-2.0)) else {
+            return 0;
+        };
+        let (own, others): (Vec<Join>, Vec<Join>) = self
+            .joins
+            .iter()
+            .partition(|j| j.from.node == id || j.to.node == id);
+        let over = others
+            .iter()
+            .filter(|j| through(&self.page, j.line, area))
+            .count();
+        let under = self
+            .units
+            .iter()
+            .filter(|unit| !self.is_line(**unit) && !self.is_board(**unit))
+            .filter_map(|unit| Some((*unit, self.rect(*unit)?.inset(-2.0))))
+            .filter(|(unit, area)| {
+                own.iter().any(|j| {
+                    j.from.node != *unit && j.to.node != *unit && through(&self.page, j.line, *area)
+                })
+            })
+            .count();
+        over + under
+    }
+
+    /// The elbows that ran through the new shape `id` turn beside it.
+    fn clear(&mut self, id: NodeId) {
+        let Some(area) = self.rect(id) else {
+            return;
+        };
+        let inner = area.inset(-2.0);
+        for join in self.joins.clone() {
+            if join.from.node == id || join.to.node == id || !through(&self.page, join.line, inner)
             {
-                l.bends = sheet::s_curve(a, b, side.spot());
+                continue;
+            }
+            let Some(node) = self.page.node(join.line).cloned() else {
+                continue;
+            };
+            let NodeKind::Line(line) = &node.kind else {
+                continue;
+            };
+            if line.route != LineRoute::Elbow {
+                continue;
+            }
+            let points = line.route(&self.page, &node.base.placement).points;
+            let of = points.len().saturating_sub(1);
+            let aside = gafira_doc::ELBOW_STUB;
+            let tries = (1..of.saturating_sub(1)).flat_map(|n| {
+                let (a, b) = (points[n], points[n + 1]);
+                let (at, low, high) = if (a.x - b.x).abs() < (a.y - b.y).abs() {
+                    (a.x, area.x0, area.x1)
+                } else {
+                    (a.y, area.y0, area.y1)
+                };
+                [low - aside, high + aside].map(|to| (n, to - at))
+            });
+            for (n, by) in tries {
+                let mut moved = node.clone();
+                if let NodeKind::Line(line) = &mut moved.kind {
+                    line.shifts = vec![gafira_doc::SegmentShift {
+                        segment: n as u32,
+                        of: of as u32,
+                        by,
+                    }];
+                }
+                self.page.nodes.insert(join.line, Arc::new(moved));
+                if !through(&self.page, join.line, inner) {
+                    break;
+                }
+                self.page.nodes.insert(join.line, Arc::new(node.clone()));
             }
         }
-        Some(made)
     }
 
     fn remove(&mut self, node: NodeId) -> Option<(NodeId, Vec<NodeId>)> {
@@ -538,15 +700,24 @@ impl Diagram {
         let here = self.rect(node)?;
         let came = self.came_to(node);
         let mut gone = vec![node];
+        let next: Vec<Join> = self
+            .out_of(node)
+            .into_iter()
+            .filter(|out| came.iter().all(|j| j.from.node != out.to.node))
+            .collect();
         for join in self.joins.clone() {
-            let touches = join.from.node == node || join.to.node == node;
-            match main.filter(|m| touches && m.to.node != join.from.node) {
+            let main = main.filter(|m| m.to.node != join.from.node);
+            if join.to.node == node && main.is_some() {
                 // What came in goes on to the next one.
-                Some(main) if join.to.node == node => {
-                    self.rejoin(join.line, [join.from, main.to]);
-                }
-                _ if touches => gone.push(join.line),
-                _ => {}
+                self.rejoin(join.line, [join.from, main?.to]);
+            } else if let Some(first) = came.first()
+                && main.is_none_or(|m| m.line != join.line)
+                && next.iter().any(|out| out.line == join.line)
+            {
+                // And the others that came out of it, from the one before.
+                self.rejoin(join.line, [first.from, join.to]);
+            } else if join.from.node == node || join.to.node == node {
+                gone.push(join.line);
             }
         }
         for id in &gone {
@@ -573,9 +744,11 @@ impl Diagram {
             let to = from + back;
             let free = self.units.iter().all(|id| {
                 self.is_line(*id)
+                    || (came.is_empty() && self.is_board(*id))
                     || self.rect(*id).is_none_or(|b| {
                         let start = way.span(&b).0;
-                        start <= from + SLACK || start >= to - SLACK
+                        // The first of all leaves room only if it was alone.
+                        (start <= from + SLACK && !came.is_empty()) || start >= to - SLACK
                     })
             });
             if way.span(&here).1 <= way.span(&b).0 && free {
@@ -647,6 +820,9 @@ impl Diagram {
             let NodeKind::Line(line) = &node.kind else {
                 continue;
             };
+            let bends = s_of(&self.page, &join)
+                .filter(|_| self.curves.contains(&join.line))
+                .map(|(_, bends)| bends);
             let [a, b] = line.ends(&self.page, &node.base.placement);
             let (placement, ends) = sheet::between((a.x, a.y), (b.x, b.y));
             if let Some(node) = self.page.nodes.get_mut(&join.line) {
@@ -654,6 +830,9 @@ impl Diagram {
                 node.base.placement = placement;
                 if let NodeKind::Line(line) = &mut node.kind {
                     (line.start.at, line.end.at) = (ends[0], ends[1]);
+                    if let Some(bends) = bends {
+                        line.bends = bends;
+                    }
                 }
             }
         }
@@ -670,6 +849,39 @@ impl Diagram {
     }
 }
 
+/// Whether the line `id` runs through `area`.
+pub(super) fn through(page: &Page, id: NodeId, area: Rect) -> bool {
+    let Some(node) = page.node(id) else {
+        return false;
+    };
+    let NodeKind::Line(line) = &node.kind else {
+        return false;
+    };
+    let points = line.route(page, &node.base.placement).outline(0.0);
+    points.windows(2).any(|pair| {
+        // Fine enough for the smallest shape a page shows.
+        (0..=64).any(|n| {
+            let p = pair[0].lerp(pair[1], f64::from(n) / 64.0);
+            area.contains(kurbo::Point::new(p.x, p.y))
+        })
+    })
+}
+
+/// The curve `join` and the bends that make it an S.
+fn s_of<'a>(page: &'a Page, join: &Join) -> Option<(&'a LineNode, Vec<[f64; 2]>)> {
+    let node = page.node(join.line)?;
+    let NodeKind::Line(line) = &node.kind else {
+        return None;
+    };
+    if line.route != LineRoute::Curved {
+        return None;
+    }
+    let ends = line.ends(page, &node.base.placement);
+    let [a, b] = ends.map(|p| kurbo::Point::new(p.x, p.y));
+    let side = Way::side(join.from.at).spot();
+    Some((line, sheet::s_curve(a, b, side)))
+}
+
 fn above(list: &mut Vec<NodeId>, id: NodeId, under: NodeId) {
     let at = list
         .iter()
@@ -681,8 +893,20 @@ fn above(list: &mut Vec<NodeId>, id: NodeId, under: NodeId) {
 /// Whether `step` makes sense for `node`: it is a shape with a connector, or
 /// one of a group with a diagram.
 pub(crate) fn can(page: &Page, node: NodeId, step: Step) -> bool {
-    Diagram::around(page, node, u64::MAX / 2)
-        .is_some_and(|d| d.joined(node) && (step != Step::Remove || d.units.len() > 2))
+    // The spine of a fish is a long bar: neither a step nor beside one.
+    let bar = |b: Rect| b.width().max(b.height()) >= 8.0 * b.width().min(b.height());
+    Diagram::around(page, node, u64::MAX / 2).is_some_and(|d| {
+        let main = d.onward(node).1;
+        // An end with something coming in by every side has no way on.
+        let on = !d.rect(node).is_some_and(bar)
+            && (main.is_some() || d.way_out(node, Way::Right).is_some());
+        d.joined(node)
+            && match step {
+                Step::Next => on,
+                Step::Branch => on && !main.and_then(|j| d.rect(j.to.node)).is_some_and(bar),
+                Step::Remove => d.units.len() > 2,
+            }
+    })
 }
 
 /// The page after `step`, the shape to select in it and what went.
@@ -699,6 +923,9 @@ fn stepped(
         Step::Remove => diagram.remove(node)?,
     };
     diagram.settle(size);
+    if step != Step::Remove {
+        diagram.clear(select);
+    }
     Some((diagram.page, select, gone))
 }
 
