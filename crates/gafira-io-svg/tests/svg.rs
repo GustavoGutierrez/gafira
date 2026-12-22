@@ -14,7 +14,8 @@ use gafira_geom::{Length, Unit};
 use gafira_io_svg::{SvgExporter, TEXT_AS_PATHS, TRANSPARENT};
 use gafira_ports::common::UnixTime;
 use gafira_ports::export::{
-    ExportJob, ExportRequest, ExportScope, ExportSink, Exporter, ImagePixels, PageRenderers,
+    ExportJob, ExportPiece, ExportRequest, ExportScope, ExportSink, Exporter, ImagePixels,
+    PageRenderers,
 };
 use gafira_ports::store::{ContentStore, StoreError};
 use gafira_ports::system::{Clock, ReadSeek, WriteSeek};
@@ -277,4 +278,103 @@ fn s147_05_an_outline_gradient_in_the_svg() {
     assert!(svg.contains("Gradient"), "{svg}");
     assert!(svg.contains("fill=\"url(#"), "{svg}");
     assert!(!svg.contains("fill=\"#00ff00\""), "{svg}");
+}
+
+// S156-05: a piece is an SVG of its own size, still vectors, without what
+// lies wholly out of it.
+#[test]
+fn s156_05_a_piece_is_an_svg_of_its_size() {
+    let document = document();
+    let renderers = GraphPageRenderers::new(
+        Box::new(|| Box::new(CpuBackend::new())),
+        Arc::new(FixedClock),
+        Arc::new(FontBook::new().with("Inter", gafira_testkit::fonts::INTER.bytes)),
+    );
+    let pages = renderers.for_document(&document, ImagePixels::new());
+    let request = ExportRequest {
+        format_id: "svg".to_owned(),
+        scope: ExportScope::Pieces {
+            page: PageId::new(1),
+            pieces: gafira_geom::cuts::pieces((300.0, 120.0), &[], &[35.5])
+                .into_iter()
+                .enumerate()
+                .map(|(at, area)| ExportPiece {
+                    name: format!("cut{at}"),
+                    area: Some(area),
+                })
+                .collect(),
+        },
+        options: ParamValues::new(),
+    };
+    let job = ExportJob {
+        request: &request,
+        document: &document,
+        store: &NoStore,
+        pages: pages.as_ref(),
+    };
+    let mut sink = MemSink::default();
+    SvgExporter::new()
+        .export(&job, &mut sink, &NoProgress, &CancelToken::new())
+        .expect("the export");
+    let text = |at: usize| {
+        String::from_utf8(sink.files[at].1.lock().unwrap().get_ref().clone()).expect("utf-8")
+    };
+    let (top, bottom) = (text(0), text(1));
+    assert!(top.contains("viewBox=\"0 0 300 35.5\""), "{top}");
+    assert!(!top.contains("@font-face"), "the text is below");
+    assert!(bottom.contains("viewBox=\"0 0 300 84.5\""));
+    assert!(bottom.contains("@font-face"));
+    assert!(!bottom.contains("<image"), "still vectors");
+}
+
+// S157-05, S160-06: a slanted element with a blend mode stays vectors, with
+// its slant and its mode.
+#[test]
+fn s157_05_a_slanted_shape_that_blends_stays_vectors() {
+    let document = red_square(|base| {
+        base.placement.skew_y = 20.0;
+        base.blend = gafira_doc::BlendMode::Multiply;
+    });
+    let svg = svg_of_document(&document, &[]);
+    assert!(svg.contains("mix-blend-mode:multiply"), "{svg}");
+    assert!(!svg.contains("<image"), "{svg}");
+    let straight = svg_of_document(&red_square(|_| {}), &[]);
+    assert_ne!(svg, straight);
+}
+
+// S158-06, S160-06: a reflection or a fusion has no vector form: the page
+// is one image.
+#[test]
+fn s158_06_a_reflection_makes_the_page_an_image() {
+    for fusion in [false, true] {
+        let document = red_square(|base| {
+            if fusion {
+                base.finish.fusion = Some(gafira_doc::FusionFinish::default());
+            } else {
+                base.finish.reflection = Some(gafira_doc::ReflectionFinish::default());
+            }
+        });
+        assert!(svg_of_document(&document, &[]).contains("<image"));
+    }
+}
+
+/// A red square of 60 px on a page of 200, its base as `change` leaves it.
+fn red_square(change: impl FnOnce(&mut ElementBase)) -> Document {
+    let mut page = Page::new(
+        PageId::new(1),
+        "S157".to_owned(),
+        PageSize {
+            width: Length::new(200.0, Unit::Px),
+            height: Length::new(200.0, Unit::Px),
+        },
+    );
+    let node = NodeId::new(2);
+    let mut base = ElementBase::new(node, Placement::new(50.0, 40.0, 60.0, 60.0));
+    change(&mut base);
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    shape.fill = Some(Color::Srgb(Rgba::new(1.0, 0.0, 0.0, 1.0)));
+    page.nodes
+        .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
+    page.roots.push(node);
+    Document::from_parts(3, Dpi::default(), vec![Arc::new(page)]).expect("valid")
 }

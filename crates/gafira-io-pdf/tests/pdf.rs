@@ -15,8 +15,8 @@ use gafira_geom::{Length, Unit};
 use gafira_io_pdf::{COLOR_PROFILE, FILE_NAME, FLATTEN, PASSWORD, PdfExporter, SCALE, page_points};
 use gafira_ports::common::UnixTime;
 use gafira_ports::export::{
-    ExportError, ExportJob, ExportReport, ExportRequest, ExportScope, ExportSink, Exporter,
-    ImagePixels, PageRenderers,
+    ExportError, ExportJob, ExportPiece, ExportReport, ExportRequest, ExportScope, ExportSink,
+    Exporter, ImagePixels, PageRenderers,
 };
 use gafira_ports::store::{ContentStore, StoreError};
 use gafira_ports::system::{Clock, ReadSeek, WriteSeek};
@@ -390,4 +390,38 @@ fn s73_04_cmyk_colours() {
         "no RGB fill"
     );
     assert!(holds(&rgb, b" rg\n") || holds(&rgb, b" rg "), "RGB fills");
+}
+
+// S156-05: one PDF per piece, of the size of the piece, flattened or not.
+#[test]
+fn s156_05_each_piece_is_a_pdf_of_its_size() {
+    for flatten in [false, true] {
+        let mut request = request(&[1], 2.0);
+        request.options.set(FLATTEN, ParamValue::Bool(flatten));
+        request.scope = ExportScope::Pieces {
+            page: PageId::new(1),
+            pieces: gafira_geom::cuts::pieces((100.0, 50.0), &[20.0], &[])
+                .into_iter()
+                .map(|area| ExportPiece {
+                    name: format!("x{}", area.x0),
+                    area: Some(area),
+                })
+                .collect(),
+        };
+        assert!(PdfExporter::new().validate(&request).is_empty());
+        let mut sink = MemSink::default();
+        export(&document(), &request, &mut sink).expect("the export");
+        assert_eq!(sink.files[1].0, "x20.pdf");
+        let sizes: Vec<(f32, f32)> = sink
+            .files
+            .iter()
+            .map(|(_, file)| {
+                let pdf = hayro_syntax::Pdf::new(file.lock().unwrap().get_ref().clone())
+                    .expect("a reader parses the PDF");
+                assert_eq!(pdf.pages().len(), 1);
+                pdf.pages()[0].base_dimensions()
+            })
+            .collect();
+        assert_eq!(sizes, [(15.0, 37.5), (60.0, 37.5)], "flatten {flatten}");
+    }
 }

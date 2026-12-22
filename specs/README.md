@@ -111,6 +111,13 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 102 | [Vista de cuadrícula de las páginas](102-vista-de-cuadricula.md) | in-progress: botón en la barra inferior; miniaturas, selección, reordenar arrastrando, «+» entre páginas, duplicar, eliminar y ocultar; pendiente del titular |
 | 103 | [Biblioteca de iconos en Elementos → Iconos](103-biblioteca-de-iconos.md) | in-progress: Tabler (MIT) integrado, 40 categorías, Línea y Relleno, búsqueda, insertar y arrastrar como formas; pendientes los paquetes de Fluent Emoji |
 | — | `gafira-engine` (change del flujo anterior, [carpeta](done/legacy/changes/gafira-engine/)) | in-progress: crate de capa 3 de 02; E1, E2, E3a-E3d y E5 verificadas e integradas en `develop`; E10 cerrada por la spec 009, E9 por la 010 y E6 (importación embebida) por la 011; E4 por la 012 (identidad, «Guardar como», «Guardar copia», `.bak`) y la 016 (recuperación, `close`), y la cierran la 028 (bloqueos) y la 031 (versiones dentro del `.gaf`); pendientes E6 Fase 2 (vínculos y `relocate`), E7 (necesita E2-W7 y decidir cómo llega al governor, E5-S1), E8 y E11 (ya no la bloquea SP3, cerrado por D-75); los huecos SP1-SP8 están en [02 §5.6](02-arquitectura-software.md#56-huecos-abiertos-del-engine) y están todos cerrados (SP7 por D-76). Al retomarlo, abrir una spec con ID nuevo que cite esa carpeta |
+| 156 | [Exportar por guías](156-exportar-por-guias.md) | in-progress: la página se exporta en piezas numeradas, una por zona entre guías; tarjeta «Guías»; falta la prueba del titular |
+| 157 | [Inclinar imágenes, formas y marcos](157-inclinar.md) | in-progress: inclinación horizontal y vertical desde la barra o con las asas; falta la prueba del titular |
+| 158 | [Reflejos](158-reflejos.md) | in-progress: cuatro estilos con sus ajustes, pegados a lo visible; falta la prueba del titular |
+| 159 | [Pixelado](159-pixelado.md) | in-progress: cinco estilos sin destruir la foto; falta la prueba del titular |
+| 160 | [Fusión de imágenes](160-fusion-de-imagenes.md) | in-progress: lineal, radial, pincel, opacidad y 16 modos de mezcla; falta la prueba del titular |
+| 161 | [Recolorear imágenes](161-recolorear.md) | in-progress: la foto en los colores de una paleta de 1 a 8, once estilos y colores exactos; falta la prueba del titular |
+| 162 | [Marco con desborde](162-marco-con-desborde.md) | in-progress: una forma de color de la que sobresale un PNG transparente, con lado, límite y zonas a mano; falta la prueba del titular |
 
 ## Done
 
@@ -199,4 +206,4 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
 
-Siguiente ID libre: **156**.
+Siguiente ID libre: **163**.

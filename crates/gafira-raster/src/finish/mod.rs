@@ -10,9 +10,11 @@
 
 mod artistic;
 mod cache;
+mod fusion;
 mod gem;
 mod lighting;
 mod noise;
+mod reflection;
 mod relief;
 mod sdf;
 mod shadow;
@@ -114,6 +116,16 @@ pub struct FinishSpec {
     pub shadow_only: bool,
 }
 
+impl FinishSpec {
+    /// The size of the box of the element on the page, document units.
+    #[must_use]
+    pub fn extent(&self) -> [f64; 2] {
+        let [x0, y0, x1, y1] = self.bounds.map(f64::from);
+        let k = f64::from(self.scale).max(1e-9);
+        [(x1 - x0) / k, (y1 - y0) / k]
+    }
+}
+
 /// The layer of the element: premultiplied linear RGBA (`RgbaF32`) and its
 /// coverage, 0 to 1, of the same size: the box of the element plus the
 /// bleed of the plan.
@@ -168,10 +180,10 @@ pub enum FinishError {
 pub const MAX_SIDE: u32 = 16_384;
 
 /// The margin `stack` needs at `scale` around a box of `size` document
-/// units: the reach of its shadow (spec 121 §5), of the reliefs that reach
+/// units that covers `extent` of the page, turned and skewed: the reach of its shadow (spec 121 §5), of the reliefs that reach
 /// past the box and of the artistic finish.
 #[must_use]
-pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
+pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2], extent: [f64; 2]) -> Bleed {
     let shadow = stack.shadow.as_ref().map_or_else(Bleed::default, |shadow| {
         Bleed::even(shadow::reach(shadow, size) * f64::from(scale))
     });
@@ -199,14 +211,29 @@ pub fn bleed_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
     let blur = stack.blur.as_ref().map_or_else(Bleed::default, |b| {
         Bleed::even(soften::blur_reach(b, size) * f64::from(scale))
     });
-    shadow.max(relief).max(artistic).max(outline).max(blur)
+    // A reflection, as long as the element at most (spec 158).
+    let reflection = stack.reflection.as_ref().map_or_else(Bleed::default, |r| {
+        let [x, y] = reflection::reach(r, extent).map(|v| Bleed::even(v * f64::from(scale)));
+        Bleed {
+            left: x.left,
+            right: x.right,
+            top: y.top,
+            bottom: y.bottom,
+        }
+    });
+    shadow
+        .max(relief)
+        .max(artistic)
+        .max(outline)
+        .max(blur)
+        .max(reflection)
 }
 
 /// How far around a tile the pixels a finish reads reach: its bleed, and
 /// for a relief the width it measures the edge over inside the box, so
 /// every tile sees the same distances (spec 118).
 #[must_use]
-pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
+pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2], extent: [f64; 2]) -> Bleed {
     let inside = stack.relief.as_ref().map_or(0.0, |relief| {
         (relief.width * (1.0 + relief.softness) + 2.0) * f64::from(scale)
     });
@@ -221,10 +248,23 @@ pub fn reach_of(stack: &FinishStack, scale: f32, size: [f64; 2]) -> Bleed {
         .glass
         .as_ref()
         .map_or(0.0, |g| soften::glass_reach(g) * f64::from(scale));
-    bleed_of(stack, scale, size)
+    // A reflection starts where the element ends: every tile it is drawn on
+    // sees the whole of it (spec 158).
+    let whole = stack.reflection.as_ref().map_or_else(Bleed::default, |r| {
+        let past = [r.gap.abs(), 1.5 * r.blur + 2.0].iter().sum::<f64>();
+        let [x, y] = extent.map(|v| Bleed::even((v * (1.0 + r.length) + past) * f64::from(scale)));
+        Bleed {
+            left: x.left,
+            right: x.right,
+            top: y.top,
+            bottom: y.bottom,
+        }
+    });
+    bleed_of(stack, scale, size, extent)
         .max(Bleed::even(inside))
         .max(Bleed::even(read))
         .max(Bleed::even(glass))
+        .max(whole)
 }
 
 /// A linear premultiplied image of `width` × `height` from `px`.
@@ -246,6 +286,8 @@ pub fn is_drawn(stack: &FinishStack) -> bool {
         || stack.shadow.is_some()
         || stack.blur.is_some()
         || stack.glass.is_some()
+        || stack.reflection.is_some()
+        || stack.fusion.is_some()
 }
 
 /// The plan for `input` (spec 117). The same input and spec give the same
@@ -278,7 +320,7 @@ pub fn plan_finish(
         });
     }
     let mut plan = FinishPlan {
-        bleed: bleed_of(&spec.stack, spec.scale, spec.size),
+        bleed: bleed_of(&spec.stack, spec.scale, spec.size, spec.extent()),
         ..FinishPlan::default()
     };
     // Specs 118 to 121 add each finish here, in pipeline order: texture,
@@ -371,7 +413,21 @@ pub fn plan_finish(
             surface = Some(soften::blur(rgba, input.mask, &place, blur));
         }
     }
-    // The shadow last, of the element as it is drawn (spec 121): the
+    // Where the element fades (spec 160): what is left of it at each pixel,
+    // taken from its surface now and from its shadow below.
+    let place = soften::Place {
+        width: width as usize,
+        height: height as usize,
+        scale: f64::from(spec.scale),
+        to_local: {
+            let [a, b, c, d, e, f] = spec.to_local;
+            let (ox, oy) = (f64::from(input.origin.0), f64::from(input.origin.1));
+            [a, b, c, d, a * ox + c * oy + e, b * ox + d * oy + f]
+        },
+        size: spec.size,
+    };
+    let left = spec.stack.fusion.as_ref().map(|f| fusion::left(f, &place));
+    // The shadow, of the element as it is drawn (spec 121): the
     // silhouette of the artistic finish when it follows it.
     if let Some(shadow) = &spec.stack.shadow {
         let [x0, y0, x1, y1] = spec.bounds;
@@ -407,6 +463,28 @@ pub fn plan_finish(
             surface = Some(instead);
         }
     }
+    if let Some(left) = &left {
+        let done = surface.get_or_insert_with(|| source.to_vec());
+        fusion::keep(done, left);
+        for plane in [&mut plan.behind, &mut plan.overlay] {
+            if let Some(image) = plane.take() {
+                let mut px = pixels_of(&image).to_vec();
+                fusion::keep(&mut px, left);
+                *plane = linear_image(width, height, px);
+            }
+        }
+    }
+    // The reflection last, of what shows, under all of it (spec 158).
+    if let Some(finish) = &spec.stack.reflection {
+        let shown: &[f32] = surface.as_deref().unwrap_or(source);
+        if let Some(mirrored) = reflection::reflect(shown, &place, finish) {
+            plan.behind = Some(match plan.behind.take() {
+                Some(under) => over_planes(pixels_of(&under), &mirrored),
+                None => mirrored,
+            })
+            .and_then(|px| linear_image(width, height, px));
+        }
+    }
     if spec.shadow_only {
         // The shadow alone takes the place of the element.
         let empty = || {
@@ -435,6 +513,10 @@ pub fn shadow_alone(stack: &FinishStack) -> bool {
     stack.relief.is_none()
         && stack.texture.is_none()
         && stack.artistic.is_none()
+        && stack.blur.is_none()
+        && stack.glass.is_none()
+        && stack.reflection.is_none()
+        && stack.fusion.is_none()
         && stack
             .shadow
             .as_ref()

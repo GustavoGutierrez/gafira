@@ -322,7 +322,7 @@ impl GraphPageRenderer {
         only.nodes.retain(|id, _| keep.contains(id));
         only.roots = vec![node];
         only.background = None;
-        let reach = gafira_raster::finish::bleed_of(&spec.stack, 1.0, spec.size);
+        let reach = gafira_raster::finish::bleed_of(&spec.stack, 1.0, spec.size, spec.extent());
         let [x0, y0, x1, y1] = spec.bounds;
         let k = SHADOW_IMAGE_SCALE;
         let region = IRect::new(

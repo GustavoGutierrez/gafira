@@ -43,6 +43,16 @@ impl ArtFrame {
         }
     }
 
+    /// Its pixel `(0, 0)` in pixels of the photo at the same size.
+    pub(super) fn origin(&self) -> (f64, f64) {
+        self.origin
+    }
+
+    /// The longer side of the whole photo at the same size.
+    pub(super) fn long(&self) -> f64 {
+        self.long
+    }
+
     /// A picture of `w` × `h` that is the part `part` of its photo.
     #[must_use]
     pub fn of_part(w: u32, h: u32, part: &ImageCrop) -> Self {
@@ -150,7 +160,7 @@ fn filled(rgb: &[Vec<f32>; 3], alpha: &Plane) -> Lab {
 }
 
 /// Linear light to an 8-bit sRGB value, through a table.
-fn encoder(transfer: &Transfer) -> impl Fn(f32) -> u8 {
+pub(super) fn encoder(transfer: &Transfer) -> impl Fn(f32) -> u8 {
     const STEPS: usize = 4096;
     let table: Vec<u8> = (0..=STEPS)
         .map(|i| transfer.encode([i as f64 / STEPS as f64; 3])[0])

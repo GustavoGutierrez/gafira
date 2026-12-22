@@ -32,11 +32,33 @@ pub(crate) fn hit(
     zoom: f32,
     pointer: Pos2,
 ) -> Option<usize> {
+    nearest(page, dpi, page_rect, zoom, pointer, |guide| !guide.locked)
+}
+
+/// [`hit`], over the locked guides too: what a click chooses (spec 156).
+pub(crate) fn hit_any(
+    page: &Page,
+    dpi: f64,
+    page_rect: Rect,
+    zoom: f32,
+    pointer: Pos2,
+) -> Option<usize> {
+    nearest(page, dpi, page_rect, zoom, pointer, |_| true)
+}
+
+fn nearest(
+    page: &Page,
+    dpi: f64,
+    page_rect: Rect,
+    zoom: f32,
+    pointer: Pos2,
+    takes: impl Fn(&Guide) -> bool,
+) -> Option<usize> {
     page.guides
         .0
         .iter()
         .enumerate()
-        .filter(|(_, guide)| !guide.locked)
+        .filter(|(_, guide)| takes(guide))
         .filter_map(|(index, guide)| {
             let px = guide_px(guide, dpi)? as f32 * zoom;
             let distance = match guide.axis {

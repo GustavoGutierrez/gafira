@@ -96,6 +96,9 @@ pub enum Property {
     /// Where the photo of a frame sits, how large and how turned:
     /// `(offset, scale, degrees)` (S66-07: crop mode).
     FrameCrop((f64, f64), f64, f64),
+    /// The whole of a frame and its box (spec 162): how its photo leaves
+    /// it, and the frame moved with its photo still, in one undo step.
+    Frame(Placement, Box<gafira_doc::FrameNode>),
     /// A whole QR code (spec 080): what it says and how it looks.
     Qr(Box<gafira_doc::QrNode>),
     /// A whole table (spec 081).
@@ -155,6 +158,7 @@ impl Property {
             Self::FramePhoto(..) => "set_property.frame_photo",
             Self::FrameFit(_) => "set_property.frame_fit",
             Self::FrameCrop(..) => "set_property.frame_crop",
+            Self::Frame(..) => "set_property.frame",
             Self::Qr(_) => "set_property.qr",
             Self::Table(_) => "set_property.table",
             Self::Chart(_) => "set_property.chart",
@@ -187,23 +191,27 @@ impl Property {
         let (what, ok) = match self {
             Self::Placement(p) => (
                 "placement",
-                [p.x, p.y, p.w, p.h, p.rotation_deg, p.skew]
-                    .iter()
-                    .all(|v| v.is_finite())
-                    && p.w >= 0.0
-                    && p.h >= 0.0
-                    && p.skew > -90.0
-                    && p.skew < 90.0,
-            ),
-            Self::Reshape(p, geometry) => (
-                "reshape",
-                [p.x, p.y, p.w, p.h, p.rotation_deg, p.skew]
+                [p.x, p.y, p.w, p.h, p.rotation_deg, p.skew, p.skew_y]
                     .iter()
                     .all(|v| v.is_finite())
                     && p.w >= 0.0
                     && p.h >= 0.0
                     && p.skew > -90.0
                     && p.skew < 90.0
+                    && p.skew_y > -90.0
+                    && p.skew_y < 90.0,
+            ),
+            Self::Reshape(p, geometry) => (
+                "reshape",
+                [p.x, p.y, p.w, p.h, p.rotation_deg, p.skew, p.skew_y]
+                    .iter()
+                    .all(|v| v.is_finite())
+                    && p.w >= 0.0
+                    && p.h >= 0.0
+                    && p.skew > -90.0
+                    && p.skew < 90.0
+                    && p.skew_y > -90.0
+                    && p.skew_y < 90.0
                     && match geometry {
                         ShapeGeometry::Path(path) => {
                             matches!(
@@ -268,6 +276,10 @@ impl Property {
                     && *scale > 0.0
                     && degrees.is_finite(),
             ),
+            Self::Frame(placement, frame) => {
+                Self::Placement(*placement).check()?;
+                ("frame", frame.is_valid())
+            }
             Self::Qr(qr) => ("qr", qr.is_valid()),
             Self::Table(table) => ("table", table.is_valid()),
             Self::Chart(chart) => ("chart", chart.is_valid()),
@@ -356,6 +368,9 @@ impl Property {
             (Self::FrameCrop(..), NodeKind::Frame(f)) => {
                 Self::FrameCrop(f.content_offset, f.content_scale, f.content_rotation_deg)
             }
+            (Self::Frame(..), NodeKind::Frame(f)) => {
+                Self::Frame(base.placement, Box::new(f.clone()))
+            }
             (Self::Table(_), NodeKind::Table(t)) => Self::Table(t.clone()),
             (Self::Image(_), NodeKind::Image(i)) => Self::Image(i.clone()),
             (Self::Chart(_), NodeKind::Chart(c)) => Self::Chart(c.clone()),
@@ -423,6 +438,10 @@ impl Property {
                 f.content_offset = *offset;
                 f.content_scale = *scale;
                 f.content_rotation_deg = *degrees;
+            }
+            (Self::Frame(placement, v), NodeKind::Frame(f)) => {
+                base.placement = *placement;
+                f.clone_from(v);
             }
             (Self::Table(v), NodeKind::Table(t)) => t.clone_from(v),
             (Self::Image(v), NodeKind::Image(i)) => i.clone_from(v),
@@ -1273,6 +1292,35 @@ mod tests {
         assert_eq!(doc, original);
     }
 
+    // S162-08: the box of a frame and how its photo leaves it are one
+    // change, undone in one step.
+    #[test]
+    fn s162_08_a_frame_and_its_box_are_one_step() {
+        use gafira_doc::{FrameNode, FramePop};
+        let mut original = fixture();
+        {
+            let token = EditToken::__new_for_gafira_edit_only();
+            let mut edit = original.edit(&token);
+            let page = Arc::make_mut(&mut edit.pages_mut()[0]);
+            let node = Arc::make_mut(page.nodes.get_mut(&A).expect("A"));
+            node.kind = NodeKind::Frame(FrameNode::new(ShapeGeometry::Ellipse));
+        }
+        let mut doc = original.clone();
+        let mut frame = FrameNode::new(ShapeGeometry::Rect);
+        frame.pop = Some(Box::new(FramePop::new(None)));
+        let to = Placement::new(5.0, 6.0, 70.0, 80.0);
+        let mut put = set(&[A], Property::Frame(to, Box::new(frame.clone())));
+        assert_eq!(apply(&mut put, &mut doc), Ok(Applied::Changed));
+        assert_eq!(node(&doc, A).base.placement, to);
+        assert_eq!(node(&doc, A).kind, NodeKind::Frame(frame.clone()));
+        revert(&mut put, &mut doc).unwrap();
+        assert_eq!(doc, original);
+        frame.pop.as_mut().expect("pop").limit = 2.0;
+        let mut bad = set(&[A], Property::Frame(to, Box::new(frame)));
+        assert!(apply(&mut bad, &mut doc).is_err());
+        assert_eq!(doc, original);
+    }
+
     // S66-02: putting, replacing and removing the photo of a frame are one
     // change each, undone in one step; the fit changes alone.
     #[test]
@@ -1508,6 +1556,8 @@ mod tests {
             (wide(|p| p.h = -1.0), "placement"),
             (wide(|p| p.skew = 90.0), "placement"),
             (wide(|p| p.skew = -90.0), "placement"),
+            (wide(|p| p.skew_y = 90.0), "placement"),
+            (wide(|p| p.skew_y = f64::NAN), "placement"),
             (Property::Fill(Some(bad([f32::NAN, 0.0, 0.0, 1.0]))), "fill"),
             (Property::Fill(Some(bad([0.0, 0.0, 0.0, 1.5]))), "fill"),
             (Property::Fill(Some(bad([0.0, 0.0, 0.0, -0.5]))), "fill"),

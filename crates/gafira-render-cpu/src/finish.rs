@@ -13,7 +13,7 @@ use gafira_raster::{ImageBuf, ImageView, PixelBuf, PixelData};
 /// Where the element of `spec` and what its finish reads and draws can be
 /// on the page, in device px: its box grown by the reach.
 pub(crate) fn area(spec: &FinishSpec) -> IRect {
-    let reach = reach_of(&spec.stack, spec.scale, spec.size);
+    let reach = reach_of(&spec.stack, spec.scale, spec.size, spec.extent());
     let [x0, y0, x1, y1] = spec.bounds;
     let side = |px: u32| px as f32;
     IRect::new(
@@ -37,7 +37,7 @@ pub(crate) fn grow(spec: &FinishSpec, grown: IRect) -> IRect {
     if !meets(spec, grown) {
         return grown;
     }
-    let bleed = reach_of(&spec.stack, spec.scale, spec.size);
+    let bleed = reach_of(&spec.stack, spec.scale, spec.size, spec.extent());
     let side = |px: u32| i32::try_from(px).unwrap_or(i32::MAX);
     IRect::new(
         grown.x0.saturating_sub(side(bleed.left)),
@@ -85,7 +85,7 @@ pub(crate) fn run_over(
     let Some((x0, y0, x1, y1)) = filled(target, w, h) else {
         return Ok(());
     };
-    let reach = reach_of(&spec.stack, spec.scale, spec.size);
+    let reach = reach_of(&spec.stack, spec.scale, spec.size, spec.extent());
     let grow = |v: usize, by: u32| v.saturating_sub(by as usize);
     let (cx0, cy0) = (grow(x0, reach.left), grow(y0, reach.top));
     let cx1 = (x1 + reach.right as usize).min(w);

@@ -10,7 +10,6 @@ publish.workspace = true
 gafira-ports.workspace = true
 gafira-doc.workspace = true
 gafira-geom.workspace = true
-gafira-time.workspace = true
 gafira-color.workspace = true
 gafira-raster.workspace = true
 # The page size in pixels is the PNG exporter's.

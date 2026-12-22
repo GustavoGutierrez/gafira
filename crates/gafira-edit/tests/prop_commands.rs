@@ -31,6 +31,7 @@ fn placement() -> impl Strategy<Value = Placement> {
         .prop_map(|(x, y, w, h, rotation_deg, skew)| Placement {
             rotation_deg,
             skew,
+            skew_y: -skew / 2.0,
             ..Placement::new(x, y, w, h)
         })
 }

@@ -28,7 +28,7 @@ pub(crate) struct Place {
 
 impl Place {
     /// The unit-box point of pixel `(x, y)`.
-    fn unit(&self, x: usize, y: usize) -> (f64, f64) {
+    pub(super) fn unit(&self, x: usize, y: usize) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.to_local;
         let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
         let (lx, ly) = (a * px + c * py + e, b * px + d * py + f);
@@ -36,7 +36,7 @@ impl Place {
     }
 
     /// The pixel (fractional) of the unit-box point `(u, v)`.
-    fn pixel(&self, u: f64, v: f64) -> (f64, f64) {
+    pub(super) fn pixel(&self, u: f64, v: f64) -> (f64, f64) {
         let [a, b, c, d, e, f] = self.to_local;
         let (lx, ly) = (u * self.size[0], v * self.size[1]);
         // Invert the 2 × 2 and the shift.
@@ -53,7 +53,7 @@ impl Place {
 }
 
 /// The four planes of `rgba`, each blurred by `radius` device px.
-fn blurred(rgba: &[f32], w: usize, h: usize, radius: f64) -> Vec<f32> {
+pub(super) fn blurred(rgba: &[f32], w: usize, h: usize, radius: f64) -> Vec<f32> {
     if radius <= 0.25 {
         return rgba.to_vec();
     }
@@ -68,7 +68,7 @@ fn blurred(rgba: &[f32], w: usize, h: usize, radius: f64) -> Vec<f32> {
     out
 }
 
-fn smoothstep(t: f64) -> f64 {
+pub(super) fn smoothstep(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -179,7 +179,7 @@ fn varied(rgba: &[f32], place: &Place, finish: &BlurFinish) -> Vec<f32> {
 
 /// The colour of `rgba` at the fractional pixel `(x, y)`, bilinear; clear
 /// outside the layer.
-fn sample(rgba: &[f32], w: usize, h: usize, x: f64, y: f64) -> [f32; 4] {
+pub(super) fn sample(rgba: &[f32], w: usize, h: usize, x: f64, y: f64) -> [f32; 4] {
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = ((x - x0) as f32, (y - y0) as f32);
     let mut out = [0.0; 4];

@@ -527,6 +527,37 @@ impl Writer<'_, '_, '_> {
         let (w, h) = (p.w.abs(), p.h.abs());
         let geometry = self.geometry(&frame.clip_shape, (w, h), frame.corner_radius);
         let line = self.line(frame.stroke, opacity);
+        if let Some(pop) = &frame.pop
+            && let Some(photo) = frame.photo_placement(p)
+            && let Some(file) = self.media.cut(frame, (w, h))
+        {
+            // PowerPoint cuts a picture by one shape: the colour is a shape
+            // that can be edited and the photo goes cut (spec 162).
+            let rid = format!("rId{}", self.pictures.len() + 2);
+            self.pictures.push((rid.clone(), file));
+            if let Some(fill) = pop.fill {
+                let (id, xfrm) = (self.id(), self.xfrm(p));
+                let _ = write!(
+                    out,
+                    "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}{geometry}{}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>",
+                    solid_fill(fill, opacity)
+                );
+            }
+            let (id, xfrm) = (self.id(), self.xfrm(&photo));
+            let _ = write!(
+                out,
+                "<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed=\"{rid}\">{}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>{xfrm}<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr></p:pic>",
+                alpha_mod(opacity),
+            );
+            if frame.stroke.is_some() {
+                let (id, xfrm) = (self.id(), self.xfrm(p));
+                let _ = write!(
+                    out,
+                    "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{xfrm}{geometry}<a:noFill/>{line}</p:spPr></p:sp>"
+                );
+            }
+            return;
+        }
         // With its look, as an image with one is (S148-05).
         let photo = frame.photo().and_then(|photo| {
             let rid = if photo.is_plain() {

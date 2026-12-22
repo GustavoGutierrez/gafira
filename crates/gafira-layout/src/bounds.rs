@@ -84,6 +84,7 @@ fn check_placement(p: &Placement) -> Result<(), LayoutError> {
         ("h", p.h),
         ("rotation_deg", p.rotation_deg),
         ("skew", p.skew),
+        ("skew_y", p.skew_y),
     ];
     for (field, v) in fields {
         finite(field, v)?;

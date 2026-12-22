@@ -37,9 +37,18 @@ pub struct Placement {
     /// X shear angle in degrees.
     #[serde(default)]
     pub skew: f64,
+    /// Y shear angle in degrees (spec 157). Additive to schema 1: written
+    /// only when it is not zero.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skew_y: f64,
     /// Mirroring about the box center.
     #[serde(default)]
     pub flip: Flip,
+}
+
+// Serde passes a reference.
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Placement {
@@ -52,14 +61,17 @@ impl Placement {
             h,
             rotation_deg: 0.0,
             skew: 0.0,
+            skew_y: 0.0,
             flip: Flip { x: false, y: false },
         }
     }
 
     /// Maps local box coordinates to page space.
     ///
-    /// Right to left: translate by minus the half size, mirror, shear x by
-    /// `tan(skew)` per unit of y, rotate, translate to the box center. Total:
+    /// Right to left: translate by minus the half size, mirror, shear y by
+    /// `tan(skew_y)` per unit of x, shear x by `tan(skew)` per unit of y,
+    /// rotate, translate to the box center. One shear after the other keeps
+    /// the area, so no pair of angles flattens the box (spec 157). Total:
     /// non-finite fields give non-finite coefficients.
     pub fn to_transform(&self) -> Affine {
         let (hw, hh) = (self.w / 2.0, self.h / 2.0);
@@ -68,6 +80,13 @@ impl Placement {
             if self.flip.y { -1.0 } else { 1.0 },
         );
         let shear = Affine::new([1.0, 0.0, self.skew.to_radians().tan(), 1.0, 0.0, 0.0]);
+        // Left out at zero: the coefficients of a box without it stay as
+        // they were, bit for bit.
+        let shear = if self.skew_y == 0.0 {
+            shear
+        } else {
+            shear * Affine::new([1.0, self.skew_y.to_radians().tan(), 0.0, 1.0, 0.0, 0.0])
+        };
         Affine::translate((self.x + hw, self.y + hh))
             * Affine::rotate(self.rotation_deg.to_radians())
             * shear

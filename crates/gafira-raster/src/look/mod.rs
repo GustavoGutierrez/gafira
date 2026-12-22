@@ -1,11 +1,13 @@
 //! An image made to look as its document says (spec 085): its adjustments,
-//! those of its zones, its artistic effect (spec 137), its filter and its
-//! shadow, in that order.
+//! those of its zones, its artistic effect (spec 137), its filter, its
+//! palette (spec 161), its cells (spec 159) and its shadow, in that order.
 
 mod art;
 mod cast;
 mod crop;
 mod filters;
+mod pixelate;
+mod recolor;
 
 use gafira_doc::contract::{ParamValue, ParamValues};
 use gafira_doc::{AssetRef, ImageAdjust, ImageLook};
@@ -22,6 +24,8 @@ pub use art::{ArtFrame, draw_art};
 pub use cast::cast;
 pub use crop::{coverage, cropped, cropped_mask};
 pub use filters::{FILTER_GROUPS, Filter, FilterGroup, filter};
+pub use pixelate::pixelated;
+pub use recolor::recolored;
 
 /// `image` (8-bit) as `look` says; `mask` gives the mask of a zone, and a zone
 /// whose mask is lost changes nothing. `scale` is how much smaller than the
@@ -87,7 +91,14 @@ pub fn apply_look_in(
         pixels = adjusted(&at_share(&known.first, share), pixels, size, scale)?;
         pixels = adjusted(&at_share(&known.then, share), pixels, size, scale)?;
     }
-    let out = ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?;
+    let mut out = ImageBuf::new(size.0, size.1, PixelBuf::Rgba8(pixels))?;
+    if let Some(palette) = &look.recolor {
+        out = recolored(palette, &out)?;
+    }
+    // The cells last, so they keep whole colours (spec 159, S159-05).
+    if let Some(cells) = &look.pixelate {
+        out = pixelated(cells, &out, frame)?;
+    }
     match &look.shadow {
         Some(shadow) => cast(&out, shadow),
         None => Ok(out),

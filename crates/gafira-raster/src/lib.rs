@@ -37,7 +37,7 @@ pub use pattern::{PATTERN_CELL, pattern_path};
 pub use pixel::{premultiply, premultiply_u8, unpremultiply, unpremultiply_u8};
 pub use quality::{Quality, assess, sharpness};
 pub use soft::soft_shape;
-pub use srgb8::straight_srgb8;
+pub use srgb8::{rgba_part, straight_srgb8};
 pub use tile::{TILE_SIZE, TileGrid, tile_grid};
 pub use view::{
     AlphaMask, EffectCx, ImageBuf, ImageView, ImageViewMut, PixelBuf, PixelData, PixelDataMut,
