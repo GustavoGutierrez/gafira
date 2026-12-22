@@ -15441,10 +15441,17 @@ impl Editor {
         };
         let texts = Texts::new(engine.settings().locale().locale);
         let name = item.name(&texts);
-        self.put_table(engine, at, |page_px, _, point| {
+        self.put_spec(engine, at, |page, page_px, _, point| {
             let mut spec = item.spec(texts.locale, (page_px, point), next, name);
-            crate::diagrams::link(&mut spec);
-            spec
+            let (follows, ground) = crate::design_themes::with_diagram(page);
+            if follows {
+                crate::diagrams::link(&mut spec);
+            } else {
+                crate::diagrams::unlink(&mut spec);
+            }
+            let ground = ground
+                .map(|color| gafira_edit::AssignRoles::new(page.id, Vec::new(), Some(Some(color))));
+            (spec, ground)
         });
     }
 
@@ -16863,6 +16870,24 @@ impl Editor {
         at: Option<Pos2>,
         spec: impl FnOnce((f64, f64), f64, Option<(f64, f64)>) -> gafira_edit::NodeSpec,
     ) {
+        self.put_spec(engine, at, |_, size, dpi, point| {
+            (spec(size, dpi, point), None)
+        });
+    }
+
+    /// [`Self::put_table`] of what also depends on the page, with the roles
+    /// the page takes along in the same undo step.
+    fn put_spec(
+        &mut self,
+        engine: &mut Gafira,
+        at: Option<Pos2>,
+        spec: impl FnOnce(
+            &gafira_doc::Page,
+            (f64, f64),
+            f64,
+            Option<(f64, f64)>,
+        ) -> (gafira_edit::NodeSpec, Option<gafira_edit::AssignRoles>),
+    ) {
         let Some(document) = engine.edit().document() else {
             return;
         };
@@ -16877,14 +16902,22 @@ impl Editor {
         let Ok(size) = on.size.to_px(document.dpi()) else {
             return;
         };
-        let spec = spec(
+        let (spec, roles) = spec(
+            on,
             (size.width(), size.height()),
             f64::from(document.dpi().get()),
             dropped.map(|(_, point)| point),
         );
         let next = NodeId::new(document.next_id());
-        let command = InsertNodes::new(on.id, None, on.roots.len(), vec![spec]);
-        match engine.edit().execute(Box::new(command)) {
+        let insert = InsertNodes::new(on.id, None, on.roots.len(), vec![spec]);
+        let command: Box<dyn gafira_edit::Command> = match roles {
+            None => Box::new(insert),
+            Some(roles) => Box::new(gafira_edit::Transaction::new(
+                gafira_edit::Command::label(&insert),
+                vec![Box::new(roles), Box::new(insert)],
+            )),
+        };
+        match engine.edit().execute(command) {
             Ok(_) => {
                 self.selected = Selection::one(on.id, next);
                 self.active = Some(on.id);
@@ -25505,6 +25538,59 @@ pub(crate) mod tests {
             engine.edit().undo().expect("an undo");
             assert!(on(&mut engine) == start, "{step:?}");
         }
+    }
+
+    // S154-03: on a page of its own a diagram takes the white of the page
+    // along with the theme; on one with other things in it, which follow no
+    // theme, the page stays as it is, and so does a diagram put on it once
+    // it has a theme.
+    #[test]
+    fn s154_03_the_page_follows_the_theme_with_its_diagram() {
+        use crate::design_themes::{Mode, PRESETS, theme_of};
+        use crate::diagrams::{Ask, Item, TEMPLATES, follows};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        let (page, _, _) = two_pieces(&mut engine, &mut editor);
+        let on = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document.page(page).expect("page").clone()
+        };
+        let put = |engine: &mut Gafira, editor: &mut Editor| {
+            let insert = Asked {
+                diagram_ask: Some(Ask::Insert(Item::BuiltIn(TEMPLATES[0]), None)),
+                ..Asked::default()
+            };
+            ask(engine, editor, insert);
+            editor.selected.single().expect("the diagram").1
+        };
+        let first = put(&mut engine, &mut editor);
+        assert!(follows(&on(&mut engine), first));
+        assert_eq!(on(&mut engine).ground_link, None);
+        let theme = theme_of(&PRESETS[0], None, Mode::Full, None);
+        let command = gafira_edit::SetPageThemes::new(vec![(page, Some(theme.clone()))]);
+        engine.edit().execute(Box::new(command)).expect("a theme");
+        let second = put(&mut engine, &mut editor);
+        assert!(!follows(&on(&mut engine), second));
+
+        let mut roots = on(&mut engine).roots.clone();
+        engine
+            .edit()
+            .execute(Box::new(gafira_edit::RemoveNodes::new(
+                page,
+                std::mem::take(&mut roots),
+            )))
+            .expect("an empty page");
+        let depth = undo_depth(&mut engine);
+        let third = put(&mut engine, &mut editor);
+        assert_eq!(undo_depth(&mut engine), depth + 1);
+        let now = on(&mut engine);
+        assert!(follows(&now, third), "{}", now.nodes.len());
+        // As its theme shows it.
+        let canvas = theme.colors[&gafira_doc::ColorRole::Canvas];
+        let shown = Some(gafira_doc::PageBackground::Solid(canvas));
+        assert_eq!(now.background, shown);
+        engine.edit().undo().expect("an undo");
+        assert_eq!(on(&mut engine).ground_link, None);
     }
 
     // S153-04: a diagram goes in as one group, selected, inside the page and

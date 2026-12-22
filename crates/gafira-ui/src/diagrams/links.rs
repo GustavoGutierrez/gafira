@@ -273,6 +273,12 @@ pub(crate) fn link(group: &mut NodeSpec) {
     write(group, &mut found);
 }
 
+/// The diagram `group` in its own colours, following no role.
+pub(crate) fn unlink(group: &mut NodeSpec) {
+    group.theme = ThemeLinks::default();
+    group.children.iter_mut().for_each(unlink);
+}
+
 /// The nodes below `root`, itself included, back to front.
 pub(crate) fn below(page: &Page, root: NodeId) -> Vec<NodeId> {
     let mut out = Vec::new();

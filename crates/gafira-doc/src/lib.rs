@@ -117,8 +117,8 @@ pub use text::{
 };
 pub use text_effect::{TextEffect, TextEffectKind, TextEffectNumber};
 pub use theme::{
-    ColorLink, ColorRole, FontLink, PageTheme, PaintSlot, TextRole, ThemeLinks, set_text_family,
-    text_family,
+    ColorLink, ColorRole, FontLink, PAPER, PageTheme, PaintSlot, TextRole, ThemeLinks,
+    set_text_family, text_family,
 };
 pub use timeline::{
     AssetEntry, AssetRef, AssetStorage, AssetTable, Clip, ClipSource, Marker, PixelSize, Sequence,

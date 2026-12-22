@@ -28,7 +28,7 @@ pub(crate) use self::dials::{dials, show};
 pub(crate) use self::fields::{Act, act_command, group_fields, step_fields};
 pub use self::file::DiagramStore;
 pub(crate) use self::file::{Saved, can_save, read, save, write};
-pub(crate) use self::links::{below, follow, follows, is_diagram, link};
+pub(crate) use self::links::{below, follow, follows, is_diagram, link, unlink};
 pub(crate) use self::maker::{About, Answer, PackDialog, SaveDialog, confirm_remove, slug};
 pub(crate) use self::sheet::{Sheet, between};
 pub(crate) use self::steps::{Step, can, command};
