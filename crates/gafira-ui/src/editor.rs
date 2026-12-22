@@ -21504,15 +21504,19 @@ fn group_colors(
     let side = ui.spacing().interact_size.y.max(24.0);
     let each = 2.0 * side + 6.0 + ui.spacing().item_spacing.x;
     let row = (ui.available_width() / each).floor().max(1.0) as usize;
-    for colors in colors.chunks(row) {
-        ui.horizontal(|ui| {
-            for old in colors {
-                if let Some(new) = color_button(ui, Some(*old)) {
-                    asked.recolor = Some((group, *old, new));
+    ui.scope(|ui| {
+        // A row as tall as its pickers keeps them all on one line.
+        ui.spacing_mut().interact_size.y = side;
+        for colors in colors.chunks(row) {
+            ui.horizontal(|ui| {
+                for old in colors {
+                    if let Some(new) = color_button(ui, Some(*old)) {
+                        asked.recolor = Some((group, *old, new));
+                    }
                 }
-            }
-        });
-    }
+            });
+        }
+    });
     ui.add_space(8.0);
 }
 

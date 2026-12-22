@@ -1,6 +1,6 @@
 # 154 — Diagramas: paquetes `.gafpack`, pasos que se acomodan, tema de la página y medidores con valor
 
-> **Estado:** in-progress — 2026-12-21 — Pedido por el titular tras la 153. En curso en `feat/154-diagramas-paquetes`.
+> **Estado:** in-progress — 2026-12-21 — Pedido por el titular tras la 153. Hecho y verificado en `feat/154-diagramas-paquetes`; falta la prueba del titular.
 
 ## Objetivo
 
@@ -73,6 +73,16 @@ Límites: 2 MiB, 400 nodos, solo grupos, formas, textos y líneas, sin archivos 
 ## Evidencia esperada
 
 Pruebas `s154_*` en verde, gates de `AGENTS.md`, la prueba en la app real y la del titular.
+
+## Evidencia
+
+2026-12-21, en `feat/154-diagramas-paquetes`:
+
+- `cargo test --workspace --locked --no-fail-fast`: 4450 pasan, 0 fallan, 4 omitidas. Tras el último ajuste visual (muestras de color alineadas), `cargo test -p gafira-ui --lib --locked`.
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo deny --offline check`, los pasos de política de `ci.yml`, `gafira-testkit` con `ports` y `tools/sync_agents.py --check`: sin fallos.
+- `python3 tests/test_gafpack.py`: 9 pasan. Un paquete hecho con el código de la app y los 46 diagramas pasa `gafpack.py check`.
+- App real: insertar, añadir y quitar paso, añadir rama, deshacer, valor del medidor, seguir el tema (la página en blanco cambia con el diagrama), «Guardar como diagrama…», «Mis diagramas» e instalar un paquete hecho con el script.
+- Sin comprobar en pantalla: escribir los datos de «Crear paquete…» (el entorno de prueba no recibe teclas).
 
 ## Riesgos y decisiones abiertas
 
