@@ -74,6 +74,17 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  diagrams: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    /** In the order of the grid: decision, gauge, cycle, SWOT, ideas, funnel. */
+    alts: string[];
+  };
   mockups: {
     badge: string;
     title: string;
@@ -334,6 +345,7 @@ const es: Copy = {
             { icon: 'images', label: 'Fotos, iconos e ilustraciones' },
             { icon: 'file-arrow-down', label: 'Importa SVG y PDF' },
             { icon: 'chart-bar', label: 'Tablas, gráficos y QR' },
+            { icon: 'tree-structure', label: 'Diagramas y conectores' },
             { icon: 'package', label: 'Paquetes de recursos' },
             { icon: 't-shirt', label: 'Mockups fotorrealistas' },
             { icon: 'dots-nine', label: 'Formas con patrones' },
@@ -356,6 +368,43 @@ const es: Copy = {
         },
       ],
     },
+  },
+  diagrams: {
+    badge: 'Nuevo en Gafira 2.2',
+    title: 'Diagramas listos para editar',
+    lead: 'Explica un proceso, ordena ideas o compara opciones sin empezar de cero. Elige un diagrama, cambia el texto y muévelo todo: las flechas siguen a sus formas.',
+    points: [
+      {
+        icon: 'tree-structure',
+        title: '46 diagramas en nueve grupos',
+        text: 'Flujos, carriles, organigramas, mapas mentales, FODA, comparaciones, embudos, líneas de tiempo y medidores, en Elementos › Diagramas.',
+      },
+      {
+        icon: 'flow-arrow',
+        title: 'Conectores que se doblan',
+        text: 'Une dos formas arrastrando desde su borde. La línea puede ser recta, curva o en codo, y llevar texto.',
+      },
+      {
+        icon: 'plus-circle',
+        title: 'Añade pasos y el resto se acomoda',
+        text: '«Añadir paso» y «Añadir rama» abren hueco por ti. Los colores siguen el tema de la página y cada medidor tiene su valor.',
+      },
+      {
+        icon: 'package',
+        title: 'Guarda y comparte los tuyos',
+        text: 'Convierte una selección en diagrama y reúne varios en un paquete .gafpack.',
+      },
+    ],
+    also: 'También en la 2.2: los archivos .gaf guardan solo lo que usa tu diseño y pesan menos, y las etiquetas de los mockups siguen la curva de cada envase.',
+    cta: 'Descargar Gafira',
+    alts: [
+      'Diagrama de flujo de una decisión, con rombos, flechas y respuestas sí y no',
+      'Medidor de velocidad con tramos de color y aguja en 128 km/h',
+      'Ciclo de mejora continua: planear, hacer, verificar y actuar',
+      'Análisis FODA con fortalezas, oportunidades, debilidades y amenazas',
+      'Mapa de ideas sobre cómo ahorrar energía, con tres ramas',
+      'Embudo de ventas de cinco etapas, de visitas a regreso',
+    ],
   },
   mockups: {
     badge: 'Nuevo en Gafira 2.1',
@@ -924,6 +973,7 @@ const en: Copy = {
             { icon: 'images', label: 'Photos, icons and illustrations' },
             { icon: 'file-arrow-down', label: 'Import SVG and PDF' },
             { icon: 'chart-bar', label: 'Tables, charts and QR codes' },
+            { icon: 'tree-structure', label: 'Diagrams and connectors' },
             { icon: 'package', label: 'Resource packs' },
             { icon: 't-shirt', label: 'Photorealistic mockups' },
             { icon: 'dots-nine', label: 'Shapes filled with patterns' },
@@ -946,6 +996,43 @@ const en: Copy = {
         },
       ],
     },
+  },
+  diagrams: {
+    badge: 'New in Gafira 2.2',
+    title: 'Diagrams ready to edit',
+    lead: 'Explain a process, sort ideas or compare options without starting from scratch. Pick a diagram, change the text and move anything: the arrows follow their shapes.',
+    points: [
+      {
+        icon: 'tree-structure',
+        title: '46 diagrams in nine groups',
+        text: 'Flowcharts, swimlanes, org charts, mind maps, SWOT, comparisons, funnels, timelines and gauges, in Elements › Diagrams.',
+      },
+      {
+        icon: 'flow-arrow',
+        title: 'Connectors that bend',
+        text: 'Join two shapes by dragging from the edge of one. The line can be straight, curved or with elbows, and carry text.',
+      },
+      {
+        icon: 'plus-circle',
+        title: 'Add steps and the rest makes room',
+        text: '“Add step” and “Add branch” open the space for you. Colours follow the page theme and every gauge has its value.',
+      },
+      {
+        icon: 'package',
+        title: 'Save and share your own',
+        text: 'Turn a selection into a diagram and gather several in a .gafpack package.',
+      },
+    ],
+    also: 'Also in 2.2: .gaf files keep only what your design uses and weigh less, and the labels of the mockups follow the curve of each container.',
+    cta: 'Download Gafira',
+    alts: [
+      'Flowchart of a decision, with diamonds, arrows and yes and no answers',
+      'Speed gauge with coloured pieces and its needle at 128 km/h',
+      'Continuous improvement cycle: plan, do, check and act',
+      'SWOT analysis with strengths, weaknesses, opportunities and threats',
+      'Idea map about saving energy, with three branches',
+      'Five-stage sales funnel, from visits to return',
+    ],
   },
   mockups: {
     badge: 'New in Gafira 2.1',
