@@ -35,6 +35,8 @@ gafira-io-xlsx.workspace = true
 gafira-render.workspace = true
 # Spec 054: shape paths are built with kurbo and drawn on the canvas with tiny-skia.
 kurbo.workspace = true
+# Spec 152: shapes made of overlapping parts are joined into one outline.
+gafira-pathops.workspace = true
 tiny-skia.workspace = true
 egui.workspace = true
 eframe.workspace = true
