@@ -17349,9 +17349,10 @@ impl Editor {
             .flatten();
         let painter = ui.painter();
         painter.rect_filled(picture, theme.radius_md(), theme.c("secondary.bg"));
-        if let Some(texture) = texture {
+        if let Some((texture, size)) = texture {
             let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            painter.image(texture, picture.shrink(2.0), uv, Color32::WHITE);
+            let at = crate::mockups::whole(size, picture.shrink(2.0));
+            painter.image(texture, at, uv, Color32::WHITE);
         }
         if tile.hovered() {
             painter.rect_stroke(
@@ -17384,7 +17385,7 @@ impl Editor {
         let at = ui.input(|i| i.pointer.latest_pos());
         if tile.dragged()
             && let Some(at) = at
-            && let Some(texture) = texture
+            && let Some((texture, size)) = texture
         {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             let ghost = ui.ctx().layer_painter(egui::LayerId::new(
@@ -17394,7 +17395,7 @@ impl Editor {
             let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             ghost.image(
                 texture,
-                Rect::from_center_size(at, Vec2::splat(96.0)),
+                crate::mockups::whole(size, Rect::from_center_size(at, Vec2::splat(96.0))),
                 uv,
                 Color32::WHITE.gamma_multiply(0.85),
             );
