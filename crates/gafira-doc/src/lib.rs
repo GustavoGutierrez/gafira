@@ -39,6 +39,7 @@ mod people;
 mod placement;
 mod project_id;
 mod qr;
+mod route;
 mod show_when;
 mod table;
 mod text;
@@ -102,6 +103,10 @@ pub use project_id::{ProjectId, ProjectIdError};
 pub use qr::{
     QrBody, QrCoin, QrContact, QrContactFormat, QrContent, QrEcc, QrEyeBall, QrEyeFrame, QrFill,
     QrLogo, QrNode, QrStyle, QrWifiSecurity,
+};
+pub use route::{
+    ELBOW_RADIUS, ELBOW_STUB, LinePath, LineRoute, RoutePiece, SegmentShift, bend_of, bend_point,
+    elbow_route, outside,
 };
 pub use show_when::{Compare, Condition, ShowWhen};
 pub use table::{CellBorders, CellMerge, CellStyle, TableCell, TableNode};

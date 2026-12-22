@@ -2,7 +2,10 @@
 //! line with one end moved, and its length and angle. Pure, so it is
 //! tested without a window.
 
-use gafira_doc::{Anchor, Attachment, LineNode, NodeId, NodeKind, Page, Placement, ShapeGeometry};
+use gafira_doc::{
+    Anchor, Attachment, LineNode, LinePath, LineRoute, NodeId, NodeKind, Page, Placement,
+    SegmentShift, ShapeGeometry,
+};
 use gafira_geom::Point;
 
 /// How near, in screen px, a dragged end must come to a shape's outline or
@@ -92,6 +95,31 @@ pub(crate) fn stick(page: &Page, p: Point, snap: f64, exclude: NodeId) -> Option
         })
         .filter(|s| (s.point - p).hypot() <= snap)
         .min_by(|a, b| (a.point - p).hypot().total_cmp(&(b.point - p).hypot()))
+}
+
+/// Where a connector drawn out of a shape ends when let go at `p` (spec
+/// 152): where [`stick`] puts it, else, inside another shape, the nearest
+/// point of that shape's outline, so a drop anywhere on a shape connects.
+pub(crate) fn connect_target(page: &Page, p: Point, snap: f64, exclude: NodeId) -> Option<Stick> {
+    if let Some(stuck) = stick(page, p, snap, exclude) {
+        return Some(stuck);
+    }
+    // The smallest shape around `p`: a shape on another one wins.
+    targets(page, exclude)
+        .into_iter()
+        .filter_map(|id| {
+            let b = page_box(page, id)?;
+            b.contains(p).then_some((b.area(), id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .and_then(|(_, id)| {
+            let (at, point) = outline_point(page, id, p)?;
+            Some(Stick {
+                node: id,
+                at,
+                point,
+            })
+        })
 }
 
 /// The point of `node`'s outline nearest to `p`, as a point of its unit
@@ -272,6 +300,162 @@ pub(crate) fn with_end(
     (next, Placement::new(x0, y0, w, h))
 }
 
+/// A handle of a selected line that bends it (spec 152).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Handle {
+    /// The middle of a segment of a straight or curved line: dragged, it
+    /// adds a bend there.
+    Mid(usize),
+    /// A bend, by its place among the bends.
+    Bend(usize),
+    /// A middle segment of an elbow, moved across itself.
+    Segment(usize),
+}
+
+/// The handles `line` offers along its `route`, in page px: its bends and
+/// the middle of each segment, or the middle segments of an elbow.
+pub(crate) fn handles(line: &LineNode, route: &LinePath) -> Vec<(Handle, Point)> {
+    let segments = route.points.len().saturating_sub(1);
+    if line.route == LineRoute::Elbow {
+        return route
+            .handles()
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| *i > 0 && i + 1 < segments)
+            .map(|(i, p)| (Handle::Segment(i), p))
+            .collect();
+    }
+    let bends = route
+        .points
+        .iter()
+        .skip(1)
+        .take(segments.saturating_sub(1))
+        .enumerate()
+        .map(|(i, p)| (Handle::Bend(i), *p));
+    let mids = route
+        .handles()
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| (Handle::Mid(i), p));
+    bends.chain(mids).collect()
+}
+
+/// `line` placed at `placement` on `page` with `handle` dragged by `moved`
+/// page px: a bend added or moved, or an elbow segment moved across
+/// itself. `None` when the handle is not one of the line's.
+pub(crate) fn bent(
+    line: &LineNode,
+    page: &Page,
+    placement: &Placement,
+    handle: Handle,
+    moved: gafira_geom::Vec2,
+) -> Option<LineNode> {
+    let route = line.route(page, placement);
+    let ends = line.ends(page, placement);
+    let elbow = line.route == LineRoute::Elbow;
+    let mut next = line.clone();
+    match handle {
+        Handle::Mid(i) if !elbow => {
+            let p = *route.handles().get(i)? + moved;
+            next.bends
+                .insert(i.min(next.bends.len()), gafira_doc::bend_of(ends, p));
+        }
+        Handle::Bend(i) if !elbow => {
+            let p = *route.points.get(i + 1)? + moved;
+            *next.bends.get_mut(i)? = gafira_doc::bend_of(ends, p);
+        }
+        Handle::Segment(i) if elbow => {
+            let segments = route.points.len().saturating_sub(1);
+            if i == 0 || i + 1 >= segments {
+                return None;
+            }
+            let across = if (route.points[i].y - route.points[i + 1].y).abs() < 1e-9 {
+                moved.y
+            } else {
+                moved.x
+            };
+            let of = u32::try_from(segments).ok()?;
+            let segment = u32::try_from(i).ok()?;
+            let by = line
+                .shifts
+                .iter()
+                .find(|s| s.segment == segment && s.of == of)
+                .map_or(0.0, |s| s.by);
+            next.shifts.retain(|s| s.of == of && s.segment != segment);
+            next.shifts.push(SegmentShift {
+                segment,
+                of,
+                by: by + across,
+            });
+        }
+        _ => return None,
+    }
+    Some(next)
+}
+
+/// `line` with `handle` put back: a bend removed, an elbow segment back in
+/// its own place. `None` for the middle of a segment.
+pub(crate) fn unbent(line: &LineNode, handle: Handle) -> Option<LineNode> {
+    let mut next = line.clone();
+    match handle {
+        Handle::Bend(i) if i < next.bends.len() => {
+            next.bends.remove(i);
+        }
+        Handle::Segment(i) => {
+            let segment = u32::try_from(i).ok()?;
+            next.shifts.retain(|s| s.segment != segment);
+        }
+        _ => return None,
+    }
+    Some(next)
+}
+
+/// How far out of a side the handle that starts a connector sits, in
+/// screen px (spec 152).
+pub(crate) const CONNECT_GAP_PX: f64 = 18.0;
+
+/// Where the handle that starts a connector from `anchor` of `node` sits,
+/// in page px, `gap` page px out of the side; `None` for the middle or
+/// when the node is not drawn.
+pub(crate) fn connect_handle(page: &Page, node: NodeId, anchor: Anchor, gap: f64) -> Option<Point> {
+    if anchor == Anchor::Center {
+        return None;
+    }
+    let side = LineNode::anchor_point(page, node, anchor.unit())?;
+    let centre = LineNode::anchor_point(page, node, Anchor::Center.unit())?;
+    let out = side - centre;
+    let len = out.hypot();
+    (len > f64::EPSILON).then(|| side + out * (gap / len))
+}
+
+/// The connector a drag from `anchor` of `from` to `to` (page px) makes
+/// (spec 152): an elbow arrow stuck to that side and, when its end sticks
+/// to a shape (`stuck`), to that one too; its box around its two ends.
+pub(crate) fn connector(
+    page: &Page,
+    from: NodeId,
+    anchor: Anchor,
+    to: Point,
+    stuck: Option<Stick>,
+) -> Option<(LineNode, Placement)> {
+    let start = LineNode::anchor_point(page, from, anchor.unit())?;
+    let mut line = LineNode::new(
+        gafira_doc::LineEnd::new([0.0, 0.0], gafira_doc::LineCap::None),
+        gafira_doc::LineEnd::new([1.0, 1.0], gafira_doc::LineCap::Arrow),
+        gafira_color::Color::Srgb(gafira_color::Rgba::new(0.1, 0.1, 0.1, 1.0)),
+        2.0,
+    );
+    line.route = LineRoute::Elbow;
+    line.start.attached = Some(Attachment::anchor(from, anchor));
+    let base = Placement::new(start.x, start.y, 0.0, 0.0);
+    let end = stuck.map_or(to, |s| s.point);
+    let attach = stuck.map(|s| Attachment {
+        node: s.node,
+        at: s.at,
+    });
+    Some(with_end(&line, &base, page, 1, end, attach))
+}
+
 /// The length of the segment from `a` to `b` and its angle in degrees,
 /// clockwise from the right, in `[0, 360)`.
 pub(crate) fn length_and_angle(a: Point, b: Point) -> (f64, f64) {
@@ -302,6 +486,10 @@ mod tests {
             color: Color::Srgb(Rgba::new(0.0, 0.0, 0.0, 1.0)),
             width: 2.0,
             dash: Default::default(),
+            route: Default::default(),
+            bends: Vec::new(),
+            shifts: Vec::new(),
+            label: None,
         }
     }
 
@@ -421,5 +609,141 @@ mod tests {
         assert!((angle - 53.130_102_354).abs() < 1e-6);
         let (_, up) = length_and_angle(Point::new(0.0, 0.0), Point::new(0.0, -10.0));
         assert!((up - 270.0).abs() < 1e-9);
+    }
+
+    // S152-06: a straight line offers the middle of its segment; dragging
+    // it adds a bend there, which then moves on its own and goes away with
+    // a double click.
+    #[test]
+    fn s152_06_bends_are_added_moved_and_removed() {
+        let page = page();
+        let placement = Placement::new(10.0, 10.0, 50.0, 30.0);
+        let line = line();
+        let offered = handles(&line, &line.route(&page, &placement));
+        assert_eq!(offered, vec![(Handle::Mid(0), Point::new(35.0, 25.0))]);
+        let one = bent(
+            &line,
+            &page,
+            &placement,
+            Handle::Mid(0),
+            gafira_geom::Vec2::new(0.0, 40.0),
+        )
+        .expect("bent");
+        let route = one.route(&page, &placement);
+        assert!(
+            near_point(route.points[1], Point::new(35.0, 65.0)),
+            "{route:?}"
+        );
+        // Now the bend and the middle of each of its two segments.
+        let offered = handles(&one, &route);
+        assert!(offered.contains(&(Handle::Bend(0), route.points[1])));
+        assert_eq!(
+            offered
+                .iter()
+                .filter(|h| matches!(h.0, Handle::Mid(_)))
+                .count(),
+            2
+        );
+        let moved = bent(
+            &one,
+            &page,
+            &placement,
+            Handle::Bend(0),
+            gafira_geom::Vec2::new(10.0, 0.0),
+        )
+        .expect("moved");
+        let p = moved.route(&page, &placement).points[1];
+        assert!(near_point(p, Point::new(45.0, 65.0)), "{p:?}");
+        let flat = unbent(&moved, Handle::Bend(0)).expect("removed");
+        assert!(flat.bends.is_empty());
+    }
+
+    // S152-06: an elbow offers its middle segments; dragging one moves it
+    // across itself, and a double click puts it back.
+    #[test]
+    fn s152_06_an_elbow_segment_moves_across() {
+        use gafira_doc::{Anchor, Attachment, LineRoute};
+        let page = page();
+        let placement = Placement::new(10.0, 10.0, 50.0, 30.0);
+        let mut line = line();
+        line.route = LineRoute::Elbow;
+        line.start.attached = Some(Attachment::anchor(RECT, Anchor::Bottom));
+        line.end.attached = Some(Attachment::anchor(CIRCLE, Anchor::Top));
+        // Down out of the rectangle at (200, 150), up into the circle at
+        // (450, 50): around, with a middle segment to move.
+        let route = line.route(&page, &placement);
+        let offered = handles(&line, &route);
+        let segments: Vec<usize> = offered
+            .iter()
+            .filter_map(|h| match h.0 {
+                Handle::Segment(i) => Some(i),
+                _ => None,
+            })
+            .collect();
+        assert!(!segments.is_empty(), "{route:?}");
+        assert!(
+            !offered
+                .iter()
+                .any(|h| matches!(h.0, Handle::Mid(_) | Handle::Bend(_)))
+        );
+        let i = segments[0];
+        let horizontal = (route.points[i].y - route.points[i + 1].y).abs() < 1e-9;
+        let moved = bent(
+            &line,
+            &page,
+            &placement,
+            Handle::Segment(i),
+            gafira_geom::Vec2::new(25.0, 25.0),
+        )
+        .expect("moved");
+        let after = moved.route(&page, &placement);
+        if horizontal {
+            assert!((after.points[i].y - route.points[i].y - 25.0).abs() < 1e-9);
+        } else {
+            assert!((after.points[i].x - route.points[i].x - 25.0).abs() < 1e-9);
+        }
+        let back = unbent(&moved, Handle::Segment(i)).expect("put back");
+        assert_eq!(back.route(&page, &placement).points, route.points);
+    }
+
+    // S152-07: the handle out of a side starts a connector: an elbow arrow
+    // stuck to that side and, dropped on another shape, to it as well.
+    #[test]
+    fn s152_07_a_connector_from_a_side() {
+        use gafira_doc::LineRoute;
+        let page = page();
+        let handle = connect_handle(&page, RECT, Anchor::Right, 20.0).expect("a handle");
+        assert!(near_point(handle, Point::new(320.0, 100.0)), "{handle:?}");
+        assert_eq!(connect_handle(&page, RECT, Anchor::Center, 20.0), None);
+        let target = stick(&page, Point::new(402.0, 98.0), 12.0, RECT);
+        let (line, placement) =
+            connector(&page, RECT, Anchor::Right, Point::new(402.0, 98.0), target).expect("made");
+        assert_eq!(line.route, LineRoute::Elbow);
+        assert_eq!(line.start.attached.map(|a| a.node), Some(RECT));
+        assert_eq!(line.end.attached.map(|a| a.node), Some(CIRCLE));
+        let route = line.route(&page, &placement);
+        assert!(near_point(route.points[0], Point::new(300.0, 100.0)));
+        assert!(near_point(
+            *route.points.last().expect("end"),
+            Point::new(400.0, 100.0)
+        ));
+        // Dropped on nothing, its end stays loose where it was let go.
+        let (loose, at) =
+            connector(&page, RECT, Anchor::Bottom, Point::new(200.0, 300.0), None).expect("made");
+        assert!(loose.end.attached.is_none());
+        let ends = loose.ends(&page, &at);
+        assert!(near_point(ends[1], Point::new(200.0, 300.0)), "{ends:?}");
+        // Let go inside a shape, far from its outline, it still connects:
+        // to the nearest point of the outline.
+        let inside = connect_target(&page, Point::new(450.0, 70.0), 4.0, RECT).expect("inside");
+        assert_eq!(inside.node, CIRCLE);
+        assert!(
+            near_point(inside.point, Point::new(450.0, 50.0)),
+            "{inside:?}"
+        );
+        assert_eq!(
+            connect_target(&page, Point::new(200.0, 300.0), 4.0, RECT),
+            None
+        );
     }
 }

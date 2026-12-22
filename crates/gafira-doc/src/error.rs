@@ -66,6 +66,8 @@ pub enum NodeField {
     TextColorAlpha,
     /// A coordinate of a point of a shape path (spec 054).
     PathCoordinate,
+    /// A bend of a line or the shift of an elbow segment (spec 152).
+    LineBend,
     /// How much a text bends (FD-44).
     TextCurve,
     /// The letter spacing of a text (FD-41).
@@ -91,6 +93,7 @@ impl fmt::Display for NodeField {
             Self::StrokeWidth => "stroke width",
             Self::StrokeMarkSize => "stroke mark size",
             Self::PathCoordinate => "path coordinate",
+            Self::LineBend => "line bend",
             Self::TextCurve => "text curve",
             Self::LetterSpacing => "letter spacing",
             Self::LineHeight => "line height",
