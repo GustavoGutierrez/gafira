@@ -65,6 +65,8 @@ pub(crate) struct Begin {
     pub size: (u32, u32),
     /// The part with something in it, in shares of the sides.
     pub seen: [f64; 4],
+    /// The end its head seems to be at, for something wide.
+    pub head: PopSide,
 }
 
 /// A shape of the document to use as the frame: its name, its outline and
@@ -183,6 +185,29 @@ pub(crate) fn seen_part(image: &gafira_raster::ImageBuf) -> ([f64; 4], bool) {
     let of = |v: usize, all: usize| v as f64 / all as f64;
     let part = [of(x0, w), of(y0, h), of(x1 - x0, w), of(y1 - y0, h)];
     (part, opaque)
+}
+
+/// The end of a picture with more in it, within its `seen` part: that of a
+/// head, for an animal is thin at its tail.
+fn heavy_end(image: &gafira_raster::ImageBuf, seen: [f64; 4]) -> PopSide {
+    let gafira_raster::PixelBuf::Rgba8(px) = image.data() else {
+        return PopSide::Left;
+    };
+    let wide = image.width() as usize;
+    let (mut left, mut right) = (0u64, 0u64);
+    for (i, p) in px.chunks_exact(4).enumerate() {
+        let x = ((i % wide) as f64 + 0.5) / wide as f64;
+        match (x - seen[0]) / seen[2] {
+            u if (0.0..0.2).contains(&u) => left += u64::from(p[3]),
+            u if (0.8..1.0).contains(&u) => right += u64::from(p[3]),
+            _ => {}
+        }
+    }
+    if right > left {
+        PopSide::Right
+    } else {
+        PopSide::Left
+    }
 }
 
 /// Whether two outlines are the same shape with the same corners.
@@ -389,7 +414,8 @@ impl PopUi {
             // A picture without transparency asks first.
             let pressed = pressed || (std::mem::take(&mut self.begin) && !opaque);
             let size = facts.size;
-            return pressed.then(|| Ask::Begin(Box::new(Begin { size, seen })));
+            let head = heavy_end(&facts.small, seen);
+            return pressed.then(|| Ask::Begin(Box::new(Begin { size, seen, head })));
         };
         let at = what.at;
         let seen = part.map_or([0.0, 0.0, 1.0, 1.0], |(seen, _)| seen);
@@ -659,7 +685,15 @@ mod tests {
         let image = ImageNode::new(AssetRef::new(ContentHash([3; 32])));
         let at = Placement::new(10.0, 20.0, 200.0, 300.0);
         let seen = [0.1, 0.1, 0.8, 0.8];
-        FrameNode::popping(&image, (400, 600), &at, sparkle(), None, seen).expect("a frame")
+        FrameNode::popping(
+            &image,
+            (400, 600),
+            &at,
+            sparkle(),
+            None,
+            (seen, PopSide::Left),
+        )
+        .expect("a frame")
     }
 
     #[test]
@@ -696,6 +730,23 @@ mod tests {
             seen_part(&image(vec![0; 800])),
             ([0.0, 0.0, 1.0, 1.0], false)
         );
+    }
+
+    #[test]
+    fn s162_01_the_head_is_at_the_heavy_end() {
+        // Full at one end and a thin line to the other.
+        let image = |flip: bool| {
+            let px = (0..100 * 20).flat_map(|i| {
+                let (x, y) = (i % 100, i / 100);
+                let x = if flip { 99 - x } else { x };
+                [0, 0, 0, if x < 40 || y == 10 { 255 } else { 0 }]
+            });
+            ImageBuf::new(100, 20, PixelBuf::Rgba8(px.collect())).expect("an image")
+        };
+        for (flip, end) in [(false, PopSide::Left), (true, PopSide::Right)] {
+            let image = image(flip);
+            assert_eq!(heavy_end(&image, seen_part(&image).0), end);
+        }
     }
 
     #[test]

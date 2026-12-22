@@ -204,7 +204,8 @@ impl FrameNode {
 
     /// A frame of `geometry` round `seen`, the part of `image` with
     /// something in it in shares of its sides, at `at` on the page: the
-    /// photo stays where it is and leaves by the top (S162-01). `size` is
+    /// photo stays where it is and leaves by the top, or by the side of its
+    /// `head` when it is wide (S162-01). `size` is
     /// the size of the asset in px.
     #[must_use]
     pub fn popping(
@@ -213,7 +214,7 @@ impl FrameNode {
         at: &Placement,
         geometry: crate::ShapeGeometry,
         fill: Option<Color>,
-        seen: [f64; 4],
+        (seen, head): ([f64; 4], PopSide),
     ) -> Option<(Placement, Self)> {
         let whole = image.crop.as_ref().map_or(*at, |crop| crop.whole_box(at));
         if !(whole.w > 0.0 && whole.h > 0.0) {
@@ -239,10 +240,10 @@ impl FrameNode {
         let (cw, ch) = (sw * whole.w, sh * whole.h);
         let wide = cw / ch.max(1e-9);
         let mut pop = FramePop::new(fill);
-        // Something wide has its head at a side: whole, or the guide would
-        // cut its face.
+        // Something wide has its head at a side, below a guide at the top: it
+        // leaves by that side and the shape cuts the other.
         if wide > 1.3 {
-            pop.limit = 1.0;
+            pop.side = head;
         }
         frame.pop = Some(Box::new(pop));
         // As high as it is wide, its foot a little over that of what is

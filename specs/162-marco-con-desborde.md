@@ -10,7 +10,7 @@ El efecto es una propiedad del marco que ya existe (`FrameNode.pop`), no de la i
 
 | ID | Requisito | Criterio de aceptación |
 | --- | --- | --- |
-| S162-01 | **Crear.** Un clic en la estrella de la barra o en «Marco con desborde» de «Editar imagen» pone la foto en un destello azul (`#009BD3`) que deja salir la parte de arriba | La foto no se mueve ni un píxel, tampoco girada, volteada o estirada; el marco se coloca según lo visible del PNG. Una figura ancha (un animal de lado) sale entera, para no cortar su cabeza |
+| S162-01 | **Crear.** Un clic en la estrella de la barra o en «Marco con desborde» de «Editar imagen» pone la foto en un destello azul (`#009BD3`) que deja salir la parte de arriba | La foto no se mueve ni un píxel, tampoco girada, volteada o estirada; el marco se coloca según lo visible del PNG. Una figura ancha (un animal de lado) sale por el extremo con más figura, que suele ser la cabeza, y la forma recorta el otro |
 | S162-02 | **Forma y composición.** Diez formas con vista previa de la propia imagen, las de Marcos en «Más formas» y las dibujadas en la página (una abierta se cierra). El color y la foto comparten un solo recorte: la unión de la forma y la zona liberada | Cambiar de forma conserva caja, color, guía y encuadre. Los cuatro puntos de 6.1, a 1× y a 4×; un pelo al 50 % sigue al 50 %; con el relleno a 0 % la silueta no cambia |
 | S162-03 | **Lado y límite.** Arriba, abajo, izquierda, derecha o ninguno, de 0 a 100 % | A 0 % recorta todo y a 100 % se ve la imagen entera |
 | S162-04 | **Ajustar.** Al arrastrar se mueve todo, solo la imagen o solo el marco; tamaño, giro, Centrar, Encajar y Cubrir por lo visible | Al mover o girar el marco la foto queda quieta |

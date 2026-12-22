@@ -16,7 +16,7 @@ fn frame(at: &Placement) -> (Placement, FrameNode) {
         at,
         ShapeGeometry::Ellipse,
         fill,
-        [0.1, 0.05, 0.8, 0.9],
+        ([0.1, 0.05, 0.8, 0.9], PopSide::Left),
     )
     .expect("a frame")
 }
@@ -186,23 +186,27 @@ fn s162_01_the_head_is_always_out() {
         let at = Placement::new(0.0, 0.0, f64::from(w), f64::from(h));
         let seen = [0.0, 0.0, 1.0, 1.0];
         let shape = ShapeGeometry::Ellipse;
-        let (to, _) = FrameNode::popping(&image, (w, h), &at, shape, None, seen).expect("a frame");
+        let (to, _) = FrameNode::popping(&image, (w, h), &at, shape, None, (seen, PopSide::Left))
+            .expect("a frame");
         assert!(to.y >= 0.05 * at.h, "{w} × {h}: {}", to.y);
         assert!((to.y + to.h - 0.95 * at.h).abs() < 1e-6);
         assert!((to.x + to.w / 2.0 - at.w / 2.0).abs() < 1e-6);
     }
 }
 
-// S162-01: something wide has its head at a side, below the guide of the
-// middle: it is let out whole, or the guide would cut its face.
+// S162-01: something wide leaves by the side of its head, and the shape cuts
+// the other end.
 #[test]
-fn s162_01_something_wide_is_let_out_whole() {
+fn s162_01_something_wide_leaves_by_its_head() {
     let image = ImageNode::new(AssetRef::new(ContentHash([3; 32])));
-    for ((w, h), limit) in [((600, 900), 0.5), ((1000, 900), 0.5), ((1774, 887), 1.0)] {
-        let at = Placement::new(0.0, 0.0, f64::from(w), f64::from(h));
-        let seen = [0.0, 0.0, 1.0, 1.0];
-        let shape = ShapeGeometry::Ellipse;
-        let (_, frame) = FrameNode::popping(&image, (w, h), &at, shape, None, seen).expect("one");
-        assert_eq!(frame.pop.expect("pop").limit, limit, "{w} × {h}");
+    for head in [PopSide::Left, PopSide::Right] {
+        for ((w, h), side) in [((600, 900), PopSide::Top), ((1774, 887), head)] {
+            let at = Placement::new(0.0, 0.0, f64::from(w), f64::from(h));
+            let seen = ([0.0, 0.0, 1.0, 1.0], head);
+            let shape = ShapeGeometry::Ellipse;
+            let made = FrameNode::popping(&image, (w, h), &at, shape, None, seen);
+            let pop = made.expect("a frame").1.pop.expect("pop");
+            assert_eq!((pop.side, pop.limit), (side, 0.5), "{w} × {h}");
+        }
     }
 }

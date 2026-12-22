@@ -556,7 +556,7 @@ impl Editor {
                             at,
                             shape,
                             Some(blue),
-                            begin.seen,
+                            (begin.seen, begin.head),
                         );
                         if let Some((at, frame)) = made {
                             let kind = gafira_doc::NodeKind::Frame(frame);
@@ -638,7 +638,8 @@ mod tests {
         let shape = crate::pop_panel::sparkle();
         let seen = [0.0, 0.0, 1.0, 1.0];
         let (placement, frame) =
-            FrameNode::popping(&image, (400, 600), &at, shape, None, seen).expect("a frame");
+            FrameNode::popping(&image, (400, 600), &at, shape, None, (seen, PopSide::Left))
+                .expect("a frame");
         PopDrag {
             at: (PageId::new(1), NodeId::new(2)),
             grab,
