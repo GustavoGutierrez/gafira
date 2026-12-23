@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-23
+
+Emojis in colour, special characters and equations arrive in Elementos, for documents with formulas and posts with feeling. Exporting shows every page and its size before you save, and the keyboard shortcuts are yours to change.
+
+### Added
+
+- «Emojis» in Elementos (spec 165): 1,923 emojis in full colour, with skin tones, in nine groups, and a search in Spanish and English. A click adds one, a drag drops it where you want.
+- «Símbolos» in Elementos (spec 165): 885 special characters in fourteen categories (currency, arrows, Greek, fractions, music and more). They go into the text you are writing, at the cursor, and show whatever its font is.
+- «Ecuaciones» in Elementos (spec 166): 121 formulas of mathematics, physics, chemistry, statistics and finance. Click a part and write as you would by hand, «x^2» or «2x/3»; fractions, roots, sums and integrals keep their place. Five kinds of letters and a frame; in SVG and PDF they go out as vectors.
+- «Atajos de teclado» (spec 163): see, search and change the shortcuts by pressing the new keys, with a warning when they are taken. Every option of the menus, «Exportar» and the tabs of tools have one: Alt+1 to Alt+8 open the tabs and Ctrl+E exports.
+- Exportar (spec 164): the preview follows the pages you choose, one by one, with their approximate size. «Opciones avanzadas» sets the compression of JPEG, PNG, WebP, AVIF and PDF.
+
+### Changed
+
+- «Acerca de Gafira» opens over your design, with the start picture, the version and the updates.
+- Reflections are drawn much faster.
+
+### Fixed
+
+- Images and emojis placed small keep smooth edges, on the canvas and in PNG, JPEG, WebP and AVIF.
+- Turning a frame whose picture pops out no longer spins it.
+- The reflection of an image stays while it is turned.
+
 ## [2.3.0] - 2026-12-22
 
 Pictures pop out of their frame, and photos get new colours, pixels, reflections and blends. A page can also be exported in pieces cut by its guides.
