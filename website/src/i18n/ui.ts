@@ -74,6 +74,16 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  shapes: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    alts: { cloud: string; menu: string };
+  };
   documents: {
     badge: string;
     title: string;
@@ -391,6 +401,39 @@ const es: Copy = {
           ],
         },
       ],
+    },
+  },
+  shapes: {
+    badge: 'Nuevo en Gafira 2.5',
+    title: 'Crea tu logotipo uniendo formas simples',
+    lead: 'Cuatro formas se convierten en una nube con un clic. Une, resta y corta formas, líneas y tus propios dibujos, sin saber de diseño.',
+    points: [
+      {
+        icon: 'unite',
+        title: 'Une y resta con un clic',
+        text: 'Selecciona dos o más formas y elige Unión, Diferencia, Intersección o Exclusión en la barra.',
+      },
+      {
+        icon: 'eye',
+        title: 'Mira el resultado antes',
+        text: 'Deja el puntero sobre una operación y verás cómo queda. Si no te convence, se deshace en un paso.',
+      },
+      {
+        icon: 'pencil-simple',
+        title: 'También con lo que dibujas',
+        text: 'Las pinceladas, las curvas y las líneas de Dibujo se unen y se cortan tal como las ves.',
+      },
+      {
+        icon: 'text-aa',
+        title: 'Escribe sin errores',
+        text: 'El corrector marca la ortografía y la puntuación mientras escribes. Funciona en tu equipo, en español e inglés, y puedes descargar otros 60 idiomas.',
+      },
+    ],
+    also: 'También en la 2.5: los textos largos que pegas se acomodan en un párrafo, y cambias el idioma de Gafira desde el menú Ver.',
+    cta: 'Descargar Gafira',
+    alts: {
+      cloud: 'Una nube hecha con cuatro formas de colores en Gafira, con el contorno que tendrá al unirlas',
+      menu: 'El menú de operaciones vectoriales de Gafira: Unión, Diferencia, Intersección, Exclusión, División y más, con sus atajos',
     },
   },
   documents: {
@@ -1123,6 +1166,39 @@ const en: Copy = {
           ],
         },
       ],
+    },
+  },
+  shapes: {
+    badge: 'New in Gafira 2.5',
+    title: 'Make your logo by joining simple shapes',
+    lead: 'Four shapes become a cloud with one click. Join, subtract and cut shapes, lines and your own drawings, with no design background.',
+    points: [
+      {
+        icon: 'unite',
+        title: 'Join and subtract with a click',
+        text: 'Select two or more shapes and choose Union, Difference, Intersection or Exclusion in the bar.',
+      },
+      {
+        icon: 'eye',
+        title: 'See the result first',
+        text: 'Rest the pointer on an operation to see what it leaves. If you change your mind, one step undoes it.',
+      },
+      {
+        icon: 'pencil-simple',
+        title: 'With what you draw, too',
+        text: 'The brush strokes, curves and lines of Drawing are joined and cut just as you see them.',
+      },
+      {
+        icon: 'text-aa',
+        title: 'Write without mistakes',
+        text: 'The checker marks spelling and punctuation as you write. It runs on your computer, in English and Spanish, and you can download another 60 languages.',
+      },
+    ],
+    also: 'Also in 2.5: long texts you paste settle into a paragraph, and you change the language of Gafira from the View menu.',
+    cta: 'Download Gafira',
+    alts: {
+      cloud: 'A cloud made of four coloured shapes in Gafira, with the outline it will have once joined',
+      menu: 'The vector operations menu of Gafira: Union, Difference, Intersection, Exclusion, Division and more, with their shortcuts',
     },
   },
   documents: {
