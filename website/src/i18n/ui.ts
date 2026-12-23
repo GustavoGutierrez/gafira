@@ -724,6 +724,16 @@ const es: Copy = {
         alt: 'Un portátil plateado con un paisaje de montañas en la pantalla, un teléfono con la foto de una chef, un reloj con la foto de una mujer sonriente, una ventana de navegador con la foto de un hombre con gafas y una consola portátil azul y roja con un paisaje',
         unit: '{n} dispositivos',
       },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Garabatos, adornos, flechas y trazos en estilo tiza, tiza blanca, marcador y pastel para decorar textos, fotos y publicaciones.',
+        alt: 'Un paraguas lila y menta, una corona amarilla con un corazón, una fresa rosa, unos signos de exclamación coral y un telescopio menta, todos en tiza de colores',
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, crayola, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un panda rojo de fieltro, un pingüino tejido a crochet, un cupcake con una fresa en crayola, un conejito dentro de una taza en tiza y una concha de hilo de lana',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -919,6 +929,18 @@ const es: Copy = {
         includes: 'incluidos los 12 gratis',
         unit: 'dispositivos',
         added: 'nuevos',
+      },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Adornos pastel y en tiza de colores, garabatos rosa y coral, garabatos en tiza blanca, de línea fina y con marcador, flechas y trazos para componer y trazos fotográficos en tiza.',
+        alt: 'Un globo aerostático, unas cerezas, un corazón coral, una estrella de mar, una flor coral, un lazo rosa, un candado con forma de corazón, una flecha punteada y una espiral rosa',
+        samples: ['Un globo aerostático en tiza de colores', 'Unas cerezas pastel', 'Una flor coral', 'Un lazo rosa', 'Un candado con forma de corazón', 'Un corazón coral con marcador', 'Una espiral rosa en tiza', 'Una flecha punteada lila'],
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, algodón y lana, crayola, crayola y tiza, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un ajolote tejido a crochet, una sandía, un capibara, un conejito de fieltro, un zorro, un arcoíris de lana, una rana, un panda con bambú y un pez dorado',
+        samples: ['Un ajolote tejido a crochet', 'Un conejito de fieltro con un lazo', 'Un zorro en crayola', 'Un arcoíris de hilo de lana', 'Una rana en tiza', 'Una sandía tejida', 'Un capibara con una hoja en crayola', 'Un panda tejido con bambú'],
       },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
@@ -1434,6 +1456,16 @@ const en: Copy = {
         alt: 'A silver laptop with a mountain landscape on its screen, a phone with a photo of a chef, a watch with a photo of a smiling woman, a browser window with a photo of a man with glasses and a blue and red handheld console with a landscape',
         unit: '{n} devices',
       },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Doodles, ornaments, arrows and strokes in chalk, white chalk, marker and pastel styles to decorate text, photos and posts.',
+        alt: 'A lilac and mint umbrella, a yellow crown with a heart, a pink strawberry, coral exclamation marks and a mint telescope, all in coloured chalk',
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, crayon, yarn, crochet and chalk styles.',
+        alt: 'A felt red panda, a crochet penguin, a crayon cupcake with a strawberry, a chalk bunny inside a cup and a yarn seashell',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1627,6 +1659,18 @@ const en: Copy = {
         samples: ['A thin laptop with a mountain landscape', 'A green phone with a photo of a woman', 'A dark browser window with a photo of a woman', 'A round gold watch with a photo of a woman', 'An orange retro console with a landscape', 'An all-in-one desktop with a photo of a man', 'A lavender foldable phone held sideways with a landscape', 'A gaming laptop with purple lights and a photo of a man with glasses'],
         includes: 'including the 12 free ones',
         unit: 'devices',
+      },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Pastel and coloured chalk ornaments, pink and coral doodles, white chalk, fine line and marker doodles, arrows and strokes for layouts and photographic chalk strokes.',
+        alt: 'A hot air balloon, cherries, a coral heart, a starfish, a coral flower, a pink bow, a heart-shaped padlock, a dotted arrow and a pink spiral',
+        samples: ['A coloured chalk hot air balloon', 'Pastel cherries', 'A coral flower', 'A pink bow', 'A heart-shaped padlock', 'A coral marker heart', 'A pink chalk spiral', 'A lilac dotted arrow'],
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, cotton and wool, crayon, crayon and chalk, yarn, crochet and chalk styles.',
+        alt: 'A crochet axolotl, a watermelon, a capybara, a felt bunny, a fox, a yarn rainbow, a frog, a panda with bamboo and a goldfish',
+        samples: ['A crochet axolotl', 'A felt bunny with a bow', 'A crayon fox', 'A yarn rainbow', 'A chalk frog', 'A crochet watermelon', 'A crayon capybara with a leaf', 'A crochet panda with bamboo'],
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],
