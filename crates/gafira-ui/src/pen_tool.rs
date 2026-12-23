@@ -162,7 +162,7 @@ pub(super) enum PenAsk {
 
 /// The new outline of a pen path: dark, 4 px like a new line, round ends
 /// and corners.
-pub(super) fn new_outline() -> gafira_doc::ShapeStroke {
+pub(crate) fn new_outline() -> gafira_doc::ShapeStroke {
     gafira_doc::ShapeStroke {
         cap: gafira_doc::StrokeCap::Round,
         join: gafira_doc::StrokeJoin::Round,

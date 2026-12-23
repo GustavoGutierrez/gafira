@@ -10,10 +10,16 @@ use std::sync::Arc;
 
 use egui::{Event, Key, KeyboardShortcut, Modifiers, RawInput};
 
+use crate::vector_ops::VectorOp;
+
 const CTRL: Modifiers = Modifiers::COMMAND;
 const CTRL_SHIFT: Modifiers = Modifiers {
     shift: true,
     ..Modifiers::COMMAND
+};
+const ALT_SHIFT: Modifiers = Modifiers {
+    shift: true,
+    ..Modifiers::ALT
 };
 const CTRL_ALT: Modifiers = Modifiers {
     alt: true,
@@ -143,6 +149,19 @@ pub(crate) const INTERFACE_LANGUAGE: KeyboardShortcut = on(ALT, Key::I);
 pub(crate) const NEXT_MISTAKE: KeyboardShortcut = on(BARE, Key::F7);
 pub(crate) const NOTICES: KeyboardShortcut = on(SHIFT, Key::F1);
 pub(crate) const WEBSITE: KeyboardShortcut = on(CTRL, Key::F1);
+/// The vector operations (spec 169).
+pub(crate) const VECTOR_UNION: KeyboardShortcut = on(ALT_SHIFT, Key::U);
+pub(crate) const VECTOR_DIFFERENCE: KeyboardShortcut = on(ALT_SHIFT, Key::D);
+pub(crate) const VECTOR_INTERSECTION: KeyboardShortcut = on(ALT_SHIFT, Key::I);
+pub(crate) const VECTOR_EXCLUSION: KeyboardShortcut = on(ALT_SHIFT, Key::X);
+pub(crate) const VECTOR_DIVISION: KeyboardShortcut = on(ALT_SHIFT, Key::V);
+pub(crate) const VECTOR_CUT: KeyboardShortcut = on(ALT_SHIFT, Key::T);
+pub(crate) const VECTOR_COMBINE: KeyboardShortcut = on(ALT_SHIFT, Key::K);
+pub(crate) const VECTOR_UNCOMBINE: KeyboardShortcut = on(ALT_SHIFT, Key::J);
+pub(crate) const VECTOR_SPLIT: KeyboardShortcut = on(ALT_SHIFT, Key::S);
+pub(crate) const VECTOR_FRACTURE: KeyboardShortcut = on(ALT_SHIFT, Key::F);
+pub(crate) const VECTOR_FLATTEN: KeyboardShortcut = on(ALT_SHIFT, Key::A);
+pub(crate) const VECTOR_OUTLINE: KeyboardShortcut = on(ALT_SHIFT, Key::O);
 pub(crate) const REPORT: KeyboardShortcut = on(CTRL_SHIFT, Key::F1);
 /// The tabs of the rail, top to bottom.
 pub(crate) const RAIL: [KeyboardShortcut; 8] = [
@@ -197,6 +216,8 @@ pub(crate) enum MenuCommand {
     Notices,
     Website,
     Report,
+    /// An operation on the outlines of the selection (spec 169).
+    Vector(VectorOp),
     /// The tab of the rail at this place.
     Rail(usize),
 }
@@ -266,7 +287,7 @@ pub(crate) struct Group {
     pub(crate) actions: &'static [Action],
 }
 
-pub(crate) static GROUPS: [Group; 7] = [
+pub(crate) static GROUPS: [Group; 8] = [
     Group {
         title: "help.group_tools",
         actions: &[
@@ -430,6 +451,83 @@ pub(crate) static GROUPS: [Group; 7] = [
                 .also(&[on(CTRL, Key::OpenCurlyBracket), on(ALT, Key::ArrowDown)]),
             act("front", "arrange.front", FRONT).also(&[on(CTRL_SHIFT, Key::CloseCurlyBracket)]),
             act("back", "arrange.back", BACK).also(&[on(CTRL_SHIFT, Key::OpenCurlyBracket)]),
+        ],
+    },
+    Group {
+        title: "vector.title",
+        actions: &[
+            run(
+                "vector_union",
+                "vector.union",
+                VECTOR_UNION,
+                MenuCommand::Vector(VectorOp::Union),
+            ),
+            run(
+                "vector_difference",
+                "vector.difference",
+                VECTOR_DIFFERENCE,
+                MenuCommand::Vector(VectorOp::Difference),
+            ),
+            run(
+                "vector_intersection",
+                "vector.intersection",
+                VECTOR_INTERSECTION,
+                MenuCommand::Vector(VectorOp::Intersection),
+            ),
+            run(
+                "vector_exclusion",
+                "vector.exclusion",
+                VECTOR_EXCLUSION,
+                MenuCommand::Vector(VectorOp::Exclusion),
+            ),
+            run(
+                "vector_division",
+                "vector.division",
+                VECTOR_DIVISION,
+                MenuCommand::Vector(VectorOp::Division),
+            ),
+            run(
+                "vector_cut",
+                "vector.cut",
+                VECTOR_CUT,
+                MenuCommand::Vector(VectorOp::Cut),
+            ),
+            run(
+                "vector_combine",
+                "vector.combine",
+                VECTOR_COMBINE,
+                MenuCommand::Vector(VectorOp::Combine),
+            ),
+            run(
+                "vector_uncombine",
+                "vector.uncombine",
+                VECTOR_UNCOMBINE,
+                MenuCommand::Vector(VectorOp::Uncombine),
+            ),
+            run(
+                "vector_split",
+                "vector.split",
+                VECTOR_SPLIT,
+                MenuCommand::Vector(VectorOp::Split),
+            ),
+            run(
+                "vector_fracture",
+                "vector.fracture",
+                VECTOR_FRACTURE,
+                MenuCommand::Vector(VectorOp::Fracture),
+            ),
+            run(
+                "vector_flatten",
+                "vector.flatten",
+                VECTOR_FLATTEN,
+                MenuCommand::Vector(VectorOp::Flatten),
+            ),
+            run(
+                "vector_outline",
+                "vector.outline",
+                VECTOR_OUTLINE,
+                MenuCommand::Vector(VectorOp::Outline),
+            ),
         ],
     },
     Group {

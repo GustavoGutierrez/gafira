@@ -1790,6 +1790,106 @@ pub(crate) mod tests {
         })
     }
 
+    // Spec 169, V20: what the vector operations make is saved, opened again
+    // and exported with the same surfaces, holes and open pieces.
+    #[test]
+    fn s169_v20_the_pieces_are_saved_and_exported() {
+        use crate::vector_ops::{VectorOp, plan};
+        use gafira_doc::{NodeKind, PatternKind, Placement, ShapeGeometry, ShapeNode};
+        use gafira_edit::NodeSpec;
+        let dir = std::env::temp_dir().join(format!("gafira-s169-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let mut engine =
+            crate::editor::tests::engine_over(Arc::new(gafira_format::GafRepository::default()));
+        start(&mut engine, StartFormat::Social).expect("a document");
+        let colour = |hex| crate::colors::gradient(hex, hex, 0.0).stops[0].color;
+        let shape = |geometry, hex, at: (f64, f64, f64)| {
+            let mut shape = ShapeNode::new(geometry);
+            shape.fill = Some(colour(hex));
+            let at = Placement::new(at.0, at.1, at.2, at.2);
+            NodeSpec::new(NodeKind::Shape(shape), at)
+        };
+        let mut painted = shape(ShapeGeometry::Rect, 0x0018_243b, (100.0, 100.0, 300.0));
+        painted.placement.rotation_deg = 20.0;
+        if let NodeKind::Shape(shape) = &mut painted.kind {
+            shape.gradient = Some(crate::colors::gradient(0x0018_243b, 0x00ff_6b57, 40.0));
+            shape.pattern = Some(Box::new(gafira_doc::ShapePattern::new(
+                PatternKind::Isometric,
+                colour(0x00ff_ffff),
+            )));
+        }
+        let page = engine.edit().document().expect("a document").pages()[0].id;
+        let round = ShapeGeometry::Ellipse;
+        let specs = vec![
+            painted,
+            shape(round.clone(), 0x003f_bfa9, (260.0, 160.0, 260.0)),
+            shape(round.clone(), 0x00ff_6b57, (600.0, 100.0, 300.0)),
+            shape(round.clone(), 0x003f_bfa9, (670.0, 170.0, 160.0)),
+            shape(round.clone(), 0x0018_243b, (200.0, 600.0, 300.0)),
+            shape(ShapeGeometry::Rect, 0x003f_bfa9, (350.0, 500.0, 400.0)),
+        ];
+        let first = engine.edit().document().expect("a document").next_id();
+        let insert = gafira_edit::InsertNodes::new(page, None, 0, specs);
+        engine.edit().execute(Box::new(insert)).expect("shapes");
+        for (at, op) in [
+            (0, VectorOp::Fracture),
+            (2, VectorOp::Difference),
+            (4, VectorOp::Cut),
+        ] {
+            let nodes = [first + at, first + at + 1].map(gafira_doc::NodeId::new);
+            let document = engine.edit().document().expect("a document");
+            let on = document.page(page).expect("the page");
+            // A gradient alone is opaque too; the pattern goes with it.
+            let made = plan(on, &nodes, op).expect("a plan");
+            let (command, _) = made.command(on, document.next_id()).expect("a command");
+            engine.edit().execute(command).expect("it runs");
+        }
+        let before = engine.edit().document().expect("a document");
+        let path = dir.join("pieces.gaf");
+        engine.projects().save_as(&path).expect("saves");
+        engine.projects().new_document().expect("another document");
+        engine.projects().open(&path).expect("opens");
+        assert_eq!(*engine.edit().document().expect("a document"), *before);
+
+        let file = |engine: &mut Gafira, id: &str| {
+            let dialog = dialog_on(engine, id, None);
+            let path = dir.join(format!("pieces.{id}"));
+            export_to(engine, &dialog, &path).expect(id);
+            std::fs::read(&path).expect("the file")
+        };
+        let png = image::load_from_memory(&file(&mut engine, "png")).expect("an image");
+        let png = png.to_rgba8();
+        // The hole of the ring, and beside the open arcs where a side that
+        // closes them would be.
+        for (x, y) in [(750, 250), (425, 750)] {
+            assert_eq!(png.get_pixel(x, y).0, [255; 4], "{x}, {y} is empty");
+        }
+        let svg = file(&mut engine, "svg");
+        {
+            use resvg::{tiny_skia, usvg};
+            let text = String::from_utf8_lossy(&svg);
+            assert!(!text.contains("<image"), "vectors only");
+            let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("an SVG");
+            let (w, h) = png.dimensions();
+            let mut pixmap = tiny_skia::Pixmap::new(w, h).expect("a size");
+            pixmap.fill(tiny_skia::Color::WHITE);
+            let scale = w as f32 / tree.size().width();
+            let at = tiny_skia::Transform::from_scale(scale, scale);
+            resvg::render(&tree, at, &mut pixmap.as_mut());
+            let apart = png
+                .pixels()
+                .zip(pixmap.data().chunks(4))
+                .filter(|(a, b)| (0..3).any(|k| a.0[k].abs_diff(b[k]) > 60))
+                .count();
+            assert!(apart < 600, "{apart} px differ");
+        }
+        let pdf = file(&mut engine, "pdf");
+        assert!(pdf.starts_with(b"%PDF"));
+        if std::env::var_os("GAFIRA_KEEP_EXPORTS").is_none() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     // S80-12: a QR code with shapes, a gradient and a logo goes out in every
     // format of the app, from the engine, and the files are read back.
     #[test]

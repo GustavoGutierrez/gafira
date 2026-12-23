@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Punctuation and common mistakes are marked in green: spaces, repeated words, a missing «¿» or «¡», «haber si», «could of».
 - The bottom bar counts the possible mistakes of the document; a click or F7 goes to the next one.
 - «Idioma de la interfaz» in the Ver menu: Spanish or English without opening Ajustes, also with Alt+I.
+- «Operaciones vectoriales» (spec 169): join, subtract, intersect or exclude shapes with one click in the bar, split them, cut their outlines, combine them, or turn every visible area into a piece. They take shapes, lines and everything you draw in Dibujo, show the result before you choose it and are undone in one step. Also in Edición, the right click and Alt+Shift shortcuts you can change.
+- «Convertir trazo en forma»: a line, a curve or the outline of a shape becomes a filled shape you can join or cut.
 
 ### Changed
 

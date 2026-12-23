@@ -8155,3 +8155,138 @@ license_file = "assets/icons/phosphor/LICENSE"
 upstream = "https://github.com/phosphor-icons/core"
 version = "2.1.1"
 source_file = "assets/regular/function.svg"
+
+[[asset]]
+path = "assets/icons/gafira/vector-union.svg"
+hash = "3489667f58bd6b6f9584307186317c427714d9df95c4c36700497164420b1f38"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-difference.svg"
+hash = "8f5b80c2093e0f48ff3d2728cb473f72035fcc3964dde6162cc5d119de6446e9"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-difference-guide.svg"
+hash = "1d6b42aff173b771ed0b267eeed76153a663cbb1a18ff6bb185c57cf3e1084b7"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid (its dimmed guide); strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-intersection.svg"
+hash = "fbceae3789b5dfb335937d5636a1a7ea4c16fb437d4aa78ad5f08fe4361f5df3"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-intersection-guide.svg"
+hash = "e359be3e1bd3769a00848714ab9b2a18776249aa834a375f13a96ffe0ba58793"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid (its dimmed guide); strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-exclusion.svg"
+hash = "e312ab1a62f43b4c6a812a9070001b8300a3af0069fe7a782e2135ed79c03fa8"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-division.svg"
+hash = "197eb3ba0662cdbdb04b15fbe53d121f544b56bef68beb06c57b303b83483d7e"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-division-guide.svg"
+hash = "5aa79668d1cfaee5d7791c1a3a84c3e84cd3a04e1e2b4aae7c8e46bec9c63ee7"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid (its dimmed guide); strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-cut.svg"
+hash = "4fe4680bfa40aa42d1f3d14e08fd4c4708009d1795b44eb15289234f2359ae63"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-cut-guide.svg"
+hash = "d2754203be1dca4c9f949cea91f26a4b43ada4511e76f9b6757730dfe8d4e48f"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid (its dimmed guide); strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-combine.svg"
+hash = "f6ead59e7c3bf0dfb1abca72341b0cacd7e1532eba41212be093d794c5d231d9"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-uncombine.svg"
+hash = "c9e809584a67db558d0ef1e338d1d93d2538cd3be4a9c2bb26f428fc37cb7f45"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-split.svg"
+hash = "9fb8fbb19764633124b275b6c78e52cd9894c5fc1c269e2e5beed8d6066ef484"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-fracture.svg"
+hash = "8ccf39f8e364292bcac5b19d9bee7ad0cc73bad7efa88ac7c1dbf42d219304d3"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-flatten.svg"
+hash = "9593010b203707c8eeb7a0ec96c1301227ca0d1e26ce4cbe7655f04c27fc9c41"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 169)"
+origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"

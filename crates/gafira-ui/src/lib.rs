@@ -136,6 +136,7 @@ mod texture_panel;
 mod theme_panel;
 mod transfer;
 mod updates;
+mod vector_ops;
 mod versions;
 mod vintage_frames;
 mod vision;

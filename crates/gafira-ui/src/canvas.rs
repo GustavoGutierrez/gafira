@@ -1885,7 +1885,7 @@ pub(crate) fn path_image(shape: &Shape, zoom: f32) -> Option<(egui::ColorImage, 
             tiny_skia::Transform::identity(),
         );
         let cell = pattern.drawn_cell(w, h);
-        let shapes = gafira_raster::pattern_path(pattern.kind, w, h, cell);
+        let shapes = gafira_raster::pattern_over(pattern.kind, (w, h), cell, pattern.over);
         let ink = pattern
             .gradient
             .as_ref()

@@ -33,7 +33,7 @@ pub use light::{
 };
 pub use mip::{build_mips, mip_level_count, mip_size};
 pub use palette::{PALETTE_SIZE, PaletteEntry, dominant_colors};
-pub use pattern::{PATTERN_CELL, pattern_path};
+pub use pattern::{PATTERN_CELL, pattern_over, pattern_path};
 pub use pixel::{premultiply, premultiply_u8, unpremultiply, unpremultiply_u8};
 pub use quality::{Quality, assess, sharpness};
 pub use soft::soft_shape;

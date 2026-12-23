@@ -1953,7 +1953,7 @@ impl DrawnShape {
                 let (w, h) = (rect.width(), rect.height());
                 let cell = pattern.drawn_cell(w, h);
                 Some(DrawnPattern {
-                    shapes: gafira_raster::pattern_path(pattern.kind, w, h, cell),
+                    shapes: gafira_raster::pattern_over(pattern.kind, (w, h), cell, pattern.over),
                     outline: outline.clone(),
                     color: pattern.color,
                     gradient: pattern.gradient.clone().map(|g| (g, (w, h))),

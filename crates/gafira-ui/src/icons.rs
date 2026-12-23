@@ -62,6 +62,18 @@ pub(crate) enum Icon {
     Group,
     /// «Desagrupar» in the context bar (spec 127).
     Ungroup,
+    /// Spec 169: the vector operations, the owner's own icons.
+    VectorUnion,
+    VectorDifference,
+    VectorIntersection,
+    VectorExclusion,
+    VectorDivision,
+    VectorCut,
+    VectorCombine,
+    VectorUncombine,
+    VectorSplit,
+    VectorFracture,
+    VectorFlatten,
     /// «Pluma», on the title of Formas (spec 128).
     Pen,
     /// The pointer of «Pluma» on the canvas (spec 128).
@@ -197,7 +209,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 123] = [
+    pub(crate) const ALL: [Self; 134] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -222,6 +234,17 @@ impl Icon {
         Self::Curve,
         Self::Group,
         Self::Ungroup,
+        Self::VectorUnion,
+        Self::VectorDifference,
+        Self::VectorIntersection,
+        Self::VectorExclusion,
+        Self::VectorDivision,
+        Self::VectorCut,
+        Self::VectorCombine,
+        Self::VectorUncombine,
+        Self::VectorSplit,
+        Self::VectorFracture,
+        Self::VectorFlatten,
         Self::Pen,
         Self::PenNib,
         Self::PathCurve,
@@ -350,6 +373,17 @@ impl Icon {
             Self::Curve => "bezier-curve",
             Self::Group => "group",
             Self::Ungroup => "ungroup",
+            Self::VectorUnion => "vector-union",
+            Self::VectorDifference => "vector-difference",
+            Self::VectorIntersection => "vector-intersection",
+            Self::VectorExclusion => "vector-exclusion",
+            Self::VectorDivision => "vector-division",
+            Self::VectorCut => "vector-cut",
+            Self::VectorCombine => "vector-combine",
+            Self::VectorUncombine => "vector-uncombine",
+            Self::VectorSplit => "vector-split",
+            Self::VectorFracture => "vector-fracture",
+            Self::VectorFlatten => "vector-flatten",
             Self::Pen => "pen-nib",
             Self::PenNib => "pen-cursor",
             Self::PathCurve => "path-curve",
@@ -483,6 +517,17 @@ impl Icon {
                 | Self::Package
                 | Self::Group
                 | Self::Ungroup
+                | Self::VectorUnion
+                | Self::VectorDifference
+                | Self::VectorIntersection
+                | Self::VectorExclusion
+                | Self::VectorDivision
+                | Self::VectorCut
+                | Self::VectorCombine
+                | Self::VectorUncombine
+                | Self::VectorSplit
+                | Self::VectorFracture
+                | Self::VectorFlatten
                 | Self::PenNib
                 | Self::PathCurve
                 | Self::PathPolyline
@@ -504,13 +549,34 @@ impl Icon {
         }
     }
 
+    /// The table key of the part of the icon drawn dimmed: what an
+    /// operation throws away (spec 169).
+    fn guide_key(self) -> Option<String> {
+        matches!(
+            self,
+            Self::VectorDifference
+                | Self::VectorIntersection
+                | Self::VectorDivision
+                | Self::VectorCut
+        )
+        .then(|| format!("gafira/{}-guide", self.name()))
+    }
+
+    /// The contours of its dimmed part, if it has one.
+    fn guide(self) -> &'static [&'static [[i16; 2]]] {
+        self.guide_key().map_or(&[], |key| contours_of(&key))
+    }
+
     /// The contours of the icon, in hundredths of a grid unit.
     pub(crate) fn geometry(self, weight: Weight) -> &'static [&'static [[i16; 2]]] {
-        let key = self.key(weight);
-        GEOMETRY
-            .binary_search_by(|(k, _)| (*k).cmp(key.as_str()))
-            .map_or(&[], |i| GEOMETRY[i].1)
+        contours_of(&self.key(weight))
     }
+}
+
+fn contours_of(key: &str) -> &'static [&'static [[i16; 2]]] {
+    GEOMETRY
+        .binary_search_by(|(k, _)| (*k).cmp(key))
+        .map_or(&[], |i| GEOMETRY[i].1)
 }
 
 /// The coverage of `contours` on a `side` × `side` pixel square, each value
@@ -611,7 +677,12 @@ fn texture(ctx: &egui::Context, icon: Icon, weight: Weight, side: u32) -> Textur
         return found;
     }
     let pixels = side as usize;
-    let alpha = coverage(icon.geometry(weight), pixels);
+    let mut alpha = coverage(icon.geometry(weight), pixels);
+    if !icon.guide().is_empty() {
+        for (a, dim) in alpha.iter_mut().zip(coverage(icon.guide(), pixels)) {
+            *a += (1.0 - *a) * dim * 0.5;
+        }
+    }
     let image = ColorImage::new(
         [pixels, pixels],
         alpha
@@ -751,6 +822,7 @@ mod tests {
                 if icon.has_fill() {
                     keys.push(icon.key(Weight::Fill));
                 }
+                keys.extend(icon.guide_key());
                 keys
             })
             .collect()

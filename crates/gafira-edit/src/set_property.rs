@@ -73,6 +73,9 @@ pub enum Property {
     /// The piece of a gauge at another value (spec 154): its box, its
     /// outline and what it knows of its dial, as one change.
     Gauge(Placement, ShapeGeometry, Option<Box<gafira_doc::GaugePart>>),
+    /// The whole of a shape and its box (spec 169): what an operation on
+    /// its outline makes of it, as one change.
+    Vector(Placement, Box<gafira_doc::ShapeNode>),
     /// Another equation in a shape (spec 166): its box, its outline and its
     /// source, as one change.
     Formula(Placement, ShapeGeometry, Option<Box<gafira_doc::Formula>>),
@@ -158,6 +161,7 @@ impl Property {
             Self::Gradient(_) => "set_property.gradient",
             Self::Pattern(_) => "set_property.pattern",
             Self::Gauge(..) => "set_property.gauge",
+            Self::Vector(..) => "set_property.vector",
             Self::Formula(..) => "set_property.formula",
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
@@ -271,6 +275,20 @@ impl Property {
                 Self::Reshape(*placement, geometry.clone()).check()?;
                 ("gauge", part.as_ref().is_none_or(|p| p.is_valid()))
             }
+            Self::Vector(placement, shape) => {
+                Self::Reshape(*placement, shape.geometry.clone()).check()?;
+                Self::Fill(shape.fill).check()?;
+                Self::Stroke(shape.stroke).check()?;
+                Self::CornerRadius(shape.corner_radius).check()?;
+                Self::ShapeText(shape.text.clone()).check()?;
+                Self::Gradient(shape.gradient.clone()).check()?;
+                Self::StrokeGradient(shape.stroke_gradient.clone()).check()?;
+                Self::Pattern(shape.pattern.as_deref().cloned()).check()?;
+                Self::Effect(shape.effect.clone()).check()?;
+                Self::Gauge(*placement, shape.geometry.clone(), shape.gauge.clone()).check()?;
+                Self::Formula(*placement, shape.geometry.clone(), shape.formula.clone()).check()?;
+                return Ok(());
+            }
             Self::Formula(placement, geometry, formula) => {
                 Self::Reshape(*placement, geometry.clone()).check()?;
                 ("formula", formula.as_ref().is_none_or(|f| f.is_valid()))
@@ -367,6 +385,9 @@ impl Property {
             (Self::Gauge(..), NodeKind::Shape(s)) => {
                 Self::Gauge(base.placement, s.geometry.clone(), s.gauge.clone())
             }
+            (Self::Vector(..), NodeKind::Shape(s)) => {
+                Self::Vector(base.placement, Box::new(s.clone()))
+            }
             (Self::Formula(..), NodeKind::Shape(s)) => {
                 Self::Formula(base.placement, s.geometry.clone(), s.formula.clone())
             }
@@ -438,6 +459,10 @@ impl Property {
                 base.placement = *placement;
                 s.geometry = geometry.clone();
                 s.gauge.clone_from(part);
+            }
+            (Self::Vector(placement, shape), NodeKind::Shape(s)) => {
+                base.placement = *placement;
+                s.clone_from(shape);
             }
             (Self::Formula(placement, geometry, formula), NodeKind::Shape(s)) => {
                 base.placement = *placement;

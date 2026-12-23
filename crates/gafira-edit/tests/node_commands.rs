@@ -571,6 +571,56 @@ fn s154_01_a_gauge_takes_another_value() {
     assert_eq!(**history.document(), start);
 }
 
+// Spec 169: a shape takes a new box, outline and paint in one step, and a
+// broken one is refused with the document as it was.
+#[test]
+fn s169_a_whole_shape_is_one_change() {
+    use gafira_doc::{Document, Dpi, ElementBase, Node, NodeKind, Page};
+    use gafira_doc::{PageId, PageSize, Placement, ShapeGeometry, ShapeNode};
+    use gafira_edit::{History, Property, SetProperty};
+    use gafira_geom::{Length, Unit};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let (page, node) = (PageId::new(1), gafira_doc::NodeId::new(2));
+    let at = Placement::new(10.0, 10.0, 80.0, 40.0);
+    let px = |v| Length::new(v, Unit::Px);
+    let size = PageSize {
+        width: px(600.0),
+        height: px(600.0),
+    };
+    let mut on = Page::new(page, String::new(), size);
+    on.roots.push(node);
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    shape.corner_radius = 8.0;
+    let made = Node::new(ElementBase::new(node, at), NodeKind::Shape(shape));
+    on.nodes.insert(node, Arc::new(made));
+    let start = Document::from_parts(3, Dpi::new(96), vec![Arc::new(on)]).expect("a document");
+    let mut history = History::new(start.clone()).expect("a history");
+    let set = |placement, shape| {
+        let value = Property::Vector(placement, Box::new(shape));
+        Box::new(SetProperty::new(page, vec![node], value, None))
+    };
+    let to = Placement::new(0.0, 0.0, 50.0, 50.0);
+    let next = ShapeNode::new(ShapeGeometry::Ellipse);
+    history
+        .execute(set(to, next.clone()), Duration::ZERO)
+        .expect("it runs");
+    let now = history.document().clone();
+    let got = now.page(page).and_then(|p| p.node(node)).expect("a node");
+    assert_eq!(
+        (got.base.placement, &got.kind),
+        (to, &NodeKind::Shape(next.clone()))
+    );
+    let broken = ShapeNode {
+        corner_radius: f64::NAN,
+        ..next
+    };
+    assert!(history.execute(set(to, broken), Duration::ZERO).is_err());
+    history.undo().expect("an undo");
+    assert_eq!(**history.document(), start);
+}
+
 // S166-02: another equation changes the box, the outline and the source of
 // its shape as one step, and an empty one is refused.
 #[test]

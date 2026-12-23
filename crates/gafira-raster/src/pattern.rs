@@ -198,6 +198,48 @@ pub fn pattern_path(kind: PatternKind, width: f64, height: f64, cell: f64) -> Be
     out
 }
 
+/// The pattern of a `width` × `height` box, laid out as [`pattern_path`]
+/// does over the box `over`, `[x, y, w, h]` from the corner of the first
+/// (spec 169); without one, over the box itself.
+#[must_use]
+pub fn pattern_over(
+    kind: PatternKind,
+    (width, height): (f64, f64),
+    cell: f64,
+    over: Option<[f64; 4]>,
+) -> BezPath {
+    let Some([x, y, w, h]) = over else {
+        return pattern_path(kind, width, height, cell);
+    };
+    let cell = cell.max(2.0);
+    let centred = matches!(
+        kind,
+        PatternKind::GridDiagonal
+            | PatternKind::Isometric
+            | PatternKind::Diamonds
+            | PatternKind::Triangles
+    );
+    // Lines that cross the middle keep it; the rest start a whole number
+    // of repeats before the box.
+    let (at, size) = if centred {
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        let half = (
+            cx.abs().max((width - cx).abs()),
+            cy.abs().max((height - cy).abs()),
+        );
+        ((cx - half.0, cy - half.1), (half.0 * 2.0, half.1 * 2.0))
+    } else {
+        let repeat = if kind == PatternKind::Hexagons {
+            (3.0_f64.sqrt() * cell * 0.6, cell * 1.8)
+        } else {
+            (cell * 2.0, cell * 2.0)
+        };
+        let start = (-(-x).rem_euclid(repeat.0), -(-y).rem_euclid(repeat.1));
+        (start, (width - start.0, height - start.1))
+    };
+    kurbo::Affine::translate(at) * pattern_path(kind, size.0, size.1, cell)
+}
+
 /// Bricks over a `size` page: rows `row` high, bricks `brick` wide, every
 /// other row shifted half a brick, lines `t` each side.
 fn bricks(out: &mut BezPath, (width, height): (f64, f64), row: f64, brick: f64, t: f64) {
@@ -256,6 +298,33 @@ fn lines(out: &mut BezPath, (width, height): (f64, f64), angle_deg: f64, spacing
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Spec 169: a piece of a patterned shape, or one grown past its box,
+    // shows the pattern where the whole one had it.
+    #[test]
+    fn s169_a_piece_keeps_the_pattern_in_place() {
+        use kurbo::Shape as _;
+        let (w, h, cell) = (150.0, 110.0, 24.0);
+        for kind in PatternKind::ALL {
+            let whole = pattern_path(kind, w, h, cell);
+            for (x, y) in [(63.0, 41.0), (-37.0, -90.0), (-37.0, 12.5)] {
+                let size = (w - x, h - y);
+                let piece = pattern_over(kind, size, cell, Some([-x, -y, w, h]));
+                for k in 0..400 {
+                    let at = Point::new(
+                        f64::from(k * 7 % 150) + 0.317,
+                        f64::from(k * 13 % 110) + 0.729,
+                    );
+                    if at.x < x + 1.0 || at.y < y + 1.0 {
+                        continue;
+                    }
+                    let there = whole.winding(at) != 0;
+                    let here = piece.winding(at - Vec2::new(x, y)) != 0;
+                    assert_eq!(there, here, "{kind:?} from {x}, {y} at {at:?}");
+                }
+            }
+        }
+    }
 
     // S69-02: the vector pattern covers the same places as the pixels: a
     // dot in the middle of each repeat, a square on every other cell.

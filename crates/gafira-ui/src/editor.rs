@@ -62,8 +62,12 @@ mod proofing;
 mod shape_pattern;
 #[path = "stroke_bar.rs"]
 mod stroke_bar;
+#[path = "vector_tool.rs"]
+mod vector_tool;
 use freehand_tool::{FreeKind, Freehand, FreehandPrefs};
+pub(crate) use pen_tool::new_outline;
 use pen_tool::{PathKind, PenAsk, PenTool, PointEdit};
+use vector_tool::{VectorCan, VectorTool, vector_buttons, vector_menu, vector_submenu};
 
 /// The tabs of the rail, in the order of 03 §2.3, with their icons.
 /// The tabs of the rail (owner request): Elementos first, the one open
@@ -208,6 +212,8 @@ struct CanArrange {
     ungroup: bool,
     /// «Ajustar la página a la selección» can be done (spec 146).
     fit_page: bool,
+    /// The vector operations (spec 169), set by [`Editor::follow_vector`].
+    vector: VectorCan,
 }
 
 impl CanArrange {
@@ -231,6 +237,7 @@ impl CanArrange {
                 .any(|id| group::ungroup_plan(page, *id).is_some()),
             fit_page: document
                 .is_some_and(|d| crate::design_fit::can_fit_to_nodes(page, d.dpi(), nodes)),
+            vector: VectorCan::default(),
         }
     }
 }
@@ -356,6 +363,8 @@ pub(crate) struct Editor {
     versions: Versions,
     /// What Align, Distribute and Orden can do this frame (spec 042).
     can: CanArrange,
+    /// «Operaciones vectoriales» of the selection (spec 169).
+    vector: VectorTool,
     /// The group entered with a double click, and its page: a click picks
     /// among its children (03 §9.1, spec 043). `None` picks among the
     /// roots.
@@ -805,6 +814,7 @@ impl Default for Editor {
             versions: Versions::default(),
             font_atlas: None,
             can: CanArrange::default(),
+            vector: VectorTool::default(),
             scope: None,
             open: BTreeSet::new(),
             clip: None,
@@ -1071,6 +1081,9 @@ struct Asked {
     /// Agrupar and Desagrupar the selection (spec 043).
     group: bool,
     ungroup: bool,
+    /// A vector operation asked for, and the one pointed at (spec 169).
+    vector: Option<crate::vector_ops::VectorOp>,
+    vector_over: Option<crate::vector_ops::VectorOp>,
     /// Duplicar the selection (spec 043), with the names its copies take:
     /// «Logo» and «Logo copia» (FD-13).
     duplicate: bool,
@@ -1711,6 +1724,8 @@ impl Editor {
                     .order(egui::Order::Tooltip)
                     .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -64.0))
                     .show(ctx, |ui| {
+                        // One line for what a sentence takes.
+                        ui.set_max_width(520.0);
                         egui::Frame::NONE
                             .fill(theme.c("topbar.bg"))
                             .corner_radius(10.0)
@@ -2362,6 +2377,8 @@ impl Editor {
         let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom || self.help.is_some();
         // The cells chosen of a table take the keys (S81-08).
         let in_cells = !typing && self.cell_keys(ctx, document.as_deref(), &mut asked);
+        // Esc closes an open menu and nothing else: the selection stays.
+        let in_menu = egui::Popup::is_any_open(ctx);
         if !typing && !in_cells {
             ctx.input(|i| {
                 // In the 3D editor, Delete does nothing and Enter applies (spec 100 §3.5).
@@ -2381,7 +2398,7 @@ impl Editor {
                 }
                 // Esc leaves the group entered, selecting it; outside one it
                 // empties the selection (03 §9.1, spec 043).
-                if i.key_pressed(egui::Key::Escape) {
+                if i.key_pressed(egui::Key::Escape) && !in_menu {
                     // Esc leaves the 3D editor without its changes (spec 100 §3.5).
                     if self.model3d_session.is_some() {
                         asked.model3d_cancel = true;
@@ -2605,6 +2622,7 @@ impl Editor {
             crate::spell::of_the_app(texts.locale),
         );
         self.can = CanArrange::of(document.as_deref(), &self.selected);
+        self.follow_vector(ctx, document.as_ref());
         self.bars(ctx, theme, texts, &document, &header, &mut asked);
         self.context_bar(
             ctx,
@@ -2898,6 +2916,13 @@ impl Editor {
             MenuCommand::CopyProperties => asked.paint_copy = paint(crate::paint::Part::Properties),
             MenuCommand::TurnLeft => asked.turn = some.then_some(-90.0),
             MenuCommand::TurnRight => asked.turn = some.then_some(90.0),
+            // Not while its points are edited, nor with a tool in hand.
+            MenuCommand::Vector(_)
+                if self.points.is_some()
+                    || self.pen_on()
+                    || self.freehand.is_some()
+                    || self.gradient_edit.is_some() => {}
+            MenuCommand::Vector(op) => asked.vector = Some(op),
             MenuCommand::DistributeH if can.distribute => {
                 asked.distribute = Some(DistributeAxis::Horizontal);
             }
@@ -3152,6 +3177,7 @@ impl Editor {
                     }
                 }
                 arrange_menu(ui, theme, texts, can, asked);
+                vector_menu(ui, theme, texts, self.can.vector, asked);
             });
             widgets::topbar_menu(ui, theme, texts.t(&gafira_doc::msg!("menu.view")), |ui| {
                 // Its longest entry with its shortcut and no more: the
@@ -10671,6 +10697,7 @@ impl Editor {
                                 canvas::screen_color(line.color),
                             ));
                         }
+                        self.paint_vector(painter, (theme, texts), &page_rects, zoom);
                         if let Some(view) = &self.line_view
                             && let Some((_, rect)) =
                                 page_rects.iter().find(|(id, _)| *id == view.page)
@@ -12997,6 +13024,7 @@ impl Editor {
             }
         }
         self.structure(engine, asked);
+        self.do_vector(engine, asked);
         // A photo put in or taken out of the frames, with the rule of their
         // effects (S148-04).
         if let (Some(content), Some(page)) = (asked.frame_content, self.selected.page()) {
@@ -21985,6 +22013,9 @@ fn bar_one(
     if group_button(ui, theme, texts, (can, 1), asked) {
         bar_gap(ui, theme);
     }
+    if vector_buttons(ui, theme, texts, can.vector, asked) {
+        bar_gap(ui, theme);
+    }
     // «Ajustar la página a la imagen» (spec 146).
     if can.fit_page && (shape.image.is_some() || shape.frame.is_some()) {
         fit_page_button(
@@ -22314,6 +22345,9 @@ fn bar_many(
     bar_opacity(ui, theme, texts, primary.opacity, asked);
     bar_gap(ui, theme);
     if group_button(ui, theme, texts, (can, shapes.len()), asked) {
+        bar_gap(ui, theme);
+    }
+    if vector_buttons(ui, theme, texts, can.vector, asked) {
         bar_gap(ui, theme);
     }
     // «Ajustar la página a la selección» (spec 146).
@@ -24197,6 +24231,9 @@ impl Editor {
                 )
             {
                 asked.ungroup = true;
+            }
+            if what.can.vector.any() || chosen.len() > 1 {
+                vector_submenu(ui, theme, texts, what.can.vector, asked);
             }
             ui.separator();
             for (part, key, icon) in [

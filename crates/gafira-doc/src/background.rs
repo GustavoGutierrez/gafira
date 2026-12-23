@@ -63,6 +63,11 @@ pub struct ShapePattern {
     /// The size of a cell in px of the shape.
     #[serde(default = "default_cell")]
     pub cell: f64,
+    /// The box it is laid out over, `[x, y, w, h]` in px from the corner of
+    /// the shape's own: a piece cut from a shape keeps the pattern where it
+    /// was (spec 169). Written only when it is not the shape's box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<[f64; 4]>,
 }
 
 fn default_cell() -> f64 {
@@ -85,6 +90,7 @@ impl ShapePattern {
             color,
             gradient: None,
             cell: Self::DEFAULT_CELL,
+            over: None,
         }
     }
 
@@ -95,12 +101,16 @@ impl ShapePattern {
         self.color.is_finite()
             && self.gradient.as_ref().is_none_or(|g| g.problem().is_none())
             && (Self::MIN_CELL..=Self::MAX_CELL).contains(&self.cell)
+            && self.over.is_none_or(|[x, y, w, h]| {
+                [x, y, w, h].iter().all(|v| v.abs() <= 1e6) && w >= 0.0 && h >= 0.0
+            })
     }
 
     /// The cell it is drawn with in a box of `w` × `h` px (S149-04): its
     /// own, or larger so the box holds at most [`Self::MAX_CELLS`].
     #[must_use]
     pub fn drawn_cell(&self, w: f64, h: f64) -> f64 {
+        let (w, h) = self.over.map_or((w, h), |[_, _, w, h]| (w, h));
         let area = (w * h).abs();
         let least = if area.is_finite() {
             (area / Self::MAX_CELLS as f64).sqrt()
