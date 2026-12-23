@@ -851,15 +851,21 @@ impl EquationEditor {
                     self.structure(pattern);
                 }
             }
-            ui.add_enabled_ui(self.pick.is_some(), |ui| {
-                let wider = widgets::quiet(ui, theme, plain(texts, "equations.widen"));
-                if wider
-                    .on_hover_text(plain(texts, "equations.widen_hint"))
-                    .clicked()
-                {
-                    self.widen();
-                }
-            });
+            // Straight in the row, or it would not go to the next line when
+            // there is no room.
+            let words = RichText::new(plain(texts, "equations.widen")).font(theme.font("ui-label"));
+            let wider = egui::Button::new(words)
+                .fill(Color32::TRANSPARENT)
+                .stroke(Stroke::new(1.0, theme.c("border")))
+                .corner_radius(theme.radius_md())
+                .min_size(Vec2::new(0.0, theme.tokens.size.control.md as f32));
+            if ui
+                .add_enabled(self.pick.is_some(), wider)
+                .on_hover_text(plain(texts, "equations.widen_hint"))
+                .clicked()
+            {
+                self.widen();
+            }
         });
     }
 
@@ -1057,5 +1063,43 @@ mod tests {
         assert_eq!((next.x, next.y, next.w, next.h), (50.0, 75.0, 300.0, 100.0));
         let first = first_box((100.0, 1.0), (1000.0, 1000.0), None);
         assert!((first.w - 800.0).abs() < 1e-9 && (first.x - 100.0).abs() < 1e-9);
+    }
+
+    // S166-07: every label of the editor is on one line in both languages.
+    #[test]
+    fn s166_07_the_editor_keeps_its_labels_whole() {
+        fn broken(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Vec(all) => all.iter().for_each(|s| broken(s, out)),
+                egui::Shape::Text(text) if text.galley.rows.len() > 1 => {
+                    out.push(text.galley.text().to_owned());
+                }
+                _ => {}
+            }
+        }
+        use gafira_ports::i18n::Locale;
+        for locale in [Locale::Es, Locale::En] {
+            let ctx = egui::Context::default();
+            let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+            theme.apply(&ctx);
+            let texts = Texts::new(locale);
+            let mut editor = editor("a^2+b^2=c^2");
+            leaf(&mut editor, 0);
+            let mut bad = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0))),
+                    ..egui::RawInput::default()
+                };
+                let output = ctx.run(input, |ctx| {
+                    editor.show(ctx, &theme, &texts);
+                });
+                bad.clear();
+                for clipped in &output.shapes {
+                    broken(&clipped.shape, &mut bad);
+                }
+            }
+            assert!(bad.is_empty(), "{locale:?}: {bad:?}");
+        }
     }
 }
