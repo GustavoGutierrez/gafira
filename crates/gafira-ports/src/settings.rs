@@ -3,6 +3,7 @@
 //! 02 §5.3 names `SettingsRepository` without a signature; spec 009 fixes it:
 //! the whole [`Settings`] value is loaded and saved at once.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 
@@ -15,7 +16,7 @@ use crate::i18n::LanguagePreference;
 /// What the user chose in Settings. Persisted as JSON, for example
 /// `{"language": "system"}` (02 §14.4). A missing key reads as its default.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// The interface language: `"system"` (default), `"es"` or `"en"`.
@@ -27,6 +28,11 @@ pub struct Settings {
     /// them is off, so a file with the defaults reads and writes as before.
     #[serde(skip_serializing_if = "ViewSettings::is_default")]
     pub view: ViewSettings,
+    /// The keyboard shortcuts the person changed, by action (spec 163):
+    /// `{"save": "mod+shift+K"}`, or an empty text for none. Not written
+    /// while every action has its default.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shortcuts: BTreeMap<String, String>,
 }
 
 /// What the canvas shows and whether the magnet attracts (03 §2.2 «Ver»,
@@ -106,6 +112,13 @@ impl Settings {
     #[must_use]
     pub const fn with_view(mut self, view: ViewSettings) -> Self {
         self.view = view;
+        self
+    }
+
+    /// These settings with `shortcuts` in place of the current ones.
+    #[must_use]
+    pub fn with_shortcuts(mut self, shortcuts: BTreeMap<String, String>) -> Self {
+        self.shortcuts = shortcuts;
         self
     }
 

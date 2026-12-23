@@ -13,6 +13,7 @@ gafira-geom.workspace = true
 gafira-color.workspace = true
 gafira-raster.workspace = true
 kurbo.workspace = true
+rayon.workspace = true
 tiny-skia.workspace = true
 
 # O2: the ARQ-42 comparison builds two `GraphPageRenderer`s, so the tests reach

@@ -72,3 +72,22 @@ fn s62_02_every_library_face_draws_spanish() {
         assert!(missing.is_empty(), "{} lacks {missing}", face.path);
     }
 }
+
+// S165-05: the font of symbols draws every character of Símbolos.
+#[test]
+fn s165_05_the_symbols_font_draws_every_character_of_the_list() {
+    let list: serde_json::Value =
+        serde_json::from_str(include_str!("../../../assets/symbols/symbols.json")).expect("json");
+    let face = FontRef::new(gafira_theme::SYMBOLS.bytes).expect("a valid font");
+    let charmap = face.charmap();
+    let all: String = list
+        .as_array()
+        .expect("categories")
+        .iter()
+        .flat_map(|c| c["chars"].as_array().expect("characters"))
+        .filter_map(|entry| entry[0].as_str())
+        .collect();
+    assert!(all.chars().count() > 850);
+    let missing: String = all.chars().filter(|c| charmap.map(*c).is_none()).collect();
+    assert!(missing.is_empty(), "{missing}");
+}

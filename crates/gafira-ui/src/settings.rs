@@ -116,7 +116,7 @@ pub(crate) fn show(
     theme: &Theme,
     texts: &Texts,
     view: &mut SettingsView,
-    current: Settings,
+    current: &Settings,
     system: &ResolvedLocale,
     (version, packs, updates): (&str, &[crate::InstalledPack], &mut crate::updates::Updates),
 ) -> Change {
@@ -332,7 +332,7 @@ fn general(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
-    current: Settings,
+    current: &Settings,
     system: &ResolvedLocale,
 ) -> Change {
     let mut change = Change::None;
@@ -388,7 +388,7 @@ fn general(
 
 /// Apariencia: Claro, Oscuro and Sistema, each with a small picture of
 /// the interface in its colours.
-fn appearance(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, current: Settings) -> Change {
+fn appearance(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, current: &Settings) -> Change {
     let mut change = Change::None;
     section_header(
         ui,

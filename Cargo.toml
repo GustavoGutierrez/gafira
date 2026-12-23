@@ -5,7 +5,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["apps/gafira-clip"]
 
 [workspace.package]
-version = "2.3.0"
+version = "2.4.0"
 edition = "2024"
 rust-version = "1.93"
 license = "GPL-3.0-or-later"
@@ -72,6 +72,10 @@ foldhash = { version = "0.2", default-features = false }
 rqrr = { version = "0.11", default-features = false }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 parley = { version = "0.12", default-features = false, features = ["std"] }
+ratex-katex-fonts = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-parser = "0.1.16"
+ratex-types = "0.1.16"
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
 rayon = "1"
 assert_no_alloc = "1.1"
@@ -113,6 +117,9 @@ ravif = { version = "0.13", default-features = false, features = ["threading"] }
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 # Spec 033: the lossless WebP thumbnails of the `.gaf` (`thumbs/`, 02 §7.1); already in the tree through krilla.
 image-webp = "0.2"
+# Spec 164: progressive JPEG with reduced chroma and optimised tables, which `image` does not
+# write. (MIT OR Apache-2.0) AND IJG, see deny.toml; without `simd` it has no unsafe code.
+jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }
 # FD-56, 02 §9.2: PDF export; only the feature that draws images (no text shaping).
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 # Spec 090: the icon and the details of the Windows executable (build only).

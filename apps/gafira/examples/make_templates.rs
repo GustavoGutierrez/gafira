@@ -5621,11 +5621,10 @@ impl ContentStore for MemoryStore {
 
 /// The renderer of the exports, with the fonts the app carries.
 fn renderers() -> GraphPageRenderers {
-    let fonts = gafira_theme::fonts()
-        .iter()
-        .fold(FontBook::new(), |book, font| {
-            book.with(font.family, font.bytes)
-        });
+    let fonts = gafira_theme::fonts().iter().fold(
+        FontBook::new().with_symbols(gafira_theme::SYMBOLS.bytes),
+        |book, font| book.with(font.family, font.bytes),
+    );
     let fonts = gafira_theme::library().iter().fold(fonts, |book, face| {
         book.with(
             &gafira_theme::face_key(face.family, face.bold, face.italic),

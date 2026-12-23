@@ -31,6 +31,8 @@ gafira-table.workspace = true
 gafira-chart.workspace = true
 gafira-bulk.workspace = true
 gafira-io-xlsx.workspace = true
+# Spec 164: the levels the qualities of an export stand for.
+gafira-io-image.workspace = true
 # FD-44: a curved text is drawn from the outline the export draws.
 gafira-render.workspace = true
 # Spec 153: the instant the picture of a diagram is drawn at.
@@ -78,7 +80,6 @@ gafira-platform.workspace = true
 gafira-format.workspace = true
 # Spec 030: the export tests compose the engine as the app does.
 gafira-render-cpu.workspace = true
-gafira-io-image.workspace = true
 gafira-io-pdf.workspace = true
 # Spec 080: every format of the app, read back by a QR reader.
 gafira-io-svg.workspace = true

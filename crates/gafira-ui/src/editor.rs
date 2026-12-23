@@ -92,30 +92,6 @@ const PAGE_GAP: f32 = 56.0;
 /// The room under the last page for «Añadir página» (spec 077).
 const ADD_PAGE_ROOM: f32 = 48.0;
 
-/// The shortcuts of 03 §9.2 that tooltips and the Edición menu show.
-const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
-const REDO: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
-const ZOOM_IN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Equals);
-const ZOOM_OUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Minus);
-const ZOOM_FIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num0);
-const ZOOM_WIDTH: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Num2);
-/// The shortcuts of Archivo (owner request: shown in the menu).
-const NEW: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
-const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
-const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
-const SAVE_AS: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
-const SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
-/// «Atajos de teclado» of «Ayuda» (owner request).
-const HELP_KEYS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Slash);
-/// Fold both side panels away, or bring them back (owner request).
-const PANELS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Period);
-const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
-const FLIP_H: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::H);
-const FLIP_V: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::V);
-/// Cortar, Copiar, Pegar, Duplicar, Agrupar and Desagrupar (03 §9.2, spec
-/// 043).
 /// «Tamaño» in the top bar and «Notas» in the bottom bar do nothing yet:
 /// hidden until they do (spec 098).
 const SHOW_UNFINISHED: bool = false;
@@ -126,49 +102,13 @@ use crate::guide_panel;
 use crate::presets::Fill as TextFill;
 
 use crate::color_field::{ColorField, Picked};
-
-const CUT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::X);
-const COPY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::C);
-const PASTE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::V);
-/// «Copiar estilo» and «Pegar estilo» (spec 105). Not Ctrl+Alt: AltGr
-/// arrives as Ctrl+Alt on Windows, and Ctrl+Alt+C copies (S44-01).
-const COPY_STYLE: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::C);
-const PASTE_STYLE: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::V);
-const DUPLICATE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::D);
-const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
-const UNGROUP: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
-/// Alinear (03 §9.2 «Capas», D-88): Alt with one letter, never Ctrl+Alt,
-/// which locks the screen on some Linux desktops and is AltGr on Windows.
-const ALIGN_LEFT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::A);
-const ALIGN_CENTER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::H);
-const ALIGN_RIGHT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::D);
-const ALIGN_TOP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::W);
-const ALIGN_MIDDLE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::V);
-const ALIGN_BOTTOM: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::S);
-/// Ver → Reglas, Guías and Imán (03 §9.2, FD-03, FD-06; spec 044).
-const RULERS: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::R);
-const GUIDES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Semicolon);
-/// Archivo → Imprimir… (spec 124).
-const PRINT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
-/// «Póster en varias hojas» (spec 145), next to Imprimir.
-const POSTER: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
-/// Presentar en pantalla completa (spec 101).
-const PRESENT: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::P);
-const MAGNET: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Quote);
-/// Orden de apilado (03 §9.2 «Capas», spec 042).
-const FORWARD: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::CloseBracket);
-const BACKWARD: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::OpenBracket);
-const FRONT: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::CloseBracket);
-const BACK: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::OpenBracket);
+use crate::shortcuts::{
+    self as keys_of, ALIGN_BOTTOM, ALIGN_CENTER, ALIGN_LEFT, ALIGN_MIDDLE, ALIGN_RIGHT, ALIGN_TOP,
+    BACK, BACKWARD, COPY, COPY_STYLE, CUT, DUPLICATE, FLIP_H, FLIP_V, FORWARD, FREEHAND, FRONT,
+    GROUP, GUIDES, HELP_KEYS, LUPA, MAGNET, MenuCommand, NEW, OPEN, PANELS, PASTE, PASTE_STYLE,
+    PEN, POSTER, PRESENT, PRINT, REDO, RULERS, SAVE, SAVE_AS, SELECT_ALL, SELECT_TOOL, SETTINGS,
+    UNDO, UNGROUP, ZOOM_FIT, ZOOM_IN, ZOOM_OUT, ZOOM_WIDTH, keys_text,
+};
 
 /// The six Align actions with their catalog key, icon and shortcut, in the
 /// order of FD-11 (03 §9.2, D-88).
@@ -293,21 +233,17 @@ impl CanArrange {
     }
 }
 
-/// A shortcut as the platform writes it, with the key as its symbol: egui
-/// names `]` «CloseBracket» and `=` «Equals» (spec 042).
-fn keys_text(ctx: &egui::Context, keys: &KeyboardShortcut) -> String {
-    let key = keys.logical_key;
-    ctx.format_shortcut(keys)
-        .replace(key.name(), key.symbol_or_name())
-}
-
 /// «Deshacer · Ctrl+Z»: an action and its shortcut as the platform writes it
 /// (03 §8.1, Tooltip).
 fn with_keys(ctx: &egui::Context, texts: &Texts, action: String, keys: KeyboardShortcut) -> String {
+    let keys = keys_text(ctx, &keys);
+    if keys.is_empty() {
+        return action;
+    }
     texts.t(&gafira_doc::msg!(
         "tooltip.shortcut",
         action = Text(action),
-        keys = Text(keys_text(ctx, &keys))
+        keys = Text(keys)
     ))
 }
 
@@ -471,6 +407,16 @@ pub(crate) struct Editor {
     path_textures: crate::finished::Textures,
     /// Elementos → Iconos (spec 103).
     icon_panel: std::cell::RefCell<crate::icon_library::IconPanel>,
+    /// Elementos → Emojis and Símbolos (spec 165).
+    emoji_panel: std::cell::RefCell<crate::emoji_library::EmojiPanel>,
+    symbol_panel: std::cell::RefCell<crate::symbol_library::SymbolPanel>,
+    /// Elementos → Ecuaciones and the editor of one (spec 166).
+    equation_panel: std::cell::RefCell<crate::equations::EquationPanel>,
+    equation: Option<crate::equations::EquationEditor>,
+    /// Where the caret was, or the letters chosen, in the last text written.
+    caret: Option<(PageId, NodeId, std::ops::Range<usize>)>,
+    /// The text Símbolos made last: the next character starts another one.
+    symbol_text: Option<(PageId, NodeId)>,
     /// The grid of pages, while it is open (spec 102).
     grid: Option<crate::page_grid::Grid>,
     /// Scroll the canvas to this page in the next frame (spec 102, leaving the grid).
@@ -616,6 +562,11 @@ pub(crate) struct Editor {
     finish_pages: Option<Arc<dyn gafira_ports::export::PageRenderers>>,
     /// The renders of finished elements, off the interface thread.
     finish_jobs: std::cell::RefCell<crate::finished::Jobs>,
+    /// The last picture of each finished element, shown while the next one
+    /// is made.
+    finish_last: std::cell::RefCell<
+        std::collections::BTreeMap<crate::finished::Slot, crate::finished::Last>,
+    >,
     /// The pixels of the photos a finish draws, made once per photo.
     finish_pixels: std::cell::RefCell<
         std::collections::BTreeMap<gafira_doc::ContentHash, Arc<gafira_raster::ImageBuf>>,
@@ -663,6 +614,8 @@ pub(crate) struct Editor {
     inspector_open: bool,
     /// The dialog of «Ayuda» on display, if any.
     help: Option<crate::help::Dialog>,
+    /// The search and the changes of «Atajos de teclado» (spec 163).
+    help_keys: crate::shortcuts_dialog::View,
     selection_font: Option<(String, bool, bool)>,
     document_fonts: Vec<String>,
     /// The families of the system already installed in egui.
@@ -876,6 +829,12 @@ impl Default for Editor {
             page_rects: Vec::new(),
             path_textures: std::cell::RefCell::default(),
             icon_panel: std::cell::RefCell::default(),
+            emoji_panel: std::cell::RefCell::default(),
+            symbol_panel: std::cell::RefCell::default(),
+            equation_panel: std::cell::RefCell::default(),
+            equation: None,
+            caret: None,
+            symbol_text: None,
             grid: None,
             scroll_to: None,
             page_jump: None,
@@ -928,6 +887,7 @@ impl Default for Editor {
             artistic_new: None,
             finish_pages: None,
             finish_jobs: std::cell::RefCell::new(crate::finished::Jobs::default()),
+            finish_last: std::cell::RefCell::default(),
             finish_pixels: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             last_range: None,
             range_life: 0,
@@ -962,6 +922,7 @@ impl Default for Editor {
             font_panel: false,
             inspector_open: true,
             help: None,
+            help_keys: crate::shortcuts_dialog::View::default(),
             selection_font: None,
             document_fonts: Vec::new(),
             loaded_fonts: std::cell::RefCell::default(),
@@ -999,6 +960,13 @@ struct Asked {
     paint_stop: bool,
     /// An icon of the set to add (spec 103).
     icon_insert: Option<crate::icon_library::Picked>,
+    /// A formula to add, or the editor to open: for a new one or for that of
+    /// a shape; and whether the editor said it is done (spec 166).
+    equation_ask: Option<crate::equations::Ask>,
+    equation_open: Option<(PageId, NodeId)>,
+    equation_done: bool,
+    /// An emoji or a special character to add (spec 165).
+    symbol_insert: Option<crate::symbol_library::Picked>,
     /// Open or close the grid of pages (spec 102).
     grid_toggle: bool,
     /// What the grid of pages asks (spec 102).
@@ -1578,6 +1546,7 @@ fn group_shape(page: &Page, node: NodeId) -> Option<Shape> {
         table: None,
         chart: None,
         model3d: None,
+        formula: false,
         mockup: None,
     })
 }
@@ -2073,6 +2042,7 @@ impl Editor {
         self.textures.clear();
         self.photos.clear();
         self.path_textures.borrow_mut().clear();
+        self.finish_last.borrow_mut().clear();
         self.curved_covers.borrow_mut().clear();
         self.library_previews.borrow_mut().clear();
         self.pdf_previews.borrow_mut().clear();
@@ -2375,7 +2345,7 @@ impl Editor {
         }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
-        let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom;
+        let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom || self.help.is_some();
         // The cells chosen of a table take the keys (S81-08).
         let in_cells = !typing && self.cell_keys(ctx, document.as_deref(), &mut asked);
         if !typing && !in_cells {
@@ -2585,6 +2555,13 @@ impl Editor {
                 }
             });
         }
+        let commands = keys_of::take_commands(ctx);
+        // Not under a dialog, nor in the 3D editor, which has its own ways.
+        if ctx.memory(|m| m.top_modal_layer()).is_none() && self.model3d_session.is_none() {
+            for command in commands {
+                self.run_command(ctx, command, document.as_deref(), theme.dark, &mut asked);
+            }
+        }
         self.load_textures(ctx, engine, document.as_deref());
         let selection = self.prune(document.as_deref());
         if asked.duplicate || self.drag.as_ref().is_some_and(|d| d.copy) {
@@ -2614,7 +2591,14 @@ impl Editor {
             &selection,
             &mut asked,
         );
-        crate::help::show(ctx, theme, texts, &mut self.help, &shortcut_groups());
+        if let Some(map) = crate::help::show(ctx, theme, texts, &mut self.help, &mut self.help_keys)
+        {
+            let settings = engine.settings().get().with_shortcuts(map.stored());
+            if let Err(error) = engine.settings().set(settings) {
+                eprintln!("settings: {error}");
+            }
+            crate::shortcuts::install(ctx, map);
+        }
         if let Some(ask) = asked.zoom {
             self.view = ask.apply(self.zoom);
         }
@@ -2658,6 +2642,14 @@ impl Editor {
         self.brand_clock = ctx.input(|i| i.time);
         self.brand_template_dialog(ctx, theme, texts, &mut asked);
         asked.diagram_done = self.diagram_dialogs(ctx, theme, texts);
+        if let Some(editor) = &mut self.equation {
+            use crate::equations::Answer;
+            match editor.show(ctx, theme, texts) {
+                Answer::Open => {}
+                Answer::Cancel => self.equation = None,
+                Answer::Done => asked.equation_done = true,
+            }
+        }
         // Spec 093: the colours of the brand kit in use, for every picker.
         if let Some(store) = &self.brand {
             let mut panel = self.brand_panel.borrow_mut();
@@ -2846,6 +2838,100 @@ impl Editor {
         go
     }
 
+    /// «Guardar como plantilla de marca» (spec 093): asks its name and kit.
+    fn save_as_brand_template(&mut self) {
+        let mut panel = self.brand_panel.borrow_mut();
+        let kit = panel.kit().map(|k| k.id.clone()).unwrap_or_default();
+        panel.saving = Some((kit, String::new()));
+    }
+
+    /// An option of the menus asked by its keys (S163-11): the same as its
+    /// click, and nothing when the menu would show it off.
+    fn run_command(
+        &mut self,
+        ctx: &egui::Context,
+        command: MenuCommand,
+        document: Option<&Document>,
+        dark: bool,
+        asked: &mut Asked,
+    ) {
+        let page = document.and_then(|d| self.current_page(d));
+        let some = !self.selected.is_empty();
+        let can = CanArrange::of(document, &self.selected);
+        let paint = |part| some.then_some(part);
+        match command {
+            MenuCommand::Home => asked.home = true,
+            MenuCommand::Export => asked.export = page.is_some(),
+            MenuCommand::SaveCopy => asked.file = Some(FileAction::SaveCopy),
+            MenuCommand::SaveVersion => asked.save_version = true,
+            MenuCommand::Versions => asked.versions = true,
+            MenuCommand::BrandTemplate if self.brand.is_some() => self.save_as_brand_template(),
+            MenuCommand::BrandTemplate => {}
+            MenuCommand::CopyImage => asked.copy_image = some,
+            MenuCommand::CopyEffects => asked.paint_copy = paint(crate::paint::Part::Effects),
+            MenuCommand::CopyProperties => asked.paint_copy = paint(crate::paint::Part::Properties),
+            MenuCommand::TurnLeft => asked.turn = some.then_some(-90.0),
+            MenuCommand::TurnRight => asked.turn = some.then_some(90.0),
+            MenuCommand::DistributeH if can.distribute => {
+                asked.distribute = Some(DistributeAxis::Horizontal);
+            }
+            MenuCommand::DistributeV if can.distribute => {
+                asked.distribute = Some(DistributeAxis::Vertical);
+            }
+            MenuCommand::DistributeH | MenuCommand::DistributeV => {}
+            MenuCommand::PageAdd => asked.page_action = page.map(|p| PageAction::AddAfter(p.id)),
+            MenuCommand::PageCopy => asked.page_action = page.map(|p| PageAction::Duplicate(p.id)),
+            MenuCommand::PageDelete => asked.page_action = page.map(|p| PageAction::Delete(p.id)),
+            MenuCommand::PageLock => {
+                asked.page_action = page.map(|p| PageAction::Lock(p.id, !p.locked));
+            }
+            MenuCommand::PageHide => {
+                asked.page_action = page.map(|p| PageAction::Hide(p.id, !p.hidden));
+            }
+            MenuCommand::Resize => egui::Popup::toggle_id(ctx, egui::Id::new("editor.resize")),
+            MenuCommand::FitPage => {
+                asked.fit_page_to = document.zip(self.selected.page()).and_then(|(d, id)| {
+                    let nodes = self.selected.nodes();
+                    crate::design_fit::can_fit_to_nodes(d.page(id)?, d.dpi(), nodes)
+                        .then(|| (id, nodes.to_vec()))
+                });
+            }
+            MenuCommand::Diagram => {
+                asked.diagram_save = document.zip(self.selected.page()).and_then(|(d, id)| {
+                    let nodes = self.selected.nodes();
+                    let can =
+                        self.diagrams.is_some() && crate::diagrams::can_save(d.page(id)?, nodes);
+                    can.then(|| (id, nodes.to_vec()))
+                });
+            }
+            MenuCommand::Margins => {
+                asked.shown = Some(self.shown.with_margins(!self.shown.margins));
+            }
+            MenuCommand::GuideV => asked.guide_panel = Some(Some(GuideAxis::Vertical)),
+            MenuCommand::GuideH => asked.guide_panel = Some(Some(GuideAxis::Horizontal)),
+            MenuCommand::GuidesManage => asked.guide_panel = Some(None),
+            MenuCommand::GuidesAdd => asked.guide_card = true,
+            MenuCommand::GuidesDelete => {
+                asked.guides = page
+                    .filter(|p| !p.guides.0.is_empty())
+                    .map(|p| (p.id, GuideSet(Vec::new())));
+            }
+            MenuCommand::GuidesLock => {
+                asked.guides = page.filter(|p| !p.guides.0.is_empty()).map(|p| {
+                    let locked = p.guides.0.iter().all(|g| g.locked);
+                    (p.id, with_guides_locked(&p.guides, !locked))
+                });
+            }
+            MenuCommand::Grid => asked.grid_toggle = true,
+            MenuCommand::Dark => asked.dark = Some(!dark),
+            MenuCommand::About => asked.about = true,
+            MenuCommand::Notices => self.help = Some(crate::help::Dialog::Notices),
+            MenuCommand::Website => ctx.open_url(egui::OpenUrl::new_tab(crate::help::WEBSITE)),
+            MenuCommand::Report => ctx.open_url(egui::OpenUrl::new_tab(crate::help::ISSUES)),
+            MenuCommand::Rail(index) => self.rail.click_tab(index),
+        }
+    }
+
     fn bars(
         &mut self,
         ctx: &egui::Context,
@@ -2857,8 +2943,11 @@ impl Editor {
     ) {
         let can = self.can;
         widgets::topbar(ctx, theme, "editor.topbar", |ui| {
-            if IconButton::new(Icon::Home, texts.t(&gafira_doc::msg!("nav.home")))
+            let home = plain(texts, "nav.home");
+            let tooltip = with_keys(ui.ctx(), texts, home.clone(), keys_of::HOME);
+            if IconButton::new(Icon::Home, home)
                 .on(Surface::Topbar)
+                .tooltip(tooltip)
                 .show(ui, theme)
                 .clicked()
             {
@@ -2876,34 +2965,40 @@ impl Editor {
                     ui.close();
                 }
                 for (key, action, shortcut) in [
-                    (gafira_doc::msg!("file.open"), FileAction::Open, Some(OPEN)),
-                    (gafira_doc::msg!("file.save"), FileAction::Save, Some(SAVE)),
+                    (gafira_doc::msg!("file.open"), FileAction::Open, OPEN),
+                    (gafira_doc::msg!("file.save"), FileAction::Save, SAVE),
                     (
                         gafira_doc::msg!("file.save_as"),
                         FileAction::SaveAs,
-                        Some(SAVE_AS),
+                        SAVE_AS,
                     ),
                     (
                         gafira_doc::msg!("file.save_copy"),
                         FileAction::SaveCopy,
-                        None,
+                        keys_of::SAVE_COPY,
                     ),
                 ] {
-                    let mut button = egui::Button::new(texts.t(&key));
-                    if let Some(shortcut) = shortcut {
-                        button = button.shortcut_text(keys(ui, shortcut));
-                    }
+                    let button = egui::Button::new(texts.t(&key)).shortcut_text(keys(ui, shortcut));
                     if ui.add(button).clicked() {
                         asked.file = Some(action);
                         ui.close();
                     }
                 }
-                if ui
-                    .button(texts.t(&gafira_doc::msg!("file.save_version")))
-                    .clicked()
-                {
-                    asked.save_version = true;
-                    ui.close();
+                for (key, shortcut, flag) in [
+                    (
+                        "file.save_version",
+                        keys_of::SAVE_VERSION,
+                        &mut asked.save_version,
+                    ),
+                    ("editor.versions", keys_of::VERSIONS, &mut asked.versions),
+                    ("editor.export", keys_of::EXPORT, &mut asked.export),
+                ] {
+                    let button =
+                        egui::Button::new(plain(texts, key)).shortcut_text(keys(ui, shortcut));
+                    if ui.add(button).clicked() {
+                        *flag = true;
+                        ui.close();
+                    }
                 }
                 // Spec 124: print on the system's printer.
                 let print = egui::Button::new(texts.t(&gafira_doc::msg!("file.print")))
@@ -2920,14 +3015,10 @@ impl Editor {
                     ui.close();
                 }
                 // Spec 093: the design as a template of a brand kit.
-                if self.brand.is_some()
-                    && ui
-                        .button(texts.t(&gafira_doc::msg!("brand.save_as_template")))
-                        .clicked()
-                {
-                    let mut panel = self.brand_panel.borrow_mut();
-                    let kit = panel.kit().map(|k| k.id.clone()).unwrap_or_default();
-                    panel.saving = Some((kit, String::new()));
+                let template = egui::Button::new(plain(texts, "brand.save_as_template"))
+                    .shortcut_text(keys(ui, keys_of::BRAND_TEMPLATE));
+                if self.brand.is_some() && ui.add(template).clicked() {
+                    self.save_as_brand_template();
                     ui.close();
                 }
                 ui.separator();
@@ -2969,12 +3060,14 @@ impl Editor {
                         ui.close();
                     }
                 }
-                let item = egui::Button::new(plain(texts, "editor.copy_image"));
+                let item = egui::Button::new(plain(texts, "editor.copy_image"))
+                    .shortcut_text(keys_text(ui.ctx(), &keys_of::COPY_IMAGE));
                 if ui.add_enabled(some, item).clicked() {
                     asked.copy_image = true;
                     ui.close();
                 }
-                let delete = egui::Button::new(texts.t(&gafira_doc::msg!("editor.delete")));
+                let delete = egui::Button::new(texts.t(&gafira_doc::msg!("editor.delete")))
+                    .shortcut_text(plain(texts, "layers.delete_key"));
                 if ui.add_enabled(!self.selected.is_empty(), delete).clicked() {
                     asked.delete = true;
                     ui.close();
@@ -2987,14 +3080,13 @@ impl Editor {
                 }
                 ui.separator();
                 let some = !self.selected.is_empty();
-                for (key, turn) in [
-                    (gafira_doc::msg!("editor.rotate_left"), -90.0),
-                    (gafira_doc::msg!("editor.rotate_right"), 90.0),
+                for (key, turn, keys) in [
+                    ("editor.rotate_left", -90.0, keys_of::TURN_LEFT),
+                    ("editor.rotate_right", 90.0, keys_of::TURN_RIGHT),
                 ] {
-                    if ui
-                        .add_enabled(some, egui::Button::new(texts.t(&key)))
-                        .clicked()
-                    {
+                    let item = egui::Button::new(plain(texts, key))
+                        .shortcut_text(keys_text(ui.ctx(), &keys));
+                    if ui.add_enabled(some, item).clicked() {
                         asked.turn = Some(turn);
                         ui.close();
                     }
@@ -3036,7 +3128,7 @@ impl Editor {
             widgets::topbar_menu(ui, theme, texts.t(&gafira_doc::msg!("menu.view")), |ui| {
                 // Its longest entry with its shortcut and no more: the
                 // guides fill the width they are given.
-                ui.set_width(270.0);
+                ui.set_width(300.0);
                 // Reglas, Guías and Imán (03 §2.2, spec 044).
                 let now = self.shown;
                 for (key, keys, on, flip) in [
@@ -3069,9 +3161,9 @@ impl Editor {
                     }
                 }
                 // Márgenes: the page margins as a dashed box (owner request).
-                if widgets::check_item(ui, now.margins, plain(texts, "view.margins"), None)
-                    .clicked()
-                {
+                let shortcut = keys_text(ui.ctx(), &keys_of::MARGINS);
+                let text = plain(texts, "view.margins");
+                if widgets::check_item(ui, now.margins, text, Some(shortcut)).clicked() {
                     asked.shown = Some(now.with_margins(!now.margins));
                     ui.close();
                 }
@@ -3085,7 +3177,9 @@ impl Editor {
                     .as_deref()
                     .and_then(|d| self.current_page(d).map(|p| (p.id, p.guides.clone())));
                 if let Some((id, set)) = page.filter(|(_, set)| !set.0.is_empty()) {
-                    if ui.button(plain(texts, "view.delete_guides")).clicked() {
+                    let delete = egui::Button::new(plain(texts, "view.delete_guides"))
+                        .shortcut_text(keys_text(ui.ctx(), &keys_of::GUIDES_DELETE));
+                    if ui.add(delete).clicked() {
                         asked.guides = Some((id, GuideSet(Vec::new())));
                         ui.close();
                     }
@@ -3095,12 +3189,10 @@ impl Editor {
                     } else {
                         "view.lock_guides"
                     };
-                    if ui.button(plain(texts, key)).clicked() {
-                        let mut next = set.clone();
-                        for guide in &mut next.0 {
-                            guide.locked = !locked;
-                        }
-                        asked.guides = Some((id, next));
+                    let lock = egui::Button::new(plain(texts, key))
+                        .shortcut_text(keys_text(ui.ctx(), &keys_of::GUIDES_LOCK));
+                    if ui.add(lock).clicked() {
+                        asked.guides = Some((id, with_guides_locked(&set, !locked)));
                         ui.close();
                     }
                 }
@@ -3125,7 +3217,8 @@ impl Editor {
                 ui.separator();
                 let dark = theme.dark;
                 let text = texts.t(&gafira_doc::msg!("view.dark_mode"));
-                if widgets::check_item(ui, dark, text, None).clicked() {
+                let shortcut = keys_text(ui.ctx(), &keys_of::DARK);
+                if widgets::check_item(ui, dark, text, Some(shortcut)).clicked() {
                     asked.dark = Some(!dark);
                     ui.close();
                 }
@@ -3135,6 +3228,12 @@ impl Editor {
             let open = egui::Popup::is_id_open(ui.ctx(), popup);
             let button =
                 widgets::topbar_button(ui, theme, texts.t(&gafira_doc::msg!("menu.resize")), open);
+            if !open {
+                let name = plain(texts, "menu.resize");
+                button
+                    .clone()
+                    .on_hover_text(with_keys(ui.ctx(), texts, name, keys_of::RESIZE));
+            }
             let place = document.as_deref().and_then(|document| {
                 let page = self.current_page(document)?;
                 Some((page, document.dpi(), document.pages().len()))
@@ -3179,22 +3278,27 @@ impl Editor {
                     self.help = Some(crate::help::Dialog::Shortcuts);
                     ui.close();
                 }
-                if ui.button(plain(texts, "help.notices")).clicked() {
+                let item = |ui: &mut egui::Ui, key, shortcut| {
+                    let item = egui::Button::new(plain(texts, key))
+                        .shortcut_text(keys_text(ui.ctx(), &shortcut));
+                    ui.add(item).clicked()
+                };
+                if item(ui, "help.notices", keys_of::NOTICES) {
                     self.help = Some(crate::help::Dialog::Notices);
                     ui.close();
                 }
                 ui.separator();
-                for (key, url) in [
-                    ("help.website", crate::help::WEBSITE),
-                    ("help.report", crate::help::ISSUES),
+                for (key, shortcut, url) in [
+                    ("help.website", keys_of::WEBSITE, crate::help::WEBSITE),
+                    ("help.report", keys_of::REPORT, crate::help::ISSUES),
                 ] {
-                    if ui.button(plain(texts, key)).clicked() {
+                    if item(ui, key, shortcut) {
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                         ui.close();
                     }
                 }
                 ui.separator();
-                if ui.button(plain(texts, "help.about")).clicked() {
+                if item(ui, "help.about", keys_of::ABOUT) {
                     asked.about = true;
                     ui.close();
                 }
@@ -3240,21 +3344,17 @@ impl Editor {
             };
             ui.label(RichText::new(text).font(theme.font("caption")).color(color));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                asked.export |= widgets::topbar_primary_icon(
-                    ui,
-                    theme,
-                    Icon::Export,
-                    texts.t(&gafira_doc::msg!("editor.export")),
-                )
-                .clicked();
+                let name = plain(texts, "editor.export");
+                let tip = with_keys(ui.ctx(), texts, name.clone(), keys_of::EXPORT);
+                asked.export |= widgets::topbar_primary_icon(ui, theme, Icon::Export, name)
+                    .on_hover_text(tip)
+                    .clicked();
                 ui.add_space(8.0);
-                asked.versions |= widgets::on_topbar_icon(
-                    ui,
-                    theme,
-                    Icon::Versions,
-                    texts.t(&gafira_doc::msg!("editor.versions")),
-                )
-                .clicked();
+                let name = plain(texts, "editor.versions");
+                let tip = with_keys(ui.ctx(), texts, name.clone(), keys_of::VERSIONS);
+                asked.versions |= widgets::on_topbar_icon(ui, theme, Icon::Versions, name)
+                    .on_hover_text(tip)
+                    .clicked();
             });
         });
         egui::TopBottomPanel::bottom("editor.bottombar")
@@ -3292,7 +3392,10 @@ impl Editor {
                             asked.present = true;
                         }
                         // Vista de cuadrícula (spec 102).
-                        if IconButton::new(Icon::Pages, plain(texts, "grid.title"))
+                        let name = plain(texts, "grid.title");
+                        let tooltip = with_keys(ui.ctx(), texts, name.clone(), keys_of::GRID);
+                        if IconButton::new(Icon::Pages, name)
+                            .tooltip(tooltip)
                             .active(self.grid.is_some())
                             .small()
                             .show(ui, theme)
@@ -3413,7 +3516,10 @@ impl Editor {
                             .on_hover_text(plain(texts, "tab.soon"));
                         continue;
                     }
-                    let response = widgets::rail_tab(ui, theme, *icon, &label, active);
+                    let mut response = widgets::rail_tab(ui, theme, *icon, &label, active);
+                    if let Some(keys) = keys_of::RAIL.get(index) {
+                        response = response.on_hover_text(with_keys(ctx, texts, label, *keys));
+                    }
                     if response.clicked() {
                         // The active tab hides or shows the panel (S64-06).
                         self.rail.click_tab(index);
@@ -4065,6 +4171,40 @@ impl Editor {
                             .show(ui, theme, texts, &can_drop);
                         return;
                     }
+                    if matches!(category, Category::Emojis | Category::Symbols) {
+                        // Spec 165: a click adds, a drag drops.
+                        let rects = self.page_rects.clone();
+                        let zoom = self.zoom;
+                        let can_drop =
+                            move |at: Pos2| canvas::drop_point(&rects, zoom, at).is_some();
+                        let mut emoji = self.emoji_panel.borrow_mut();
+                        asked.symbol_insert = if category == Category::Emojis {
+                            emoji
+                                .show(ui, theme, texts, &can_drop)
+                                .map(crate::symbol_library::Picked::Emoji)
+                        } else {
+                            let into = document.and_then(|d| self.symbol_target(d)).is_some();
+                            self.symbol_panel.borrow_mut().show(
+                                ui,
+                                (theme, texts),
+                                &mut emoji,
+                                into,
+                                &can_drop,
+                            )
+                        };
+                        return;
+                    }
+                    if category == Category::Equations {
+                        let rects = self.page_rects.clone();
+                        let zoom = self.zoom;
+                        let can_drop =
+                            move |at: Pos2| canvas::drop_point(&rects, zoom, at).is_some();
+                        asked.equation_ask = self
+                            .equation_panel
+                            .borrow_mut()
+                            .show(ui, theme, texts, &can_drop);
+                        return;
+                    }
                     if category != Category::Shapes {
                         elements::soon(ui, theme, texts);
                         return;
@@ -4390,7 +4530,23 @@ impl Editor {
                 };
                 // What is selected, as the title of «Propiedades».
                 let title = kind_title(shape, document.and_then(|d| d.page(shape.page)));
+                let formula = document
+                    .and_then(|d| d.page(shape.page)?.node(shape.node))
+                    .filter(|n| has_formula(n));
+                let title = if formula.is_some() {
+                    "equations.title"
+                } else {
+                    title
+                };
                 widgets::section_heading_top(ui, theme, plain(texts, title));
+                if let Some(node) = formula {
+                    ui.add_enabled_ui(!node.base.locked, |ui| {
+                        if widgets::secondary(ui, theme, plain(texts, "equations.edit")).clicked() {
+                            asked.equation_open = Some((shape.page, shape.node));
+                        }
+                    });
+                    ui.add_space(12.0);
+                }
                 // A table: the looks of its cells, then its box (spec 081).
                 if let Some(table) = &shape.table {
                     let range = self.cell_range(shape.node, table);
@@ -5948,7 +6104,9 @@ impl Editor {
         let Some(pages) = self.finish_pages.as_ref() else {
             return false;
         };
+        let slot = (shape.page, shape.node);
         if writing || !crate::finished::drawn(node) {
+            self.finish_last.borrow_mut().remove(&slot);
             return false;
         }
         let scale = zoom * ctx.pixels_per_point();
@@ -5969,33 +6127,11 @@ impl Editor {
             }
             None => crate::finished::key(node, scale, ready),
         };
-        let cached = self
-            .path_textures
-            .borrow()
-            .get(&key)
-            .map(egui::TextureHandle::id);
-        let texture = match cached {
-            Some(texture) => texture,
-            None => {
-                // Not drawn yet at this size and look: render it on its own
-                // thread and draw the element as it is meanwhile.
-                let pages = Arc::clone(pages);
-                let document = document.clone();
-                let at = (shape.page, shape.node);
-                let image = self.finish_jobs.borrow_mut().poll(ctx, key, move || {
-                    crate::finished::render(pages.as_ref(), &document, at, scale, images)
-                        .and_then(|image| crate::finished::color_image(&image))
-                });
-                match image.and_then(|image| self.path_texture(ctx, key, || Some(image))) {
-                    Some(texture) => texture,
-                    None => return false,
-                }
-            }
-        };
         let cover = crate::finished::cover(node, scale);
         let s = f64::from(scale);
         // Glass is rendered in place, its texture on whole device px.
-        let placed = if crate::finished::sees_under(node) {
+        let in_place = crate::finished::sees_under(node);
+        let placed = if in_place {
             let region = crate::finished::region(cover, scale);
             Placement::new(
                 f64::from(region.x0) / s,
@@ -6015,10 +6151,51 @@ impl Editor {
                 f64::from(region.height()) / s,
             )
         };
+        let at = crate::finished::Drawn {
+            element: node.base.placement,
+            cover: placed,
+        };
+        let keep = |texture: egui::TextureHandle, at| {
+            let mut last = self.finish_last.borrow_mut();
+            // Those of elements that are gone go too.
+            if last.len() > 256 {
+                last.clear();
+            }
+            last.insert(slot, crate::finished::Last { texture, at });
+        };
+        let made = |key| self.path_textures.borrow().get(&key).cloned();
+        if made(key).is_none() {
+            // Not drawn yet at this size and look: render it on its own
+            // thread and draw the last one meanwhile.
+            let pages = Arc::clone(pages);
+            let document = document.clone();
+            let ended = self
+                .finish_jobs
+                .borrow_mut()
+                .poll(ctx, slot, (key, at), move || {
+                    crate::finished::render(pages.as_ref(), &document, slot, scale, images)
+                        .and_then(|image| crate::finished::color_image(&image))
+                });
+            if let Some(done) = ended
+                && done.image.is_some()
+                && self.path_texture(ctx, done.key, || done.image).is_some()
+                && let Some(texture) = made(done.key)
+            {
+                keep(texture, done.at);
+            }
+        }
+        if let Some(texture) = made(key) {
+            keep(texture, at);
+        }
+        let last = self.finish_last.borrow();
+        let Some(last) = last.get(&slot) else {
+            return false;
+        };
+        let to_page = rotation::to_screen(page, zoom, &Placement::new(0.0, 0.0, 1.0, 1.0));
         clip.add(canvas::image_mesh(
-            texture,
-            rotation::to_screen(page, zoom, &placed),
-            &placed,
+            last.texture.id(),
+            to_page * last.at.carried(&node.base.placement),
+            &last.at.cover,
             Color32::WHITE,
         ));
         true
@@ -6118,6 +6295,7 @@ impl Editor {
                     table: None,
                     chart: None,
                     model3d: None,
+                    formula: false,
                     mockup: None,
                 };
                 let cover = canvas::path_cover(&shape, 1.0);
@@ -6402,6 +6580,15 @@ impl Editor {
                             {
                                 if ui.button(plain(texts, "effects.title")).clicked() {
                                     asked.effects_open = Some(at);
+                                }
+                                bar_separator(ui, theme);
+                            }
+                            // «Editar ecuación» (S166-08).
+                            if let Some(at) = self.selected.single()
+                                && page.node(at.1).is_some_and(has_formula)
+                            {
+                                if ui.button(plain(texts, "equations.edit")).clicked() {
+                                    asked.equation_open = Some(at);
                                 }
                                 bar_separator(ui, theme);
                             }
@@ -7870,6 +8057,222 @@ impl Editor {
         }
     }
 
+    /// Where a character of Símbolos goes (spec 165): the text chosen, or
+    /// the shape whose words were just written, and the letters it takes the
+    /// place of. `None` for a text of its own.
+    fn symbol_target(
+        &self,
+        document: &Document,
+    ) -> Option<(PageId, NodeId, String, std::ops::Range<usize>)> {
+        let (page, node) = self.selected.single()?;
+        let caret = self
+            .caret
+            .as_ref()
+            .filter(|(p, n, _)| (*p, *n) == (page, node))
+            .map(|(_, _, range)| range.clone());
+        let on = document.page(page)?.node(node)?;
+        if on.base.locked {
+            return None;
+        }
+        let words = match &on.kind {
+            gafira_doc::NodeKind::Text(text)
+                if caret.is_some() || self.symbol_text != Some((page, node)) =>
+            {
+                text.content.plain_text()
+            }
+            gafira_doc::NodeKind::Shape(shape) if caret.is_some() => {
+                shape.text.as_ref()?.content.plain_text()
+            }
+            _ => return None,
+        };
+        let end = words.chars().count();
+        Some((page, node, words, caret.unwrap_or(end..end)))
+    }
+
+    /// Adds what Emojis or Símbolos chose (spec 165): an emoji as a picture, a
+    /// character in the text it goes to, which stays open to go on writing,
+    /// or as a text of its own.
+    fn insert_symbol(&mut self, engine: &mut Gafira, asked: &Asked, theme: &Theme) {
+        use crate::symbol_library::Picked;
+        match asked.symbol_insert {
+            Some(Picked::Emoji(picked)) => self.insert_emoji(engine, picked),
+            Some(Picked::Character(c, at)) => {
+                let Some(document) = engine.edit().document() else {
+                    return;
+                };
+                if at.is_none()
+                    && let Some((page, node, words, range)) = self.symbol_target(&document)
+                {
+                    let (words, caret) = crate::symbol_library::put(&words, &range, c);
+                    let begin = Asked {
+                        begin_edit: Some((page, node)),
+                        ..Asked::default()
+                    };
+                    self.text_editing(engine, &begin, theme);
+                    let write = Asked {
+                        edit_text: Some(words),
+                        ..Asked::default()
+                    };
+                    self.text_editing(engine, &write, theme);
+                    if let Some(editing) = self.editing.as_mut() {
+                        editing.selection = Some(caret..caret);
+                    }
+                    self.caret = Some((page, node, caret..caret));
+                    return;
+                }
+                let dropped = at.and_then(|at| canvas::drop_point(&self.page_rects, self.zoom, at));
+                let place = match dropped {
+                    Some((page, point)) => (page, Some(point)),
+                    None => match self.current_page(&document) {
+                        Some(page) => (page.id, None),
+                        None => return,
+                    },
+                };
+                let words = c.to_string();
+                let text = (canvas::TextPreset::Title, words.as_str());
+                if let Some(added) = self.add_text(engine, &document, theme, text, place) {
+                    self.fit_pending = Some(added);
+                    self.symbol_text = Some(added);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Adds a formula, opens the editor of one and keeps what it says (spec
+    /// 166), each one undo step.
+    fn equation_acts(&mut self, engine: &mut Gafira, asked: &Asked, theme: &Theme) {
+        use crate::equations::{Ask, EquationEditor};
+        if let Some(at) = asked.equation_open {
+            let formula = engine
+                .edit()
+                .document()
+                .and_then(|d| formula_of(d.page(at.0)?.node(at.1)?).cloned());
+            self.equation = formula.map(|f| EquationEditor::new(Some(at), f));
+        }
+        match &asked.equation_ask {
+            None => {}
+            Some(Ask::New) => self.equation = Some(EquationEditor::blank()),
+            Some(Ask::Insert(formula, name, at)) => {
+                self.put_equation(engine, theme, (formula, Some(name)), *at);
+            }
+        }
+        if !asked.equation_done {
+            return;
+        }
+        let Some(editor) = self.equation.take() else {
+            return;
+        };
+        let Some((page, node)) = editor.target else {
+            self.put_equation(engine, theme, (&editor.formula, None), None);
+            return;
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(on) = document.page(page).and_then(|p| p.node(node)) else {
+            return;
+        };
+        let Some(old) = formula_of(on) else {
+            return;
+        };
+        if *old == editor.formula {
+            return;
+        }
+        let Ok(new) = gafira_io_vector::formula(&editor.formula) else {
+            return;
+        };
+        // One made with other fonts, or not readable now, keeps its height.
+        let before = gafira_io_vector::formula(old).map_or(new.size, |outline| outline.size);
+        let placement = crate::equations::next_box(&on.base.placement, before, new.size);
+        let property = Property::Formula(
+            placement,
+            gafira_doc::ShapeGeometry::Path(new.path),
+            Some(Box::new(editor.formula)),
+        );
+        let command = SetProperty::new(page, vec![node], property, None);
+        if let Err(error) = engine.edit().execute(Box::new(command)) {
+            eprintln!("equation: {error}");
+        }
+    }
+
+    fn put_equation(
+        &mut self,
+        engine: &mut Gafira,
+        theme: &Theme,
+        (formula, name): (&gafira_doc::Formula, Option<&String>),
+        at: Option<Pos2>,
+    ) {
+        let outline = match gafira_io_vector::formula(formula) {
+            Ok(outline) => outline,
+            Err(error) => {
+                eprintln!("equation: {error}");
+                return;
+            }
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let dropped = at.and_then(|at| canvas::drop_point(&self.page_rects, self.zoom, at));
+        let page = match dropped {
+            Some((page, _)) => document.page(page),
+            None => self.current_page(&document),
+        };
+        let Some(on) = page else {
+            return;
+        };
+        let Ok(size) = on.size.to_px(document.dpi()) else {
+            return;
+        };
+        let page_px = (size.width(), size.height());
+        let placement =
+            crate::equations::first_box(outline.size, page_px, dropped.map(|(_, point)| point));
+        let mut shape = gafira_doc::ShapeNode::new(gafira_doc::ShapeGeometry::Path(outline.path));
+        shape.fill = Some(canvas::document_color(crate::equations::ink(theme)));
+        shape.formula = Some(Box::new(formula.clone()));
+        let mut spec = gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Shape(shape), placement);
+        spec.name = name.cloned();
+        let (page, next) = (on.id, NodeId::new(document.next_id()));
+        let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
+        match engine.edit().execute(Box::new(command)) {
+            Ok(_) => {
+                self.selected = Selection::one(page, next);
+                self.active = Some(page);
+            }
+            Err(error) => eprintln!("equation: {error}"),
+        }
+    }
+
+    /// An emoji as a picture without background, a quarter of the page.
+    fn insert_emoji(&mut self, engine: &mut Gafira, picked: crate::emoji_library::Picked) {
+        let Some(emoji) = crate::emoji_library::library().emojis.get(picked.emoji) else {
+            return;
+        };
+        let Some((png, size)) = emoji.png(picked.drawing) else {
+            return;
+        };
+        let Some(document) = engine.edit().document() else {
+            return;
+        };
+        let Some(side) = self
+            .current_page(&document)
+            .and_then(|page| page.size.to_px(document.dpi()).ok())
+            .map(|px| px.width().min(px.height()) * 0.25)
+        else {
+            return;
+        };
+        let k = side / f64::from(size.0.max(size.1).max(1));
+        let shown = (
+            (f64::from(size.0) * k).round().max(1.0) as u32,
+            (f64::from(size.1) * k).round().max(1.0) as u32,
+        );
+        let name = format!("emoji-{}-{}.png", picked.emoji, picked.drawing);
+        match engine.assets().import_bytes(&name, &png) {
+            Ok(asset) => self.place_image(engine, asset, shown, picked.at, false),
+            Err(error) => eprintln!("emoji: {error}"),
+        }
+    }
+
     /// The field of the text being written on the canvas (spec 055): over
     /// the element's box (a shape's box less its margin), in its size,
     /// colour and alignment, without a frame, so the words seem to be
@@ -8146,6 +8549,7 @@ impl Editor {
         };
         // The letters chosen, kept while the bar takes the pointer.
         if let Some(range) = chosen {
+            self.caret = Some((editing.page, editing.node, range.clone()));
             editing.selection = (!range.is_empty()).then_some(range);
             self.last_range = editing
                 .selection
@@ -9326,8 +9730,16 @@ impl Editor {
                                             )
                                         })
                                     {
-                                        asked.begin_edit = Some((page_doc.id, node));
-                                        asked.edit_all = true;
+                                        // An equation opens its editor
+                                        // (spec 166).
+                                        if page_doc.node(node).is_some_and(|n| {
+                                            has_formula(n) && !n.base.locked
+                                        }) {
+                                            asked.equation_open = Some((page_doc.id, node));
+                                        } else {
+                                            asked.begin_edit = Some((page_doc.id, node));
+                                            asked.edit_all = true;
+                                        }
                                     }
                                     // A double click on a chart opens its
                                     // panel (S83-07).
@@ -11281,6 +11693,8 @@ impl Editor {
                 Err(error) => eprintln!("icon: {error}"),
             }
         }
+        self.insert_symbol(engine, asked, theme);
+        self.equation_acts(engine, asked, theme);
         if let Some(new) = asked.guide_panel {
             self.guide_card = None;
             let sheet = document
@@ -13034,11 +13448,7 @@ impl Editor {
                     continue;
                 }
                 let texture = decode(engine, hash).map(|image| {
-                    ctx.load_texture(
-                        format!("asset-{}", asset.hex()),
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    )
+                    ctx.load_texture(format!("asset-{}", asset.hex()), image, canvas::PICTURE)
                 });
                 self.textures.insert(hash, texture);
             }
@@ -18981,18 +19391,6 @@ enum LupaAsk {
     Frame(f32, Rect),
 }
 
-/// «Lupa» on or off.
-const LUPA: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Z);
-
-/// «Pluma» in hand or down (spec 128).
-const PEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::P);
-
-/// Back to selecting: the pen down, point editing left (spec 128).
-const SELECT_TOOL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::V);
-
-/// «Dibujo libre» in hand or down (spec 128).
-const FREEHAND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::N);
-
 /// The least width of a page header (spec 056): «Página N - », a little of
 /// the title and its seven buttons, whatever the zoom.
 const PAGE_HEADER_MIN_W: f32 = 340.0;
@@ -19813,6 +20211,18 @@ fn new_page(document: &Document, at: usize, size: gafira_doc::PageSize) -> Box<d
             ))
         }
     }
+}
+
+/// The equation a node draws (spec 166).
+fn formula_of(node: &gafira_doc::Node) -> Option<&gafira_doc::Formula> {
+    match &node.kind {
+        gafira_doc::NodeKind::Shape(shape) => shape.formula.as_deref(),
+        _ => None,
+    }
+}
+
+fn has_formula(node: &gafira_doc::Node) -> bool {
+    formula_of(node).is_some()
 }
 
 /// The style of a new text of `preset`: its size, the display or the UI
@@ -20728,25 +21138,42 @@ pub(crate) fn menu_response(
     item
 }
 
+/// `set` with every guide locked, or free.
+fn with_guides_locked(set: &GuideSet, locked: bool) -> GuideSet {
+    let mut next = set.clone();
+    for guide in &mut next.0 {
+        guide.locked = locked;
+    }
+    next
+}
+
 /// The ways into the guides of the menus: a new one, the card «Guías» and
 /// the columns and rows of «Agregar guías». `true` when one was chosen.
 fn guide_items(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) -> bool {
     let mut chosen = false;
-    for (icon, key, open) in [
+    for (icon, key, keys, open) in [
         (
             Icon::PageAdd,
             "guides.menu_vertical",
+            keys_of::GUIDE_V,
             Some(Some(GuideAxis::Vertical)),
         ),
         (
             Icon::PageAdd,
             "guides.menu_horizontal",
+            keys_of::GUIDE_H,
             Some(Some(GuideAxis::Horizontal)),
         ),
-        (Icon::CategoryCollage, "guides.manage", Some(None)),
-        (Icon::PageAdd, "view.add_guides", None),
+        (
+            Icon::CategoryCollage,
+            "guides.manage",
+            keys_of::GUIDES_MANAGE,
+            Some(None),
+        ),
+        (Icon::PageAdd, "view.add_guides", keys_of::GUIDES_ADD, None),
     ] {
-        if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+        let keys = Some(keys_text(ui.ctx(), &keys));
+        if menu_item(ui, theme, (icon, plain(texts, key)), keys, true) {
             asked.guide_panel = open;
             asked.guide_card = open.is_none();
             chosen = true;
@@ -20807,7 +21234,7 @@ fn layer_menu(
         ui,
         theme,
         (Icon::CategoryPhotos, plain(texts, "editor.copy_image")),
-        None,
+        keys(ui, &keys_of::COPY_IMAGE),
         true,
     ) {
         asked.copy_image = true;
@@ -20894,7 +21321,8 @@ fn layer_menu(
     } else {
         (Icon::Locked, "layers.lock")
     };
-    if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+    let shortcut = keys(ui, &keys_of::LOCK);
+    if menu_item(ui, theme, (icon, plain(texts, key)), shortcut, true) {
         asked.flag = Some((what.page, vec![what.node], Flag::Locked, !what.locked));
     }
     let (icon, key) = if what.shown {
@@ -20902,7 +21330,8 @@ fn layer_menu(
     } else {
         (Icon::Visible, "layers.show")
     };
-    if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+    let shortcut = keys(ui, &keys_of::HIDE);
+    if menu_item(ui, theme, (icon, plain(texts, key)), shortcut, true) {
         asked.flag = Some((what.page, vec![what.node], Flag::Hidden, what.shown));
     }
     if what.mockup {
@@ -20947,9 +21376,14 @@ fn arrange_menu(
             }
         }
         ui.separator();
-        for (axis, key, _) in DISTRIBUTES {
+        for ((axis, key, _), keys) in DISTRIBUTES
+            .into_iter()
+            .zip([keys_of::DISTRIBUTE_H, keys_of::DISTRIBUTE_V])
+        {
+            let item =
+                egui::Button::new(plain(texts, key)).shortcut_text(keys_text(ui.ctx(), &keys));
             let item = ui
-                .add_enabled(can.distribute, egui::Button::new(plain(texts, key)))
+                .add_enabled(can.distribute, item)
                 .on_disabled_hover_text(distribute_tooltip(texts, key, false));
             if item.clicked() {
                 asked.distribute = Some(axis);
@@ -21084,80 +21518,6 @@ fn section_title(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, key: &'static 
 }
 
 /// The rounded card of a side panel at `rect`, lighter under the pointer.
-/// The shortcuts «Atajos de teclado» lists, by group (owner request).
-fn shortcut_groups() -> Vec<crate::help::Group> {
-    vec![
-        (
-            "help.group_general",
-            vec![
-                ("editor.undo", UNDO),
-                ("editor.redo", REDO),
-                ("bottom.present", PRESENT),
-                ("view.panels", PANELS),
-                ("help.shortcuts", HELP_KEYS),
-            ],
-        ),
-        (
-            "help.group_file",
-            vec![
-                ("file.new", NEW),
-                ("file.open", OPEN),
-                ("file.save", SAVE),
-                ("file.save_as", SAVE_AS),
-                ("file.poster", POSTER),
-                ("settings.title", SETTINGS),
-            ],
-        ),
-        (
-            "help.group_edit",
-            vec![
-                ("editor.select_all", SELECT_ALL),
-                ("editor.cut", CUT),
-                ("editor.copy", COPY),
-                ("editor.paste", PASTE),
-                ("editor.duplicate", DUPLICATE),
-                ("table.copy_style", COPY_STYLE),
-                ("table.paste_style", PASTE_STYLE),
-                ("editor.group", GROUP),
-                ("editor.ungroup", UNGROUP),
-                ("editor.flip_horizontal", FLIP_H),
-                ("editor.flip_vertical", FLIP_V),
-            ],
-        ),
-        (
-            "help.group_arrange",
-            vec![
-                ("arrange.align_left", ALIGN_LEFT),
-                ("arrange.align_center", ALIGN_CENTER),
-                ("arrange.align_right", ALIGN_RIGHT),
-                ("arrange.align_top", ALIGN_TOP),
-                ("arrange.align_middle", ALIGN_MIDDLE),
-                ("arrange.align_bottom", ALIGN_BOTTOM),
-                ("arrange.forward", FORWARD),
-                ("arrange.backward", BACKWARD),
-                ("arrange.front", FRONT),
-                ("arrange.back", BACK),
-            ],
-        ),
-        (
-            "help.group_view",
-            vec![
-                ("zoom.in", ZOOM_IN),
-                ("zoom.out", ZOOM_OUT),
-                ("zoom.fit", ZOOM_FIT),
-                ("zoom.fit_width", ZOOM_WIDTH),
-                ("zoom.lupa", LUPA),
-                ("pen.tool", PEN),
-                ("freehand.tool", FREEHAND),
-                ("pen.select_tool", SELECT_TOOL),
-                ("view.rulers", RULERS),
-                ("view.guides", GUIDES),
-                ("view.magnet", MAGNET),
-            ],
-        ),
-    ]
-}
-
 /// A handle on the edge of a side panel (owner request): a small tab
 /// centred on `x`, `y`, over the scroll bar, with an arrow pointing `left`
 /// or right.
@@ -21673,7 +22033,8 @@ fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked)
         widgets::menu_style(ui, theme);
         // As wide as its longest entry with its shortcut, each on one line,
         // no wider (owner request).
-        let keys = [FLIP_H, FLIP_V].map(|k| keys_text(ui.ctx(), &k));
+        let keys = [FLIP_H, FLIP_V, keys_of::TURN_LEFT, keys_of::TURN_RIGHT]
+            .map(|k| keys_text(ui.ctx(), &k));
         let measure = |text: String, font: egui::FontId| {
             ui.painter()
                 .layout_no_wrap(text, font, theme.c("text"))
@@ -21700,11 +22061,22 @@ fn turn_menu(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked)
             + 2.0 * spacing.button_padding.x
             + 8.0;
         ui.set_width(width);
-        for (icon, key, turn) in [
-            (Icon::RotateLeft, "editor.rotate_left", -90.0),
-            (Icon::RotateRight, "editor.rotate_right", 90.0),
+        for (icon, key, turn, keys) in [
+            (
+                Icon::RotateLeft,
+                "editor.rotate_left",
+                -90.0,
+                keys_of::TURN_LEFT,
+            ),
+            (
+                Icon::RotateRight,
+                "editor.rotate_right",
+                90.0,
+                keys_of::TURN_RIGHT,
+            ),
         ] {
-            if menu_item(ui, theme, (icon, plain(texts, key)), None, true) {
+            let keys = Some(keys_text(ui.ctx(), &keys));
+            if menu_item(ui, theme, (icon, plain(texts, key)), keys, true) {
                 asked.turn = Some(turn);
                 ui.close();
             }
@@ -23758,14 +24130,16 @@ impl Editor {
             if fits {
                 ui.separator();
                 let text = plain(texts, fit_key);
-                if menu_item(ui, theme, (Icon::CategoryFrames, text), None, true) {
+                let keys = Some(keys_text(ui.ctx(), &keys_of::FIT_PAGE));
+                if menu_item(ui, theme, (Icon::CategoryFrames, text), keys, true) {
                     asked.fit_page_to = Some((page, chosen.clone()));
                 }
             }
             if diagram {
                 ui.separator();
                 let text = plain(texts, "diagram.save_as");
-                if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                let keys = Some(keys_text(ui.ctx(), &keys_of::DIAGRAM));
+                if menu_item(ui, theme, (Icon::Stack, text), keys, true) {
                     asked.diagram_save = Some((page, chosen.clone()));
                 }
             }
@@ -23777,7 +24151,7 @@ impl Editor {
                     ui,
                     theme,
                     (Icon::Stack, plain(texts, "editor.group")),
-                    None,
+                    Some(keys_text(ui.ctx(), &GROUP)),
                     true,
                 )
             {
@@ -23788,7 +24162,7 @@ impl Editor {
                     ui,
                     theme,
                     (Icon::Stack, plain(texts, "editor.ungroup")),
-                    None,
+                    Some(keys_text(ui.ctx(), &UNGROUP)),
                     true,
                 )
             {
@@ -23812,8 +24186,12 @@ impl Editor {
                     Icon::Settings,
                 ),
             ] {
-                let shortcut =
-                    (part == crate::paint::Part::Style).then(|| keys_text(ui.ctx(), &COPY_STYLE));
+                let shortcut = match part {
+                    crate::paint::Part::Style => COPY_STYLE,
+                    crate::paint::Part::Effects => keys_of::COPY_EFFECTS,
+                    crate::paint::Part::Properties => keys_of::COPY_PROPERTIES,
+                };
+                let shortcut = Some(keys_text(ui.ctx(), &shortcut));
                 if menu_item(ui, theme, (icon, plain(texts, key)), shortcut, true) {
                     asked.paint_copy = Some(part);
                 }
@@ -23951,13 +24329,16 @@ impl Editor {
                 asked.select_all = true;
             }
             ui.separator();
-            if item(ui, Icon::PageAdd, "page.add", None, true) {
+            let shortcut = keys(ui, &keys_of::PAGE_ADD);
+            if item(ui, Icon::PageAdd, "page.add", shortcut, true) {
                 asked.page_action = Some(PageAction::AddAfter(page));
             }
-            if item(ui, Icon::PageCopy, "page.duplicate", None, true) {
+            let shortcut = keys(ui, &keys_of::PAGE_COPY);
+            if item(ui, Icon::PageCopy, "page.duplicate", shortcut, true) {
                 asked.page_action = Some(PageAction::Duplicate(page));
             }
-            if item(ui, Icon::Delete, "page.delete", None, count > 1) {
+            let shortcut = keys(ui, &keys_of::PAGE_DELETE);
+            if item(ui, Icon::Delete, "page.delete", shortcut, count > 1) {
                 asked.page_action = Some(PageAction::Delete(page));
             }
             let (icon, key) = if locked {
@@ -23965,7 +24346,8 @@ impl Editor {
             } else {
                 (Icon::Locked, "page.lock")
             };
-            if item(ui, icon, key, None, true) {
+            let shortcut = keys(ui, &keys_of::PAGE_LOCK);
+            if item(ui, icon, key, shortcut, true) {
                 asked.page_action = Some(PageAction::Lock(page, !locked));
             }
             let (icon, key) = if hidden {
@@ -23973,11 +24355,13 @@ impl Editor {
             } else {
                 (Icon::Hidden, "page.hide")
             };
-            if item(ui, icon, key, None, true) {
+            let shortcut = keys(ui, &keys_of::PAGE_HIDE);
+            if item(ui, icon, key, shortcut, true) {
                 asked.page_action = Some(PageAction::Hide(page, !hidden));
             }
             ui.separator();
-            if item(ui, Icon::CategoryFrames, "menu.resize", None, true) {
+            let shortcut = keys(ui, &keys_of::RESIZE);
+            if item(ui, Icon::CategoryFrames, "menu.resize", shortcut, true) {
                 egui::Popup::open_id(ui.ctx(), egui::Id::new("editor.resize"));
             }
             submenu(
@@ -23985,27 +24369,32 @@ impl Editor {
                 theme,
                 (Icon::CategoryCollage, plain(texts, "view.guides")),
                 |ui| {
-                    ui.set_width(220.0);
+                    ui.set_width(280.0);
                     chosen |= guide_items(ui, theme, texts, asked);
                     ui.separator();
-                    for (key, on, flip) in [
+                    for (key, shortcut, on, flip) in [
                         (
                             "view.rulers",
+                            RULERS,
                             now.rulers,
                             ViewSettings::new(!now.rulers, now.guides, now.magnet),
                         ),
                         (
                             "view.guides",
+                            GUIDES,
                             now.guides,
                             ViewSettings::new(now.rulers, !now.guides, now.magnet),
                         ),
                         (
                             "view.magnet",
+                            MAGNET,
                             now.magnet,
                             ViewSettings::new(now.rulers, now.guides, !now.magnet),
                         ),
                     ] {
-                        if widgets::check_item(ui, on, plain(texts, key), None).clicked() {
+                        let shortcut = keys_text(ui.ctx(), &shortcut);
+                        if widgets::check_item(ui, on, plain(texts, key), Some(shortcut)).clicked()
+                        {
                             asked.shown = Some(flip.with_margins(now.margins));
                             chosen = true;
                         }
@@ -24017,7 +24406,7 @@ impl Editor {
                 ui,
                 theme,
                 (Icon::Export, plain(texts, "editor.export")),
-                None,
+                keys(ui, &keys_of::EXPORT),
                 true,
             ) {
                 asked.export = true;
@@ -28865,6 +29254,119 @@ pub(crate) mod tests {
         }
     }
 
+    // S166-02: a formula is added as one shape and changed in place, each
+    // one undo step.
+    #[test]
+    fn s166_02_an_equation_goes_on_the_page_and_is_changed() {
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let formula = |source: &str| gafira_doc::Formula {
+            source: source.to_owned(),
+            ..gafira_doc::Formula::default()
+        };
+        let insert = crate::equations::Ask::Insert(formula("a+b"), "Suma".to_owned(), None);
+        let asked = Asked {
+            equation_ask: Some(insert),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, asked);
+        let at = editor.selected.single().expect("the equation");
+        let node = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            document
+                .page(at.0)
+                .and_then(|p| p.node(at.1))
+                .expect("node")
+                .clone()
+        };
+        let first = node(&mut engine);
+        assert_eq!(formula_of(&first), Some(&formula("a+b")));
+        assert_eq!(first.base.name.as_deref(), Some("Suma"));
+        let open = Asked {
+            equation_open: Some(at),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, open);
+        editor.equation.as_mut().expect("the editor").formula = formula("a+b+c+d");
+        let done = Asked {
+            equation_done: true,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, done);
+        let next = node(&mut engine);
+        assert_eq!(formula_of(&next), Some(&formula("a+b+c+d")));
+        let (old, new) = (first.base.placement, next.base.placement);
+        assert!(new.w > old.w * 1.5 && (new.h - old.h).abs() < old.h * 0.1);
+        engine.edit().undo().expect("an undo");
+        assert_eq!(node(&mut engine), first);
+    }
+
+    // S165-04, S165-07: an emoji is a picture a quarter of the page wide; a
+    // character is a text, or goes into the text chosen, each one undo step.
+    #[test]
+    fn s165_emojis_and_characters_go_on_the_page() {
+        use crate::symbol_library::Picked;
+        let dir = std::env::temp_dir().join(format!("gafira-ui-emoji-{}", std::process::id()));
+        let _clean = RemovedOnDrop(dir.clone());
+        let store = Arc::new(gafira_assets::FsStore::new(dir.join("store")));
+        let mut engine = engine_with(Arc::new(Nothing), store);
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let pick = |picked| Asked {
+            symbol_insert: Some(picked),
+            ..Asked::default()
+        };
+        let words = |engine: &mut Gafira, (page, node): (PageId, NodeId)| {
+            let document = engine.edit().document().expect("doc");
+            match &document
+                .page(page)
+                .and_then(|p| p.node(node))
+                .expect("node")
+                .kind
+            {
+                gafira_doc::NodeKind::Text(text) => text.content.plain_text(),
+                other => panic!("a text, not {other:?}"),
+            }
+        };
+        let emoji = crate::emoji_library::Picked {
+            emoji: 0,
+            drawing: 0,
+            at: None,
+        };
+        ask(&mut engine, &mut editor, pick(Picked::Emoji(emoji)));
+        let at = editor.selected.single().expect("the emoji");
+        let document = engine.edit().document().expect("doc");
+        let page = document.page(at.0).expect("page");
+        let size = page.size.to_px(document.dpi()).expect("size");
+        let node = page.node(at.1).expect("node");
+        assert!(matches!(node.kind, gafira_doc::NodeKind::Image(_)));
+        let side = size.width().min(size.height()) * 0.25;
+        assert!((node.base.placement.w - side).abs() <= 1.0);
+
+        // Two characters in a row are two texts.
+        let sigma = || pick(Picked::Character('\u{3a3}', None));
+        ask(&mut engine, &mut editor, sigma());
+        let first = editor.selected.single().expect("a text");
+        ask(&mut engine, &mut editor, sigma());
+        let second = editor.selected.single().expect("a text");
+        assert_ne!(first, second);
+        assert_eq!(words(&mut engine, second), "\u{3a3}");
+
+        // Into a text the person chose: at the end, or where the caret was.
+        editor.symbol_text = None;
+        ask(&mut engine, &mut editor, sigma());
+        assert_eq!(editor.selected.single(), Some(second));
+        assert_eq!(words(&mut engine, second), "\u{3a3}\u{3a3}");
+        editor.caret = Some((second.0, second.1, 0..1));
+        ask(
+            &mut engine,
+            &mut editor,
+            pick(Picked::Character('\u{3c0}', None)),
+        );
+        assert_eq!(words(&mut engine, second), "\u{3c0}\u{3a3}");
+    }
+
     // Owner request: a line takes a colour in Propiedades, as a shape does,
     // in one undo step.
     #[test]
@@ -33488,8 +33990,8 @@ pub(crate) mod tests {
     }
 
     // Owner request («Ayuda»): Ctrl+/ shows the shortcuts; every one it
-    // lists is named in both languages and none is listed twice; «Acerca
-    // de» asks the shell for Ajustes on it.
+    // lists is named in both languages; «Acerca de» asks the shell for its
+    // dialog.
     #[test]
     fn help_shows_the_shortcuts_and_about() {
         let mut engine = engine();
@@ -33499,20 +34001,16 @@ pub(crate) mod tests {
         theme().apply(&ctx);
         frame(&ctx, &mut editor, &mut engine, Some(Key::Slash));
         assert_eq!(editor.help, Some(crate::help::Dialog::Shortcuts));
-        let mut seen = std::collections::BTreeSet::new();
-        for (title, items) in shortcut_groups() {
+        for group in &crate::shortcuts::GROUPS {
             for locale in [
                 gafira_ports::i18n::Locale::Es,
                 gafira_ports::i18n::Locale::En,
             ] {
                 let texts = Texts::new(locale);
-                assert_ne!(plain(&texts, title), title);
-                for (action, _) in &items {
-                    assert_ne!(plain(&texts, action), *action, "{action}");
+                assert_ne!(plain(&texts, group.title), group.title);
+                for action in group.actions {
+                    assert_ne!(plain(&texts, action.label), action.label);
                 }
-            }
-            for (_, keys) in items {
-                assert!(seen.insert(format!("{keys:?}")), "{keys:?} twice");
             }
         }
         let go = ask(

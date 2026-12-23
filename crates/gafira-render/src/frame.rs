@@ -649,6 +649,7 @@ mod tests {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         });
         page.nodes
             .insert(NodeId::new(1), Arc::new(Node::new(base, kind)));

@@ -172,3 +172,73 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Independent JPEG Group (spec 164)
+
+This software is based in part on the work of the Independent JPEG Group.
+
+- Use: the transform of the crate `jpeg-encoder` (MIT OR Apache-2.0, and IJG for that part), which writes the JPG export. Used unmodified.
+- License: IJG.
+
+```text
+The authors make NO WARRANTY or representation, either express or implied,
+with respect to this software, its quality, accuracy, merchantability, or
+fitness for a particular purpose.  This software is provided "AS IS", and you,
+its user, assume the entire risk as to its quality and accuracy.
+
+This software is copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding.
+All Rights Reserved except as specified below.
+
+Permission is hereby granted to use, copy, modify, and distribute this
+software (or portions thereof) for any purpose, without fee, subject to these
+conditions:
+(1) If any part of the source code for this software is distributed, then this
+README file must be included, with this copyright and no-warranty notice
+unaltered; and any additions, deletions, or changes to the original files
+must be clearly indicated in accompanying documentation.
+(2) If only executable code is distributed, then the accompanying
+documentation must state that "this software is based in part on the work of
+the Independent JPEG Group".
+(3) Permission for use of this software is granted only if the user accepts
+full responsibility for any undesirable consequences; the authors accept
+NO LIABILITY for damages of any kind.
+
+These conditions apply to any software derived from or based on the IJG code,
+not just to the unmodified library.  If you use our work, you ought to
+acknowledge us.
+
+Permission is NOT granted for the use of any IJG author's name or company name
+in advertising or publicity relating to this software or products derived from
+it. This software may be referred to only as "the Independent JPEG Group's
+software".
+
+We specifically permit and encourage the use of this software as the basis of
+commercial products, provided that all warranty or liability claims are
+assumed by the product vendor.
+```
+
+## Noto Emoji (spec 165)
+
+- Version: `v2026-09-24-unicode18_0`, <https://github.com/googlefonts/noto-emoji>.
+- Files: `assets/emoji/noto/`, the drawings of `2D/svg` made smaller and packed by `tools/gen_noto_emoji.py`.
+- License: Apache License 2.0, Copyright 2013 Google, Inc., copied in `assets/emoji/noto/LICENSE`. The flags come from `region-flags`, in the public domain.
+
+## Noto fonts for special characters (spec 165)
+
+- File: `assets/fonts/symbols/GafiraSymbols.ttf`, a subset of Noto Sans, Noto Sans Math, Noto Sans Symbols, Noto Sans Symbols 2 and Noto Music merged by `tools/gen_symbols.py`.
+- License: SIL Open Font License 1.1, Copyright 2022 The Noto Project Authors, copied in `assets/fonts/symbols/OFL.txt`.
+
+## Unicode data (spec 165)
+
+- Use: the names and keywords of emojis and characters in Spanish and English, from Unicode 18.0 and the Common Locale Data Repository.
+- License: Unicode License v3, Copyright 1991-2026 Unicode, Inc., <https://www.unicode.org/license.txt>.
+
+## RaTeX (spec 166)
+
+- Version: `0.1.16`, <https://github.com/erweixin/RaTeX>. Use: reading and laying out equations.
+- License: MIT.
+
+## KaTeX fonts (spec 166)
+
+- Use: the letters and signs of equations, carried by the crate `ratex-katex-fonts` 0.1.16, <https://github.com/KaTeX/katex-fonts>.
+- License: SIL Open Font License 1.1, Copyright (c) 2009-2010, Design Science, Inc. (<www.mathjax.org>) and Copyright (c) 2014-2018 Khan Academy (<www.khanacademy.org>). The text of the license is that of `assets/fonts/symbols/OFL.txt`.

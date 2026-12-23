@@ -455,7 +455,7 @@ impl Looks {
                     match image {
                         Some((image, pixels)) => {
                             let name = format!("look-{}", key.hex());
-                            let texture = ctx.load_texture(name, image, options);
+                            let texture = ctx.load_texture(name, image, crate::canvas::PICTURE);
                             let shown = Shown {
                                 texture,
                                 whole,

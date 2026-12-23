@@ -4,6 +4,8 @@
 
 use gafira_doc::{ReflectionFinish, ReflectionSide};
 
+use rayon::prelude::*;
+
 use super::soften::{Place, blurred, sample, smoothstep};
 
 /// The coverage from which a pixel counts as part of what shows.
@@ -91,49 +93,53 @@ pub(crate) fn reflect(rgba: &[f32], place: &Place, finish: &ReflectionFinish) ->
     };
     let along = |x: usize, y: usize| axes(&around, x, y);
     let mut out = vec![0.0f32; wide * high * 4];
-    for y in 0..high {
-        for x in 0..wide {
-            let (d, c) = along(x, y);
-            let deep = d - start;
-            if deep < -half || deep > length + half {
-                continue;
+    out.par_chunks_mut(wide * 4)
+        .enumerate()
+        .for_each(|(y, row)| {
+            for x in 0..wide {
+                let (d, c) = along(x, y);
+                let deep = d - start;
+                if deep < -half || deep > length + half {
+                    continue;
+                }
+                let t = (deep / length.max(1e-9)).clamp(0.0, 1.0);
+                // Water: rows moved aside, longer and wider waves farther off.
+                let c = if finish.ripple > 0.0 {
+                    let wave = (t.max(0.0) + 0.04).sqrt() * 42.0;
+                    c + side * 0.035 * finish.ripple * (0.15 + 0.85 * t) * wave.sin()
+                } else {
+                    c
+                };
+                let from = (last - deep.max(0.0)) * sign;
+                let (u, v) = if across {
+                    (from / place.size[0].max(1e-9), c / place.size[1].max(1e-9))
+                } else {
+                    (c / place.size[0].max(1e-9), from / place.size[1].max(1e-9))
+                };
+                let (sx, sy) = place.pixel(u, v);
+                let ends =
+                    ((deep + half) / (2.0 * half)).min((length + half - deep) / (2.0 * half));
+                let k = finish.opacity * (1.0 - finish.fade * smoothstep(t)) * ends.clamp(0.0, 1.0);
+                let px = sample(rgba, w, h, sx, sy);
+                for j in 0..4 {
+                    row[x * 4 + j] = px[j] * k as f32;
+                }
             }
-            let t = (deep / length.max(1e-9)).clamp(0.0, 1.0);
-            // Water: rows moved aside, longer and wider waves farther off.
-            let c = if finish.ripple > 0.0 {
-                let wave = (t.max(0.0) + 0.04).sqrt() * 42.0;
-                c + side * 0.035 * finish.ripple * (0.15 + 0.85 * t) * wave.sin()
-            } else {
-                c
-            };
-            let from = (last - deep.max(0.0)) * sign;
-            let (u, v) = if across {
-                (from / place.size[0].max(1e-9), c / place.size[1].max(1e-9))
-            } else {
-                (c / place.size[0].max(1e-9), from / place.size[1].max(1e-9))
-            };
-            let (sx, sy) = place.pixel(u, v);
-            let ends = ((deep + half) / (2.0 * half)).min((length + half - deep) / (2.0 * half));
-            let k = finish.opacity * (1.0 - finish.fade * smoothstep(t)) * ends.clamp(0.0, 1.0);
-            let px = sample(rgba, w, h, sx, sy);
-            let i = (y * wide + x) * 4;
-            for j in 0..4 {
-                out[i + j] = px[j] * k as f32;
-            }
-        }
-    }
+        });
     if finish.blur > 0.0 {
         // Sharp where it touches, soft at its end.
         let soft = blurred(&out, wide, high, finish.blur * place.scale);
-        for y in 0..high {
-            for x in 0..wide {
-                let t = smoothstep((along(x, y).0 - start) / length.max(1e-9) * 1.6) as f32;
-                let i = (y * wide + x) * 4;
-                for j in i..i + 4 {
-                    out[j] += (soft[j] - out[j]) * t;
+        out.par_chunks_mut(wide * 4)
+            .zip(soft.par_chunks(wide * 4))
+            .enumerate()
+            .for_each(|(y, (row, soft))| {
+                for x in 0..wide {
+                    let t = smoothstep((along(x, y).0 - start) / length.max(1e-9) * 1.6) as f32;
+                    for j in x * 4..x * 4 + 4 {
+                        row[j] += (soft[j] - row[j]) * t;
+                    }
                 }
-            }
-        }
+            });
         out = (0..h)
             .flat_map(|y| {
                 let from = ((y + pad) * wide + pad) * 4;

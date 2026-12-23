@@ -414,7 +414,7 @@ impl IconPanel {
 }
 
 /// A message by a key built at run time.
-fn dynamic(key: &str) -> gafira_doc::msg::Message {
+pub(crate) fn dynamic(key: &str) -> gafira_doc::msg::Message {
     gafira_doc::msg::Message {
         key: gafira_doc::msg::MessageKey(leak(key)),
         args: Vec::new(),

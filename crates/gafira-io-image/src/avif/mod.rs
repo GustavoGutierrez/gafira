@@ -11,7 +11,7 @@ use std::io::Read;
 use image::error::{DecodingError, ImageFormatHint, LimitError, LimitErrorKind};
 use image::{ColorType, ImageDecoder, ImageError, ImageResult};
 
-pub use export::{AVIF_FORMAT, AVIF_QUALITY, AvifExporter};
+pub use export::{AVIF_EFFORT, AVIF_FORMAT, AVIF_LEVEL, AVIF_QUALITY, AvifExporter, avif_quality};
 
 /// The most pixels of an image.
 const MOST_PIXELS: u64 = 200_000_000;

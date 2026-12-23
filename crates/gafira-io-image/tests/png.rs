@@ -132,6 +132,7 @@ fn square_document() -> Document {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         }),
     );
     Document::from_parts(3, Dpi::default(), vec![page(1, 100.0, 50.0, vec![square])])

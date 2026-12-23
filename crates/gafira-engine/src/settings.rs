@@ -70,7 +70,7 @@ impl SettingsService {
     /// The settings in force.
     #[must_use]
     pub fn get(&self) -> Settings {
-        self.lock().settings
+        self.lock().settings.clone()
     }
 
     /// What `language` would resolve to now, without changing anything: the
@@ -112,7 +112,7 @@ impl SettingsService {
         language: LanguagePreference,
     ) -> Result<ResolvedLocale, EngineError> {
         let mut state = self.lock();
-        let next = state.settings.with_language(language);
+        let next = state.settings.clone().with_language(language);
         self.repository.save(&next)?;
         state.settings = next;
         Ok(self.announce(&mut state))

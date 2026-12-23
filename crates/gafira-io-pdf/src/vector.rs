@@ -30,6 +30,10 @@ pub(crate) struct Settings {
     pub(crate) profile: Profile,
     /// Images as JPEG, no larger than they are shown (spec 073).
     pub(crate) compress: bool,
+    /// The JPEG quality of those images, 1 to 100 (spec 164).
+    pub(crate) image_quality: u8,
+    /// The pixels they keep for each point of the PDF (spec 164).
+    pub(crate) image_density: f64,
     /// Page px to PDF points.
     pub(crate) points: f64,
 }
@@ -481,8 +485,8 @@ fn gradient_paint(
     }
 }
 
-/// An image for the PDF: its pixels, or, compressed, a JPEG no larger than
-/// twice the size it is shown at (when it has no transparency).
+/// An image for the PDF: its pixels, or, compressed, a JPEG with no more
+/// pixels than `image_density` asks where it is shown (when it has no transparency).
 fn pdf_image(
     image: &ImageBuf,
     transform: Affine,
@@ -492,12 +496,12 @@ fn pdf_image(
     let (w, h) = (image.width(), image.height());
     if settings.compress && pixels.chunks_exact(4).all(|p| p[3] == 255) {
         let rgba = image::RgbaImage::from_raw(w, h, pixels.clone())?;
-        // The size it is shown at, in PDF points, twice over.
+        // The pixels asked for the size it is shown at, in PDF points.
         let [a, b, c, d, _, _] = transform.as_coeffs();
-        let shown_w = (a.hypot(b) * f64::from(w) * settings.points * 2.0)
+        let shown_w = (a.hypot(b) * f64::from(w) * settings.points * settings.image_density)
             .ceil()
             .max(1.0) as u32;
-        let shown_h = (c.hypot(d) * f64::from(h) * settings.points * 2.0)
+        let shown_h = (c.hypot(d) * f64::from(h) * settings.points * settings.image_density)
             .ceil()
             .max(1.0) as u32;
         let rgb = image::DynamicImage::ImageRgba8(rgba);
@@ -511,7 +515,8 @@ fn pdf_image(
             rgb
         };
         let mut jpeg = Vec::new();
-        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 78);
+        let encoder =
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, settings.image_quality);
         rgb.to_rgb8().write_with_encoder(encoder).ok()?;
         return krilla::image::Image::from_jpeg(jpeg.into(), true).ok();
     }

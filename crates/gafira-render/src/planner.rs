@@ -132,6 +132,69 @@ impl RenderPlan {
     }
 }
 
+/// The most pixels drawn in one piece by [`whole_pieces`], and the side of
+/// the pieces of a region with more.
+const PIECE_PIXELS: u64 = 8 * 1024 * 1024;
+const PIECE_SIDE: i32 = 2048;
+
+/// `plan` with its tiles joined when an element of it has a reflection.
+///
+/// Every tile a reflection reaches needs the whole element drawn and
+/// mirrored (spec 158), so a page cut in tiles did the same work once per
+/// tile: seconds for a large photo. The pixels are the same.
+#[must_use]
+pub(crate) fn whole_pieces(
+    mut plan: gafira_ports::render::RenderPlan,
+) -> gafira_ports::render::RenderPlan {
+    let mirrors = |op: &RenderOp| matches!(op, RenderOp::ApplyFinish { spec } if spec.stack.reflection.is_some());
+    // Every tile has the operations of the whole page.
+    if plan.tasks.len() < 2 || !plan.tasks[0].ops.iter().any(mirrors) {
+        return plan;
+    }
+    let first = plan.tasks.swap_remove(0);
+    let all = plan.tasks.iter().fold(first.region, |a, task| {
+        let b = task.region;
+        IRect::new(
+            a.x0.min(b.x0),
+            a.y0.min(b.y0),
+            a.x1.max(b.x1),
+            a.y1.max(b.y1),
+        )
+    });
+    let side = if u64::from(all.width()) * u64::from(all.height()) <= PIECE_PIXELS {
+        i32::MAX
+    } else {
+        PIECE_SIDE
+    };
+    let mut tasks = Vec::new();
+    let mut y = all.y0;
+    while y < all.y1 {
+        let bottom = y.saturating_add(side).min(all.y1);
+        let mut x = all.x0;
+        while x < all.x1 {
+            let right = x.saturating_add(side).min(all.x1);
+            tasks.push(gafira_ports::render::TileTask {
+                // Never the key of a tile of the grid: those count from 0.
+                key: TileKey {
+                    column: x.unsigned_abs() | PIECE_KEY,
+                    row: y.unsigned_abs() | PIECE_KEY,
+                    ..first.key
+                },
+                priority: first.priority,
+                region: IRect::new(x, y, right, bottom),
+                ops: first.ops.iter().map(copy_op).collect(),
+            });
+            x = right;
+        }
+        y = bottom;
+    }
+    plan.tasks = tasks;
+    plan
+}
+
+/// The bit that tells the key of a piece from the one of a tile.
+const PIECE_KEY: u32 = 1 << 31;
+
 impl TileGrid {
     /// The grid of a page of the given size, in pixels.
     #[must_use]
@@ -469,6 +532,7 @@ mod tests {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         });
         page.nodes
             .insert(NodeId::new(1), Arc::new(Node::new(base, kind)));
@@ -491,6 +555,7 @@ mod tests {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         });
         page.nodes
             .insert(NodeId::new(id), Arc::new(Node::new(base, kind)));
@@ -625,6 +690,81 @@ mod tests {
             RenderOp::ApplyFinish { .. } => "finish",
             RenderOp::ApplyTransition { .. } => "transition",
         }
+    }
+
+    /// The tiles of a page of `size`, each with a finish.
+    fn finished(
+        size: (i32, i32),
+        stack: &gafira_doc::FinishStack,
+    ) -> gafira_ports::render::RenderPlan {
+        let spec = gafira_raster::finish::FinishSpec {
+            stack: stack.clone(),
+            scale: 1.0,
+            seed: 1,
+            bounds: [0.0, 0.0, 100.0, 100.0],
+            to_local: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            size: [100.0, 100.0],
+            texture: None,
+            texture_height: None,
+            target: gafira_raster::finish::FinishTarget::Shape,
+            shadow_only: false,
+        };
+        let spec = Arc::new(spec);
+        let side = TILE_SIZE as usize;
+        let mut tasks = Vec::new();
+        for (row, y) in (0..size.1).step_by(side).enumerate() {
+            for (column, x) in (0..size.0).step_by(side).enumerate() {
+                tasks.push(gafira_ports::render::TileTask {
+                    key: TileKey {
+                        content: composite_key(&[]),
+                        level: 0,
+                        column: column as u32,
+                        row: row as u32,
+                    },
+                    priority: Priority::Visible,
+                    region: IRect::new(
+                        x,
+                        y,
+                        (x + side as i32).min(size.0),
+                        (y + side as i32).min(size.1),
+                    ),
+                    ops: vec![RenderOp::ApplyFinish {
+                        spec: Arc::clone(&spec),
+                    }],
+                });
+            }
+        }
+        gafira_ports::render::RenderPlan {
+            quality: RenderQuality::Export,
+            tasks,
+        }
+    }
+
+    // S158-07: a page with a reflection is drawn in one piece, or a few when
+    // it is very large, not once per tile; without one its tiles stay.
+    #[test]
+    fn s158_07_a_reflection_is_drawn_once() {
+        let mirrored = gafira_doc::FinishStack {
+            reflection: Some(gafira_doc::ReflectionFinish::default()),
+            ..gafira_doc::FinishStack::default()
+        };
+        let plain = gafira_doc::FinishStack::default();
+        assert_eq!(whole_pieces(finished((1080, 1440), &plain)).tasks.len(), 30);
+        let one = whole_pieces(finished((1080, 1440), &mirrored)).tasks;
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].region, IRect::new(0, 0, 1080, 1440));
+        assert_eq!(one[0].ops.len(), 1);
+        // The pieces cover it all, each with a key of its own.
+        let pieces = whole_pieces(finished((5000, 3000), &mirrored)).tasks;
+        assert_eq!(pieces.len(), 6);
+        let area: i64 = pieces
+            .iter()
+            .map(|t| i64::from(t.region.width()) * i64::from(t.region.height()))
+            .sum();
+        assert_eq!(area, 5000 * 3000);
+        let keys: std::collections::BTreeSet<_> =
+            pieces.iter().map(|t| (t.key.column, t.key.row)).collect();
+        assert_eq!(keys.len(), 6);
     }
 
     // ARQ-121: the chain of a page has the levels of the section.

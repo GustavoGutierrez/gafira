@@ -252,6 +252,9 @@ impl<'a> Slider<'a> {
                     };
                     let mut drag = egui::DragValue::new(value)
                         .range(range.0..=range.1)
+                        // A value past the ends that nobody touched is not
+                        // a change.
+                        .clamp_existing_to_range(false)
                         .max_decimals(decimals)
                         .speed(speed);
                     if !suffix.is_empty() {

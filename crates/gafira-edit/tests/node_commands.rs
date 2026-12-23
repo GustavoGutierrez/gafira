@@ -570,3 +570,56 @@ fn s154_01_a_gauge_takes_another_value() {
     history.undo().expect("an undo");
     assert_eq!(**history.document(), start);
 }
+
+// S166-02: another equation changes the box, the outline and the source of
+// its shape as one step, and an empty one is refused.
+#[test]
+fn s166_02_an_equation_is_written_again() {
+    use gafira_doc::{Document, Dpi, ElementBase, Formula, Node, NodeKind, Page};
+    use gafira_doc::{PageId, PageSize, Placement, ShapeGeometry, ShapeNode};
+    use gafira_edit::{History, Property, SetProperty};
+    use gafira_geom::{Length, Unit};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let (page, node) = (PageId::new(1), gafira_doc::NodeId::new(2));
+    let px = |v| Length::new(v, Unit::Px);
+    let size = PageSize {
+        width: px(600.0),
+        height: px(600.0),
+    };
+    let formula = |source: &str| {
+        Some(Box::new(Formula {
+            source: source.to_owned(),
+            ..Formula::default()
+        }))
+    };
+    let mut shape = ShapeNode::new(ShapeGeometry::Rect);
+    shape.formula = formula("x");
+    let mut on = Page::new(page, String::new(), size);
+    on.roots.push(node);
+    let base = ElementBase::new(node, Placement::new(10.0, 10.0, 100.0, 50.0));
+    on.nodes
+        .insert(node, Arc::new(Node::new(base, NodeKind::Shape(shape))));
+    let start = Document::from_parts(3, Dpi::new(96), vec![Arc::new(on)]).expect("a document");
+    let mut history = History::new(start.clone()).expect("a history");
+    let to = Placement::new(10.0, 10.0, 160.0, 50.0);
+    let set = |source: &str| {
+        let value = Property::Formula(to, ShapeGeometry::Ellipse, formula(source));
+        Box::new(SetProperty::new(page, vec![node], value, None))
+    };
+    history
+        .execute(set("x+y"), Duration::ZERO)
+        .expect("it runs");
+    let now = history.document().clone();
+    let got = now.page(page).and_then(|p| p.node(node)).expect("a node");
+    assert_eq!(got.base.placement, to);
+    let NodeKind::Shape(shape) = &got.kind else {
+        panic!("a shape")
+    };
+    assert_eq!(shape.formula, formula("x+y"));
+    assert_eq!(shape.geometry, ShapeGeometry::Ellipse);
+    assert!(history.execute(set(" "), Duration::ZERO).is_err());
+    history.undo().expect("an undo");
+    assert_eq!(**history.document(), start);
+}

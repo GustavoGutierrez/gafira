@@ -4,7 +4,9 @@
 
 use std::io::{self, Write};
 
-use gafira_doc::contract::{CancelToken, ParamDef, ParamKind, ParamSchema, ParamValues, Progress};
+use gafira_doc::contract::{
+    CancelToken, ParamChoice, ParamDef, ParamKind, ParamSchema, ParamValues, Progress,
+};
 use gafira_doc::msg;
 use gafira_doc::msg::{MessageKey, ToMessage};
 use gafira_doc::{Dpi, Page, PageId};
@@ -98,6 +100,89 @@ pub(crate) fn transparent_param() -> ParamDef {
         kind: ParamKind::Bool { default: false },
         animatable: false,
     }
+}
+
+/// The «Personalizada» of a quality list: the level is the advanced one
+/// (spec 164).
+pub const CUSTOM: &str = "custom";
+
+/// Baja, Media, Alta and «Personalizada».
+pub(crate) const QUALITIES: &[ParamChoice] = &[
+    ParamChoice {
+        id: "low",
+        label: MessageKey("export.quality_low"),
+    },
+    ParamChoice {
+        id: "medium",
+        label: MessageKey("export.quality_medium"),
+    },
+    ParamChoice {
+        id: "high",
+        label: MessageKey("export.quality_high"),
+    },
+    ParamChoice {
+        id: CUSTOM,
+        label: MessageKey("export.quality_custom"),
+    },
+];
+
+/// The quality list of a format, Alta by default.
+pub(crate) fn quality_param(id: &'static str) -> ParamDef {
+    ParamDef {
+        id,
+        label: MessageKey("export.quality"),
+        kind: ParamKind::Choice {
+            options: QUALITIES,
+            default: "high",
+        },
+        animatable: false,
+    }
+}
+
+/// The level of «Personalizada», from 1 to 100.
+pub(crate) fn level_param(id: &'static str, default: u8) -> ParamDef {
+    ParamDef {
+        id,
+        label: MessageKey("export.level"),
+        kind: ParamKind::Int {
+            min: 1,
+            max: 100,
+            default: i64::from(default),
+        },
+        animatable: false,
+    }
+}
+
+/// The level of `options`: that of the quality `choice` names in `preset`,
+/// or the one of the option `level`.
+pub(crate) fn level_of(
+    options: &ParamValues,
+    (choice, level): (&str, &str),
+    preset: fn(&str) -> u8,
+) -> u8 {
+    match options.choice(choice) {
+        // In range: the schema keeps it from 1 to 100.
+        Some(CUSTOM) => options.int(level).unwrap_or(80).clamp(1, 100) as u8,
+        other => preset(other.unwrap_or("high")),
+    }
+}
+
+/// A picture of many colours and soft transparency, for the tests.
+#[cfg(test)]
+pub(crate) fn busy(width: usize, height: usize) -> Vec<u8> {
+    let wave = |v: usize, k: f64| (128.0 + 127.0 * (v as f64 * k).sin()) as u8;
+    let pixel = |x: usize, y: usize| {
+        let clear = if x < 16 { 255 - (x * 9) as u8 } else { 255 };
+        [
+            wave(x * 3 + y, 0.05),
+            wave(y * 2 + x * y / 9, 0.07),
+            wave(x + 40, 0.11),
+            clear,
+        ]
+    };
+    (0..width * height)
+        .flat_map(|at| pixel(at % width, at / width))
+        .collect()
 }
 
 /// Turns the straight 8-bit sRGB RGBA pixels of one page into the bytes of

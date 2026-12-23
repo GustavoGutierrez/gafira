@@ -40,7 +40,7 @@ use crate::cache::ContentTileCache;
 use crate::fonts::FontBook;
 use crate::frame::{BackendSelector, Degradation, FrameLoop, FrameRequest};
 use crate::graph::{GraphError, GraphParams, RenderGraph, RenderGraphBuilder};
-use crate::planner::{PageExtent, PlanError, Planner, TileGrid, Viewport};
+use crate::planner::{PageExtent, PlanError, Planner, TileGrid, Viewport, whole_pieces};
 use crate::pool::InlinePool;
 
 /// The background of a page: white, opaque (FD-55, specs/04 §13).
@@ -386,7 +386,7 @@ impl GraphPageRenderer {
             focus: None,
         };
         let planned = self.plan(&graph, extent, &viewport, cancel)?;
-        let mut plan = planned.into_ports_plan();
+        let mut plan = whole_pieces(planned.into_ports_plan());
         // AC7: without transparency the page background goes under the content
         // (FD-55); with it, nothing is painted and the surface keeps its alpha.
         if !request.transparent {
@@ -627,6 +627,7 @@ mod tests {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         });
         page.nodes.insert(node, Arc::new(Node::new(base, kind)));
         page.roots = vec![node];

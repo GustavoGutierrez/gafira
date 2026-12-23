@@ -360,6 +360,8 @@ impl Exporter for PosterExporter {
         let vector_settings = vector::Settings {
             profile: vector::Profile::Rgb,
             compress: false,
+            image_quality: crate::IMAGE_QUALITY_USUAL,
+            image_density: 2.0,
             points: k,
         };
         let (paper_w, paper_h) = (

@@ -14,6 +14,16 @@ pub struct LibraryFace {
     pub bytes: &'static [u8],
 }
 
+/// The special characters a design's font lacks (spec 165): the characters
+/// of Elementos → Símbolos, from the Noto fonts. Not a family to choose.
+pub const SYMBOLS: LibraryFace = LibraryFace {
+    family: "Gafira Symbols",
+    bold: false,
+    italic: false,
+    path: "assets/fonts/symbols/GafiraSymbols.ttf",
+    bytes: include_bytes!("../../../assets/fonts/symbols/GafiraSymbols.ttf"),
+};
+
 const FACES: [LibraryFace; 95] = [
     LibraryFace {
         family: "Open Sans",

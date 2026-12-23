@@ -1,4 +1,4 @@
-//! The JPEG exporter (FD-55, spec 039).
+//! The JPEG exporter (FD-55, specs 039 and 164).
 
 use std::io;
 
@@ -7,32 +7,42 @@ use gafira_doc::msg::MessageKey;
 use gafira_ports::common::LegalClass;
 use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
-use image::ExtendedColorType;
-use image::codecs::jpeg::JpegEncoder;
+use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 
-use crate::raster::{Raster, delegate_exporter, scale_param};
+use crate::raster::{
+    Raster, delegate_exporter, invalid, level_of, level_param, quality_param, scale_param,
+};
 
 /// The option id of the JPEG quality (FD-55, «Calidad»; spec 074: Baja,
 /// Media or Alta).
 pub const QUALITY: &str = "quality";
 
-/// Baja, Media and Alta, and the JPEG quality each one writes.
-const QUALITIES: &[ParamChoice] = &[
+/// The option id of the quality of «Personalizada», 1 to 100 (spec 164).
+pub const JPEG_LEVEL: &str = "jpeg_level";
+
+/// The option id of the detail kept of the colour (spec 164).
+pub const JPEG_COLOR: &str = "jpeg_color";
+
+/// The option id of the progressive loading (spec 164).
+pub const JPEG_PROGRESSIVE: &str = "jpeg_progressive";
+
+/// The detail of the colour: all of it, or one sample for every four pixels.
+const COLORS: &[ParamChoice] = &[
     ParamChoice {
-        id: "low",
-        label: MessageKey("export.quality_low"),
+        id: "auto",
+        label: MessageKey("export.color_auto"),
     },
     ParamChoice {
-        id: "medium",
-        label: MessageKey("export.quality_medium"),
+        id: "full",
+        label: MessageKey("export.color_full"),
     },
     ParamChoice {
-        id: "high",
-        label: MessageKey("export.quality_high"),
+        id: "reduced",
+        label: MessageKey("export.color_reduced"),
     },
 ];
 
-/// The JPEG quality of a choice of [`QUALITIES`].
+/// The JPEG quality of a choice of the quality list.
 #[must_use]
 pub fn jpeg_quality(choice: &str) -> u8 {
     match choice {
@@ -75,13 +85,21 @@ impl JpegExporter {
             format: &JPEG_FORMAT,
             schema: ParamSchema::new(vec![
                 scale_param(),
+                quality_param(QUALITY),
+                level_param(JPEG_LEVEL, jpeg_quality("high")),
                 ParamDef {
-                    id: QUALITY,
-                    label: MessageKey("export.quality"),
+                    id: JPEG_COLOR,
+                    label: MessageKey("export.jpeg_color"),
                     kind: ParamKind::Choice {
-                        options: QUALITIES,
-                        default: "high",
+                        options: COLORS,
+                        default: "auto",
                     },
+                    animatable: false,
+                },
+                ParamDef {
+                    id: JPEG_PROGRESSIVE,
+                    label: MessageKey("export.jpeg_progressive"),
+                    kind: ParamKind::Bool { default: true },
                     animatable: false,
                 },
             ]),
@@ -109,18 +127,35 @@ fn over_white(rgba: &[u8]) -> Vec<u8> {
     rgb
 }
 
-/// The JPEG bytes of straight 8-bit sRGB RGBA pixels, at the quality of
-/// `options`.
+/// The JPEG bytes of straight 8-bit sRGB RGBA pixels, as `options` say,
+/// with the coding tables made for this image.
 fn encode(
     width: u32,
     height: u32,
     pixels: Vec<u8>,
     options: &ParamValues,
 ) -> Result<Vec<u8>, ExportError> {
-    let quality = jpeg_quality(options.choice(QUALITY).unwrap_or("high"));
+    let side = |px: u32| u16::try_from(px).map_err(|_| invalid("the page is too large"));
+    let (width, height) = (side(width)?, side(height)?);
+    let quality = level_of(options, (QUALITY, JPEG_LEVEL), jpeg_quality);
+    let full = match options.choice(JPEG_COLOR) {
+        Some("full") => true,
+        Some("reduced") => false,
+        // What most programs do: the finest qualities keep every colour.
+        _ => quality >= 90,
+    };
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, quality)
-        .encode(&over_white(&pixels), width, height, ExtendedColorType::Rgb8)
+    let mut encoder = Encoder::new(&mut out, quality);
+    encoder.set_sampling_factor(if full {
+        SamplingFactor::F_1_1
+    } else {
+        SamplingFactor::F_2_2
+    });
+    encoder.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
+    encoder.set_progressive(options.bool(JPEG_PROGRESSIVE).unwrap_or(true));
+    encoder.set_optimized_huffman_tables(true);
+    encoder
+        .encode(&over_white(&pixels), width, height, ColorType::Rgb)
         .map_err(|error| ExportError::Io(io::Error::other(error.to_string())))?;
     Ok(out)
 }
@@ -128,6 +163,31 @@ fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gafira_doc::contract::ParamValue;
+
+    // S164-06: the level of «Personalizada» counts, less colour is a smaller
+    // file, and every way reads back at its size.
+    #[test]
+    fn s164_06_the_advanced_options_are_used() {
+        let pixels = crate::raster::busy(96, 64);
+        let made = |level: i64, color: &str, progressive: bool| {
+            let mut options = ParamValues::new();
+            options.set(QUALITY, ParamValue::Choice("custom".to_owned()));
+            options.set(JPEG_LEVEL, ParamValue::Int(level));
+            options.set(JPEG_COLOR, ParamValue::Choice(color.to_owned()));
+            options.set(JPEG_PROGRESSIVE, ParamValue::Bool(progressive));
+            let bytes = encode(96, 64, pixels.clone(), &options).expect("encoded");
+            let image = image::load_from_memory(&bytes).expect("a JPEG");
+            assert_eq!((image.width(), image.height()), (96, 64));
+            // SOF2 is progressive, SOF0 is not.
+            assert_eq!(bytes.windows(2).any(|w| w == [0xFF, 0xC2]), progressive);
+            bytes.len()
+        };
+        assert!(made(80, "reduced", true) < made(80, "full", true));
+        assert!(made(40, "full", false) < made(90, "full", false));
+        assert_eq!(made(95, "auto", true), made(95, "full", true));
+        assert_eq!(made(70, "auto", true), made(70, "reduced", true));
+    }
 
     // S39-01: opaque pixels keep their colour, clear ones are white and a
     // half transparent black is the grey between.

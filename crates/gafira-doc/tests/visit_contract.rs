@@ -99,6 +99,7 @@ const DOMAIN_SOURCES: &[(&str, &str)] = domain_sources![
     "background.rs",
     "chart.rs",
     "effect.rs",
+    "formula.rs",
     "frame.rs",
     "frame_pop.rs",
     "gauge.rs",

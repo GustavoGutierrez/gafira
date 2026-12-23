@@ -21,6 +21,7 @@ mod effect;
 mod element;
 mod error;
 mod finish;
+mod formula;
 mod frame;
 mod frame_pop;
 mod fusion;
@@ -77,6 +78,7 @@ pub use finish::{
     ReliefFinish, ReliefKind, ReliefProfile, ShadowFinish, ShadowLayer, ShadowStyle, TextureCorner,
     TextureFinish, TextureMode, TextureSource, TextureWrap,
 };
+pub use formula::{Formula, FormulaStyle};
 pub use frame::{Fit, FrameContent, FrameNode};
 pub use frame_pop::{FramePop, PopEdit, PopSide};
 pub use fusion::{FusionFinish, FusionKind, FusionStroke};

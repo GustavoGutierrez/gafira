@@ -23,6 +23,7 @@ use gafira_doc::{Document, Page, PageId};
 use gafira_engine::{EngineError, Gafira, PreparedExport};
 use gafira_ports::export::{ExportError, ExportPiece, ExportRequest, ExportScope, Exporter};
 
+use crate::export_desk::{self, Desk, Plan, Weight, shown};
 use crate::export_split::{self, Problem, Split};
 use crate::files::{Outcome, project_name};
 use crate::guide_panel::Sheet;
@@ -87,14 +88,6 @@ pub(crate) enum Pages {
     Range,
 }
 
-/// What the preview shows and the texture that shows it.
-struct Preview {
-    page: PageId,
-    transparent: bool,
-    /// `None` when the page could not be drawn.
-    texture: Option<egui::TextureHandle>,
-}
-
 /// The dialog while it is open.
 /// One option value kept by «Recordar esta configuración» (spec 074): the
 /// kinds an export option has, a password never among them.
@@ -150,7 +143,12 @@ pub(crate) struct Dialog {
     chose_pages: bool,
     /// The page of the selected element, if any: «Página actual».
     pub(crate) page: Option<PageId>,
-    preview: Option<Preview>,
+    /// The page chosen in the strip of the preview (spec 164).
+    view: Option<PageId>,
+    /// What draws and weighs, from the first time it is shown (spec 164).
+    desk: Option<Desk>,
+    /// «Opciones avanzadas» is open (spec 164).
+    advanced: bool,
     /// «Proteger con contraseña»: shows the password field (spec 073).
     protect: bool,
     /// The settings kept for each format, read when the dialog opens.
@@ -172,7 +170,9 @@ impl Dialog {
             range: String::new(),
             chose_pages: false,
             page,
-            preview: None,
+            view: None,
+            desk: None,
+            advanced: false,
             protect: false,
             presets: std::collections::HashMap::new(),
             remember: false,
@@ -240,13 +240,42 @@ impl Dialog {
                 }
             }
         }
+        self.follow_quality();
         if !self.chose_pages {
+            let format = &self.formats[index];
             self.pages = if format.multipage {
                 Pages::All
             } else {
                 Pages::Current
             };
         }
+    }
+
+    /// The advanced quality shows what Baja, Media or Alta mean (S164-05).
+    pub(crate) fn follow_quality(&mut self) {
+        let Some(format) = self.format() else {
+            return;
+        };
+        let levels: Vec<_> = format
+            .schema
+            .params()
+            .iter()
+            .filter_map(|def| quality_values(def.id, self.values.choice(def.id)?))
+            .flatten()
+            .collect();
+        for (id, value) in levels {
+            self.values.set(id, value);
+        }
+    }
+
+    /// The page the preview shows: one that goes out (S164-01).
+    fn viewed(&self, document: &Document) -> Option<PageId> {
+        let edited = current(document, self.page);
+        if self.splits() {
+            return edited;
+        }
+        let pages = scope(self, document).unwrap_or_default();
+        shown(&pages, self.view, self.page).or(edited)
     }
 
     /// Choose the pages.
@@ -799,7 +828,14 @@ pub(crate) fn show(
 ) -> Answer {
     let mut answer = Answer::Open;
     let document = engine.edit().document();
-    refresh_preview(ctx, engine, dialog, document.as_deref());
+    if dialog.desk.is_none() {
+        dialog.desk = Desk::new(ctx, engine);
+    }
+    let viewed = document.as_deref().and_then(|d| dialog.viewed(d));
+    let transparent = dialog.transparent();
+    if let Some(desk) = &mut dialog.desk {
+        desk.turn(ctx, viewed, transparent);
+    }
     let mut cut = None;
     if let Some(sheet) = document.as_deref().and_then(|d| sheet(dialog.page, d)) {
         let path = engine.projects().path();
@@ -819,7 +855,7 @@ pub(crate) fn show(
     egui::Modal::new(egui::Id::new("export"))
         .frame(frame)
         .show(ctx, |ui| {
-            let side = if splits { 380.0 } else { 220.0 };
+            let side = if splits { 380.0 } else { VIEW };
             ui.set_width(440.0 + side);
             ui.label(
                 RichText::new(texts.t(&gafira_doc::msg!("export.title"))).font(theme.font("h3")),
@@ -831,7 +867,14 @@ pub(crate) fn show(
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(side);
-                    cut = preview_column(ui, theme, texts, dialog, document.as_deref());
+                    cut = preview_column(
+                        ui,
+                        theme,
+                        texts,
+                        dialog,
+                        (document.as_deref(), viewed),
+                        refused.as_ref().ok(),
+                    );
                 });
                 ui.add_space(24.0);
                 ui.vertical(|ui| {
@@ -908,75 +951,48 @@ fn sheet(page: Option<PageId>, document: &Document) -> Option<Sheet<'_>> {
     Sheet::of(document, document.page(current(document, page)?)?)
 }
 
-/// Draw the preview again when its page or its background changed.
-fn refresh_preview(
-    ctx: &egui::Context,
-    engine: &Gafira,
-    dialog: &mut Dialog,
-    document: Option<&Document>,
-) {
-    let Some(page) = document.and_then(|document| current(document, dialog.page)) else {
-        dialog.preview = None;
-        return;
-    };
-    let transparent = dialog.transparent();
-    if dialog
-        .preview
-        .as_ref()
-        .is_some_and(|shown| shown.page == page && shown.transparent == transparent)
-    {
-        return;
-    }
-    let texture = match engine.export().preview(page, transparent) {
-        Ok(preview) => Some(ctx.load_texture(
-            "export-preview",
-            egui::ColorImage::from_rgba_unmultiplied(
-                [preview.width as usize, preview.height as usize],
-                &preview.rgba,
-            ),
-            egui::TextureOptions::LINEAR,
-        )),
-        Err(error) => {
-            eprintln!("export preview: {error}");
-            None
-        }
-    };
-    dialog.preview = Some(Preview {
-        page,
-        transparent,
-        texture,
-    });
-}
+/// The side of the preview.
+const VIEW: f32 = 260.0;
 
-/// The preview of the current page, on a checkerboard when the background
-/// is transparent, and the size that goes out; with «Dividir por guías» the
+/// The preview of a page that goes out, on a checkerboard when the
+/// background is transparent, the strip of the others, and the size and the
+/// weight of the files; with «Dividir por guías» the
 /// pieces over it and their list. The equal cut asked for, if any.
 fn preview_column(
     ui: &mut egui::Ui,
     theme: &Theme,
     texts: &Texts,
     dialog: &mut Dialog,
-    document: Option<&Document>,
+    (document, viewed): (Option<&Document>, Option<PageId>),
+    request: Option<&ExportRequest>,
 ) -> Option<(u32, u32)> {
     let splits = dialog.splits();
     ui.label(
         RichText::new(texts.t(&gafira_doc::msg!("export.preview"))).font(theme.font("ui-label")),
     );
-    let side = if splits { 380.0 } else { 240.0 };
+    let side = if splits { 380.0 } else { VIEW };
     // A click on a piece switches it; the keyboard has the list for it.
     let sense = if splits {
         egui::Sense::CLICK
     } else {
         egui::Sense::hover()
     };
-    let (frame, pressed) = ui.allocate_exact_size(egui::vec2(side, 240.0), sense);
+    let (frame, pressed) = ui.allocate_exact_size(egui::vec2(side, VIEW), sense);
     let painter = ui.painter_at(frame);
     painter.rect_filled(frame, 0.0, theme.c("surface.sunken"));
-    if let Some(texture) = dialog.preview.as_ref().and_then(|p| p.texture.as_ref()) {
+    let transparent = dialog.transparent();
+    let desk = dialog.desk.as_ref().zip(viewed);
+    let texture = desk.and_then(|(desk, page)| desk.picture(page, transparent));
+    if let Some(texture) = texture {
         let size = texture.size_vec2();
-        let fit = (side / size.x).min(240.0 / size.y).min(1.0);
+        // The small picture stands in at the size of the large one.
+        let page = document
+            .zip(viewed)
+            .and_then(|(document, page)| pixels(document.page(page)?, document, 1.0));
+        let most = page.map_or(1.0, |(w, h)| w.max(h) as f32 / size.x.max(size.y));
+        let fit = (side / size.x).min(VIEW / size.y).min(most.max(1.0));
         let at = egui::Rect::from_center_size(frame.center(), size * fit);
-        if dialog.transparent() {
+        if transparent {
             checkerboard(&painter, at, theme.c("surface"), theme.c("border"));
         }
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
@@ -996,31 +1012,70 @@ fn preview_column(
                 .split
                 .over_preview((&painter, theme), (at, sheet.size), clicked);
         }
+    } else if desk.is_some_and(|(desk, page)| desk.awaits(page, transparent)) {
+        let at = egui::Rect::from_center_size(frame.center(), egui::Vec2::splat(24.0));
+        egui::Spinner::new()
+            .color(theme.c("text.secondary"))
+            .paint_at(ui, at);
     }
     ui.add_space(8.0);
-    let scale = dialog.values.float(SCALE).unwrap_or(1.0);
-    let size = document.and_then(|document| {
-        let page = document.page(current(document, dialog.page)?)?;
-        pixels(page, document, scale)
-    });
-    if let Some((width, height)) = size {
-        ui.label(
-            RichText::new(texts.t(&gafira_doc::msg!(
-                "export.pixels",
-                width = Count(width),
-                height = Count(height)
-            )))
-            .color(theme.c("text.muted")),
-        );
+    let going = document.and_then(|document| scope(dialog, document).ok());
+    if let (false, Some(document), Some(pages), Some(view), Some(desk)) =
+        (splits, document, &going, viewed, &mut dialog.desk)
+        && pages.len() > 1
+    {
+        let look = (view, transparent);
+        let chosen = export_desk::pages_row(ui, theme, texts, desk, (document, pages), look);
+        if chosen.is_some() {
+            dialog.view = chosen;
+        }
     }
+    let scale = dialog.values.float(SCALE).unwrap_or(1.0);
+    let size = document.and_then(|document| pixels(document.page(viewed?)?, document, scale));
     let multipage = dialog.format().is_some_and(|format| format.multipage);
+    let (weight, busy) = match (request, &mut dialog.desk) {
+        (Some(request), Some(desk)) => {
+            desk.weight(ui.ctx(), &Plan::new(request, viewed, multipage))
+        }
+        _ => (Weight::default(), false),
+    };
+    let several = going.as_ref().filter(|pages| pages.len() > 1);
+    let line = |ui: &mut egui::Ui, words: String, bytes: Option<u64>| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.label(RichText::new(words).color(theme.c("text.secondary")));
+            if let Some(bytes) = bytes {
+                let words = RichText::new(texts.t(&export_desk::size_text(bytes)));
+                let color = theme.c(if busy { "text.muted" } else { "text" });
+                ui.label(words.font(theme.font("ui-label")).color(color));
+            }
+            if busy {
+                let hint = texts.t(&gafira_doc::msg!("export.weighing"));
+                let spinner = egui::Spinner::new().size(12.0).color(theme.c("text.muted"));
+                ui.add(spinner).on_hover_text(hint);
+            }
+        });
+    };
+    if let Some((width, height)) = size {
+        let words = texts.t(&gafira_doc::msg!(
+            "export.pixels",
+            width = Count(width),
+            height = Count(height)
+        ));
+        // The page has a file of its own, or is all there is.
+        let one = weight
+            .page
+            .or(weight.total.filter(|_| several.is_none() || splits));
+        if several.is_none() || splits || !multipage {
+            line(ui, words, one);
+        } else {
+            ui.label(RichText::new(words).color(theme.c("text.secondary")));
+        }
+    }
     if splits {
         // A PDF has the size of the page: its scale is of flattening.
         let scale = if multipage { 1.0 } else { scale };
-        let size = document.and_then(|document| {
-            let page = document.page(current(document, dialog.page)?)?;
-            pixels(page, document, scale)
-        });
+        let size = document.and_then(|document| pixels(document.page(viewed?)?, document, scale));
         let (w, h) = size.unwrap_or((1, 1));
         let side = |px| u32::try_from(px).unwrap_or(u32::MAX);
         let full = (side(w), side(h));
@@ -1029,15 +1084,14 @@ fn preview_column(
                 .map_or((0, 0), |px| (px.width().into(), px.height().into()))
         });
     }
-    let files = document.and_then(|document| scope(dialog, document).ok());
-    if let Some(files) = files.filter(|files| !multipage && files.len() > 1) {
-        ui.label(
-            RichText::new(texts.t(&gafira_doc::msg!(
-                "export.files",
-                count = Count(files.len() as u64)
-            )))
-            .color(theme.c("text.muted")),
-        );
+    if let Some(pages) = several {
+        let count = pages.len() as u64;
+        let words = if multipage {
+            gafira_doc::msg!("export.one_file", count = Count(count))
+        } else {
+            gafira_doc::msg!("export.files", count = Count(count))
+        };
+        line(ui, texts.t(&words), weight.total);
     }
     None
 }
@@ -1247,9 +1301,47 @@ pub(crate) fn format_options(
                 continue;
             }
         }
+        if advanced(def.id) {
+            continue;
+        }
         name(ui, &label(def.label));
+        let before = dialog.values.choice(def.id).map(str::to_owned);
         control(ui, theme, texts, def, &mut dialog.values, wide);
         ui.end_row();
+        let after = dialog.values.choice(def.id);
+        if def.id.ends_with("quality") && before.as_deref() != after {
+            // «Comprimir» and «Personalizada» are to be seen (S164-04).
+            dialog.advanced |= matches!(after, Some("compress" | "custom"));
+            dialog.follow_quality();
+        }
+        if def.id == "compress" && !dialog.values.bool("compress").unwrap_or(false) {
+            dialog.advanced = false;
+        }
+    }
+    let more: Vec<&ParamDef> = format
+        .schema
+        .params()
+        .iter()
+        .filter(|def| advanced(def.id) && applies(def.id, &dialog.values))
+        .collect();
+    if !more.is_empty() {
+        let words = texts.t(&gafira_doc::msg!("export.advanced"));
+        if fold(ui, theme, &words, dialog.advanced).clicked() {
+            dialog.advanced = !dialog.advanced;
+        }
+        ui.end_row();
+        for def in more.iter().filter(|_| dialog.advanced) {
+            name(ui, &label(def.label));
+            let before = dialog.values.get(def.id).cloned();
+            control(ui, theme, texts, def, &mut dialog.values, wide);
+            ui.end_row();
+            if let Some(quality) = quality_over(def.id)
+                && dialog.values.get(def.id) != before.as_ref()
+            {
+                let custom = ParamValue::Choice("custom".to_owned());
+                dialog.values.set(quality, custom);
+            }
+        }
     }
     // «Recordar esta configuración»: these settings next time this
     // format is chosen (spec 074).
@@ -1264,6 +1356,99 @@ pub(crate) fn format_options(
     });
     // The row ends here: what the caller adds goes on a row of its own.
     ui.end_row();
+}
+
+/// Whether an option waits inside «Opciones avanzadas» (S164-04).
+fn advanced(id: &str) -> bool {
+    matches!(
+        id,
+        "jpeg_level"
+            | "jpeg_color"
+            | "jpeg_progressive"
+            | "webp_lossless"
+            | "webp_level"
+            | "avif_level"
+            | "avif_effort"
+            | "png_colors"
+            | "png_dither"
+            | "image_quality"
+            | "image_resolution"
+    )
+}
+
+/// Whether an advanced option changes anything with the others as they are.
+fn applies(id: &str, values: &ParamValues) -> bool {
+    let compress = values.choice("png_quality") == Some("compress");
+    match id {
+        "png_colors" => compress,
+        "png_dither" => compress && values.choice("png_colors").is_some_and(|c| c != "all"),
+        "webp_level" => !values.bool("webp_lossless").unwrap_or(false),
+        "image_quality" | "image_resolution" => values.bool("compress").unwrap_or(false),
+        _ => true,
+    }
+}
+
+/// The quality list an advanced option belongs to: moving it is choosing
+/// «Personalizada» (S164-05).
+fn quality_over(id: &str) -> Option<&'static str> {
+    match id {
+        "jpeg_level" => Some(gafira_io_image::QUALITY),
+        "webp_level" | "webp_lossless" => Some(gafira_io_image::WEBP_QUALITY),
+        "avif_level" => Some(gafira_io_image::AVIF_QUALITY),
+        _ => None,
+    }
+}
+
+/// The advanced options `choice` of the quality list `id` stands for, if it
+/// stands for any.
+fn quality_values(id: &str, choice: &str) -> Option<Vec<(&'static str, ParamValue)>> {
+    use gafira_io_image as io;
+    if choice == io::CUSTOM {
+        return None;
+    }
+    let level = |id, level: u8| (id, ParamValue::Int(i64::from(level)));
+    match id {
+        io::QUALITY => Some(vec![level(io::JPEG_LEVEL, io::jpeg_quality(choice))]),
+        io::AVIF_QUALITY => Some(vec![level(io::AVIF_LEVEL, io::avif_quality(choice))]),
+        io::WEBP_QUALITY => Some(vec![
+            (io::WEBP_LOSSLESS, ParamValue::Bool(choice == "high")),
+            level(io::WEBP_LEVEL, io::webp_quality(choice)),
+        ]),
+        _ => None,
+    }
+}
+
+/// The heading that opens and closes a part of the options.
+fn fold(ui: &mut egui::Ui, theme: &Theme, words: &str, open: bool) -> egui::Response {
+    let galley =
+        ui.painter()
+            .layout_no_wrap(words.to_owned(), theme.font("ui-label"), theme.c("text"));
+    let size = egui::vec2(galley.size().x + 22.0, 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::CLICK);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, words)
+    });
+    let color = theme.c(if response.hovered() || response.has_focus() {
+        "text"
+    } else {
+        "text.secondary"
+    });
+    let middle = egui::pos2(rect.left() + 7.0, rect.center().y);
+    // A small arrow: to the side when closed, down when open.
+    let points = if open {
+        [(-4.0, -2.0), (0.0, 2.0), (4.0, -2.0)]
+    } else {
+        [(-2.0, -4.0), (2.0, 0.0), (-2.0, 4.0)]
+    };
+    let points = points.map(|(x, y)| middle + egui::vec2(x, y)).to_vec();
+    let line = egui::Shape::line(points, egui::Stroke::new(1.6, color));
+    ui.painter().add(line);
+    let at = egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(at, galley, color);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
 }
 
 /// The catalog key of the name of format `id`.
@@ -1405,6 +1590,14 @@ fn hint_of(id: &str) -> Option<&'static str> {
         "quality" => Some("export.jpeg_quality_hint"),
         "webp_quality" => Some("export.webp_quality_hint"),
         "avif_quality" => Some("export.avif_quality_hint"),
+        "jpeg_level" | "webp_level" | "avif_level" | "image_quality" => Some("export.level_hint"),
+        "jpeg_color" => Some("export.jpeg_color_hint"),
+        "jpeg_progressive" => Some("export.jpeg_progressive_hint"),
+        "webp_lossless" => Some("export.lossless_hint"),
+        "avif_effort" => Some("export.effort_hint"),
+        "png_colors" => Some("export.png_colors_hint"),
+        "png_dither" => Some("export.png_dither_hint"),
+        "image_resolution" => Some("export.image_resolution_hint"),
         _ => None,
     }
 }
@@ -1981,6 +2174,69 @@ pub(crate) mod tests {
                     _ => assert!(!bytes.is_empty()),
                 }
             }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // S164-05: the advanced level shows what each quality means, also for
+    // settings kept by a version without it; the exporters know them all.
+    #[test]
+    fn s164_05_the_level_follows_the_quality() {
+        let engine = document_engine(1);
+        let mut jpeg = dialog_on(&engine, "jpeg", None);
+        assert_eq!(jpeg.values.int("jpeg_level"), Some(92));
+        let low = ParamValue::Choice("low".to_owned());
+        jpeg.values.set("quality", low);
+        jpeg.follow_quality();
+        assert_eq!(jpeg.values.int("jpeg_level"), Some(60));
+        jpeg.values
+            .set("quality", ParamValue::Choice("custom".to_owned()));
+        jpeg.values.set("jpeg_level", ParamValue::Int(33));
+        jpeg.follow_quality();
+        assert_eq!(jpeg.values.int("jpeg_level"), Some(33), "its own");
+
+        let kept = Kept::default();
+        let old = vec![(
+            "webp_quality".to_owned(),
+            PresetValue::Choice("medium".to_owned()),
+        )];
+        kept.save("webp", Some(old));
+        let mut webp = Dialog::new(formats(&engine), None).with_presets(&kept);
+        assert!(applies("webp_level", &webp.values));
+        let at = webp.formats.iter().position(|f| f.id == "webp").unwrap();
+        webp.pick(at);
+        assert_eq!(webp.values.bool("webp_lossless"), Some(false));
+        assert_eq!(webp.values.int("webp_level"), Some(80));
+        for format in formats(&engine) {
+            for def in format.schema.params() {
+                if let Some(over) = quality_over(def.id) {
+                    assert!(format.schema.get(over).is_some(), "{over}");
+                    assert!(advanced(def.id));
+                }
+            }
+        }
+    }
+
+    // S164-11: the weight is that of the file the export writes.
+    #[test]
+    fn s164_11_the_weight_is_that_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("gafira-ui-weight-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let mut engine = document_engine(1);
+        let document = engine.edit().document().expect("a snapshot");
+        let desk = engine.export().desk().expect("a desk");
+        for id in ["png", "jpeg", "webp", "pdf", "svg", "pptx"] {
+            let dialog = dialog_on(&engine, id, None);
+            let path = dir.join(format!("page.{id}"));
+            export_to(&mut engine, &dialog, &path).expect(id);
+            let file = std::fs::metadata(&path).expect("the file").len();
+            let request = request(&dialog, &document).expect("a request");
+            let weight = desk.weigh(&request, &CancelToken::new()).expect("weighed");
+            // A PDF carries a date and an id of its own.
+            assert!(
+                weight.abs_diff(file) <= if id == "pdf" { 64 } else { 0 },
+                "{id}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -1739,6 +1739,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.20.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1994,7 +2005,7 @@ checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
 
 [[package]]
 name = "gafira"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -2029,7 +2040,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-anim"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-geom",
@@ -2041,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-assets"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "blake3",
  "gafira-doc",
@@ -2050,7 +2061,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-audio"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "assert_no_alloc",
  "criterion",
@@ -2064,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-bridge"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "base64 0.22.1",
  "gafira-platform",
@@ -2075,7 +2086,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-bulk"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2085,7 +2096,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-chart"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2096,11 +2107,11 @@ dependencies = [
 
 [[package]]
 name = "gafira-cli"
-version = "2.3.0"
+version = "2.4.0"
 
 [[package]]
 name = "gafira-color"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2109,7 +2120,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-doc"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-geom",
@@ -2122,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-edit"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2135,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-engine"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "crossbeam-channel",
  "gafira-doc",
@@ -2149,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-format"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -2165,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-geom"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "kurbo 0.13.1",
  "proptest",
@@ -2175,7 +2186,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-i18n"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-doc",
  "gafira-ports",
@@ -2187,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-image"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "flate2",
  "gafira-color",
@@ -2201,6 +2212,7 @@ dependencies = [
  "gafira-time",
  "image",
  "image-webp",
+ "jpeg-encoder",
  "png 0.18.1",
  "proptest",
  "ravif",
@@ -2209,7 +2221,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-model3d"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-doc",
  "gafira-model3d",
@@ -2225,7 +2237,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-pdf"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2247,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-pptx"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "flate2",
  "gafira-chart",
@@ -2269,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-svg"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2288,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-io-vector"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2296,13 +2308,17 @@ dependencies = [
  "hayro-interpret",
  "hayro-syntax",
  "kurbo 0.13.1",
+ "ratex-katex-fonts",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-types",
  "resvg",
  "skrifa 0.44.0",
 ]
 
 [[package]]
 name = "gafira-io-xlsx"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "flate2",
  "gafira-color",
@@ -2316,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-layout"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "criterion",
  "gafira-doc",
@@ -2326,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-media"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2339,7 +2355,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-mockup"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-doc",
  "gafira-raster",
@@ -2351,14 +2367,14 @@ dependencies = [
 
 [[package]]
 name = "gafira-model3d"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "gafira-pathops"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-doc",
  "gafira-geom",
@@ -2369,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-photos"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-ports",
  "serde",
@@ -2379,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-platform"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "ed25519-dalek",
  "gafira-doc",
@@ -2395,7 +2411,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-ports"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2410,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-qr"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2423,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-raster"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2437,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-render"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "blake3",
  "gafira-anim",
@@ -2459,7 +2475,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-render-cpu"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2472,12 +2488,13 @@ dependencies = [
  "gafira-testkit",
  "kurbo 0.13.1",
  "png 0.18.1",
+ "rayon",
  "tiny-skia 0.12.0",
 ]
 
 [[package]]
 name = "gafira-segment"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2491,7 +2508,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-spell"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "foldhash 0.2.0",
  "spellbook",
@@ -2499,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-table"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-color",
  "gafira-doc",
@@ -2509,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-testkit"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "assert_no_alloc",
  "flate2",
@@ -2528,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-text"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "criterion",
  "gafira-color",
@@ -2543,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-theme"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "gafira-doc",
  "serde_json",
@@ -2552,7 +2569,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-time"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "proptest",
  "serde",
@@ -2561,7 +2578,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-ui"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "arboard",
  "blake3",
@@ -2619,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "gafira-vision"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -3405,6 +3422,12 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
 
 [[package]]
 name = "js-sys"
@@ -4451,6 +4474,7 @@ checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
  "phf_macros",
  "phf_shared",
+ "serde",
 ]
 
 [[package]]
@@ -4844,6 +4868,72 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratex-font"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c3599bafdf0e0637d1bb9cf97c01528eaa46fab0c6810c3959c2da5f66b2242"
+dependencies = [
+ "phf",
+ "ratex-types",
+]
+
+[[package]]
+name = "ratex-katex-fonts"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "575eb89e2ab455fe9618b5f06d1838dff40064642d8ec454fedf14852d2ed0a3"
+
+[[package]]
+name = "ratex-layout"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "667f0b07c558d07d77c53208d90a5bd1918cbe5f76c1c36f3547bf08bc3d625a"
+dependencies = [
+ "ratex-font",
+ "ratex-parser",
+ "ratex-types",
+ "serde_json",
+]
+
+[[package]]
+name = "ratex-lexer"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d0fb77ea76a6f650f382f9660949cddc8afd695901f1c9293f92175a3d9e62f"
+dependencies = [
+ "ratex-types",
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ratex-parser"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dbc57077b89566bde9fc17f468b83d6b17df90930874f8a3d0e7ef988f1ae9c"
+dependencies = [
+ "fancy-regex",
+ "ratex-font",
+ "ratex-lexer",
+ "ratex-types",
+ "regex",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ratex-types"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74b856c4a2c1d4b9669a10f03b207f97e16a53119bf607501732b97b5c87007f"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "rav1e"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5041,6 +5131,12 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"
@@ -7208,7 +7304,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "resvg",
 ]

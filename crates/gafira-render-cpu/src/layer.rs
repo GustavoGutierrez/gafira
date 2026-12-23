@@ -33,6 +33,8 @@
 //! that cannot run, [`RenderError::DriverBlocked`], instead of drawn with a
 //! guess.
 
+use rayon::prelude::*;
+
 use gafira_doc::BlendMode;
 use gafira_doc::contract::ParamValues;
 use gafira_ports::render::RenderError;
@@ -276,6 +278,20 @@ fn composite(
     opacity: f32,
 ) -> Result<(), RenderError> {
     let opacity = opacity.clamp(0.0, 1.0);
+    // Runs of pixels on any thread; each pixel is its own.
+    let runs = parent.par_chunks_mut(RUN).zip(source.par_chunks(RUN));
+    runs.try_for_each(|(parent, source)| composite_run(parent, source, blend, opacity))
+}
+
+/// The values a thread composites at a time: whole pixels.
+const RUN: usize = 16_384;
+
+fn composite_run(
+    parent: &mut [f32],
+    source: &[f32],
+    blend: BlendMode,
+    opacity: f32,
+) -> Result<(), RenderError> {
     for (parent_pixel, layer) in parent.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
         let source = [
             layer[0] * opacity,

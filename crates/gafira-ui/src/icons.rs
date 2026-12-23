@@ -121,6 +121,9 @@ pub(crate) enum Icon {
     CategoryCharts,
     /// «Diagramas» (spec 153).
     CategoryDiagrams,
+    CategoryEmojis,
+    CategorySymbols,
+    CategoryEquations,
     CategoryIllustrations,
     Back,
     /// «Luces y efectos» and its elements (spec 065): the category, also
@@ -194,7 +197,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 120] = [
+    pub(crate) const ALL: [Self; 123] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -264,6 +267,9 @@ impl Icon {
         Self::CategoryTables,
         Self::CategoryCharts,
         Self::CategoryDiagrams,
+        Self::CategoryEmojis,
+        Self::CategorySymbols,
+        Self::CategoryEquations,
         Self::CategoryIllustrations,
         Self::Back,
         Self::CategoryLights,
@@ -389,6 +395,9 @@ impl Icon {
             Self::CategoryTables => "table",
             Self::CategoryCharts => "chart-bar",
             Self::CategoryDiagrams => "tree-structure",
+            Self::CategoryEmojis => "smiley",
+            Self::CategorySymbols => "asterisk",
+            Self::CategoryEquations => "function",
             Self::CategoryIllustrations => "paint-brush-broad",
             Self::Back => "arrow-left",
             Self::CategoryLights => "sparkle",

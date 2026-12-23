@@ -9,9 +9,9 @@ use egui::{Align2, Pos2, Rect, Vec2};
 use crate::style::{DISPLAY, Theme, color32, px};
 use crate::text::Texts;
 
-const IMAGE: &[u8] = include_bytes!("../../../assets/splash_screen.jpg");
-const IMAGE_SIZE: (f32, f32) = (1672.0, 941.0);
-const SYMBOL: &[u8] = include_bytes!("../../../assets/gafira-logo-symbol.svg");
+pub(crate) const IMAGE: &[u8] = include_bytes!("../../../assets/splash_screen.jpg");
+pub(crate) const IMAGE_SIZE: (f32, f32) = (1672.0, 941.0);
+pub(crate) const SYMBOL: &[u8] = include_bytes!("../../../assets/gafira-logo-symbol.svg");
 
 /// The shortest time the screen stays up, in seconds (03 §7.10, D-09).
 pub(crate) const MIN_VISIBLE: f32 = 1.2;

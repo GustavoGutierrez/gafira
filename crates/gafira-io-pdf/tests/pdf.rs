@@ -107,6 +107,7 @@ fn page(id: u64, width: f64, height: f64, square: Option<u64>) -> Arc<Page> {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         });
         page.nodes.insert(id, Arc::new(Node::new(base, kind)));
         page.roots.push(id);

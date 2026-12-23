@@ -297,6 +297,7 @@ fn shape(
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         }),
     )
 }

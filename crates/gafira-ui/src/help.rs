@@ -2,9 +2,10 @@
 //! licences of Gafira and of what it ships, the website, reporting a
 //! problem and «Acerca de».
 
-use egui::{KeyboardShortcut, RichText};
+use egui::RichText;
 use gafira_doc::msg::{Message, MessageKey};
 
+use crate::shortcuts::{self, Held, Hold, Keymap};
 use crate::style::Theme;
 use crate::text::Texts;
 
@@ -25,10 +26,6 @@ pub(crate) enum Dialog {
     Notices,
 }
 
-/// The shortcuts of a group: its title's key and each action's key with
-/// its keys.
-pub(crate) type Group = (&'static str, Vec<(&'static str, KeyboardShortcut)>);
-
 fn t(texts: &Texts, key: &'static str) -> String {
     texts.t(&Message {
         key: MessageKey(key),
@@ -37,22 +34,27 @@ fn t(texts: &Texts, key: &'static str) -> String {
 }
 
 /// Draws `dialog`, if any, over the window; it closes with its button or a
-/// click outside it.
+/// click outside it. The shortcuts, when the person changed them.
 pub(crate) fn show(
     ctx: &egui::Context,
     theme: &Theme,
     texts: &Texts,
     dialog: &mut Option<Dialog>,
-    groups: &[Group],
-) {
-    let Some(which) = *dialog else {
-        return;
-    };
-    let title = match which {
-        Dialog::Shortcuts => t(texts, "help.shortcuts"),
-        Dialog::Notices => t(texts, "help.notices"),
-    };
-    let mut open = true;
+    keys: &mut crate::shortcuts_dialog::View,
+) -> Option<Keymap> {
+    match (*dialog)? {
+        Dialog::Shortcuts => {
+            let map = shortcuts::current(ctx);
+            let out = crate::shortcuts_dialog::show(ctx, theme, texts, keys, &map);
+            if out.close {
+                *dialog = None;
+            }
+            return out.map;
+        }
+        Dialog::Notices => {}
+    }
+    let title = t(texts, "help.notices");
+    let mut open = !matches!(shortcuts::take_held(ctx), Some(Held::Escape));
     let screen = ctx.content_rect();
     egui::Window::new(title)
         .id(egui::Id::new("help.dialog"))
@@ -67,42 +69,14 @@ pub(crate) fn show(
         .show(ctx, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show(ui, |ui| match which {
-                    Dialog::Shortcuts => shortcuts(ui, theme, texts, groups),
-                    Dialog::Notices => notices(ui, theme, texts),
-                });
+                .show(ui, |ui| notices(ui, theme, texts));
         });
-    if !open {
+    if open {
+        shortcuts::hold(ctx, Hold::Dialog);
+    } else {
         *dialog = None;
     }
-}
-
-/// Every shortcut, by group, written in the keys of this system.
-fn shortcuts(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, groups: &[Group]) {
-    for (title, items) in groups {
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new(t(texts, title))
-                .font(theme.font("ui-label"))
-                .color(theme.c("text.secondary")),
-        );
-        ui.add_space(4.0);
-        egui::Grid::new(*title)
-            .num_columns(2)
-            .spacing([24.0, 6.0])
-            .striped(true)
-            .show(ui, |ui| {
-                for (action, keys) in items {
-                    ui.label(RichText::new(t(texts, action)).font(theme.font("body")));
-                    ui.label(
-                        RichText::new(ui.ctx().format_shortcut(keys))
-                            .font(theme.font("body"))
-                            .color(theme.c("text.secondary")),
-                    );
-                    ui.end_row();
-                }
-            });
-    }
+    None
 }
 
 /// The licence of Gafira and the notice of what it ships.
