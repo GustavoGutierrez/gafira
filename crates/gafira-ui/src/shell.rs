@@ -213,6 +213,8 @@ struct Shell {
     engine: Gafira,
     /// Ajustes, when open, drawn instead of the screen (spec 034).
     settings: Option<SettingsView>,
+    /// «Acerca de Gafira» is open (spec 163).
+    about: bool,
     recent: Box<dyn RecentStore>,
     /// The imported files of Biblioteca, shared with every editor (spec 068).
     library: std::rc::Rc<dyn crate::LibraryStore>,
@@ -366,8 +368,13 @@ pub fn run(config: UiConfig) -> eframe::Result {
             let system_dark = cc.egui_ctx.system_theme().map(|t| t == egui::Theme::Dark);
             theme.dark = settings::is_dark(engine.settings().get().appearance, system_dark);
             theme.apply(&cc.egui_ctx);
+            crate::shortcuts::install(
+                &cc.egui_ctx,
+                crate::shortcuts::Keymap::read(&engine.settings().get().shortcuts),
+            );
             Ok(Box::new(Shell {
                 settings: None,
+                about: false,
                 engine,
                 recent: config.recent,
                 library: std::rc::Rc::from(config.library),
@@ -1347,6 +1354,20 @@ impl Shell {
         }
     }
 
+    fn show_about(&mut self, ctx: &egui::Context) {
+        if self.about {
+            let closed = crate::about::show(
+                ctx,
+                &self.theme,
+                &self.texts,
+                self.version,
+                &mut self.updates,
+            );
+            // The card of a new version takes its place.
+            self.about = !closed && !self.updates.card_open();
+        }
+    }
+
     fn show_settings(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let Some(view) = self.settings.as_mut() else {
             return;
@@ -1359,7 +1380,7 @@ impl Shell {
             &self.theme,
             &self.texts,
             view,
-            current,
+            &current,
             &system,
             (self.version, &packs, &mut self.updates),
         );
@@ -1457,6 +1478,10 @@ impl eframe::App for Shell {
         }
     }
 
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        crate::shortcuts::filter(ctx, raw);
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         // The window reads the document from snapshots each frame; the events
         // only wake it (02 §5.2), so the queue is drained and dropped.
@@ -1506,9 +1531,9 @@ impl eframe::App for Shell {
         if !self.tabs.is_empty() && !matches!(self.screen, Screen::Splash) {
             let (next, back, close) = ctx.input_mut(|i| {
                 (
-                    i.consume_shortcut(&TAB_NEXT),
-                    i.consume_shortcut(&TAB_BACK),
-                    i.consume_shortcut(&TAB_CLOSE),
+                    i.consume_shortcut(&crate::shortcuts::TAB_NEXT),
+                    i.consume_shortcut(&crate::shortcuts::TAB_BACK),
+                    i.consume_shortcut(&crate::shortcuts::TAB_CLOSE),
                 )
             });
             let active = self.engine.projects().active_key();
@@ -1594,6 +1619,7 @@ impl eframe::App for Shell {
             self.pack_dialog = Some(crate::pack_dialog::PackDialog::open(&self.packs, path, ctx));
         }
         self.show_pack(ctx);
+        self.show_about(ctx);
         let blocked = self.dialogs(ctx, frame);
         // The check at start, once the splash is gone; its card waits for
         // the other dialogs and for the recovery of unsaved work.
@@ -1708,12 +1734,7 @@ impl eframe::App for Shell {
                 }
             },
             Go::Settings => self.settings = Some(SettingsView::default()),
-            Go::About => {
-                self.settings = Some(SettingsView {
-                    section: crate::settings::Section::About,
-                    ..SettingsView::default()
-                });
-            }
+            Go::About => self.about = true,
             Go::Dark(dark) => {
                 self.theme.dark = dark;
                 self.theme.apply(ctx);
@@ -1807,16 +1828,6 @@ impl eframe::App for Shell {
         }
     }
 }
-
-/// The shortcuts of the tabs (spec 111): the next, the one before, close.
-const TAB_NEXT: egui::KeyboardShortcut =
-    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Tab);
-const TAB_BACK: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
-    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
-    egui::Key::Tab,
-);
-const TAB_CLOSE: egui::KeyboardShortcut =
-    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::W);
 
 /// A new document whose first page has the size of `format` (03 §6.2,
 /// «Elegir»); the page is part of the document, so undo keeps it (spec 016).

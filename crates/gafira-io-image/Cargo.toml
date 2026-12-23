@@ -18,8 +18,10 @@ png.workspace = true
 flate2.workspace = true
 # Spec 032, ARQ-66: decoding the PNG and JPEG assets an export draws.
 image.workspace = true
-# Spec 039, FD-55: the lossless WebP export; already in the tree (spec 033).
+# Spec 039, FD-55: the WebP export; already in the tree (spec 033).
 image-webp.workspace = true
+# Spec 164: the JPEG export.
+jpeg-encoder.workspace = true
 # Spec 087, D-118: AVIF, read and written.
 re_rav1d.workspace = true
 ravif.workspace = true

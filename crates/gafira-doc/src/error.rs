@@ -211,6 +211,8 @@ pub enum ValidationError {
     InvalidPattern { node: NodeId },
     /// P4: the piece of a gauge a shape is has no valid dial (spec 154).
     InvalidGauge { node: NodeId },
+    /// P4: the equation of a shape is empty or too long (spec 166).
+    InvalidFormula { node: NodeId },
     /// P4: a gradient fill is not well formed (spec 063).
     InvalidGradient {
         node: NodeId,
@@ -323,6 +325,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidGauge { node } => {
                 write!(f, "node {node}: the gauge is not valid")
+            }
+            Self::InvalidFormula { node } => {
+                write!(f, "node {node}: the equation is not valid")
             }
             Self::InvalidGradient { node, problem } => {
                 write!(f, "node {node}: the gradient is not valid ({problem:?})")

@@ -41,18 +41,27 @@ pub(crate) enum Category {
     Photos,
     /// The icons of the installed packages (spec 097).
     Icons,
+    /// Every emoji, in colour (spec 165).
+    Emojis,
+    /// Emojis and special characters (spec 165).
+    Symbols,
+    /// Formulas of mathematics and science (spec 166).
+    Equations,
 }
 
 impl Category {
     /// The categories in the order of the grid: those that work first,
     /// those still to come last (owner request).
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 15] = [
         Self::Shapes,
         Self::Collage,
         Self::Frames,
         Self::Mockups,
         Self::Illustrations,
         Self::Icons,
+        Self::Emojis,
+        Self::Symbols,
+        Self::Equations,
         Self::Photos,
         Self::Lights,
         Self::QrCodes,
@@ -76,6 +85,9 @@ impl Category {
             Self::Lights => "elements.lights",
             Self::Photos => "elements.photos",
             Self::Icons => "elements.icons",
+            Self::Emojis => "elements.emojis",
+            Self::Symbols => "elements.symbols",
+            Self::Equations => "elements.equations",
         }
     }
 
@@ -93,6 +105,9 @@ impl Category {
             Self::Lights => Icon::CategoryLights,
             Self::Photos => Icon::CategoryPhotos,
             Self::Icons => Icon::Pages,
+            Self::Emojis => Icon::CategoryEmojis,
+            Self::Symbols => Icon::CategorySymbols,
+            Self::Equations => Icon::CategoryEquations,
         }
     }
 }

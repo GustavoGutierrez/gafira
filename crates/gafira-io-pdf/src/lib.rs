@@ -15,7 +15,9 @@ mod vector;
 
 use std::io::{self, Write};
 
-use gafira_doc::contract::{CancelToken, ParamDef, ParamKind, ParamSchema, ParamValues, Progress};
+use gafira_doc::contract::{
+    CancelToken, ParamChoice, ParamDef, ParamKind, ParamSchema, ParamValues, Progress,
+};
 use gafira_doc::msg;
 use gafira_doc::msg::{MessageKey, ToMessage};
 use gafira_doc::{Dpi, Page, PageId};
@@ -36,6 +38,31 @@ pub const SCALE: &str = "scale";
 /// The option ids of spec 073.
 pub const COLOR_PROFILE: &str = "color_profile";
 pub const COMPRESS: &str = "compress";
+
+/// The option id of the quality of compressed images, 1 to 100 (spec 164).
+pub const IMAGE_QUALITY: &str = "image_quality";
+
+/// The quality of compressed images unless another is asked.
+pub(crate) const IMAGE_QUALITY_USUAL: u8 = 78;
+
+/// The option id of the resolution of compressed images (spec 164).
+pub const IMAGE_RESOLUTION: &str = "image_resolution";
+
+/// How fine compressed images are where they are shown.
+const RESOLUTIONS: &[ParamChoice] = &[
+    ParamChoice {
+        id: "screen",
+        label: MessageKey("export.resolution_screen"),
+    },
+    ParamChoice {
+        id: "balanced",
+        label: MessageKey("export.resolution_balanced"),
+    },
+    ParamChoice {
+        id: "print",
+        label: MessageKey("export.resolution_print"),
+    },
+];
 pub const FLATTEN: &str = "flatten";
 pub const PASSWORD: &str = "password";
 
@@ -151,6 +178,23 @@ impl PdfExporter {
                     ParamKind::Bool { default: false },
                 ),
                 def(
+                    IMAGE_QUALITY,
+                    "export.image_quality",
+                    ParamKind::Int {
+                        min: 1,
+                        max: 100,
+                        default: i64::from(IMAGE_QUALITY_USUAL),
+                    },
+                ),
+                def(
+                    IMAGE_RESOLUTION,
+                    "export.image_resolution",
+                    ParamKind::Choice {
+                        options: RESOLUTIONS,
+                        default: "balanced",
+                    },
+                ),
+                def(
                     FLATTEN,
                     "export.pdf_flatten",
                     ParamKind::Bool { default: false },
@@ -232,6 +276,16 @@ impl Exporter for PdfExporter {
         let settings = vector::Settings {
             profile,
             compress: options.bool(COMPRESS).unwrap_or(false),
+            // In range: the schema keeps it from 1 to 100.
+            image_quality: options
+                .int(IMAGE_QUALITY)
+                .map_or(IMAGE_QUALITY_USUAL, |v| v.clamp(1, 100) as u8),
+            // 96, 144 and 300 pixels an inch; a point is 1/72 of one.
+            image_density: match options.choice(IMAGE_RESOLUTION) {
+                Some("screen") => 96.0 / 72.0,
+                Some("print") => 300.0 / 72.0,
+                _ => 2.0,
+            },
             points: 72.0 / f64::from(job.document.dpi().get()),
         };
         let files = files_of(job.request).map_err(|_| invalid("no page to export"))?;

@@ -40,6 +40,7 @@ use gafira_raster::straight_srgb8;
 use gafira_time::Flicks;
 
 use crate::engine::{EngineError, Ports};
+use crate::export_desk::ExportDesk;
 use crate::license::LicenseService;
 use crate::session::Shared;
 
@@ -244,47 +245,80 @@ impl ExportService {
         transparent: bool,
         fit: Option<(u32, u32)>,
     ) -> Result<PagePreview, EngineError> {
-        let invalid = |detail: &str| {
-            EngineError::Export(ExportError::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                detail,
-            )))
-        };
-        let target = document
-            .page(page)
-            .ok_or_else(|| invalid("the page is not in the document"))?;
-        let px = target
-            .size
-            .to_px(document.dpi())
-            .map_err(|_| invalid("the page size is not finite"))?;
-        let sized = match fit {
-            None => crate::thumbnail::size(px.width(), px.height()),
-            Some(fit) => present_size(px.width(), px.height(), fit),
-        };
-        let (width, height, scale) = sized.ok_or_else(|| invalid("the page has no pixels"))?;
-        let images =
-            decode_images(document, &[page], &*self.store, &*self.images).unwrap_or_default();
-        let image = self
-            .pages
-            .for_document(document, images)
-            .render(
-                &PageRenderRequest {
-                    page,
-                    time: Flicks::default(),
-                    scale: scale as f32,
-                    region: IRect::new(0, 0, width as i32, height as i32),
-                    transparent,
-                },
-                &CancelToken::new(),
-            )
-            .map_err(|error| EngineError::Export(error.into()))?;
-        let rgba = straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?;
-        Ok(PagePreview {
-            width: image.width(),
-            height: image.height(),
-            rgba,
+        let ports = (&*self.pages, &*self.images, &*self.store);
+        draw_page(ports, document, page, transparent, fit)
+    }
+
+    /// The open document as it is now, to draw and weigh its exports off the
+    /// window thread (spec 164).
+    ///
+    /// # Errors
+    /// [`EngineError::NoSession`] with no open document.
+    pub fn desk(&self) -> Result<ExportDesk, EngineError> {
+        let document = self
+            .shared
+            .lock()
+            .as_mut()
+            .map(crate::session::Session::shown)
+            .ok_or(EngineError::NoSession)?;
+        Ok(ExportDesk {
+            document,
+            exporters: self.exporters.clone(),
+            pages: Arc::clone(&self.pages),
+            images: Arc::clone(&self.images),
+            store: Arc::clone(&self.store),
+            last: Mutex::new(None),
+            drawn: Mutex::new(std::collections::VecDeque::new()),
         })
     }
+}
+
+/// `page` of `document` drawn small, or as large as fits in `fit`.
+pub(crate) fn draw_page(
+    (pages, images, store): (&dyn PageRenderers, &dyn ImageDecoder, &dyn ContentStore),
+    document: &Document,
+    page: PageId,
+    transparent: bool,
+    fit: Option<(u32, u32)>,
+) -> Result<PagePreview, EngineError> {
+    let invalid = |detail: &str| {
+        EngineError::Export(ExportError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            detail,
+        )))
+    };
+    let target = document
+        .page(page)
+        .ok_or_else(|| invalid("the page is not in the document"))?;
+    let px = target
+        .size
+        .to_px(document.dpi())
+        .map_err(|_| invalid("the page size is not finite"))?;
+    let sized = match fit {
+        None => crate::thumbnail::size(px.width(), px.height()),
+        Some(fit) => present_size(px.width(), px.height(), fit),
+    };
+    let (width, height, scale) = sized.ok_or_else(|| invalid("the page has no pixels"))?;
+    let images = decode_images(document, &[page], store, images).unwrap_or_default();
+    let image = pages
+        .for_document(document, images)
+        .render(
+            &PageRenderRequest {
+                page,
+                time: Flicks::default(),
+                scale: scale as f32,
+                region: IRect::new(0, 0, width as i32, height as i32),
+                transparent,
+            },
+            &CancelToken::new(),
+        )
+        .map_err(|error| EngineError::Export(error.into()))?;
+    let rgba = straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?;
+    Ok(PagePreview {
+        width: image.width(),
+        height: image.height(),
+        rgba,
+    })
 }
 
 /// The longest side of a page drawn to present it (spec 101).
@@ -465,7 +499,7 @@ const SEEN_SMALL: u32 = 1024;
 
 /// [`decode_images`], looking at `cancel` before each asset (spec 035); an
 /// image with a look no longer than `most`.
-fn decode_images_until(
+pub(crate) fn decode_images_until(
     document: &Document,
     pages: &[PageId],
     (store, images): (&dyn ContentStore, &dyn ImageDecoder),
@@ -1721,5 +1755,90 @@ mod tests {
             engine.export().preview(page, false),
             Err(EngineError::NoSession)
         ));
+    }
+
+    // S164-03, S164-11, S164-12: a desk draws and weighs from another
+    // thread; a page is drawn once for all its weights, and a cancelled
+    // weight is an error.
+    #[test]
+    fn s164_12_a_desk_draws_a_page_once_for_every_weight() {
+        let pages = Arc::new(RecordingPages::default());
+        let (engine, page) = preview_engine(Arc::clone(&pages), 100.0, 300.0);
+        let mut desk = engine.export().desk().expect("a desk");
+        desk.exporters = vec![Arc::new(PixelExporter)];
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                assert_eq!(desk.preview(page, false).expect("drawn").width, 100);
+                let request = ExportRequest {
+                    format_id: "fake".to_owned(),
+                    scope: ExportScope::Pages(vec![page]),
+                    options: gafira_doc::contract::ParamValues::new(),
+                };
+                let go = CancelToken::new();
+                assert_eq!(desk.weigh(&request, &go).expect("weighed"), 1200);
+                assert_eq!(desk.weigh(&request, &go).expect("weighed"), 1200);
+                go.cancel();
+                assert!(desk.weigh(&request, &go).is_err());
+            });
+        });
+        assert_eq!(pages.requests.lock().unwrap().len(), 2, "one each");
+    }
+
+    /// Writes the pixels of the first page as they are.
+    struct PixelExporter;
+
+    impl Exporter for PixelExporter {
+        fn descriptor(&self) -> &gafira_ports::format::FormatDescriptor {
+            const FORMAT: gafira_ports::format::FormatDescriptor =
+                gafira_ports::format::FormatDescriptor {
+                    id: "fake",
+                    extensions: &["fake"],
+                    mime: &[],
+                    signatures: &[],
+                    kind: gafira_ports::format::FormatKind::Raster,
+                    legal: gafira_ports::common::LegalClass::RoyaltyFree,
+                };
+            &FORMAT
+        }
+
+        fn capabilities(&self) -> gafira_ports::export::ExportCaps {
+            gafira_ports::export::ExportCaps::default()
+        }
+
+        fn options_schema(&self) -> &gafira_doc::contract::ParamSchema {
+            static SCHEMA: std::sync::LazyLock<gafira_doc::contract::ParamSchema> =
+                std::sync::LazyLock::new(|| gafira_doc::contract::ParamSchema::new(Vec::new()));
+            &SCHEMA
+        }
+
+        fn validate(&self, _: &ExportRequest) -> Vec<gafira_ports::export::ExportIssue> {
+            Vec::new()
+        }
+
+        fn export(
+            &self,
+            job: &ExportJob<'_>,
+            sink: &mut dyn ExportSink,
+            _: &dyn gafira_doc::contract::Progress,
+            cancel: &CancelToken,
+        ) -> Result<ExportReport, ExportError> {
+            cancel.check()?;
+            let ExportScope::Pages(pages) = &job.request.scope else {
+                panic!("pages");
+            };
+            let image = job.pages.render(
+                &PageRenderRequest {
+                    page: pages[0],
+                    time: gafira_time::Flicks::default(),
+                    scale: 1.0,
+                    region: IRect::new(0, 0, 30, 10),
+                    transparent: false,
+                },
+                cancel,
+            )?;
+            let pixels = gafira_raster::straight_srgb8(&image).expect("pixels");
+            sink.create("page")?.write_all(&pixels)?;
+            Ok(ExportReport::default())
+        }
     }
 }

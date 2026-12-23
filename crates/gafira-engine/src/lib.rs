@@ -22,6 +22,7 @@ mod edit;
 mod engine;
 mod event;
 mod export;
+mod export_desk;
 #[cfg(test)]
 mod fakes;
 mod governor;
@@ -45,6 +46,7 @@ pub use event::{
     EngineEvent, EventBus, EventSink, JobId, NoopSink, NoopWaker, RecoveryEntry, Waker,
 };
 pub use export::{ExportService, PagePreview, PreparedExport, piece_paths};
+pub use export_desk::ExportDesk;
 pub use governor::{
     BackendTrim, CacheKind, GovernorOutcome, MAX_TRIM_PASSES, MemoryGovernor, PressureLevel,
     TileCacheTrim, Trimmable,

@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod about;
 mod app_icon;
 mod arrange;
 mod artistic_panel;
@@ -43,8 +44,11 @@ mod dialogs;
 mod draw;
 mod editor;
 mod elements;
+mod emoji_library;
+mod equations;
 mod eraser;
 mod export;
+mod export_desk;
 mod export_split;
 mod eyedropper;
 mod files;
@@ -109,11 +113,14 @@ mod shadow_panel;
 mod shapes;
 mod sheets;
 mod shell;
+mod shortcuts;
+mod shortcuts_dialog;
 mod slider;
 mod soften_panel;
 mod spell;
 mod splash;
 mod style;
+mod symbol_library;
 mod system_fonts;
 mod table_templates;
 mod tables;

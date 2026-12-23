@@ -3,6 +3,7 @@
 //! thumbnails of the `.gaf` (spec 033).
 
 use gafira_color::LinearRgba;
+use rayon::prelude::*;
 
 use crate::{ImageBuf, PixelBuf, unpremultiply_u8};
 
@@ -17,7 +18,17 @@ use crate::{ImageBuf, PixelBuf, unpremultiply_u8};
 #[must_use]
 pub fn straight_srgb8(image: &ImageBuf) -> Option<Vec<u8>> {
     match image.data() {
-        PixelBuf::RgbaF32(values) => Some(values.chunks_exact(4).flat_map(from_linear).collect()),
+        PixelBuf::RgbaF32(values) => {
+            let mut out = vec![0; values.len()];
+            out.par_chunks_mut(4096)
+                .zip(values.par_chunks(4096))
+                .for_each(|(out, values)| {
+                    for (to, px) in out.chunks_exact_mut(4).zip(values.chunks_exact(4)) {
+                        to.copy_from_slice(&from_linear(px));
+                    }
+                });
+            Some(out)
+        }
         PixelBuf::Rgba8(values) => Some(values.chunks_exact(4).flat_map(from_srgb8).collect()),
         PixelBuf::Alpha8(_) => None,
     }

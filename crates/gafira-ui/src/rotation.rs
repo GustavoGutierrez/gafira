@@ -21,6 +21,12 @@ pub(crate) fn normalized(degrees: f64) -> f64 {
     if turn >= 360.0 { 0.0 } else { turn + 0.0 }
 }
 
+/// `degrees` in `(-180, 180]`, for a slider with its rest in the middle.
+pub(crate) fn signed(degrees: f64) -> f64 {
+    let turn = normalized(degrees);
+    if turn > 180.0 { turn - 360.0 } else { turn }
+}
+
 /// `degrees` snapped to the nearest multiple of 15 (FD-06: halfway goes to
 /// the larger one) and normalized. A value the snap refuses comes back
 /// normalized but unsnapped.
@@ -291,6 +297,20 @@ mod tests {
 
     // S41-02: Shift snaps to the nearest 15° (FD-06 (i)) and stays in one
     // turn.
+    #[test]
+    fn s162_04_signed_turns_go_both_ways_from_the_rest() {
+        for (degrees, want) in [
+            (0.0, 0.0),
+            (-30.5, -30.5),
+            (180.0, 180.0),
+            (-180.0, 180.0),
+            (270.0, -90.0),
+            (540.0, 180.0),
+        ] {
+            assert_eq!(signed(degrees), want, "{degrees}");
+        }
+    }
+
     #[test]
     fn s41_02_shift_snaps_to_15_degrees() {
         assert_eq!(snapped(7.4), 0.0);

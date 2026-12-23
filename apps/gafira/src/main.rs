@@ -450,11 +450,10 @@ fn export_pages(clock: Arc<SystemClock>, system: gafira_ui::SystemFonts) -> Arc<
     // The interface fonts, then every face of the library under its name
     // (spec 062): a face of the library replaces the interface subset of
     // the same family.
-    let fonts = gafira_theme::fonts()
-        .iter()
-        .fold(FontBook::new(), |book, font| {
-            book.with(font.family, font.bytes)
-        });
+    let fonts = gafira_theme::fonts().iter().fold(
+        FontBook::new().with_symbols(gafira_theme::SYMBOLS.bytes),
+        |book, font| book.with(font.family, font.bytes),
+    );
     let fonts = gafira_theme::library().iter().fold(fonts, |book, face| {
         book.with(
             &gafira_theme::face_key(face.family, face.bold, face.italic),

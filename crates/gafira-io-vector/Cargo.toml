@@ -22,6 +22,11 @@ hayro-syntax.workspace = true
 hayro-interpret.workspace = true
 # Spec 126: the class and width of a PDF font, to pick a similar family.
 skrifa.workspace = true
+# Spec 166: equations (RaTeX, MIT, with the KaTeX fonts, OFL 1.1).
+ratex-parser.workspace = true
+ratex-layout.workspace = true
+ratex-types.workspace = true
+ratex-katex-fonts.workspace = true
 
 [lints]
 workspace = true

@@ -446,34 +446,83 @@ pub(crate) fn key(node: &Node, scale: f32, images: usize) -> u64 {
         })
 }
 
+/// The element a render is of.
+pub(crate) type Slot = (PageId, NodeId);
+
+/// A render that ended: of which look of the element, where the element
+/// was then, and its picture, if it could be made.
+pub(crate) struct Done {
+    pub(crate) key: u64,
+    pub(crate) at: Drawn,
+    pub(crate) image: Option<egui::ColorImage>,
+}
+
+/// Where the element was when it was drawn, and what the picture covers.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Drawn {
+    pub(crate) element: gafira_doc::Placement,
+    pub(crate) cover: gafira_doc::Placement,
+}
+
+impl Drawn {
+    /// From what the picture covers to the page, with the element now at
+    /// `now`: turned, moved and sized with it.
+    pub(crate) fn carried(&self, now: &gafira_doc::Placement) -> kurbo::Affine {
+        let was = self.element.to_transform();
+        let ratio = |to: f64, from: f64| if from > 0.0 { to / from } else { 1.0 };
+        let sized = kurbo::Affine::scale_non_uniform(
+            ratio(now.w, self.element.w),
+            ratio(now.h, self.element.h),
+        );
+        let back = if was.determinant().abs() > 1e-12 {
+            now.to_transform() * sized * was.inverse()
+        } else {
+            kurbo::Affine::IDENTITY
+        };
+        back * self.cover.to_transform()
+    }
+}
+
+/// The last picture of an element, drawn while the next one is made, so a
+/// finish does not go away while the element turns, grows or is adjusted
+/// (owner report).
+pub(crate) struct Last {
+    pub(crate) texture: egui::TextureHandle,
+    pub(crate) at: Drawn,
+}
+
 /// The renders of finished elements, made on threads of their own so the
-/// canvas never waits for one (spec 118): a key asked for starts its
-/// render; the canvas draws the element without its finish until it is
-/// there.
+/// canvas never waits for one (spec 118). Each element has one at a time:
+/// while it turns, the looks it goes through in between are skipped.
 #[derive(Default)]
 pub(crate) struct Jobs {
-    done: Arc<Mutex<BTreeMap<u64, Option<egui::ColorImage>>>>,
-    running: BTreeSet<u64>,
-    /// The threads still drawing: a key asked for once and then left
-    /// behind stays in `running`, but its thread ends.
+    done: Arc<Mutex<BTreeMap<Slot, Done>>>,
+    running: BTreeSet<Slot>,
+    /// The threads still drawing: an element that is gone stays in
+    /// `running`, but its thread ends.
     drawing: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Jobs {
-    /// The image of `key` when its render is done; otherwise starts it
-    /// (once) with `make` and gives `None`.
+    /// The render of `slot` that ended since the last time, of any key.
+    /// Starts the one of `key` with `make`, unless it is the one that ended
+    /// or another of the element is running.
     pub(crate) fn poll(
         &mut self,
         ctx: &egui::Context,
-        key: u64,
+        slot: Slot,
+        (key, at): (u64, Drawn),
         make: impl FnOnce() -> Option<egui::ColorImage> + Send + 'static,
-    ) -> Option<egui::ColorImage> {
-        let finished = self.done.lock().ok().and_then(|mut done| done.remove(&key));
-        if let Some(image) = finished {
-            self.running.remove(&key);
-            return image;
+    ) -> Option<Done> {
+        let ended = self
+            .done
+            .lock()
+            .ok()
+            .and_then(|mut done| done.remove(&slot));
+        if ended.is_some() {
+            self.running.remove(&slot);
         }
-        if self.running.insert(key) {
+        if ended.as_ref().is_none_or(|done| done.key != key) && self.running.insert(slot) {
             let done = Arc::clone(&self.done);
             let drawing = Arc::clone(&self.drawing);
             let ctx = ctx.clone();
@@ -481,13 +530,13 @@ impl Jobs {
             std::thread::spawn(move || {
                 let image = make();
                 if let Ok(mut done) = done.lock() {
-                    done.insert(key, image);
+                    done.insert(slot, Done { key, at, image });
                 }
                 drawing.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                 ctx.request_repaint();
             });
         }
-        None
+        ended
     }
 
     /// Whether a render is still running.
@@ -575,21 +624,84 @@ mod tests {
 
     use super::*;
 
+    fn drawn_at(x: f64, turn: f64) -> Drawn {
+        let mut element = Placement::new(x, 0.0, 100.0, 50.0);
+        element.rotation_deg = turn;
+        Drawn {
+            element,
+            cover: Placement::new(x, 0.0, 100.0, 90.0),
+        }
+    }
+
     // S125-18: a render no one asks for again (the element changed, or the
     // zoom) does not keep the canvas busy once its thread is done.
     #[test]
     fn s125_18_a_render_left_behind_is_not_busy() {
         let ctx = egui::Context::default();
         let mut jobs = Jobs::default();
-        assert!(jobs.poll(&ctx, 1, || None).is_none());
-        assert!(jobs.poll(&ctx, 2, || None).is_none());
-        // Key 1 is never polled again; key 2 is.
+        let slot = |n| (PageId::new(1), NodeId::new(n));
+        let at = drawn_at(0.0, 0.0);
+        assert!(jobs.poll(&ctx, slot(2), (1, at), || None).is_none());
+        assert!(jobs.poll(&ctx, slot(3), (2, at), || None).is_none());
+        // The first is never polled again; the second is.
+        settle(&jobs);
+        assert!(!jobs.busy());
+        let done = jobs.poll(&ctx, slot(3), (2, at), || None).expect("ended");
+        assert!(done.image.is_none(), "its image was none");
+        assert!(!jobs.busy(), "and it is not made again at once");
+    }
+
+    fn settle(jobs: &Jobs) {
         let start = std::time::Instant::now();
         while jobs.busy() && start.elapsed() < std::time::Duration::from_secs(5) {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(!jobs.busy());
-        assert!(jobs.poll(&ctx, 2, || None).is_none(), "its image was none");
+    }
+
+    // S158-07: while an element changes, one render at a time, and the one
+    // after it is of how the element is by then.
+    #[test]
+    fn s158_07_an_element_has_one_render_at_a_time() {
+        let ctx = egui::Context::default();
+        let mut jobs = Jobs::default();
+        let slot = (PageId::new(1), NodeId::new(2));
+        let at = drawn_at(0.0, 0.0);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let first = jobs.poll(&ctx, slot, (1, at), move || {
+            wait.recv().ok();
+            None
+        });
+        assert!(first.is_none());
+        for key in 2..20 {
+            let skipped = jobs.poll(&ctx, slot, (key, at), || panic!("skipped"));
+            assert!(skipped.is_none());
+        }
+        go.send(()).expect("sent");
+        settle(&jobs);
+        let done = jobs.poll(&ctx, slot, (20, at), || None).expect("the first");
+        assert_eq!(done.key, 1);
+        settle(&jobs);
+        let done = jobs.poll(&ctx, slot, (20, at), || None).expect("the last");
+        assert_eq!(done.key, 20);
+    }
+
+    // S158-07: the last picture goes where the element goes.
+    #[test]
+    fn s158_07_the_last_picture_follows_the_element() {
+        let was = drawn_at(10.0, 0.0);
+        let near = |a: kurbo::Point, b: (f64, f64)| {
+            assert!((a.x - b.0).hypot(a.y - b.1) < 1e-9, "{a:?} {b:?}");
+        };
+        let corner = kurbo::Point::new(0.0, 90.0);
+        // Still, moved and twice as large.
+        near(was.carried(&was.element) * corner, (10.0, 90.0));
+        let moved = Placement::new(30.0, 5.0, 100.0, 50.0);
+        near(was.carried(&moved) * corner, (30.0, 95.0));
+        let grown = Placement::new(10.0, 0.0, 200.0, 100.0);
+        near(was.carried(&grown) * corner, (10.0, 180.0));
+        // A quarter turn about its centre, (60, 25).
+        let turned = drawn_at(10.0, 90.0).element;
+        near(was.carried(&turned) * corner, (-5.0, -25.0));
     }
 
     fn document(relief: bool) -> (Document, PageId, NodeId) {

@@ -364,13 +364,25 @@ pub(crate) fn decode_srgb8(pixel: [u8; 4]) -> [f32; 4] {
     if alpha == 0.0 {
         return [0.0; 4];
     }
-    let straight = [
-        f32::from(unpremultiply_u8(pixel[0], pixel[3])) / 255.0,
-        f32::from(unpremultiply_u8(pixel[1], pixel[3])) / 255.0,
-        f32::from(unpremultiply_u8(pixel[2], pixel[3])) / 255.0,
-    ];
-    let linear = Rgba::new(straight[0], straight[1], straight[2], alpha).to_linear();
-    [linear.r * alpha, linear.g * alpha, linear.b * alpha, alpha]
+    let linear = linear_of();
+    let channel = |c: u8| linear[usize::from(unpremultiply_u8(c, pixel[3]))] * alpha;
+    [
+        channel(pixel[0]),
+        channel(pixel[1]),
+        channel(pixel[2]),
+        alpha,
+    ]
+}
+
+/// The linear value of each 8-bit sRGB one: a photo decodes millions.
+fn linear_of() -> &'static [f32; 256] {
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|v| {
+            let c = v as f32 / 255.0;
+            Rgba::new(c, c, c, 1.0).to_linear().r
+        })
+    })
 }
 
 /// The error of a buffer that is not an RGBA render target.

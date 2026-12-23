@@ -57,6 +57,12 @@ crate = "assert_no_alloc"
 allow = ["MPL-2.0"]
 crate = "spellbook"
 
+# jpeg-encoder ((MIT OR Apache-2.0) AND IJG) writes the JPEG export (spec 164). The IJG licence of its
+# transform is permissive: it only asks for the acknowledgement kept in THIRD_PARTY_NOTICES.md.
+[[licenses.exceptions]]
+allow = ["IJG"]
+crate = "jpeg-encoder"
+
 [licenses.private]
 # Workspace crates are GPL-3.0-or-later and never published; this check is for dependencies.
 ignore = true

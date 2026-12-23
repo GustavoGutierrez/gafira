@@ -323,7 +323,7 @@ impl MemorySettings {
     }
 
     pub(crate) fn stored(&self) -> Option<Settings> {
-        *lock(&self.stored)
+        lock(&self.stored).clone()
     }
 
     pub(crate) fn saves(&self) -> usize {
@@ -338,7 +338,7 @@ impl SettingsRepository for MemorySettings {
                 detail: "not json".to_owned(),
             });
         }
-        Ok(lock(&self.stored).unwrap_or_default())
+        Ok(lock(&self.stored).clone().unwrap_or_default())
     }
 
     fn save(&self, settings: &Settings) -> Result<(), SettingsError> {
@@ -346,7 +346,7 @@ impl SettingsRepository for MemorySettings {
             return Err(SettingsError::Io(io::Error::other("disk full")));
         }
         *lock(&self.saves) += 1;
-        *lock(&self.stored) = Some(*settings);
+        *lock(&self.stored) = Some(settings.clone());
         Ok(())
     }
 }

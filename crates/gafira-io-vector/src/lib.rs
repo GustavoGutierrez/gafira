@@ -9,10 +9,14 @@
 
 #![forbid(unsafe_code)]
 
+mod formula;
+mod formula_source;
 mod pdf_page;
 mod pdf_text;
 mod pdf_thumb;
 
+pub use formula::{FormulaError, FormulaPreview, formula, formula_preview};
+pub use formula_source::{Part, latex, parts, plain, replaced};
 pub use pdf_page::{
     MissingFont, PdfImage, PdfInfo, PdfItem, PdfPage, PdfText, char_width, pdf_info, pdf_page,
 };

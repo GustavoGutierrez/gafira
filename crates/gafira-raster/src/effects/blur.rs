@@ -1,5 +1,7 @@
 //! Gaussian blur of one plane: direct separable kernel, tap-outer loops, truncated at 3σ (P11).
 
+use rayon::prelude::*;
+
 /// Largest kernel half width in taps: 3σ of blur 100 (radius 100, σ 50, 150 taps) at the
 /// maximum zoom 32 of FD-08. A wider radius is cut here, in `half_width`, so that `roi`, cost
 /// and pixels agree and a huge `cx.scale` cannot ask for a huge allocation.
@@ -53,7 +55,8 @@ pub(crate) fn blur_plane(src: &[f32], w: usize, h: usize, radius_px: f64) -> Vec
 /// Blurs `src` (`w` × `h`, zero outside) and returns the plane whose pixel `(i, j)` is the
 /// blur at `(i + ox, j + oy)` of `src`. `radius_px` is the CSS radius, already scaled.
 ///
-/// Two passes of tap-outer loops over whole rows, so no allocation per pixel. The additions
+/// Two passes of tap-outer loops over whole rows, so no allocation per pixel, each row on any
+/// thread. The additions
 /// of a pixel always run in tap order, so a crop of the input gives the same bits.
 pub(crate) fn blur_shifted(
     src: &[f32],
@@ -88,9 +91,8 @@ pub(crate) fn blur_shifted(
     let ker = kernel(radius_px, k);
     // Horizontal pass: rows[y][i] = sum_d ker[d] * src[y][i + ox + d].
     let mut rows = vec![0.0f32; w * h];
-    for y in 0..h {
+    rows.par_chunks_mut(w).enumerate().for_each(|(y, acc)| {
         let line = &src[y * w..(y + 1) * w];
-        let acc = &mut rows[y * w..(y + 1) * w];
         for (t, &weight) in ker.iter().enumerate() {
             let shift = ox + t as i64 - k as i64;
             let lo = (-shift).clamp(0, wi);
@@ -103,10 +105,10 @@ pub(crate) fn blur_shifted(
                 *a += weight * v;
             }
         }
-    }
+    });
     // Vertical pass: out[j] = sum_d ker[d] * rows[j + oy + d].
-    for j in 0..hi {
-        let acc = &mut out[j as usize * w..(j as usize + 1) * w];
+    out.par_chunks_mut(w).enumerate().for_each(|(j, acc)| {
+        let j = j as i64;
         for (t, &weight) in ker.iter().enumerate() {
             let y = j + oy + t as i64 - k as i64;
             if !(0..hi).contains(&y) {
@@ -117,7 +119,7 @@ pub(crate) fn blur_shifted(
                 *a += weight * v;
             }
         }
-    }
+    });
     out
 }
 

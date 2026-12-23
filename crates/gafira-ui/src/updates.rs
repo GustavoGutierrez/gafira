@@ -421,6 +421,11 @@ impl Updates {
 
     /// The rows of Ajustes → Acerca de: the check at start on or off, «Buscar
     /// actualizaciones» and what the last check found.
+    /// Whether the card of a new version is asked for.
+    pub(crate) fn card_open(&self) -> bool {
+        self.card
+    }
+
     pub(crate) fn settings_rows(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts) {
         let Some(updater) = self.updater.clone() else {
             return;

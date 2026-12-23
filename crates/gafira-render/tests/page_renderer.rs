@@ -73,6 +73,7 @@ fn page() -> Page {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         }),
     );
     let group = Node::new(

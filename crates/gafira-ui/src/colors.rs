@@ -93,7 +93,7 @@ const NAMES: [(&str, &str, u32); 24] = [
 ];
 
 /// `text` without accents, in lower case, trimmed.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.trim()
         .to_lowercase()
         .chars()

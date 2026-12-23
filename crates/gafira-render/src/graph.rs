@@ -2918,6 +2918,7 @@ mod tests {
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         })
     }
 

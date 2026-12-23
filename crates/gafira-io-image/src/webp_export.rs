@@ -1,16 +1,19 @@
-//! The WebP exporter (FD-55, spec 039): lossless only, because `image-webp`
-//! encodes no lossy WebP.
+//! The WebP exporter (FD-55, specs 039 and 164): lossless, or lossy with the
+//! transparency kept exact.
 
 use std::io;
 
-use gafira_doc::contract::{ParamChoice, ParamDef, ParamKind, ParamSchema, ParamValues};
+use gafira_doc::contract::{ParamDef, ParamKind, ParamSchema, ParamValues};
 use gafira_doc::msg::MessageKey;
 use gafira_ports::common::LegalClass;
 use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
-use image_webp::{ColorType, WebPEncoder};
+use image_webp::{ColorType, EncoderParams, WebPEncoder};
 
-use crate::raster::{Raster, delegate_exporter, scale_param, transparent_param};
+use crate::raster::{
+    CUSTOM, Raster, delegate_exporter, level_of, level_param, quality_param, scale_param,
+    transparent_param,
+};
 
 /// The WebP format (FD-55).
 pub const WEBP_FORMAT: FormatDescriptor = FormatDescriptor {
@@ -25,7 +28,7 @@ pub const WEBP_FORMAT: FormatDescriptor = FormatDescriptor {
     legal: LegalClass::RoyaltyFree,
 };
 
-/// The WebP exporter: one lossless 8-bit RGBA file per page of the scope,
+/// The WebP exporter: one 8-bit RGBA file per page of the scope,
 /// at a scale of 0.5× to 4×, on the page background or transparent
 /// (FD-55).
 pub struct WebpExporter(Raster);
@@ -44,15 +47,14 @@ impl WebpExporter {
             format: &WEBP_FORMAT,
             schema: ParamSchema::new(vec![
                 scale_param(),
+                quality_param(WEBP_QUALITY),
                 ParamDef {
-                    id: WEBP_QUALITY,
-                    label: MessageKey("export.quality"),
-                    kind: ParamKind::Choice {
-                        options: QUALITIES,
-                        default: "high",
-                    },
+                    id: WEBP_LOSSLESS,
+                    label: MessageKey("export.lossless"),
+                    kind: ParamKind::Bool { default: true },
                     animatable: false,
                 },
+                level_param(WEBP_LEVEL, webp_quality("medium")),
                 transparent_param(),
             ]),
             transparency: true,
@@ -64,66 +66,101 @@ impl WebpExporter {
 /// The option id of the WebP quality (spec 074).
 pub const WEBP_QUALITY: &str = "webp_quality";
 
-/// Baja, Media and Alta: the encoder writes only lossless WebP, so the
-/// lower qualities keep fewer bits of each colour channel (5, 6), which the
-/// lossless coder packs into a smaller file; Alta keeps them all.
-const QUALITIES: &[ParamChoice] = &[
-    ParamChoice {
-        id: "low",
-        label: MessageKey("export.quality_low"),
-    },
-    ParamChoice {
-        id: "medium",
-        label: MessageKey("export.quality_medium"),
-    },
-    ParamChoice {
-        id: "high",
-        label: MessageKey("export.quality_high"),
-    },
-];
+/// The option id of the lossless coding of «Personalizada» (spec 164).
+pub const WEBP_LOSSLESS: &str = "webp_lossless";
 
-/// `pixels` with `bits` kept of each colour channel, rounded to the
-/// nearest level and spread back over 0..=255; alpha untouched.
-fn fewer_bits(mut pixels: Vec<u8>, bits: u32) -> Vec<u8> {
-    let levels = (1_u32 << bits) - 1;
-    for pixel in pixels.chunks_exact_mut(4) {
-        for channel in &mut pixel[..3] {
-            let level = (u32::from(*channel) * levels + 127) / 255;
-            *channel = ((level * 255 + levels / 2) / levels) as u8;
-        }
+/// The option id of the lossy quality of «Personalizada» (spec 164).
+pub const WEBP_LEVEL: &str = "webp_level";
+
+/// The lossy quality of Baja and Media; Alta is lossless.
+#[must_use]
+pub fn webp_quality(choice: &str) -> u8 {
+    match choice {
+        "low" => 60,
+        _ => 80,
     }
-    pixels
+}
+
+/// The quality of the encoder that quantises as people expect of `level`:
+/// the usual WebP scale is not linear and the encoder's is.
+fn encoder_quality(level: u8) -> u8 {
+    let c = f64::from(level.min(100)) / 100.0;
+    let linear = if c < 0.75 {
+        c * 2.0 / 3.0
+    } else {
+        2.0 * c - 1.0
+    };
+    // At most 100.
+    (linear.cbrt() * 100.0).round() as u8
 }
 
 delegate_exporter!(WebpExporter);
 
-/// The lossless WebP bytes of straight 8-bit sRGB RGBA pixels.
+/// The WebP bytes of straight 8-bit sRGB RGBA pixels.
 fn encode(
     width: u32,
     height: u32,
     pixels: Vec<u8>,
     options: &ParamValues,
 ) -> Result<Vec<u8>, ExportError> {
-    let pixels = match options.choice(WEBP_QUALITY) {
-        Some("low") => fewer_bits(pixels, 5),
-        Some("medium") => fewer_bits(pixels, 6),
-        _ => pixels,
+    let lossless = match options.choice(WEBP_QUALITY) {
+        Some(CUSTOM) => options.bool(WEBP_LOSSLESS).unwrap_or(true),
+        choice => choice.is_none_or(|choice| choice == "high"),
+    };
+    let mut params = EncoderParams::default();
+    params.use_lossy = !lossless;
+    let level = level_of(options, (WEBP_QUALITY, WEBP_LEVEL), webp_quality);
+    params.lossy_quality = encoder_quality(level);
+    // An opaque page carries no transparency when it is lossy.
+    let opaque = !lossless && pixels.chunks_exact(4).all(|p| p[3] == 255);
+    let (pixels, color) = if opaque {
+        let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]);
+        (rgb.collect(), ColorType::Rgb8)
+    } else {
+        (pixels, ColorType::Rgba8)
     };
     let mut out = Vec::new();
-    WebPEncoder::new(&mut out)
-        .encode(&pixels, width, height, ColorType::Rgba8)
+    let mut encoder = WebPEncoder::new(&mut out);
+    encoder.set_params(params);
+    encoder
+        .encode(&pixels, width, height, color)
         .map_err(|error| ExportError::Io(io::Error::other(error.to_string())))?;
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
-    // Spec 074: fewer bits keep black, white and alpha, and round the rest
-    // to the nearest of their levels.
+    use gafira_doc::contract::{ParamValue, ParamValues};
+
+    // S164-07: Media is lossy and smaller than Alta, which stays exact; the
+    // transparency is kept in both.
     #[test]
-    fn fewer_bits_round_to_their_levels() {
-        let out = super::fewer_bits(vec![0, 255, 128, 77, 10, 200, 33, 255], 5);
-        assert_eq!(&out[..4], &[0, 255, 132, 77], "alpha untouched");
-        assert_eq!(super::fewer_bits(vec![1, 2, 3, 4], 8), vec![1, 2, 3, 4]);
+    fn s164_07_medium_is_smaller_and_keeps_the_transparency() {
+        let pixels = crate::raster::busy(96, 64);
+        let made = |choice: &str| {
+            let mut options = ParamValues::new();
+            options.set(super::WEBP_QUALITY, ParamValue::Choice(choice.to_owned()));
+            super::encode(96, 64, pixels.clone(), &options).expect("encoded")
+        };
+        let read = |bytes: &[u8]| {
+            let image = image::load_from_memory(bytes).expect("a WebP");
+            image.to_rgba8().into_raw()
+        };
+        let (high, medium) = (made("high"), made("medium"));
+        assert_eq!(read(&high), pixels);
+        assert!(medium.len() * 2 < high.len());
+        let alpha = |rgba: Vec<u8>| rgba.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>();
+        assert_eq!(alpha(read(&medium)), alpha(pixels.clone()));
+        assert!(made("low").len() < medium.len());
+    }
+
+    // S164-07: the ends of the scale are those of the encoder, and it grows.
+    #[test]
+    fn s164_07_the_quality_follows_the_usual_scale() {
+        assert_eq!(super::encoder_quality(0), 0);
+        assert_eq!(super::encoder_quality(75), 79);
+        assert_eq!(super::encoder_quality(100), 100);
+        let all: Vec<u8> = (0..=100).map(super::encoder_quality).collect();
+        assert!(all.is_sorted());
     }
 }

@@ -47,6 +47,8 @@ pub(crate) struct Shape {
     pub(crate) mockup: Option<Box<gafira_doc::MockupNode>>,
     /// A 3D model: it is drawn from the picture its camera sees (spec 100).
     pub(crate) model3d: Option<Box<gafira_doc::Model3dNode>>,
+    /// Whether it draws an equation (spec 166).
+    pub(crate) formula: bool,
     /// The element's opacity, 0 to 1.
     pub(crate) opacity: f32,
     /// The opacity of the groups above it, multiplied (spec 043); the
@@ -160,6 +162,7 @@ pub(crate) fn shapes(page: &Page) -> Vec<Shape> {
                     NodeKind::Chart(chart) => Some(chart.clone()),
                     _ => None,
                 },
+                formula: matches!(&node.kind, NodeKind::Shape(s) if s.formula.is_some()),
                 model3d: match &node.kind {
                     NodeKind::Model3d(model) => Some(model.clone()),
                     _ => None,
@@ -329,6 +332,13 @@ pub(crate) fn on_screen(page_rect: Rect, zoom: f32, placement: &Placement) -> Re
     )
 }
 
+/// How the canvas draws a picture that may be shown much smaller than it is:
+/// from copies made smaller, or its edges would be jagged (S165-04).
+pub(crate) const PICTURE: egui::TextureOptions = egui::TextureOptions {
+    mipmap_mode: Some(egui::TextureFilter::Linear),
+    ..egui::TextureOptions::LINEAR
+};
+
 /// The topmost shape under `pointer`; an ellipse is hit only inside its
 /// outline. The pointer is taken back to each shape's local box, so a
 /// turned or flipped shape is hit where it is drawn (spec 041).
@@ -372,6 +382,9 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
         let transform = rotation::to_screen(page_rect, zoom, &shape.placement);
         let local = rotation::local(transform, pointer)?;
         let inside = match &shape.geometry {
+            // An equation takes the click in its whole box: its letters are
+            // thin and far apart (spec 166).
+            _ if shape.formula => (0.0..=w).contains(&local.x) && (0.0..=h).contains(&local.y),
             ShapeGeometry::Rect => (0.0..=w).contains(&local.x) && (0.0..=h).contains(&local.y),
             ShapeGeometry::Ellipse => {
                 let (rx, ry) = (w / 2.0, h / 2.0);
@@ -985,6 +998,7 @@ pub(crate) fn new_piece(page_px: Vec2, geometry: ShapeGeometry, fill: Color) -> 
             drawn_with: None,
             pattern: None,
             gauge: None,
+            formula: None,
         }),
         placement,
     )
@@ -2369,6 +2383,7 @@ mod tests {
                     drawn_with: None,
                     pattern: None,
                     gauge: None,
+                    formula: None,
                 }),
             ))
         };
@@ -2950,6 +2965,7 @@ mod s41_tests {
             table: None,
             chart: None,
             model3d: None,
+            formula: false,
             mockup: None,
         };
         let (image, covered) = path_image(&shape, 1.0).expect("a texture");
@@ -2966,6 +2982,14 @@ mod s41_tests {
             Some(NodeId::new(2))
         );
         assert_eq!(hit(&shapes, page, 1.0, Pos2::new(5.0, 5.0)), None);
+        // S166-08: an equation is hit between its letters too.
+        let mut equation = shapes.clone();
+        equation[0].formula = true;
+        assert_eq!(
+            hit(&equation, page, 1.0, Pos2::new(5.0, 5.0)),
+            Some(NodeId::new(2))
+        );
+        assert_eq!(hit(&equation, page, 1.0, Pos2::new(105.0, 5.0)), None);
         let mut flat = shapes[0].clone();
         flat.placement.h = 0.0;
         assert!(path_image(&flat, 1.0).is_none());
@@ -3679,11 +3703,10 @@ mod s41_tests {
 pub(crate) fn text_fonts() -> &'static gafira_render::FontBook {
     static FONTS: std::sync::OnceLock<gafira_render::FontBook> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
-        let book = gafira_theme::fonts()
-            .iter()
-            .fold(gafira_render::FontBook::new(), |book, font| {
-                book.with(font.family, font.bytes)
-            });
+        let book = gafira_theme::fonts().iter().fold(
+            gafira_render::FontBook::new().with_symbols(gafira_theme::SYMBOLS.bytes),
+            |book, font| book.with(font.family, font.bytes),
+        );
         gafira_theme::library().iter().fold(book, |book, face| {
             book.with(
                 &gafira_theme::face_key(face.family, face.bold, face.italic),

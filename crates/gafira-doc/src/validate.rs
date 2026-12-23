@@ -524,6 +524,12 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     {
         return Err(ValidationError::InvalidGauge { node: id });
     }
+    // The equation of a shape (spec 166).
+    if let NodeKind::Shape(shape) = &node.kind
+        && shape.formula.as_ref().is_some_and(|f| !f.is_valid())
+    {
+        return Err(ValidationError::InvalidFormula { node: id });
+    }
     // The gradient of the outline (spec 147).
     let outline = match &node.kind {
         NodeKind::Shape(shape) => shape.stroke_gradient.as_ref(),

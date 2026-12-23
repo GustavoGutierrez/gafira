@@ -575,7 +575,7 @@ impl PopUi {
             frame.content_scale = (size / 100.0).max(0.01);
             set(frame);
         }
-        let mut turn = crate::rotation::normalized(frame.content_rotation_deg);
+        let mut turn = crate::rotation::signed(frame.content_rotation_deg);
         if Slider::new(t("pop.turn"), &mut turn, (-180.0, 180.0))
             .rest(0.0)
             .suffix(crate::slider::degrees(texts))
@@ -615,7 +615,7 @@ impl PopUi {
                 (to, f)
             });
         }
-        let was = crate::rotation::normalized(at.rotation_deg);
+        let was = crate::rotation::signed(at.rotation_deg);
         let mut turn = was;
         if Slider::new(t("pop.turn"), &mut turn, (-180.0, 180.0))
             .rest(0.0)
@@ -767,6 +767,48 @@ mod tests {
                 Some(false) => near((now.width() / at.w).max(now.height() / at.h), 1.0),
                 Some(true) => near((now.width() / at.w).min(now.height() / at.h), 1.0),
             }
+        }
+    }
+
+    // Owner report: turned past half a turn with the handle of the element,
+    // it spun like a wheel: the page changed what its sliders cannot show.
+    #[test]
+    fn s162_04_the_page_alone_changes_nothing() {
+        let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let ctx = egui::Context::default();
+        theme.apply(&ctx);
+        let mut state = PopUi::default();
+        let mut quiet = |at: Placement, frame: &FrameNode| {
+            for _ in 0..3 {
+                let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let what = What {
+                            at,
+                            frame: Some(frame),
+                            facts: None,
+                            own: &[],
+                        };
+                        let ask = state.page(ui, (&theme, &texts), &what);
+                        assert!(ask.is_none(), "{at:?} {}", frame.content_scale);
+                    });
+                });
+            }
+        };
+        let (at, frame) = frame();
+        for degrees in [-200.0, -30.5, 0.0, 90.25, 180.0, 180.5, 270.0, 359.9] {
+            let mut turned = at;
+            turned.rotation_deg = degrees;
+            quiet(turned, &frame);
+            let mut inside = frame.clone();
+            inside.content_rotation_deg = degrees;
+            quiet(at, &inside);
+        }
+        // Nor with sizes past the ends of the sliders.
+        for scale in [0.02, 9.0] {
+            let mut sized = frame.clone();
+            sized.content_scale = scale;
+            quiet(at, &sized);
         }
     }
 

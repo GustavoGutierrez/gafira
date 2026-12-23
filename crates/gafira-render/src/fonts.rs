@@ -24,6 +24,9 @@ type Loaded = (String, Option<Arc<[u8]>>);
 #[derive(Clone, Default)]
 pub struct FontBook {
     faces: Vec<(String, Arc<[u8]>)>,
+    /// What draws the characters a face lacks, before the other faces (spec
+    /// 165).
+    symbols: Option<Arc<[u8]>>,
     /// The loader of the faces the book lacks, and what it gave, once per
     /// name (spec 062).
     loader: Option<FontLoader>,
@@ -93,6 +96,14 @@ impl FontBook {
         self
     }
 
+    /// The book with `bytes` for the characters a face lacks (spec 165).
+    #[must_use]
+    pub fn with_symbols(mut self, bytes: impl Into<Arc<[u8]>>) -> Self {
+        self.symbols = Some(bytes.into());
+        self.ready = Arc::default();
+        self
+    }
+
     /// True when the book holds no font.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -151,16 +162,17 @@ impl FontBook {
         laid
     }
 
-    /// The font stack for `family`: its file first, then the others in the
+    /// The font stack for `family`: its file first, the symbols, then the others in the
     /// order they were added. Empty when the book is.
     #[must_use]
     pub fn stack(&self, family: &str) -> Vec<Arc<[u8]>> {
         let lead = self
             .find(family)
             .or_else(|| self.faces.first().map(|f| Arc::clone(&f.1)));
-        let mut stack = Vec::with_capacity(self.faces.len() + 1);
+        let mut stack = Vec::with_capacity(self.faces.len() + 2);
         if let Some(lead) = &lead {
             stack.push(Arc::clone(lead));
+            stack.extend(self.symbols.clone());
         }
         for (_, bytes) in &self.faces {
             if lead.as_ref().is_none_or(|lead| !Arc::ptr_eq(lead, bytes)) {
@@ -218,6 +230,12 @@ mod tests {
         let book = book.with("Inter", vec![3u8]);
         assert_eq!(bytes(book.stack("Inter")), [vec![3u8], vec![2u8]]);
         assert!(FontBook::new().stack("Inter").is_empty());
+        // S165-05: the symbols come right after the face asked for.
+        let book = book.with_symbols(vec![9u8]);
+        assert_eq!(
+            bytes(book.stack("Inter")),
+            [vec![3u8], vec![9u8], vec![2u8]]
+        );
         assert!(FontBook::new().is_empty());
     }
 }

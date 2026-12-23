@@ -179,6 +179,15 @@ pub(crate) fn load_family(ctx: &egui::Context, family: &str) {
                 priority: egui::epaint::text::FontPriority::Highest,
             }],
         ));
+        // The special characters the face lacks (spec 165).
+        ctx.add_font(egui::epaint::text::FontInsert::new(
+            gafira_theme::SYMBOLS.family,
+            egui::FontData::from_static(gafira_theme::SYMBOLS.bytes),
+            vec![egui::epaint::text::InsertFontFamily {
+                family: egui::FontFamily::Name(key.into()),
+                priority: egui::epaint::text::FontPriority::Lowest,
+            }],
+        ));
     }
 }
 

@@ -118,6 +118,10 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 160 | [Fusión de imágenes](160-fusion-de-imagenes.md) | in-progress: lineal, radial, pincel, opacidad y 16 modos de mezcla; falta la prueba del titular |
 | 161 | [Recolorear imágenes](161-recolorear.md) | in-progress: la foto en los colores de una paleta de 1 a 8, once estilos y colores exactos; falta la prueba del titular |
 | 162 | [Marco con desborde](162-marco-con-desborde.md) | in-progress: una forma de color de la que sobresale un PNG transparente, con lado, límite y zonas a mano; falta la prueba del titular |
+| 163 | [Atajos personalizables y «Acerca de» como modal](163-atajos-personalizables.md) | in-progress: cambiar un atajo pulsando las teclas, con aviso si ya está en uso; «Acerca de» con la imagen de inicio; falta la prueba del titular |
+| 164 | [Exportar: vista previa, compresión y peso](164-exportar-vista-previa-y-compresion.md) | in-progress: ver cada página que se exporta, opciones avanzadas por formato y peso aproximado; falta la prueba del titular |
+| 165 | [Emojis y símbolos](165-emojis-y-simbolos.md) | in-progress: todos los emojis a color y 885 caracteres especiales en Elementos, con búsqueda; falta la prueba del titular |
+| 166 | [Ecuaciones](166-ecuaciones.md) | in-progress: catálogo de fórmulas, edición por partes y estilos; falta la prueba del titular |
 
 ## Done
 
@@ -206,4 +210,4 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
 
-Siguiente ID libre: **163**.
+Siguiente ID libre: **167**.
