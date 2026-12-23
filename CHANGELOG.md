@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-23
+
+Join, subtract and cut shapes and drawings to make a logo in a few clicks, and write without mistakes in more than 60 languages.
+
 ### Added
 
 - The spell checker (spec 167) shows its suggestions with a click on a marked word, each on its own line, and can ignore a word or add it to your dictionary.
@@ -19,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - A long text pasted on the page becomes a paragraph that fits it, instead of one endless line.
+
+### Fixed
+
+- Esc with a menu open only closes the menu: what you had selected stays selected.
 
 ## [2.4.0] - 2026-12-23
 
