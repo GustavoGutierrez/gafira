@@ -155,11 +155,7 @@ pub(crate) fn search(lib: &Library, query: &str) -> Vec<usize> {
 
 impl Emoji {
     pub(crate) fn name(&self, texts: &Texts) -> &str {
-        if texts.locale == gafira_ports::i18n::Locale::Es {
-            &self.es
-        } else {
-            &self.en
-        }
+        texts.locale.say((&self.es, &self.en))
     }
 
     /// The drawing `tone` for a skin tone of 1 to 5; its own (0) when it has none.

@@ -255,15 +255,9 @@ fn grid(
                         egui::CursorIcon::PointingHand
                     });
                 }
-                let said = if texts.locale == gafira_ports::i18n::Locale::Es {
-                    es
-                } else {
-                    en
-                };
-                let said = if said.is_empty() {
-                    name_of(category)
-                } else {
-                    said.clone()
+                let said = match texts.locale.say((es, en)) {
+                    "" => name_of(category),
+                    said => said.to_owned(),
                 };
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &said)

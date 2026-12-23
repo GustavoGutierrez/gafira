@@ -65,7 +65,16 @@ pub fn nearest_face(
 pub struct Span {
     pub text: String,
     pub style: SpanStyle,
+    /// The language its spelling is checked in (spec 167), as a tag
+    /// (`"en-GB"`); [`NO_LANGUAGE`] is not checked, and `None` takes the one
+    /// of the document. It draws nothing. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
 }
+
+/// The language of a text whose spelling is not checked (the BCP 47 tag of
+/// «no linguistic content»).
+pub const NO_LANGUAGE: &str = "zxx";
 
 /// A paragraph: its spans, in reading order.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +99,7 @@ impl RichText {
                     spans: vec![Span {
                         text: line.to_owned(),
                         style: style.clone(),
+                        lang: None,
                     }],
                 })
                 .collect(),
@@ -176,12 +186,12 @@ impl RichText {
         let mut letters = self.letters();
         for (at, letter) in letters.iter_mut().enumerate() {
             if range.contains(&at)
-                && let Letter::Char(_, style) = letter
+                && let Letter::Char(_, style, _) = letter
             {
                 change(style);
             }
         }
-        *self = Self::from_letters(&letters, self.first_style().cloned());
+        *self = Self::from_letters(&letters, self.first_look());
     }
 
     /// The text with `words` as its letters (spec 106): what stayed of the
@@ -191,10 +201,18 @@ impl RichText {
     /// one place changes them.
     #[must_use]
     pub fn edited(&self, words: &str) -> RichText {
+        self.edited_in(words, None)
+    }
+
+    /// [`RichText::edited`] with what was typed in the language `chosen`
+    /// (spec 167): `Some(None)` is the one of the document, and `None` the
+    /// one of the letters around it.
+    #[must_use]
+    pub fn edited_in(&self, words: &str, chosen: Option<Option<&str>>) -> RichText {
         let old = self.letters();
         let new: Vec<char> = words.chars().collect();
         let as_char = |l: &Letter| match l {
-            Letter::Char(c, _) => *c,
+            Letter::Char(c, ..) => *c,
             Letter::Break => '\n',
         };
         let same_start = old
@@ -211,7 +229,7 @@ impl RichText {
             .take_while(|(a, b)| as_char(a) == **b)
             .count();
         let style_of = |l: &Letter| match l {
-            Letter::Char(_, s) => Some(s.clone()),
+            Letter::Char(_, s, l) => Some((s.clone(), l.clone())),
             Letter::Break => None,
         };
         // The style typed letters take: the letter before, else after.
@@ -220,17 +238,119 @@ impl RichText {
             .rev()
             .find_map(style_of)
             .or_else(|| old[old.len() - same_end..].iter().find_map(style_of))
-            .or_else(|| self.first_style().cloned());
+            .or_else(|| self.first_look())
+            .map(|(style, lang)| match chosen {
+                Some(chosen) => (style, chosen.map(str::to_owned)),
+                None => (style, lang),
+            });
         let mut letters: Vec<Letter> = old[..same_start].to_vec();
         for c in &new[same_start..new.len() - same_end] {
             letters.push(match (c, &typed) {
                 ('\n', _) => Letter::Break,
-                (c, Some(style)) => Letter::Char(*c, style.clone()),
+                (c, Some((style, lang))) => Letter::Char(*c, style.clone(), lang.clone()),
                 (_, None) => continue,
             });
         }
         letters.extend_from_slice(&old[old.len() - same_end..]);
-        Self::from_letters(&letters, self.first_style().cloned())
+        let look = if self.char_count() == 0 { typed } else { None };
+        Self::from_letters(&letters, look.or_else(|| self.first_look()))
+    }
+
+    /// The text with `words` in place of the characters in `range` (spec
+    /// 167): they take the look and the language of the first of them, or of
+    /// the letter before when the range is empty.
+    #[must_use]
+    pub fn with_replaced(&self, range: std::ops::Range<usize>, words: &str) -> RichText {
+        let mut letters = self.letters();
+        let end = range.end.min(letters.len());
+        let start = range.start.min(end);
+        let look = |l: &Letter| match l {
+            Letter::Char(_, style, lang) => Some((style.clone(), lang.clone())),
+            Letter::Break => None,
+        };
+        let taken = letters[start..end]
+            .iter()
+            .find_map(look)
+            .or_else(|| letters[..start].iter().rev().find_map(look))
+            .or_else(|| self.first_look());
+        let new: Vec<Letter> = words
+            .chars()
+            .filter_map(|c| match (c, &taken) {
+                ('\n', _) => Some(Letter::Break),
+                (c, Some((style, lang))) => Some(Letter::Char(c, style.clone(), lang.clone())),
+                (_, None) => None,
+            })
+            .collect();
+        letters.splice(start..end, new);
+        Self::from_letters(&letters, taken)
+    }
+
+    /// The style and the language of the first span.
+    fn first_look(&self) -> Option<Look> {
+        self.spans()
+            .next()
+            .map(|span| (span.style.clone(), span.lang.clone()))
+    }
+
+    /// Checks the characters in `range` in `language` (spec 167), the indices
+    /// of [`RichText::restyle`]; `None` gives them the one of the document.
+    pub fn set_language(&mut self, range: std::ops::Range<usize>, language: Option<&str>) {
+        if range.start >= range.end {
+            return;
+        }
+        let mut letters = self.letters();
+        for (at, letter) in letters.iter_mut().enumerate() {
+            if range.contains(&at)
+                && let Letter::Char(_, _, lang) = letter
+            {
+                *lang = language.map(str::to_owned);
+            }
+        }
+        *self = Self::from_letters(&letters, self.first_look());
+    }
+
+    /// The language set on the character at `at`; a line break has the one of
+    /// the letter before it. `None` when it takes the one of the document.
+    #[must_use]
+    pub fn language_at(&self, at: usize) -> Option<&str> {
+        self.languages(at..at + 1).first().and_then(|(_, l)| *l)
+    }
+
+    /// The pieces of `range` in one language each, in reading order: the
+    /// characters and the language set on them.
+    #[must_use]
+    pub fn languages(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> Vec<(std::ops::Range<usize>, Option<&str>)> {
+        let mut out: Vec<(std::ops::Range<usize>, Option<&str>)> = Vec::new();
+        let mut at = 0;
+        for (k, paragraph) in self.paragraphs.iter().enumerate() {
+            let last = paragraph.spans.len().saturating_sub(1);
+            for (n, span) in paragraph.spans.iter().enumerate() {
+                let mut end = at + span.text.chars().count();
+                // The break after a paragraph goes with its last letter.
+                if n == last && k + 1 < self.paragraphs.len() {
+                    end += 1;
+                }
+                let piece = at.max(range.start)..end.min(range.end);
+                at = end;
+                if piece.start >= piece.end {
+                    continue;
+                }
+                let lang = span.lang.as_deref();
+                match out.last_mut() {
+                    Some((before, same)) if *same == lang && before.end == piece.start => {
+                        before.end = piece.end;
+                    }
+                    _ => out.push((piece, lang)),
+                }
+            }
+            if paragraph.spans.is_empty() && k + 1 < self.paragraphs.len() {
+                at += 1;
+            }
+        }
+        out
     }
 
     /// Every character with its style, paragraphs apart by a break.
@@ -244,62 +364,67 @@ impl RichText {
                 out.extend(
                     span.text
                         .chars()
-                        .map(|c| Letter::Char(c, span.style.clone())),
+                        .map(|c| Letter::Char(c, span.style.clone(), span.lang.clone())),
                 );
             }
         }
         out
     }
 
-    /// The text of `letters`, one span per run of one style; an empty
+    /// The text of `letters`, one span per run of one style and language; an empty
     /// paragraph keeps one empty span in the style around it, or `fallback`.
-    fn from_letters(letters: &[Letter], fallback: Option<SpanStyle>) -> Self {
+    fn from_letters(letters: &[Letter], fallback: Option<Look>) -> Self {
+        let empty = |(style, lang): &Look| Span {
+            text: String::new(),
+            style: style.clone(),
+            lang: lang.clone(),
+        };
         let mut paragraphs = vec![Paragraph::default()];
         let mut last = fallback;
         for letter in letters {
             match letter {
                 Letter::Break => {
-                    if let (Some(current), Some(style)) = (paragraphs.last_mut(), &last)
+                    if let (Some(current), Some(look)) = (paragraphs.last_mut(), &last)
                         && current.spans.is_empty()
                     {
-                        current.spans.push(Span {
-                            text: String::new(),
-                            style: style.clone(),
-                        });
+                        current.spans.push(empty(look));
                     }
                     paragraphs.push(Paragraph::default());
                 }
-                Letter::Char(c, style) => {
-                    last = Some(style.clone());
+                Letter::Char(c, style, lang) => {
+                    last = Some((style.clone(), lang.clone()));
                     let Some(current) = paragraphs.last_mut() else {
                         continue;
                     };
                     match current.spans.last_mut() {
-                        Some(span) if span.style == *style => span.text.push(*c),
+                        Some(span) if span.style == *style && span.lang == *lang => {
+                            span.text.push(*c);
+                        }
                         _ => current.spans.push(Span {
                             text: c.to_string(),
                             style: style.clone(),
+                            lang: lang.clone(),
                         }),
                     }
                 }
             }
         }
-        if let (Some(current), Some(style)) = (paragraphs.last_mut(), &last)
+        if let (Some(current), Some(look)) = (paragraphs.last_mut(), &last)
             && current.spans.is_empty()
         {
-            current.spans.push(Span {
-                text: String::new(),
-                style: style.clone(),
-            });
+            current.spans.push(empty(look));
         }
         Self { paragraphs }
     }
 }
 
-/// A character of a rich text and its style, or a break between paragraphs.
+/// The style of a character and the language set on it.
+type Look = (SpanStyle, Option<String>);
+
+/// A character of a rich text, its style and its language, or a break between paragraphs.
 #[derive(Clone)]
 enum Letter {
-    Char(char, SpanStyle),
+    Char(char, SpanStyle, Option<String>),
     Break,
 }
 

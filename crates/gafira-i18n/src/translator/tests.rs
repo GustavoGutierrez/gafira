@@ -29,7 +29,7 @@ static TEST_EN: &[(&str, Entry)] = &[
 ];
 
 fn test_translator(fallback: Fallback) -> CatalogTranslator {
-    CatalogTranslator::with(Catalog::new(TEST_ES), Catalog::new(TEST_EN), fallback)
+    CatalogTranslator::with([Catalog::new(TEST_ES), Catalog::new(TEST_EN)], fallback)
 }
 
 /// `^[a-z0-9_]+(\.[a-z0-9_]+)+$`, the key pattern of ARQ-99.
@@ -230,7 +230,7 @@ fn s15_09_relative_times() {
 #[test]
 fn s15_10_typed_arguments_are_formatted_for_the_locale() {
     static ES: &[(&str, Entry)] = &[("test.args", Entry::Text("{n}|{i}|{d}|{q}|{e}|{s}|{k}|{x}"))];
-    let tt = CatalogTranslator::with(Catalog::new(ES), Catalog::new(ES), Fallback::Development);
+    let tt = CatalogTranslator::with([Catalog::new(ES); 2], Fallback::Development);
     let m = msg!(
         "test.args",
         n = Count(12345),
@@ -260,11 +260,7 @@ fn s15_10_typed_arguments_are_formatted_for_the_locale() {
         ("test.action", Entry::Text("mover")),
         ("test.undo", Entry::Text("Deshacer {action}")),
     ];
-    let tt = CatalogTranslator::with(
-        Catalog::new(KEYED),
-        Catalog::new(KEYED),
-        Fallback::Development,
-    );
+    let tt = CatalogTranslator::with([Catalog::new(KEYED); 2], Fallback::Development);
     let m = msg!("test.undo", action = Key(MessageKey("test.action")));
     assert_eq!(tt.text(Locale::Es, &m), "Deshacer mover");
 }
@@ -282,7 +278,7 @@ fn s15_10_a_plural_count_picks_the_form_and_is_formatted() {
             other: "{count} varios",
         }),
     )];
-    let tt = CatalogTranslator::with(Catalog::new(ES), Catalog::new(ES), Fallback::Development);
+    let tt = CatalogTranslator::with([Catalog::new(ES); 2], Fallback::Development);
     assert_eq!(
         tt.text(Locale::Es, &msg!("test.items", count = Count(1))),
         "1 uno"

@@ -68,6 +68,7 @@ mod tests {
                 spans: sizes
                     .iter()
                     .map(|size| Span {
+                        lang: None,
                         text: "Ab".to_owned(),
                         style: SpanStyle {
                             font: "Inter".to_owned(),

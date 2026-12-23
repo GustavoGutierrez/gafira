@@ -125,7 +125,8 @@ pub use route::{
 pub use show_when::{Compare, Condition, ShowWhen};
 pub use table::{CellBorders, CellMerge, CellStyle, TableCell, TableNode};
 pub use text::{
-    Paragraph, RichText, Span, SpanStyle, TextAlign, TextNode, TextSizing, face_key, nearest_face,
+    NO_LANGUAGE, Paragraph, RichText, Span, SpanStyle, TextAlign, TextNode, TextSizing, face_key,
+    nearest_face,
 };
 pub use text_effect::{TextEffect, TextEffectKind, TextEffectNumber};
 pub use theme::{

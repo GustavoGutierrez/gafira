@@ -351,15 +351,14 @@ impl SettingsRepository for MemorySettings {
     }
 }
 
-/// D-08 without a system: `Es` and `En` are manual, `System` falls back to
+/// D-08 without a system: a language is manual, `System` falls back to
 /// English.
 pub(crate) struct FallbackResolver;
 
 impl LocaleResolver for FallbackResolver {
     fn resolve(&self, pref: LanguagePreference) -> ResolvedLocale {
         let (locale, source) = match pref {
-            LanguagePreference::Es => (Locale::Es, LocaleSource::Manual),
-            LanguagePreference::En => (Locale::En, LocaleSource::Manual),
+            LanguagePreference::Only(locale) => (locale, LocaleSource::Manual),
             LanguagePreference::System => (Locale::En, LocaleSource::Fallback),
         };
         ResolvedLocale {

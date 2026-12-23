@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-23
+
+Join, subtract and cut shapes and drawings to make a logo in a few clicks, and write without mistakes in more than 60 languages.
+
+### Added
+
+- The spell checker (spec 167) shows its suggestions with a click on a marked word, each on its own line, and can ignore a word or add it to your dictionary.
+- «Idioma de revisión» at the bottom left: choose the language of the letters you select, of a text or of the whole document, and download the dictionary of another 60 languages. Gafira also recognises the language a text is written in.
+- Punctuation and common mistakes are marked in green: spaces, repeated words, a missing «¿» or «¡», «haber si», «could of».
+- The bottom bar counts the possible mistakes of the document; a click or F7 goes to the next one.
+- «Idioma de la interfaz» in the Ver menu: Spanish or English without opening Ajustes, also with Alt+I.
+- «Operaciones vectoriales» (spec 169): join, subtract, intersect or exclude shapes with one click in the bar, split them, cut their outlines, combine them, or turn every visible area into a piece. They take shapes, lines and everything you draw in Dibujo, show the result before you choose it and are undone in one step. Also in Edición, the right click and Alt+Shift shortcuts you can change.
+- «Convertir trazo en forma»: a line, a curve or the outline of a shape becomes a filled shape you can join or cut.
+
+### Changed
+
+- A long text pasted on the page becomes a paragraph that fits it, instead of one endless line.
+
+### Fixed
+
+- Large circles and ellipses have smooth edges on the canvas; they were drawn with short straight sides.
+- Esc with a menu open only closes the menu: what you had selected stays selected.
+
 ## [2.4.0] - 2026-12-23
 
 Emojis in colour, special characters and equations arrive in Elementos, for documents with formulas and posts with feeling. Exporting shows every page and its size before you save, and the keyboard shortcuts are yours to change.

@@ -98,6 +98,8 @@ pub struct UiConfig {
     pub packs: Box<dyn crate::PackStore>,
     /// The diagrams the person saved (spec 154).
     pub diagrams: Box<dyn crate::DiagramStore>,
+    /// The dictionaries downloaded and the words added (spec 167).
+    pub dictionaries: Option<Arc<dyn gafira_ports::dictionaries::DictionaryStore>>,
     /// Updates of this copy (spec 131); none turns them off.
     pub updates: Option<Arc<dyn gafira_ports::update::UpdateService>>,
 }
@@ -165,6 +167,8 @@ pub(crate) enum Go {
     OpenRecent(PathBuf),
     /// Switch the interface to dark (`true`) or light, and remember it.
     Dark(bool),
+    /// Switch the interface to this language, and remember it.
+    Language(Locale),
     /// Open Ajustes over the current screen (03 §7.8, spec 034).
     Settings,
     /// Open Ajustes on «Acerca de» (owner request: «Ayuda»).
@@ -295,6 +299,8 @@ struct Shell {
     packs: Arc<dyn crate::PackStore>,
     /// The diagrams the person saved (spec 154).
     diagrams: std::rc::Rc<dyn crate::DiagramStore>,
+    /// The spell checker, one for every project open (spec 167).
+    spelling: std::rc::Rc<std::cell::RefCell<crate::spell::Spelling>>,
     /// Where the templates come from, to read them again when a package
     /// adds or takes some (spec 097).
     template_store: Option<Arc<dyn crate::TemplateStore>>,
@@ -424,6 +430,12 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 brand: std::rc::Rc::from(config.brand),
                 packs: Arc::from(config.packs),
                 diagrams: std::rc::Rc::from(config.diagrams),
+                spelling: {
+                    crate::spell::read_apart(&cc.egui_ctx);
+                    std::rc::Rc::new(std::cell::RefCell::new(crate::spell::Spelling::new(
+                        config.dictionaries,
+                    )))
+                },
                 pack_dialog: None,
                 updates: crate::updates::Updates::new(config.updates),
                 template_store: config.templates.clone(),
@@ -447,6 +459,14 @@ enum Leave {
 
 impl Shell {
     /// A new editor with the shared Biblioteca (spec 068).
+    /// The interface in `language` from the next frame on, and remembered.
+    fn set_language(&mut self, language: gafira_ports::i18n::LanguagePreference) {
+        match self.engine.settings().set_language(language) {
+            Ok(resolved) => self.texts.locale = resolved.locale,
+            Err(error) => eprintln!("settings: {error}"),
+        }
+    }
+
     fn new_editor(&self) -> Box<Editor> {
         let mut editor = Box::<Editor>::default();
         editor.library = Some(std::rc::Rc::clone(&self.library));
@@ -454,6 +474,7 @@ impl Shell {
         editor.brand = Some(std::rc::Rc::clone(&self.brand));
         editor.packs = Some(Arc::clone(&self.packs));
         editor.diagrams = Some(std::rc::Rc::clone(&self.diagrams));
+        editor.set_spelling(std::rc::Rc::clone(&self.spelling));
         editor
             .photo_panel
             .get_mut()
@@ -1397,10 +1418,7 @@ impl Shell {
                 self.settings = None;
                 ctx.request_repaint();
             }
-            Change::Language(language) => match self.engine.settings().set_language(language) {
-                Ok(resolved) => self.texts.locale = resolved.locale,
-                Err(error) => eprintln!("settings: {error}"),
-            },
+            Change::Language(language) => self.set_language(language),
             Change::Appearance(appearance) => {
                 let system_dark = ctx.system_theme().map(|t| t == egui::Theme::Dark);
                 self.theme.dark = settings::is_dark(appearance, system_dark);
@@ -1735,6 +1753,10 @@ impl eframe::App for Shell {
             },
             Go::Settings => self.settings = Some(SettingsView::default()),
             Go::About => self.about = true,
+            Go::Language(locale) => {
+                self.set_language(locale.into());
+                ctx.request_repaint();
+            }
             Go::Dark(dark) => {
                 self.theme.dark = dark;
                 self.theme.apply(ctx);

@@ -17,8 +17,8 @@ use crate::{Applied, Command, CommandError, DirtySet, GestureId, MergeKey};
 ///
 /// `Fill`, `Geometry`, `Stroke` and `CornerRadius` only apply to `Shape`
 /// nodes. The `Page` variants,
-/// `Bleed`, `Margins`, `Guides` and `Grid` target a page and `Dpi` the
-/// document; build those commands with
+/// `Bleed`, `Margins`, `Guides` and `Grid` target a page and `Dpi` and
+/// `Language` the document; build those commands with
 /// [`SetProperty::page`] and [`SetProperty::document`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Property {
@@ -73,6 +73,9 @@ pub enum Property {
     /// The piece of a gauge at another value (spec 154): its box, its
     /// outline and what it knows of its dial, as one change.
     Gauge(Placement, ShapeGeometry, Option<Box<gafira_doc::GaugePart>>),
+    /// The whole of a shape and its box (spec 169): what an operation on
+    /// its outline makes of it, as one change.
+    Vector(Placement, Box<gafira_doc::ShapeNode>),
     /// Another equation in a shape (spec 166): its box, its outline and its
     /// source, as one change.
     Formula(Placement, ShapeGeometry, Option<Box<gafira_doc::Formula>>),
@@ -130,6 +133,9 @@ pub enum Property {
     /// The page grid settings (FD-07).
     Grid(GridSettings),
     Dpi(Dpi),
+    /// The language the texts of the document are spell checked in (spec
+    /// 167); `None` takes the one of the app.
+    Language(Option<String>),
 }
 
 impl Property {
@@ -155,6 +161,7 @@ impl Property {
             Self::Gradient(_) => "set_property.gradient",
             Self::Pattern(_) => "set_property.pattern",
             Self::Gauge(..) => "set_property.gauge",
+            Self::Vector(..) => "set_property.vector",
             Self::Formula(..) => "set_property.formula",
             Self::StrokeGradient(_) => "set_property.stroke_gradient",
             Self::Effect(_) => "set_property.effect",
@@ -186,6 +193,7 @@ impl Property {
             Self::Guides(_) => "set_property.guides",
             Self::Grid(_) => "set_property.grid",
             Self::Dpi(_) => "set_property.dpi",
+            Self::Language(_) => "set_property.language",
         }
     }
 
@@ -266,6 +274,20 @@ impl Property {
             Self::Gauge(placement, geometry, part) => {
                 Self::Reshape(*placement, geometry.clone()).check()?;
                 ("gauge", part.as_ref().is_none_or(|p| p.is_valid()))
+            }
+            Self::Vector(placement, shape) => {
+                Self::Reshape(*placement, shape.geometry.clone()).check()?;
+                Self::Fill(shape.fill).check()?;
+                Self::Stroke(shape.stroke).check()?;
+                Self::CornerRadius(shape.corner_radius).check()?;
+                Self::ShapeText(shape.text.clone()).check()?;
+                Self::Gradient(shape.gradient.clone()).check()?;
+                Self::StrokeGradient(shape.stroke_gradient.clone()).check()?;
+                Self::Pattern(shape.pattern.as_deref().cloned()).check()?;
+                Self::Effect(shape.effect.clone()).check()?;
+                Self::Gauge(*placement, shape.geometry.clone(), shape.gauge.clone()).check()?;
+                Self::Formula(*placement, shape.geometry.clone(), shape.formula.clone()).check()?;
+                return Ok(());
             }
             Self::Formula(placement, geometry, formula) => {
                 Self::Reshape(*placement, geometry.clone()).check()?;
@@ -363,6 +385,9 @@ impl Property {
             (Self::Gauge(..), NodeKind::Shape(s)) => {
                 Self::Gauge(base.placement, s.geometry.clone(), s.gauge.clone())
             }
+            (Self::Vector(..), NodeKind::Shape(s)) => {
+                Self::Vector(base.placement, Box::new(s.clone()))
+            }
             (Self::Formula(..), NodeKind::Shape(s)) => {
                 Self::Formula(base.placement, s.geometry.clone(), s.formula.clone())
             }
@@ -435,6 +460,10 @@ impl Property {
                 s.geometry = geometry.clone();
                 s.gauge.clone_from(part);
             }
+            (Self::Vector(placement, shape), NodeKind::Shape(s)) => {
+                base.placement = *placement;
+                s.clone_from(shape);
+            }
             (Self::Formula(placement, geometry, formula), NodeKind::Shape(s)) => {
                 base.placement = *placement;
                 s.geometry = geometry.clone();
@@ -506,7 +535,7 @@ impl Property {
             | Self::Margins(_)
             | Self::Guides(_)
             | Self::Grid(_) => Scope::Page,
-            Self::Dpi(_) => Scope::Document,
+            Self::Dpi(_) | Self::Language(_) => Scope::Document,
             _ => Scope::Nodes,
         }
     }
@@ -621,7 +650,7 @@ impl SetProperty {
         Self::new(page, Vec::new(), value, gesture)
     }
 
-    /// A command that sets the document `Dpi`.
+    /// A command that sets the document `Dpi` or `Language`.
     pub fn document(value: Property, gesture: Option<GestureId>) -> Self {
         Self::new(PageId::new(0), Vec::new(), value, gesture)
     }
@@ -717,7 +746,17 @@ impl SetProperty {
         Ok(())
     }
 
-    fn apply_dpi(&mut self, doc: &mut DocMut<'_>) -> Result<Applied, CommandError> {
+    fn apply_document(&mut self, doc: &mut DocMut<'_>) -> Result<Applied, CommandError> {
+        if let Property::Language(language) = &self.value {
+            let held = doc.as_doc().language().map(str::to_owned);
+            if held == *language {
+                self.previous = Some(Vec::new());
+                return Ok(Applied::Unchanged);
+            }
+            doc.set_language(language.clone());
+            self.previous = Some(vec![Property::Language(held)]);
+            return Ok(Applied::Changed);
+        }
         let Property::Dpi(dpi) = self.value else {
             return Err(CommandError::InvalidValue(
                 "a node property on the document",
@@ -737,8 +776,15 @@ impl SetProperty {
         Ok(Applied::Changed)
     }
 
-    fn revert_dpi(&mut self, doc: &mut DocMut<'_>, old: Vec<Property>) -> Result<(), CommandError> {
+    fn revert_document(
+        &mut self,
+        doc: &mut DocMut<'_>,
+        old: Vec<Property>,
+    ) -> Result<(), CommandError> {
         for value in &old {
+            if let Property::Language(language) = value {
+                doc.set_language(language.clone());
+            }
             if let Property::Dpi(dpi) = value {
                 check_pages(doc.as_doc(), *dpi)?;
                 doc.set_dpi(*dpi);
@@ -777,7 +823,7 @@ impl Command for SetProperty {
         match scope {
             Scope::Nodes => self.apply_nodes(doc),
             Scope::Page => self.apply_page(doc),
-            Scope::Document => self.apply_dpi(doc),
+            Scope::Document => self.apply_document(doc),
         }
     }
 
@@ -789,7 +835,7 @@ impl Command for SetProperty {
         match self.value.scope() {
             Scope::Nodes => self.revert_nodes(doc, old),
             Scope::Page => self.revert_page(doc, old),
-            Scope::Document => self.revert_dpi(doc, old),
+            Scope::Document => self.revert_document(doc, old),
         }
     }
 

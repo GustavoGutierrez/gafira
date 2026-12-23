@@ -5,7 +5,7 @@ use kurbo::Shape as _;
 
 use super::*;
 
-const LOCALES: [Locale; 2] = [Locale::Es, Locale::En];
+const LOCALES: [Locale; 2] = Locale::ALL;
 
 // S153-02: at least 36 diagrams, all nine groups filled, every name its own
 // in both languages, and words in both.
@@ -588,7 +588,7 @@ fn s154_06_a_diagram_goes_to_a_file_and_back() {
         let mut again = back.clone();
         // As large as it was, to compare.
         again.share = template.sheet(Locale::Es).share;
-        let group = again.spec(true, ((1920.0, 1080.0), None), 2, String::new());
+        let group = again.spec(Locale::Es, ((1920.0, 1080.0), None), 2, String::new());
         let was = &page.node(ROOT).expect("the group").children;
         assert_eq!(group.children.len(), was.len());
         for (part, id) in group.children.iter().zip(was) {
@@ -680,13 +680,13 @@ fn s154_06_a_file_speaks_two_languages() {
         });
         texts.collect::<Vec<_>>()
     };
-    let first = said(&saved, true)[0].clone();
+    let first = said(&saved, Locale::Es)[0].clone();
     let words = [(first.clone(), "Something else".to_owned())].into();
     saved.words.insert("en".to_owned(), words);
     let saved = read(&write(&saved).expect("a file")).expect("a diagram");
-    assert_eq!(said(&saved, true)[0], first);
-    assert_eq!(said(&saved, false)[0], "Something else");
-    assert_eq!(said(&saved, true)[1..], said(&saved, false)[1..]);
+    assert_eq!(said(&saved, Locale::Es)[0], first);
+    assert_eq!(said(&saved, Locale::En)[0], "Something else");
+    assert_eq!(said(&saved, Locale::Es)[1..], said(&saved, Locale::En)[1..]);
 }
 
 fn entry(id: &str, saved: Saved) -> Arc<Entry> {
@@ -714,10 +714,12 @@ fn s154_09_the_package_it_makes_is_a_good_one() {
             name: crate::packs::Localized {
                 es: "Diagramas de año".to_owned(),
                 en: "Year diagrams".to_owned(),
+                ..crate::packs::Localized::default()
             },
             description: crate::packs::Localized {
                 es: "Unos diagramas de prueba.".to_owned(),
                 en: "Some test diagrams.".to_owned(),
+                ..crate::packs::Localized::default()
             },
             author: "Ana Núñez".to_owned(),
             license,

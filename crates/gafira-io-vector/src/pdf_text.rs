@@ -178,6 +178,7 @@ fn push_text(spans: &mut Vec<Span>, text: &str, style: &SpanStyle) {
         _ => spans.push(Span {
             text: text.to_owned(),
             style: style.clone(),
+            lang: None,
         }),
     }
 }

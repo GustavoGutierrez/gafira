@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn s9_03_start_loads_resolves_and_publishes_once() {
         let store = Arc::new(MemorySettings::holding(
-            Settings::default().with_language(LanguagePreference::Es),
+            Settings::default().with_language(LanguagePreference::Only(Locale::Es)),
         ));
         let engine = engine_with_settings(&store);
 
@@ -176,7 +176,10 @@ mod tests {
 
         assert_eq!(resolved.locale, Locale::Es);
         assert_eq!(resolved.source, LocaleSource::Manual);
-        assert_eq!(engine.settings().get().language, LanguagePreference::Es);
+        assert_eq!(
+            engine.settings().get().language,
+            LanguagePreference::Only(Locale::Es)
+        );
         assert_eq!(engine.settings().locale(), resolved);
         let events = drain(&engine);
         assert_eq!(
@@ -186,14 +189,14 @@ mod tests {
         );
         assert_eq!(
             locale_events(&events),
-            [(LanguagePreference::Es, Locale::Es)]
+            [(LanguagePreference::Only(Locale::Es), Locale::Es)]
         );
     }
 
     #[test]
     fn s9_04_a_store_that_cannot_be_read_leaves_the_defaults_announced() {
         let store = Arc::new(MemorySettings::holding(
-            Settings::default().with_language(LanguagePreference::Es),
+            Settings::default().with_language(LanguagePreference::Only(Locale::Es)),
         ));
         store.corrupt();
         let engine = engine_with_settings(&store);
@@ -221,19 +224,22 @@ mod tests {
 
         let resolved = engine
             .settings()
-            .set_language(LanguagePreference::Es)
+            .set_language(LanguagePreference::Only(Locale::Es))
             .expect("the save succeeds");
 
         assert_eq!(resolved.locale, Locale::Es);
         assert_eq!(
             store.stored().map(|s| s.language),
-            Some(LanguagePreference::Es)
+            Some(LanguagePreference::Only(Locale::Es))
         );
-        assert_eq!(engine.settings().get().language, LanguagePreference::Es);
+        assert_eq!(
+            engine.settings().get().language,
+            LanguagePreference::Only(Locale::Es)
+        );
         assert_eq!(engine.settings().locale(), resolved);
         assert_eq!(
             locale_events(&drain(&engine)),
-            [(LanguagePreference::Es, Locale::Es)]
+            [(LanguagePreference::Only(Locale::Es), Locale::Es)]
         );
     }
 
@@ -265,10 +271,12 @@ mod tests {
         let before = engine.settings().locale();
         store.fail_saves();
 
-        let by_language = engine.settings().set_language(LanguagePreference::Es);
+        let by_language = engine
+            .settings()
+            .set_language(LanguagePreference::Only(Locale::Es));
         let by_set = engine
             .settings()
-            .set(Settings::default().with_language(LanguagePreference::En));
+            .set(Settings::default().with_language(LanguagePreference::Only(Locale::En)));
 
         assert!(matches!(
             by_language,
@@ -300,12 +308,12 @@ mod tests {
 
         engine
             .settings()
-            .set(Settings::default().with_language(LanguagePreference::En))
+            .set(Settings::default().with_language(LanguagePreference::Only(Locale::En)))
             .expect("the save succeeds");
         assert_eq!(engine.settings().locale().source, LocaleSource::Manual);
         assert_eq!(
             locale_events(&drain(&engine)),
-            [(LanguagePreference::En, Locale::En)]
+            [(LanguagePreference::Only(Locale::En), Locale::En)]
         );
     }
 
@@ -320,7 +328,7 @@ mod tests {
 
         engine
             .settings()
-            .set_language(LanguagePreference::Es)
+            .set_language(LanguagePreference::Only(Locale::Es))
             .expect("the save succeeds");
 
         assert!(engine.projects().is_modified(), "still modified");
@@ -344,7 +352,10 @@ mod tests {
         let before = engine.settings().locale();
 
         assert_eq!(
-            engine.settings().preview(LanguagePreference::Es).locale,
+            engine
+                .settings()
+                .preview(LanguagePreference::Only(Locale::Es))
+                .locale,
             Locale::Es
         );
         assert_eq!(

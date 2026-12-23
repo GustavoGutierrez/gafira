@@ -122,6 +122,9 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 164 | [Exportar: vista previa, compresión y peso](164-exportar-vista-previa-y-compresion.md) | in-progress: ver cada página que se exporta, opciones avanzadas por formato y peso aproximado; falta la prueba del titular |
 | 165 | [Emojis y símbolos](165-emojis-y-simbolos.md) | in-progress: todos los emojis a color y 885 caracteres especiales en Elementos, con búsqueda; falta la prueba del titular |
 | 166 | [Ecuaciones](166-ecuaciones.md) | in-progress: catálogo de fórmulas, edición por partes y estilos; falta la prueba del titular |
+| 167 | [Corrector ortográfico, idiomas y pegado de texto](167-corrector-y-pegado-de-texto.md) | in-progress: marcas y menú de sugerencias, idioma por fragmento o documento con diccionarios que se descargan (D-142), reglas de puntuación y errores frecuentes, contador con F7 y pegado como párrafo; falta la prueba del titular |
+| 168 | [La interfaz en portugués y francés](168-interfaz-en-portugues-y-frances.md) | in-progress: base hecha, el código ya no supone dos idiomas (D-143); siguen los textos en portugués de Brasil y en francés |
+| 169 | [Operaciones vectoriales sobre formas y trayectos](169-operaciones-vectoriales.md) | in-progress: unión, diferencia, cortes y fractura de formas, dibujos y líneas; barra, menú, atajos y vista previa |
 
 ## Done
 
@@ -210,4 +213,4 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
 
-Siguiente ID libre: **167**.
+Siguiente ID libre: **170**.

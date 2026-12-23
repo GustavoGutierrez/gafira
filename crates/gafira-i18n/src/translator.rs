@@ -17,7 +17,7 @@ use crate::format;
 pub(crate) enum Fallback {
     /// `⟦key⟧`: development builds and the `pseudo` feature.
     Development,
-    /// The other published language, then `…`: the `dist` configuration.
+    /// Any other published language, then `…`: the `dist` configuration.
     Distribution,
 }
 
@@ -32,11 +32,11 @@ impl Fallback {
 /// The neutral text of a key that no catalog has, in `dist`.
 pub(crate) const MISSING: &str = "…";
 
-/// Translates messages with the embedded Spanish and English catalogs.
+/// Translates messages with the embedded catalogs.
 #[derive(Clone, Debug)]
 pub struct CatalogTranslator {
-    es: Catalog,
-    en: Catalog,
+    /// One per language, in the order of [`Locale::ALL`].
+    catalogs: [Catalog; Locale::ALL.len()],
     fallback: Fallback,
 }
 
@@ -50,33 +50,22 @@ impl CatalogTranslator {
     /// The embedded catalogs, with the fallback of this build.
     #[must_use]
     pub fn new() -> Self {
-        Self::with(
-            Catalog::embedded(Locale::Es),
-            Catalog::embedded(Locale::En),
-            Fallback::BUILD,
-        )
+        Self::with(Locale::ALL.map(Catalog::embedded), Fallback::BUILD)
     }
 
-    pub(crate) const fn with(es: Catalog, en: Catalog, fallback: Fallback) -> Self {
-        Self { es, en, fallback }
+    pub(crate) const fn with(catalogs: [Catalog; Locale::ALL.len()], fallback: Fallback) -> Self {
+        Self { catalogs, fallback }
     }
 
     const fn catalog(&self, locale: Locale) -> &Catalog {
-        match locale {
-            Locale::Es => &self.es,
-            Locale::En => &self.en,
-        }
+        &self.catalogs[locale as usize]
     }
 
-    /// Requested language, then English, then (in `dist`) the other language.
+    /// Requested language, then English, then (in `dist`) any other language.
     fn lookup(&self, locale: Locale, key: &str) -> Option<(Locale, &'static Entry)> {
-        let other = match locale {
-            Locale::Es => Locale::En,
-            Locale::En => Locale::Es,
-        };
         let mut chain = vec![locale, Locale::En];
         if self.fallback == Fallback::Distribution {
-            chain.push(other);
+            chain.extend(Locale::ALL);
         }
         chain
             .into_iter()

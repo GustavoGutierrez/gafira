@@ -14,7 +14,7 @@
 //! A copy that cannot do it by itself (the portable zip, a build from the
 //! sources) opens the download page instead.
 
-mod install;
+pub(crate) mod install;
 
 use std::path::{Path, PathBuf};
 

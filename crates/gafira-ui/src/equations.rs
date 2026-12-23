@@ -4,6 +4,7 @@
 //!
 //! The formulas are `assets/equations/equations.json`.
 
+use gafira_ports::i18n::Locale;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -46,19 +47,9 @@ pub(crate) fn library() -> &'static [Subject] {
     LIBRARY.get_or_init(|| serde_json::from_str(DATA).unwrap_or_default())
 }
 
-fn spanish(texts: &Texts) -> bool {
-    texts.locale == gafira_ports::i18n::Locale::Es
-}
-
 /// The name and the source of a formula in the language of the interface.
-fn told(entry: Entry, spanish: bool) -> (&'static str, &'static str) {
-    if spanish {
-        (&entry.0, &entry.2)
-    } else if entry.3.is_empty() {
-        (&entry.1, &entry.2)
-    } else {
-        (&entry.1, &entry.3)
-    }
+fn told((name_es, name_en, es, en, _): Entry, locale: Locale) -> (&'static str, &'static str) {
+    (locale.say((name_es, name_en)), locale.say((es, en)))
 }
 
 /// The formulas that answer `query`, the best ones first.
@@ -186,7 +177,7 @@ impl EquationPanel {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(GAP);
                 for entry in row {
-                    let (name, source) = told(entry, spanish(texts));
+                    let (name, source) = told(entry, texts.locale);
                     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
                     if !ui.is_rect_visible(rect) {
                         continue;
@@ -965,8 +956,8 @@ mod tests {
         let mut count = 0;
         for subject in library() {
             for entry in &subject.equations {
-                for spanish in [true, false] {
-                    let (name, source) = told(entry, spanish);
+                for locale in Locale::ALL {
+                    let (name, source) = told(entry, locale);
                     let formula = Formula {
                         source: source.to_owned(),
                         ..Formula::default()
@@ -1077,8 +1068,7 @@ mod tests {
                 _ => {}
             }
         }
-        use gafira_ports::i18n::Locale;
-        for locale in [Locale::Es, Locale::En] {
+        for locale in Locale::ALL {
             let ctx = egui::Context::default();
             let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
             theme.apply(&ctx);

@@ -14,6 +14,7 @@ mod pop;
 mod simplify;
 mod stroke;
 mod validate;
+pub mod vector;
 
 pub use error::{InvalidNumber, NonFiniteValue, PathOpError};
 pub use hittest::Containment;

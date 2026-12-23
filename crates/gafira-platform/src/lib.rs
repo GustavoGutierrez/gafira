@@ -16,6 +16,8 @@ compile_error!("Gafira targets only x86_64 Windows, x86_64 Linux and aarch64 mac
 
 mod clip_bridge;
 mod clock;
+#[cfg(feature = "updates")]
+mod dictionaries;
 mod dirs;
 mod fonts;
 mod fs;
@@ -37,6 +39,8 @@ pub use clip_bridge::{
     Refresh, bridge_copy, bundled_bridge, refresh_bridge_copy, registered_marker, should_register,
 };
 pub use clock::SystemClock;
+#[cfg(feature = "updates")]
+pub use dictionaries::Dictionaries;
 pub use dirs::data_dir;
 pub use fonts::{SystemFace, face_of, faces_of_files, font_dirs, scan_fonts, system_fonts};
 pub use fs::StdFileSystem;

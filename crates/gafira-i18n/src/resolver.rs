@@ -9,7 +9,7 @@ use gafira_ports::i18n::{
 use icu_locale_core::LanguageIdentifier;
 
 /// Resolves a [`LanguagePreference`] with the operating system's tags: any
-/// Spanish → `Es`; English and every other language → `En`; no usable tag →
+/// variety of a published language → that language; every other → `En`; no usable tag →
 /// `En` with [`LocaleSource::Fallback`] (D-08).
 pub struct D08LocaleResolver {
     system: Arc<dyn SystemLocaleSource>,
@@ -26,15 +26,14 @@ impl LocaleResolver for D08LocaleResolver {
     fn resolve(&self, pref: LanguagePreference) -> ResolvedLocale {
         let sys = self.system.system_locale();
         let (locale, source) = match pref {
-            LanguagePreference::Es => (Locale::Es, LocaleSource::Manual),
-            LanguagePreference::En => (Locale::En, LocaleSource::Manual),
+            LanguagePreference::Only(locale) => (locale, LocaleSource::Manual),
             LanguagePreference::System => {
                 let tag = sys.ui.clone().unwrap_or_default();
                 match sys.ui.as_deref().and_then(parse_tag) {
-                    Some(id) if id.language.as_str() == "es" => {
-                        (Locale::Es, LocaleSource::System { tag })
+                    Some(id) => {
+                        let own = Locale::from_tag(id.language.as_str());
+                        (own.unwrap_or(Locale::En), LocaleSource::System { tag })
                     }
-                    Some(_) => (Locale::En, LocaleSource::System { tag }),
                     None => (Locale::En, LocaleSource::Fallback),
                 }
             }
@@ -65,13 +64,9 @@ pub(crate) fn parse_tag(tag: &str) -> Option<LanguageIdentifier> {
 /// The region of `formats` when its language is the UI language (D-64);
 /// otherwise none, so CLDR's default for the language applies.
 pub(crate) fn format_locale(locale: Locale, formats: Option<&str>) -> FormatLocale {
-    let wanted = match locale {
-        Locale::Es => "es",
-        Locale::En => "en",
-    };
     let region = formats
         .and_then(parse_tag)
-        .filter(|id| id.language.as_str() == wanted)
+        .filter(|id| id.language.as_str() == locale.tag())
         .and_then(|id| id.region)
         .and_then(|r| Region::new(r.as_str()));
     FormatLocale { locale, region }
@@ -181,8 +176,8 @@ mod tests {
     fn s15_01_manual_choices_ignore_the_system() {
         for ui in [Some("es-MX"), Some("fr-FR"), None] {
             let r = resolver(ui, None);
-            let es = r.resolve(LanguagePreference::Es);
-            let en = r.resolve(LanguagePreference::En);
+            let es = r.resolve(LanguagePreference::Only(Locale::Es));
+            let en = r.resolve(LanguagePreference::Only(Locale::En));
             assert_eq!((es.locale, es.source), (Locale::Es, LocaleSource::Manual));
             assert_eq!((en.locale, en.source), (Locale::En, LocaleSource::Manual));
         }
@@ -208,7 +203,8 @@ mod tests {
                 region: None
             }
         );
-        let r = resolver(Some("fr-FR"), Some("en-GB")).resolve(LanguagePreference::En);
+        let r =
+            resolver(Some("fr-FR"), Some("en-GB")).resolve(LanguagePreference::Only(Locale::En));
         assert_eq!(
             r.formats,
             FormatLocale {
@@ -216,7 +212,7 @@ mod tests {
                 region: Region::new("GB")
             }
         );
-        let r = resolver(Some("es-MX"), None).resolve(LanguagePreference::Es);
+        let r = resolver(Some("es-MX"), None).resolve(LanguagePreference::Only(Locale::Es));
         assert_eq!(r.formats.region, None);
         let r = resolver(Some("es"), Some("es-419")).resolve(LanguagePreference::System);
         assert_eq!(r.formats.region, Region::new("419"));

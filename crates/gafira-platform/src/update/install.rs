@@ -91,7 +91,7 @@ fn holds(path: &Path, file: &ReleaseFile) -> bool {
 
 /// Downloads `file` to `to`, through `<to>.part`: nothing is at `to` unless
 /// its size and SHA-256 are those of the manifest.
-pub(super) fn download(
+pub(crate) fn download(
     file: &ReleaseFile,
     to: &Path,
     version: &str,

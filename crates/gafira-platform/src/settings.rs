@@ -46,7 +46,7 @@ impl SettingsRepository for JsonSettings {
 
 #[cfg(test)]
 mod tests {
-    use gafira_ports::i18n::LanguagePreference;
+    use gafira_ports::i18n::{LanguagePreference, Locale};
 
     use super::*;
 
@@ -57,7 +57,7 @@ mod tests {
         let repo = JsonSettings::at(dir.join("nested/settings.json"));
         assert_eq!(repo.load().expect("missing is fine"), Settings::default());
 
-        let settings = Settings::default().with_language(LanguagePreference::Es);
+        let settings = Settings::default().with_language(LanguagePreference::Only(Locale::Es));
         repo.save(&settings).expect("saves");
         assert_eq!(repo.load().expect("reads"), settings);
 

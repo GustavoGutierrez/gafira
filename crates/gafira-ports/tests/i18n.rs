@@ -15,8 +15,8 @@ use gafira_ports::i18n::{
 fn p8_preference_parses_exact_values_and_defaults_to_system() {
     let table = [
         ("system", LanguagePreference::System),
-        ("es", LanguagePreference::Es),
-        ("en", LanguagePreference::En),
+        ("es", LanguagePreference::Only(Locale::Es)),
+        ("en", LanguagePreference::Only(Locale::En)),
         ("ES", LanguagePreference::System),
         ("En", LanguagePreference::System),
         ("System", LanguagePreference::System),
@@ -35,8 +35,8 @@ fn p8_preference_parses_exact_values_and_defaults_to_system() {
 fn p8_preference_as_str_round_trips_through_parse() {
     for (pref, text) in [
         (LanguagePreference::System, "system"),
-        (LanguagePreference::Es, "es"),
-        (LanguagePreference::En, "en"),
+        (LanguagePreference::Only(Locale::Es), "es"),
+        (LanguagePreference::Only(Locale::En), "en"),
     ] {
         assert_eq!(pref.as_str(), text);
         assert_eq!(LanguagePreference::parse(text), pref);
@@ -47,8 +47,8 @@ fn p8_preference_as_str_round_trips_through_parse() {
 fn p8_preference_serde_is_the_lowercase_string() {
     for (pref, json) in [
         (LanguagePreference::System, "\"system\""),
-        (LanguagePreference::Es, "\"es\""),
-        (LanguagePreference::En, "\"en\""),
+        (LanguagePreference::Only(Locale::Es), "\"es\""),
+        (LanguagePreference::Only(Locale::En), "\"en\""),
     ] {
         assert_eq!(serde_json::to_string(&pref).unwrap(), json);
         assert_eq!(
@@ -137,8 +137,8 @@ impl LocaleResolver for Resolver<'_> {
             source: LocaleSource::Manual,
         };
         match pref {
-            LanguagePreference::Es => manual(Locale::Es),
-            LanguagePreference::En => manual(Locale::En),
+            LanguagePreference::Only(Locale::Es) => manual(Locale::Es),
+            LanguagePreference::Only(Locale::En) => manual(Locale::En),
             LanguagePreference::System => match self.0.system_locale().ui {
                 Some(tag) if tag.starts_with("es") => ResolvedLocale {
                     locale: Locale::Es,
@@ -181,9 +181,16 @@ fn arq_100_resolver_double_maps_tags_through_dyn_ports() {
         }
     );
     // A manual choice ignores the system.
-    assert_eq!(resolver.resolve(LanguagePreference::En).locale, Locale::En);
     assert_eq!(
-        resolver.resolve(LanguagePreference::En).source,
+        resolver
+            .resolve(LanguagePreference::Only(Locale::En))
+            .locale,
+        Locale::En
+    );
+    assert_eq!(
+        resolver
+            .resolve(LanguagePreference::Only(Locale::En))
+            .source,
         LocaleSource::Manual
     );
     let none = Resolver(&FakeSource(SystemLocale::default())).resolve(LanguagePreference::System);
@@ -233,4 +240,47 @@ fn arq_20_translator_is_object_safe() {
         args: vec![],
     };
     assert_eq!(t.text(Locale::Es, &m), "a.b");
+}
+
+// Spec 168, I18N-01: one list of languages; each has its own tag.
+#[test]
+fn i18n_01_every_language_is_listed_once_and_read_back() {
+    for (at, locale) in Locale::ALL.into_iter().enumerate() {
+        assert_eq!(locale as usize, at, "in the order they are declared");
+        assert_eq!(Locale::from_tag(locale.tag()), Some(locale));
+        let saved = LanguagePreference::Only(locale);
+        assert_eq!(LanguagePreference::parse(saved.as_str()), saved);
+        let json = serde_json::to_string(&locale).expect("writes");
+        assert_eq!(json, format!("\"{}\"", locale.tag()));
+    }
+    assert_eq!(Locale::from_tag("system"), None);
+    assert_eq!(LanguagePreference::parse("xx"), LanguagePreference::System);
+}
+
+// I18N-13: the shortcut goes round all of them.
+#[test]
+fn i18n_13_the_next_language_goes_round_all() {
+    let mut seen = vec![Locale::ALL[0]];
+    while seen.len() < Locale::ALL.len() {
+        let next = seen[seen.len() - 1].next();
+        assert!(!seen.contains(&next));
+        seen.push(next);
+    }
+    assert_eq!(seen[seen.len() - 1].next(), Locale::ALL[0]);
+}
+
+// I18N-04: content without words in a language is never blank.
+#[test]
+fn i18n_04_content_falls_back_to_the_words_it_has() {
+    assert_eq!(Locale::Es.say(("Idea", "Thought")), "Idea");
+    assert_eq!(Locale::En.say(("Idea", "Thought")), "Thought");
+    assert_eq!(Locale::En.say(("Idea", "")), "Idea");
+    assert_eq!(Locale::Es.say(("", "Thought")), "Thought");
+}
+
+// I18N-09: the marks of the numbers.
+#[test]
+fn i18n_09_numbers_take_the_decimal_mark_of_the_language() {
+    assert_eq!(Locale::Es.decimal("29.7"), "29,7");
+    assert_eq!(Locale::En.decimal("29.7"), "29.7");
 }

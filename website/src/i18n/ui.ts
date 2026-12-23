@@ -74,6 +74,26 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  shapes: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    alts: { cloud: string; menu: string };
+  };
+  documents: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    alts: { equation: string; emojis: string };
+  };
   popout: {
     badge: string;
     title: string;
@@ -357,6 +377,8 @@ const es: Copy = {
             { icon: 'file-arrow-down', label: 'Importa SVG y PDF' },
             { icon: 'chart-bar', label: 'Tablas, gráficos y QR' },
             { icon: 'tree-structure', label: 'Diagramas y conectores' },
+            { icon: 'smiley', label: 'Emojis y símbolos' },
+            { icon: 'function', label: 'Ecuaciones' },
             { icon: 'package', label: 'Paquetes de recursos' },
             { icon: 't-shirt', label: 'Mockups fotorrealistas' },
             { icon: 'dots-nine', label: 'Formas con patrones' },
@@ -372,12 +394,79 @@ const es: Copy = {
             { icon: 'tabs', label: 'Pestañas' },
             { icon: 'stack', label: 'Capas, guías e imán' },
             { icon: 'cursor-click', label: 'Copiar estilo' },
+            { icon: 'keyboard', label: 'Atajos personalizables' },
             { icon: 'text-t', label: 'Corrector ortográfico' },
             { icon: 'printer', label: 'Imprimir' },
             { icon: 'export', label: 'PNG, SVG, PDF y PowerPoint' },
           ],
         },
       ],
+    },
+  },
+  shapes: {
+    badge: 'Nuevo en Gafira 2.5',
+    title: 'Crea tu logotipo uniendo formas simples',
+    lead: 'Cuatro formas se convierten en una nube con un clic. Une, resta y corta formas, líneas y tus propios dibujos, sin saber de diseño.',
+    points: [
+      {
+        icon: 'unite',
+        title: 'Une y resta con un clic',
+        text: 'Selecciona dos o más formas y elige Unión, Diferencia, Intersección o Exclusión en la barra.',
+      },
+      {
+        icon: 'eye',
+        title: 'Mira el resultado antes',
+        text: 'Deja el puntero sobre una operación y verás cómo queda. Si no te convence, se deshace en un paso.',
+      },
+      {
+        icon: 'pencil-simple',
+        title: 'También con lo que dibujas',
+        text: 'Las pinceladas, las curvas y las líneas de Dibujo se unen y se cortan tal como las ves.',
+      },
+      {
+        icon: 'text-aa',
+        title: 'Escribe sin errores',
+        text: 'El corrector marca la ortografía y la puntuación mientras escribes. Funciona en tu equipo, en español e inglés, y puedes descargar otros 60 idiomas.',
+      },
+    ],
+    also: 'También en la 2.5: los textos largos que pegas se acomodan en un párrafo, y cambias el idioma de Gafira desde el menú Ver.',
+    cta: 'Descargar Gafira',
+    alts: {
+      cloud: 'Una nube hecha con cuatro formas de colores en Gafira, con el contorno que tendrá al unirlas',
+      menu: 'El menú de operaciones vectoriales de Gafira: Unión, Diferencia, Intersección, Exclusión, División y más, con sus atajos',
+    },
+  },
+  documents: {
+    badge: 'Nuevo en Gafira 2.4',
+    title: 'Emojis, símbolos y fórmulas en tus diseños',
+    lead: 'Crea guías de estudio, clases y publicaciones con ecuaciones bien escritas y emojis a todo color. Los eliges, los sueltas en la página y listo.',
+    points: [
+      {
+        icon: 'function',
+        title: 'Ecuaciones que se cambian con un clic',
+        text: '121 fórmulas de matemáticas, física, química, estadística y finanzas. Toca una parte y escribe «2x/3»: la fracción se acomoda sola.',
+      },
+      {
+        icon: 'smiley',
+        title: 'Todos los emojis, a color',
+        text: '1923 emojis con tonos de piel, nítidos en grande y en pequeño. Encuéntralos por su nombre.',
+      },
+      {
+        icon: 'asterisk',
+        title: 'Caracteres que no están en tu teclado',
+        text: 'Monedas, flechas, letras griegas, fracciones y más: 885 símbolos que entran en tu texto, justo donde está el cursor.',
+      },
+      {
+        icon: 'keyboard',
+        title: 'Atajos a tu gusto',
+        text: 'Cambia cualquier atajo pulsando las teclas nuevas. Gafira te avisa si ya están en uso.',
+      },
+    ],
+    also: 'También en la 2.4: al exportar ves cada página y su peso aproximado antes de guardar, y las imágenes pequeñas se ven más nítidas.',
+    cta: 'Descargar Gafira',
+    alts: {
+      equation: 'El editor de ecuaciones de Gafira con la fórmula cuadrática y una de sus letras elegida para cambiarla',
+      emojis: 'La lista de emojis de Gafira: caritas, personas y animales a color, con el buscador y los tonos de piel',
     },
   },
   popout: {
@@ -678,6 +767,16 @@ const es: Copy = {
         alt: 'Un portátil plateado con un paisaje de montañas en la pantalla, un teléfono con la foto de una chef, un reloj con la foto de una mujer sonriente, una ventana de navegador con la foto de un hombre con gafas y una consola portátil azul y roja con un paisaje',
         unit: '{n} dispositivos',
       },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Garabatos, adornos, flechas y trazos en estilo tiza, tiza blanca, marcador y pastel para decorar textos, fotos y publicaciones.',
+        alt: 'Un paraguas lila y menta, una corona amarilla con un corazón, una fresa rosa, unos signos de exclamación coral y un telescopio menta, todos en tiza de colores',
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, crayola, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un panda rojo de fieltro, un pingüino tejido a crochet, un cupcake con una fresa en crayola, un conejito dentro de una taza en tiza y una concha de hilo de lana',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
@@ -874,6 +973,18 @@ const es: Copy = {
         unit: 'dispositivos',
         added: 'nuevos',
       },
+      {
+        name: 'Decoraciones kawaii — Garabatos y adornos',
+        text: 'Adornos pastel y en tiza de colores, garabatos rosa y coral, garabatos en tiza blanca, de línea fina y con marcador, flechas y trazos para componer y trazos fotográficos en tiza.',
+        alt: 'Un globo aerostático, unas cerezas, un corazón coral, una estrella de mar, una flor coral, un lazo rosa, un candado con forma de corazón, una flecha punteada y una espiral rosa',
+        samples: ['Un globo aerostático en tiza de colores', 'Unas cerezas pastel', 'Una flor coral', 'Un lazo rosa', 'Un candado con forma de corazón', 'Un corazón coral con marcador', 'Una espiral rosa en tiza', 'Una flecha punteada lila'],
+      },
+      {
+        name: 'Decoraciones kawaii — Personajes',
+        text: 'Animales, comidas y objetos kawaii en fieltro, algodón y lana, crayola, crayola y tiza, hilos de lana, tejido a crochet y tiza.',
+        alt: 'Un ajolote tejido a crochet, una sandía, un capibara, un conejito de fieltro, un zorro, un arcoíris de lana, una rana, un panda con bambú y un pez dorado',
+        samples: ['Un ajolote tejido a crochet', 'Un conejito de fieltro con un lazo', 'Un zorro en crayola', 'Un arcoíris de hilo de lana', 'Una rana en tiza', 'Una sandía tejida', 'Un capibara con una hoja en crayola', 'Un panda tejido con bambú'],
+      },
     ],
     points: ['Uso personal y comercial', 'Fondo transparente, listas para Gafira', 'Pago a través de Gumroad'],
     note: 'Cada compra financia nuevas funciones, correcciones y más paquetes para todos.',
@@ -1031,6 +1142,8 @@ const en: Copy = {
             { icon: 'file-arrow-down', label: 'Import SVG and PDF' },
             { icon: 'chart-bar', label: 'Tables, charts and QR codes' },
             { icon: 'tree-structure', label: 'Diagrams and connectors' },
+            { icon: 'smiley', label: 'Emojis and symbols' },
+            { icon: 'function', label: 'Equations' },
             { icon: 'package', label: 'Resource packs' },
             { icon: 't-shirt', label: 'Photorealistic mockups' },
             { icon: 'dots-nine', label: 'Shapes filled with patterns' },
@@ -1046,12 +1159,79 @@ const en: Copy = {
             { icon: 'tabs', label: 'Tabs' },
             { icon: 'stack', label: 'Layers, guides and magnet' },
             { icon: 'cursor-click', label: 'Copy style' },
+            { icon: 'keyboard', label: 'Custom shortcuts' },
             { icon: 'text-t', label: 'Spell checker' },
             { icon: 'printer', label: 'Print' },
             { icon: 'export', label: 'PNG, SVG, PDF and PowerPoint' },
           ],
         },
       ],
+    },
+  },
+  shapes: {
+    badge: 'New in Gafira 2.5',
+    title: 'Make your logo by joining simple shapes',
+    lead: 'Four shapes become a cloud with one click. Join, subtract and cut shapes, lines and your own drawings, with no design background.',
+    points: [
+      {
+        icon: 'unite',
+        title: 'Join and subtract with a click',
+        text: 'Select two or more shapes and choose Union, Difference, Intersection or Exclusion in the bar.',
+      },
+      {
+        icon: 'eye',
+        title: 'See the result first',
+        text: 'Rest the pointer on an operation to see what it leaves. If you change your mind, one step undoes it.',
+      },
+      {
+        icon: 'pencil-simple',
+        title: 'With what you draw, too',
+        text: 'The brush strokes, curves and lines of Drawing are joined and cut just as you see them.',
+      },
+      {
+        icon: 'text-aa',
+        title: 'Write without mistakes',
+        text: 'The checker marks spelling and punctuation as you write. It runs on your computer, in English and Spanish, and you can download another 60 languages.',
+      },
+    ],
+    also: 'Also in 2.5: long texts you paste settle into a paragraph, and you change the language of Gafira from the View menu.',
+    cta: 'Download Gafira',
+    alts: {
+      cloud: 'A cloud made of four coloured shapes in Gafira, with the outline it will have once joined',
+      menu: 'The vector operations menu of Gafira: Union, Difference, Intersection, Exclusion, Division and more, with their shortcuts',
+    },
+  },
+  documents: {
+    badge: 'New in Gafira 2.4',
+    title: 'Emojis, symbols and formulas in your designs',
+    lead: 'Make study guides, lessons and posts with well-written equations and full-colour emojis. Pick one, drop it on the page and you are done.',
+    points: [
+      {
+        icon: 'function',
+        title: 'Equations you change with a click',
+        text: '121 formulas of mathematics, physics, chemistry, statistics and finance. Click a part and write “2x/3”: the fraction falls into place.',
+      },
+      {
+        icon: 'smiley',
+        title: 'Every emoji, in colour',
+        text: '1,923 emojis with skin tones, crisp when large and when small. Find them by name.',
+      },
+      {
+        icon: 'asterisk',
+        title: 'Characters your keyboard lacks',
+        text: 'Currencies, arrows, Greek letters, fractions and more: 885 symbols that go into your text, right at the cursor.',
+      },
+      {
+        icon: 'keyboard',
+        title: 'Shortcuts your way',
+        text: 'Change any shortcut by pressing the new keys. Gafira tells you when they are already taken.',
+      },
+    ],
+    also: 'Also in 2.4: see every page and its approximate size before you export, and small images look sharper.',
+    cta: 'Download Gafira',
+    alts: {
+      equation: 'The equation editor of Gafira with the quadratic formula and one of its letters chosen to change it',
+      emojis: 'The emoji list of Gafira: faces, people and animals in colour, with the search and the skin tones',
     },
   },
   popout: {
@@ -1352,6 +1532,16 @@ const en: Copy = {
         alt: 'A silver laptop with a mountain landscape on its screen, a phone with a photo of a chef, a watch with a photo of a smiling woman, a browser window with a photo of a man with glasses and a blue and red handheld console with a landscape',
         unit: '{n} devices',
       },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Doodles, ornaments, arrows and strokes in chalk, white chalk, marker and pastel styles to decorate text, photos and posts.',
+        alt: 'A lilac and mint umbrella, a yellow crown with a heart, a pink strawberry, coral exclamation marks and a mint telescope, all in coloured chalk',
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, crayon, yarn, crochet and chalk styles.',
+        alt: 'A felt red panda, a crochet penguin, a crayon cupcake with a strawberry, a chalk bunny inside a cup and a yarn seashell',
+      },
     ],
     install: {
       title: 'How to use them',
@@ -1545,6 +1735,18 @@ const en: Copy = {
         samples: ['A thin laptop with a mountain landscape', 'A green phone with a photo of a woman', 'A dark browser window with a photo of a woman', 'A round gold watch with a photo of a woman', 'An orange retro console with a landscape', 'An all-in-one desktop with a photo of a man', 'A lavender foldable phone held sideways with a landscape', 'A gaming laptop with purple lights and a photo of a man with glasses'],
         includes: 'including the 12 free ones',
         unit: 'devices',
+      },
+      {
+        name: 'Kawaii Decorations — Doodles & Ornaments',
+        text: 'Pastel and coloured chalk ornaments, pink and coral doodles, white chalk, fine line and marker doodles, arrows and strokes for layouts and photographic chalk strokes.',
+        alt: 'A hot air balloon, cherries, a coral heart, a starfish, a coral flower, a pink bow, a heart-shaped padlock, a dotted arrow and a pink spiral',
+        samples: ['A coloured chalk hot air balloon', 'Pastel cherries', 'A coral flower', 'A pink bow', 'A heart-shaped padlock', 'A coral marker heart', 'A pink chalk spiral', 'A lilac dotted arrow'],
+      },
+      {
+        name: 'Kawaii Decorations — Characters',
+        text: 'Kawaii animals, food and objects in felt, cotton and wool, crayon, crayon and chalk, yarn, crochet and chalk styles.',
+        alt: 'A crochet axolotl, a watermelon, a capybara, a felt bunny, a fox, a yarn rainbow, a frog, a panda with bamboo and a goldfish',
+        samples: ['A crochet axolotl', 'A felt bunny with a bow', 'A crayon fox', 'A yarn rainbow', 'A chalk frog', 'A crochet watermelon', 'A crayon capybara with a leaf', 'A crochet panda with bamboo'],
       },
     ],
     points: ['Personal and commercial use', 'Transparent backgrounds, ready for Gafira', 'Checkout through Gumroad'],

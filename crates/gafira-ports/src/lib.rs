@@ -8,6 +8,7 @@
 pub mod assets;
 pub mod assist;
 pub mod common;
+pub mod dictionaries;
 pub mod export;
 pub mod format;
 pub mod i18n;

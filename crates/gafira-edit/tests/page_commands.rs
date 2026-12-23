@@ -746,3 +746,18 @@ fn a_remove_revert_checks_before_it_inserts() {
     );
     assert_eq!(short, before);
 }
+
+// S167-07: the language of the document is one undo step, and choosing the
+// one it has changes nothing.
+#[test]
+fn s167_07_the_language_of_the_document() {
+    let mut doc = two_pages(96);
+    let english = || Property::Language(Some("en".to_owned()));
+    let mut set = SetProperty::document(english(), None);
+    assert_eq!(apply(&mut set, &mut doc), Ok(Applied::Changed));
+    assert_eq!(doc.language(), Some("en"));
+    let mut again = SetProperty::document(english(), None);
+    assert_eq!(apply(&mut again, &mut doc), Ok(Applied::Unchanged));
+    revert(&mut set, &mut doc).expect("reverts");
+    assert_eq!(doc.language(), None);
+}
