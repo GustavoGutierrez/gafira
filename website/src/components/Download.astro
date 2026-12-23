@@ -1,7 +1,7 @@
 ---
 import Icon from './Icon.astro';
 import { copy, homePath, longDate, type Locale } from '../i18n/ui';
-import { downloads, megabytes, type Asset, type Release } from '../lib/release';
+import { downloads, megabytes, versionOf, type Asset, type Release } from '../lib/release';
 
 interface Props {
   locale: Locale;
@@ -85,6 +85,7 @@ const systems: { id: string; icon: string; name: string; note: string; options: 
                         <strong>{option.label}</strong>
                         <span>
                           {option.note} · {megabytes(option.asset!.size)}
+                          {versionOf(option.asset!) !== release.version && ` · ${d.version} ${versionOf(option.asset!)}`}
                         </span>
                       </span>
                       <Icon name="download-simple" size={22} />
