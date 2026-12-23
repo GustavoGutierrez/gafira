@@ -74,6 +74,16 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  documents: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    cta: string;
+    alts: { equation: string; emojis: string };
+  };
   popout: {
     badge: string;
     title: string;
@@ -357,6 +367,8 @@ const es: Copy = {
             { icon: 'file-arrow-down', label: 'Importa SVG y PDF' },
             { icon: 'chart-bar', label: 'Tablas, gráficos y QR' },
             { icon: 'tree-structure', label: 'Diagramas y conectores' },
+            { icon: 'smiley', label: 'Emojis y símbolos' },
+            { icon: 'function', label: 'Ecuaciones' },
             { icon: 'package', label: 'Paquetes de recursos' },
             { icon: 't-shirt', label: 'Mockups fotorrealistas' },
             { icon: 'dots-nine', label: 'Formas con patrones' },
@@ -372,12 +384,46 @@ const es: Copy = {
             { icon: 'tabs', label: 'Pestañas' },
             { icon: 'stack', label: 'Capas, guías e imán' },
             { icon: 'cursor-click', label: 'Copiar estilo' },
+            { icon: 'keyboard', label: 'Atajos personalizables' },
             { icon: 'text-t', label: 'Corrector ortográfico' },
             { icon: 'printer', label: 'Imprimir' },
             { icon: 'export', label: 'PNG, SVG, PDF y PowerPoint' },
           ],
         },
       ],
+    },
+  },
+  documents: {
+    badge: 'Nuevo en Gafira 2.4',
+    title: 'Emojis, símbolos y fórmulas en tus diseños',
+    lead: 'Crea guías de estudio, clases y publicaciones con ecuaciones bien escritas y emojis a todo color. Los eliges, los sueltas en la página y listo.',
+    points: [
+      {
+        icon: 'function',
+        title: 'Ecuaciones que se cambian con un clic',
+        text: '121 fórmulas de matemáticas, física, química, estadística y finanzas. Toca una parte y escribe «2x/3»: la fracción se acomoda sola.',
+      },
+      {
+        icon: 'smiley',
+        title: 'Todos los emojis, a color',
+        text: '1923 emojis con tonos de piel, nítidos en grande y en pequeño. Encuéntralos por su nombre.',
+      },
+      {
+        icon: 'asterisk',
+        title: 'Caracteres que no están en tu teclado',
+        text: 'Monedas, flechas, letras griegas, fracciones y más: 885 símbolos que entran en tu texto, justo donde está el cursor.',
+      },
+      {
+        icon: 'keyboard',
+        title: 'Atajos a tu gusto',
+        text: 'Cambia cualquier atajo pulsando las teclas nuevas. Gafira te avisa si ya están en uso.',
+      },
+    ],
+    also: 'También en la 2.4: al exportar ves cada página y su peso aproximado antes de guardar, y las imágenes pequeñas se ven más nítidas.',
+    cta: 'Descargar Gafira',
+    alts: {
+      equation: 'El editor de ecuaciones de Gafira con la fórmula cuadrática y una de sus letras elegida para cambiarla',
+      emojis: 'La lista de emojis de Gafira: caritas, personas y animales a color, con el buscador y los tonos de piel',
     },
   },
   popout: {
@@ -1031,6 +1077,8 @@ const en: Copy = {
             { icon: 'file-arrow-down', label: 'Import SVG and PDF' },
             { icon: 'chart-bar', label: 'Tables, charts and QR codes' },
             { icon: 'tree-structure', label: 'Diagrams and connectors' },
+            { icon: 'smiley', label: 'Emojis and symbols' },
+            { icon: 'function', label: 'Equations' },
             { icon: 'package', label: 'Resource packs' },
             { icon: 't-shirt', label: 'Photorealistic mockups' },
             { icon: 'dots-nine', label: 'Shapes filled with patterns' },
@@ -1046,12 +1094,46 @@ const en: Copy = {
             { icon: 'tabs', label: 'Tabs' },
             { icon: 'stack', label: 'Layers, guides and magnet' },
             { icon: 'cursor-click', label: 'Copy style' },
+            { icon: 'keyboard', label: 'Custom shortcuts' },
             { icon: 'text-t', label: 'Spell checker' },
             { icon: 'printer', label: 'Print' },
             { icon: 'export', label: 'PNG, SVG, PDF and PowerPoint' },
           ],
         },
       ],
+    },
+  },
+  documents: {
+    badge: 'New in Gafira 2.4',
+    title: 'Emojis, symbols and formulas in your designs',
+    lead: 'Make study guides, lessons and posts with well-written equations and full-colour emojis. Pick one, drop it on the page and you are done.',
+    points: [
+      {
+        icon: 'function',
+        title: 'Equations you change with a click',
+        text: '121 formulas of mathematics, physics, chemistry, statistics and finance. Click a part and write “2x/3”: the fraction falls into place.',
+      },
+      {
+        icon: 'smiley',
+        title: 'Every emoji, in colour',
+        text: '1,923 emojis with skin tones, crisp when large and when small. Find them by name.',
+      },
+      {
+        icon: 'asterisk',
+        title: 'Characters your keyboard lacks',
+        text: 'Currencies, arrows, Greek letters, fractions and more: 885 symbols that go into your text, right at the cursor.',
+      },
+      {
+        icon: 'keyboard',
+        title: 'Shortcuts your way',
+        text: 'Change any shortcut by pressing the new keys. Gafira tells you when they are already taken.',
+      },
+    ],
+    also: 'Also in 2.4: see every page and its approximate size before you export, and small images look sharper.',
+    cta: 'Download Gafira',
+    alts: {
+      equation: 'The equation editor of Gafira with the quadratic formula and one of its letters chosen to change it',
+      emojis: 'The emoji list of Gafira: faces, people and animals in colour, with the search and the skin tones',
     },
   },
   popout: {

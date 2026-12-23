@@ -5,6 +5,7 @@ import Hero from './Hero.astro';
 import How from './How.astro';
 import Features from './Features.astro';
 import Model3d from './Model3d.astro';
+import Documents from './Documents.astro';
 import PopOut from './PopOut.astro';
 import Diagrams from './Diagrams.astro';
 import Mockups from './Mockups.astro';
@@ -33,6 +34,7 @@ const release = await latestRelease();
     <Hero locale={locale} release={release} />
     <How locale={locale} />
     <Features locale={locale} />
+    <Documents locale={locale} />
     <PopOut locale={locale} />
     <Mockups locale={locale} />
     <Diagrams locale={locale} />
