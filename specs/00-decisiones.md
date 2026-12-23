@@ -1245,3 +1245,12 @@ Fecha: 23 de diciembre de 2026.
   - **Revisión local:** el texto nunca sale del equipo, tampoco para detectar el idioma ni para la puntuación.
 - **Por qué:** incluir los 60 idiomas sumaría decenas de MB a cada instalador para textos que la mayoría no escribe.
 - **Consecuencia:** la app tiene una conexión más, solo tras pulsar «Descargar». Privacidad lo dice. Cambiar la versión de un diccionario exige una versión nueva de Gafira.
+
+## D-143 La interfaz se amplía a portugués de Brasil y francés
+
+Fecha: 23 de diciembre de 2026. Amplía D-08.
+
+- **Decisión** (titular): Gafira se ofrecerá también en **portugués de Brasil** y en **francés** (spec 168).
+  - **Idioma del sistema:** cualquier variedad de portugués usa los textos de Brasil y cualquier variedad de francés, los de francés; los números y fechas siguen la región. Un idioma no publicado sigue usando inglés.
+  - **Respaldo:** lo que no tenga traducción se muestra en inglés; nunca vacío.
+- **Consecuencia:** cada función nueva necesita sus textos en todos los idiomas publicados, y la compilación lo exige. Hasta que estén los textos, la aplicación sigue publicándose en español e inglés.

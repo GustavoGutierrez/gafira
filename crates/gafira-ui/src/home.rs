@@ -68,7 +68,7 @@ pub(crate) struct Home {
     recent: Vec<RecentProject>,
     thumbs: BTreeMap<PathBuf, RecentThumbnail>,
     /// The texts in both languages, for a search in either.
-    both: [Texts; 2],
+    every: [Texts; Locale::ALL.len()],
     /// The template whose details are open, if any (spec 091).
     detail: Option<PathBuf>,
 }
@@ -99,7 +99,7 @@ impl Home {
             pages: 1,
             recent,
             thumbs,
-            both: [Texts::new(Locale::Es), Texts::new(Locale::En)],
+            every: Texts::every(),
             detail: None,
         }
     }
@@ -445,14 +445,14 @@ impl Home {
         let mut go = None;
         // Either language finds a design type, as it finds a template.
         let sizes = design_sizes::search(&self.query, |s| {
-            format!("{} {}", t(&self.both[0], s.key), t(&self.both[1], s.key))
+            self.every.each_ref().map(|texts| t(texts, s.key)).join(" ")
         });
         let found = catalogue.list().map(|all| {
             let filter = Filter {
                 query: self.query.clone(),
                 ..Filter::default()
             };
-            templates::filtered(all, &filter, texts.locale, |tpl| names(&self.both, tpl))
+            templates::filtered(all, &filter, texts.locale, |tpl| names(&self.every, tpl))
                 .into_iter()
                 .cloned()
                 .collect::<Vec<_>>()
@@ -686,7 +686,7 @@ impl Home {
             ..self.filter.clone()
         };
         let found: Vec<Template> =
-            templates::filtered(&all, &filter, texts.locale, |tpl| names(&self.both, tpl))
+            templates::filtered(&all, &filter, texts.locale, |tpl| names(&self.every, tpl))
                 .into_iter()
                 .cloned()
                 .collect();
@@ -732,11 +732,11 @@ impl Home {
     }
 }
 
-/// The names of a template's kind and category in both languages, so a
+/// The names of a template's kind and category in every language, so a
 /// search finds it whatever language it is typed in.
-fn names(both: &[Texts; 2], template: &Template) -> String {
+fn names(every: &[Texts], template: &Template) -> String {
     let mut words = String::new();
-    for texts in both {
+    for texts in every {
         if let Some(kind) = template.kind {
             words.push_str(&t(texts, kind.key));
             words.push(' ');

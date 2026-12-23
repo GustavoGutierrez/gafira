@@ -6,6 +6,7 @@
 //! The manifest says what each asset is and where Gafira shows it; nothing
 //! in a package runs.
 
+use gafira_ports::i18n::Locale;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -40,20 +41,28 @@ pub const THUMB_MOST_BYTES: usize = 2 * 1024 * 1024;
 /// The largest side of an image asset, in px.
 pub const ASSET_MOST_SIDE: u32 = 8192;
 
-/// A text in Spanish and English (§4.1.2).
+/// A text in Spanish and English (§4.1.2), and in the other languages it
+/// may have, by their tag (spec 168).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Localized {
     #[serde(default)]
     pub es: String,
     #[serde(default)]
     pub en: String,
+    /// Last and only when there are any: the bytes of a manifest without
+    /// them, which its signature covers, stay as they were.
+    #[serde(flatten)]
+    pub others: BTreeMap<String, String>,
 }
 
 impl Localized {
-    /// The text in `locale`'s language.
+    /// The text in the language of `locale`, or in one it has.
     #[must_use]
-    pub fn get(&self, spanish: bool) -> &str {
-        if spanish { &self.es } else { &self.en }
+    pub fn get(&self, locale: Locale) -> &str {
+        match self.others.get(locale.tag()) {
+            Some(own) if !own.is_empty() => own,
+            _ => locale.say((&self.es, &self.en)),
+        }
     }
 }
 
@@ -1429,10 +1438,12 @@ mod tests {
             name: Localized {
                 es: "Paquete de prueba".to_owned(),
                 en: "Test pack".to_owned(),
+                ..Localized::default()
             },
             description: Localized {
                 es: "Unas ilustraciones y un icono de prueba.".to_owned(),
                 en: "Some test illustrations and an icon.".to_owned(),
+                ..Localized::default()
             },
             author: PackAuthor {
                 name: "Gafira Studio".to_owned(),
@@ -1807,12 +1818,28 @@ mod tests {
             "assets":[{"id":"a","type":"clipart","name":"A","file":"a.png","placement":"illustrations"}]}"#;
         let manifest: PackManifest = serde_json::from_str(json).expect("reads");
         assert_eq!(manifest.format_version, "1.1");
-        assert_eq!(manifest.name.get(true), "Uno");
-        assert_eq!(manifest.name.get(false), "One");
+        assert_eq!(manifest.name.get(Locale::Es), "Uno");
+        assert_eq!(manifest.name.get(Locale::En), "One");
         assert_eq!(
             manifest.assets[0].section(),
             Some(PackSection::Illustrations)
         );
+    }
+
+    // Spec 168, I18N-05: a text of today is written byte for byte as before,
+    // and one with more languages keeps them.
+    #[test]
+    fn i18n_05_a_text_keeps_its_bytes_and_its_languages() {
+        for json in [
+            r#"{"es":"Uno","en":"One"}"#,
+            r#"{"es":"Uno","en":"One","fr":"Un","pt":"Um"}"#,
+        ] {
+            let text: Localized = serde_json::from_str(json).expect("reads");
+            assert_eq!(serde_json::to_string(&text).expect("writes"), json);
+            assert_eq!(text.get(Locale::Es), "Uno");
+        }
+        let only: Localized = serde_json::from_str(r#"{"es":"Uno"}"#).expect("reads");
+        assert_eq!(only.get(Locale::En), "Uno");
     }
 
     // S97-02: what the spec requires is required: format, version, type,

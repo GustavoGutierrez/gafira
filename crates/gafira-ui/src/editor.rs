@@ -2577,7 +2577,7 @@ impl Editor {
             }
         }
         if asked.next_interface {
-            asked.interface = Some(next_language(texts.locale));
+            asked.interface = Some(texts.locale.next());
         }
         self.load_textures(ctx, engine, document.as_deref());
         let selection = self.prune(document.as_deref());
@@ -3254,7 +3254,7 @@ impl Editor {
                 let title = plain(texts, "view.interface_language");
                 submenu(ui, theme, (Icon::Language, title), |ui| {
                     ui.set_min_width(200.0);
-                    let next = next_language(texts.locale);
+                    let next = texts.locale.next();
                     for locale in gafira_ports::i18n::Locale::ALL {
                         let on = locale == texts.locale;
                         let name = texts.t(&crate::settings::language_name(locale));
@@ -21212,13 +21212,6 @@ fn guide_items(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Aske
     chosen
 }
 
-/// The language after `now`, round the ones published.
-fn next_language(now: gafira_ports::i18n::Locale) -> gafira_ports::i18n::Locale {
-    let all = gafira_ports::i18n::Locale::ALL;
-    let at = all.iter().position(|locale| *locale == now).unwrap_or(0);
-    all[(at + 1) % all.len()]
-}
-
 /// A submenu with its icon and its arrow.
 fn submenu(
     ui: &mut egui::Ui,
@@ -25920,8 +25913,6 @@ pub(crate) mod tests {
             run(&mut engine, &snapshot, &english),
             Go::Language(Locale::En)
         ));
-        assert_eq!(next_language(Locale::Es), Locale::En);
-        assert_eq!(next_language(Locale::En), Locale::Es);
         let settings = engine.settings().get().with_appearance(Appearance::Dark);
         engine.settings().set(settings).expect("saves");
         let again = fresh();

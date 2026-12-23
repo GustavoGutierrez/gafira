@@ -846,12 +846,7 @@ pub(crate) fn size_label(w: f64, h: f64, unit: Unit, locale: Locale) -> String {
     };
     let number = |v: f64| {
         let text = format!("{:.2}", v);
-        let text = text.trim_end_matches('0').trim_end_matches('.').to_owned();
-        if matches!(locale, Locale::Es) {
-            text.replace('.', ",")
-        } else {
-            text
-        }
+        locale.decimal(text.trim_end_matches('0').trim_end_matches('.'))
     };
     format!("{} × {} {name}", number(w), number(h))
 }

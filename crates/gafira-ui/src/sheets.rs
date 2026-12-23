@@ -111,17 +111,15 @@ fn fitted(mut sheet: ReadSheet) -> ReadSheet {
 
 /// The marks of the numbers in the language of the interface.
 pub(crate) fn marks(texts: &Texts) -> Locale {
-    match texts.locale {
-        gafira_ports::i18n::Locale::Es => Locale {
-            comma: true,
-            yes: "VERDADERO",
-            no: "FALSO",
-        },
-        _ => Locale {
-            comma: false,
-            yes: "TRUE",
-            no: "FALSE",
-        },
+    use gafira_ports::i18n::Locale as Language;
+    let (yes, no) = match texts.locale {
+        Language::Es => ("VERDADERO", "FALSO"),
+        Language::En => ("TRUE", "FALSE"),
+    };
+    Locale {
+        comma: texts.locale.marks().1 == ',',
+        yes,
+        no,
     }
 }
 

@@ -136,26 +136,30 @@ mod tests {
         entry.forms().into_iter().flat_map(params).collect()
     }
 
-    // S15-05 (part of ARQ-98): the generated tables agree with each other.
+    // S15-05 (part of ARQ-98) and I18N-03: the generated tables agree with
+    // each other, in every language.
     #[test]
-    fn s15_05_es_and_en_have_the_same_keys_and_parameters() {
-        let (es, en) = (Catalog::embedded(Locale::Es), Catalog::embedded(Locale::En));
+    fn s15_05_every_language_has_the_same_keys_and_parameters() {
         let keys = |c: &Catalog| c.entries().iter().map(|(k, _)| *k).collect::<Vec<_>>();
-        assert_eq!(keys(&es), keys(&en));
-        assert!(!es.entries().is_empty());
-        for (key, entry) in es.entries() {
-            assert!(is_valid_key(key), "{key}");
-            let other = en.get(key).expect("same keys");
-            assert_eq!(param_set(entry), param_set(other), "{key}");
-            for form in entry.forms().into_iter().chain(other.forms()) {
-                assert!(!form.is_empty(), "{key} has an empty form");
+        let en = Catalog::embedded(Locale::En);
+        assert!(!en.entries().is_empty());
+        for locale in Locale::ALL {
+            let own = Catalog::embedded(locale);
+            assert_eq!(keys(&own), keys(&en), "{locale:?}");
+            for (key, entry) in own.entries() {
+                assert!(is_valid_key(key), "{key}");
+                let other = en.get(key).expect("same keys");
+                assert_eq!(param_set(entry), param_set(other), "{locale:?} {key}");
+                for form in entry.forms() {
+                    assert!(!form.is_empty(), "{locale:?} {key} has an empty form");
+                }
             }
         }
     }
 
     #[test]
     fn s15_05_tables_are_sorted_so_binary_search_finds_every_key() {
-        for locale in [Locale::Es, Locale::En] {
+        for locale in Locale::ALL {
             let c = Catalog::embedded(locale);
             assert!(c.entries().windows(2).all(|w| w[0].0 < w[1].0));
             for (key, entry) in c.entries() {
@@ -168,8 +172,8 @@ mod tests {
     // S15-04 (part of ARQ-98): every plural has the categories CLDR requires.
     #[test]
     fn s15_04_plurals_have_every_category_their_language_requires() {
-        let cases = [(Locale::Es, locale!("es")), (Locale::En, locale!("en"))];
-        for (locale, icu) in cases {
+        for locale in Locale::ALL {
+            let icu = icu_locale_core::Locale::try_from_str(locale.tag()).expect("a tag");
             let rules = PluralRules::try_new_cardinal(icu.into()).expect("plural data");
             let required: Vec<PluralCategory> = rules.categories().collect();
             let mut plurals = 0;

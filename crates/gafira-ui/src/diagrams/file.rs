@@ -10,6 +10,7 @@ use std::sync::Arc;
 use gafira_doc::{Document, Dpi, Node, NodeId, NodeKind, Page, PageId, PageSize, RichText};
 use gafira_edit::NodeSpec;
 use gafira_geom::{Length, Unit};
+use gafira_ports::i18n::Locale;
 use serde::{Deserialize, Serialize};
 
 use super::{Group, sheet};
@@ -124,6 +125,7 @@ pub(crate) fn save(page: &Page, nodes: &[NodeId], name: &str, group: Group) -> O
         name: Localized {
             es: name.clone(),
             en: name,
+            ..Localized::default()
         },
         group,
         share: sheet::SHARE,
@@ -239,16 +241,16 @@ pub(crate) fn read(bytes: &[u8]) -> Option<Saved> {
 
 impl Saved {
     /// As a group on a page of `page_px` (see [`sheet::placed`]), with its
-    /// words in Spanish or English when it has them.
+    /// words in the language of `locale` when it has them.
     pub(crate) fn spec(
         &self,
-        spanish: bool,
+        locale: Locale,
         around: ((f64, f64), Option<(f64, f64)>),
         next: u64,
         name: String,
     ) -> NodeSpec {
         let mut parts = self.parts.clone();
-        if let Some(words) = self.words.get(if spanish { "es" } else { "en" }) {
+        if let Some(words) = self.words.get(locale.tag()) {
             for part in &mut parts {
                 say(part, words);
             }

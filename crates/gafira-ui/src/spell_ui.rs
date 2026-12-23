@@ -818,11 +818,8 @@ fn download_row(
 }
 
 fn megabytes(bytes: u64, locale: Locale) -> String {
-    let text = format!("{:.1} MB", (bytes as f64 / 1_000_000.0).max(0.1));
-    match locale {
-        Locale::Es => text.replace('.', ","),
-        Locale::En => text,
-    }
+    let size = (bytes as f64 / 1_000_000.0).max(0.1);
+    locale.decimal(&format!("{size:.1} MB"))
 }
 
 /// What the bottom bar says of the spelling.

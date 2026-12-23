@@ -11,7 +11,6 @@ use eframe::egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use gafira_doc::timeline::AssetRef;
 use gafira_doc::{MockupCategory, MockupFit, MockupNode, MockupSettings, MockupSurface};
 use gafira_mockup::Descriptor;
-use gafira_ports::i18n::Locale;
 
 use crate::bundled_mockups::BUNDLED;
 use crate::icons::Icon;
@@ -53,11 +52,7 @@ pub(crate) struct Entry {
 impl Entry {
     /// The name in the language of `texts`.
     pub(crate) fn name(&self, texts: &Texts) -> &str {
-        if texts.locale == Locale::En {
-            &self.name_en
-        } else {
-            &self.name_es
-        }
+        texts.locale.say((&self.name_es, &self.name_en))
     }
 
     /// Whether `query` (lower case words) finds it and it is of `filter`.
@@ -615,14 +610,9 @@ pub(crate) fn fields(
     design: &mut dyn FnMut(AssetRef) -> Option<egui::TextureId>,
 ) -> Option<Ask> {
     let mut ask = None;
-    let english = texts.locale == Locale::En;
     for (index, surface) in mockup.surfaces.iter().enumerate() {
         if mockup.surfaces.len() > 1 {
-            let name = if english {
-                &surface.name_en
-            } else {
-                &surface.name_es
-            };
+            let name = texts.locale.say((&surface.name_es, &surface.name_en));
             ui.label(egui::RichText::new(name).strong());
         }
         let mut next = surface.settings;

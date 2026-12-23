@@ -28,10 +28,7 @@ pub(crate) fn name(tag: &str, locale: Locale) -> String {
 }
 
 pub(crate) fn name_of(entry: &Entry, locale: Locale) -> &'static str {
-    match locale {
-        Locale::Es => entry.es,
-        Locale::En => entry.en,
-    }
+    locale.say((entry.es, entry.en))
 }
 
 /// The tag of the catalogue for `tag`; one it lacks stays as it is.

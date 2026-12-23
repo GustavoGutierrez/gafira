@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 
 use egui::{Color32, RichText, Sense, Stroke, Vec2};
 use gafira_doc::msg::{Message, MessageKey};
-use gafira_ports::i18n::Locale;
 
 use crate::packs::{
     InstalledPack, PackInspection, PackProblem, PackProgress, PackStore, PackType, counts,
@@ -218,7 +217,6 @@ impl PackDialog {
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
             self.thumb = Some(ctx.load_texture("pack.thumb", pixels, egui::TextureOptions::LINEAR));
         }
-        let spanish = texts.locale == Locale::Es;
         let title = match &self.outcome {
             Some(Ok(_)) => t(texts, "packs.installed_title"),
             _ => t(texts, "packs.install_title"),
@@ -237,7 +235,7 @@ impl PackDialog {
                 return;
             }
             if let Some(Ok(pack)) = &self.outcome {
-                let name = pack.manifest.name.get(spanish).to_owned();
+                let name = pack.manifest.name.get(texts.locale).to_owned();
                 ui.label(
                     RichText::new(t(texts, "packs.installed_body").replace("{name}", &name))
                         .font(theme.font("body"))
@@ -295,7 +293,7 @@ impl PackDialog {
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(m.name.get(spanish))
+                                RichText::new(m.name.get(texts.locale))
                                     .font(theme.font("h3"))
                                     .color(theme.c("text")),
                             );
@@ -309,7 +307,7 @@ impl PackDialog {
                             );
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new(m.description.get(spanish))
+                                RichText::new(m.description.get(texts.locale))
                                     .font(theme.font("body-sm"))
                                     .color(theme.c("text")),
                             );

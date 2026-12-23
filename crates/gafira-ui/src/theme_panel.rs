@@ -9,7 +9,6 @@ use crate::design_themes::{self, Mode, PRESETS, PROFILES, Preset, Variant};
 use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
-use gafira_ports::i18n::Locale;
 
 /// Which cards are listed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,31 +96,6 @@ fn t(texts: &Texts, key: &'static str) -> String {
     })
 }
 
-/// The name of a pair in the language of the interface.
-fn named(texts: &Texts, name: (&'static str, &'static str)) -> &'static str {
-    if texts.locale == Locale::Es {
-        name.0
-    } else {
-        name.1
-    }
-}
-
-/// `text` without accents and in lower case, to search by.
-fn plain(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' => 'a',
-            'é' => 'e',
-            'í' => 'i',
-            'ó' => 'o',
-            'ú' | 'ü' => 'u',
-            'ñ' => 'n',
-            other => other,
-        })
-        .collect()
-}
-
 impl Panel {
     /// The variant chosen on `preset`, if not the base table.
     fn variant_of(&self, preset: &Preset) -> Option<&'static Variant> {
@@ -133,7 +107,7 @@ impl Panel {
     /// The cards the search and the tone leave, in the order of the
     /// catalogue.
     fn listed(&self, texts: &Texts) -> Vec<&'static Preset> {
-        let query = plain(self.query.trim());
+        let query = crate::colors::plain(self.query.trim());
         PRESETS
             .iter()
             .filter(|preset| match self.tone {
@@ -151,12 +125,12 @@ impl Panel {
                     || [
                         preset.name.0,
                         preset.name.1,
-                        named(texts, profile.name),
+                        texts.locale.say(profile.name),
                         profile.title,
                         profile.body,
                     ]
                     .iter()
-                    .any(|word| plain(word).contains(&query))
+                    .any(|word| crate::colors::plain(word).contains(&query))
             })
             .collect()
     }
@@ -286,10 +260,10 @@ impl Panel {
                     match variant {
                         Some(variant) => format!(
                             "{} · {}",
-                            named(texts, preset.name),
-                            named(texts, variant.name)
+                            texts.locale.say(preset.name),
+                            texts.locale.say(variant.name)
                         ),
-                        None => named(texts, preset.name).to_owned(),
+                        None => texts.locale.say(preset.name).to_owned(),
                     }
                 }
                 None if current.id.starts_with(design_themes::BRAND) => t(texts, "themes.brand"),
@@ -392,7 +366,7 @@ impl Panel {
         let variants: Vec<&'static Variant> = design_themes::variants(preset.id).collect();
         let variant = self.variant_of(preset);
         let colors = variant.map_or(preset.colors, |v| v.colors);
-        let name = named(texts, preset.name);
+        let name = texts.locale.say(preset.name);
         let profile = &PROFILES[preset.profile];
         let is_current = page.theme.as_ref().is_some_and(|current| {
             current.id == preset.id && current.variant.as_deref() == variant.map(|v| v.id)
@@ -439,7 +413,7 @@ impl Panel {
             painter.text(
                 egui::pos2(rect.left(), strip.bottom() + 24.0),
                 Align2::LEFT_TOP,
-                named(texts, profile.name),
+                texts.locale.say(profile.name),
                 theme.font("caption"),
                 theme.c("text.muted"),
             );
@@ -474,7 +448,7 @@ impl Panel {
                 // «Variaciones»: the tables of the card, in their order.
                 let at = self.chosen.get(preset.id).copied().unwrap_or(0);
                 let label = match variant {
-                    Some(variant) => named(texts, variant.name).to_owned(),
+                    Some(variant) => texts.locale.say(variant.name).to_owned(),
                     None => t(texts, "themes.variant_base"),
                 };
                 let text = format!("{} · {label}", t(texts, "themes.variants"));

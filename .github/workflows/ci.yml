@@ -272,6 +272,17 @@ jobs:
             echo "::error::gafira-i18n: forbidden $bad" >&2; status=1
           fi
           exit "$status"
+      - name: No code assumes two languages (spec 168)
+        run: |
+          set -euo pipefail
+          # Text and formats in a language come from the methods of `Locale` or an exhaustive `match`, which stops
+          # compiling when a language is added; a comparison or a flag would silently show English or Spanish.
+          rule='(==|!=) *&?([A-Za-z_0-9]+::)*Locale::[A-Z][a-z]|matches!\([^)]*Locale::[A-Z][a-z]|\b(spanish|english): *bool|if (spanish|english)\b'
+          rc=0; hits=$(git grep --untracked -nE "$rule" -- 'crates/*/src/*.rs' 'apps/*.rs') || rc=$?
+          [ "$rc" -le 1 ] || { echo "::error::git grep failed (rc=$rc)" >&2; exit 1; }
+          # Positive control: the rule still finds what it is for.
+          grep -qE "$rule" <<<'if texts.locale == Locale::Es {' || { echo "::error::the rule matches nothing" >&2; exit 1; }
+          if [ -n "$hits" ]; then echo "::error::code that assumes two languages:" >&2; echo "$hits" >&2; exit 1; fi
       - name: EditToken only in the edit crates (V13)
         run: |
           set -euo pipefail

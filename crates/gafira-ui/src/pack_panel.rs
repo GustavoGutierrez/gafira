@@ -132,7 +132,6 @@ pub(crate) fn show(
     filter: &mut PackFilter,
     can_drop: &dyn Fn(Pos2) -> bool,
 ) -> Option<PackPick> {
-    let spanish = texts.locale == gafira_ports::i18n::Locale::Es;
     let listed = with_any(packs, sections);
     let &section = sections.first()?;
     if listed.is_empty() {
@@ -146,7 +145,9 @@ pub(crate) fn show(
         .pack
         .as_ref()
         .and_then(|id| listed.iter().find(|p| &p.manifest.id == id))
-        .map_or(all.clone(), |p| p.manifest.name.get(spanish).to_owned());
+        .map_or(all.clone(), |p| {
+            p.manifest.name.get(texts.locale).to_owned()
+        });
     egui::ComboBox::from_id_salt(("packs.filter", section.code()))
         .selected_text(current)
         .width(ui.available_width() - 8.0)
@@ -156,7 +157,7 @@ pub(crate) fn show(
                 ui.selectable_value(
                     &mut filter.pack,
                     Some(pack.manifest.id.clone()),
-                    pack.manifest.name.get(spanish),
+                    pack.manifest.name.get(texts.locale),
                 );
             }
         });
@@ -187,7 +188,7 @@ pub(crate) fn show(
             .with(("packs.open", section.code(), &pack.manifest.id));
         let opened = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
         let open = opened || open_by_filter(filter);
-        let (header, more) = pack_header(ui, theme, texts, pack, (spanish, assets.len(), open));
+        let (header, more) = pack_header(ui, theme, texts, pack, (assets.len(), open));
         if header.clicked() {
             ui.data_mut(|d| d.insert_temp(id, !opened));
         }
@@ -280,7 +281,7 @@ fn pack_header(
     theme: &Theme,
     texts: &Texts,
     pack: &InstalledPack,
-    (spanish, count, open): (bool, usize, bool),
+    (count, open): (usize, bool),
 ) -> (egui::Response, egui::Response) {
     let width = ui.available_width() - 8.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::click());
@@ -334,7 +335,7 @@ fn pack_header(
     );
     let name_width = (count_at.x - 8.0 - x).max(0.0);
     let name = painter.layout(
-        pack.manifest.name.get(spanish).to_owned(),
+        pack.manifest.name.get(texts.locale).to_owned(),
         theme.font("ui-label"),
         theme.c("text"),
         f32::INFINITY,
@@ -352,7 +353,7 @@ fn pack_header(
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let label = pack.manifest.name.get(spanish).to_owned();
+    let label = pack.manifest.name.get(texts.locale).to_owned();
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::CollapsingHeader, true, open, &label)
     });

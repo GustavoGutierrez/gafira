@@ -222,18 +222,13 @@ fn file_arguments() -> Vec<std::path::PathBuf> {
     files
 }
 
-/// `--lang es|en` overrides the language for this run without saving it.
+/// `--lang` and a language tag override the language for this run without saving it.
 fn language_flag() -> Option<LanguagePreference> {
     let args: Vec<String> = std::env::args().collect();
-    match args
-        .windows(2)
+    args.windows(2)
         .find(|w| w[0] == "--lang")
-        .map(|w| w[1].as_str())
-    {
-        Some("es") => Some(LanguagePreference::Es),
-        Some("en") => Some(LanguagePreference::En),
-        _ => None,
-    }
+        .and_then(|w| Locale::from_tag(&w[1]))
+        .map(LanguagePreference::Only)
 }
 
 fn main() -> eframe::Result {

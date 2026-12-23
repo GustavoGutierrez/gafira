@@ -4,7 +4,7 @@
 //! language, the search and filters over them, and the pages of a grid that
 //! loads as it scrolls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -71,11 +71,7 @@ impl Template {
             .tags
             .iter()
             .find_map(|tag| tag.strip_prefix(LANG))
-            .and_then(|code| match code {
-                "es" => Some(Locale::Es),
-                "en" => Some(Locale::En),
-                _ => None,
-            });
+            .and_then(Locale::from_tag);
         let mut words = vec![name.clone(), meta.style.clone(), meta.page_format.clone()];
         words.extend(
             meta.tags
@@ -109,11 +105,36 @@ impl Template {
             .unwrap_or(Category::ALL.len())
     }
 
-    /// Whether a person whose interface is in `locale` sees it: the
-    /// templates of that language and the neutral ones (01 §7.3).
-    pub(crate) fn shown_in(&self, locale: Locale) -> bool {
-        self.lang.is_none_or(|lang| lang == locale)
+    /// Its file without the language: `cafe` for `cafe.es.gaf`, which the
+    /// same template in another language shares.
+    fn design(&self) -> Option<(&Path, &str)> {
+        let stem = self.path.file_stem()?.to_str()?;
+        let own = match stem.rsplit_once('.') {
+            Some((own, tag)) if Locale::from_tag(tag).is_some() => own,
+            _ => stem,
+        };
+        Some((self.path.parent()?, own))
     }
+}
+
+/// The templates a person whose interface is in `locale` sees: the ones of
+/// that language and the neutral ones (01 §7.3), and those of `borrowed`
+/// that have no version of their own (spec 168).
+fn offered(
+    all: &[Template],
+    locale: Locale,
+    borrowed: Option<Locale>,
+) -> impl Iterator<Item = &Template> {
+    let own: BTreeSet<_> = all
+        .iter()
+        .filter(|t| borrowed.is_some() && t.lang == Some(locale))
+        .filter_map(Template::design)
+        .collect();
+    all.iter().filter(move |t| match t.lang {
+        None => true,
+        Some(lang) if lang == locale => true,
+        lang => lang == borrowed && t.design().is_none_or(|design| !own.contains(&design)),
+    })
 }
 
 /// What Plantillas, or the search of Inicio, narrows the list to.
@@ -139,8 +160,7 @@ pub(crate) fn filtered<'a>(
         .split_whitespace()
         .map(str::to_lowercase)
         .collect();
-    all.iter()
-        .filter(|t| t.shown_in(locale))
+    offered(all, locale, locale.borrows())
         .filter(|t| filter.category.is_none_or(|c| t.category() == Some(c)))
         .filter(|t| {
             filter
@@ -191,10 +211,7 @@ pub(crate) fn similar<'a>(
     locale: Locale,
     most: usize,
 ) -> Vec<&'a Template> {
-    let others = || {
-        all.iter()
-            .filter(move |t| t.path != current.path && t.shown_in(locale))
-    };
+    let others = || offered(all, locale, locale.borrows()).filter(|t| t.path != current.path);
     let same_kind = |t: &&Template| {
         current.kind.is_some() && t.kind.map(|k| k.key) == current.kind.map(|k| k.key)
     };
@@ -345,6 +362,39 @@ mod tests {
         .iter()
         .map(Template::new)
         .collect()
+    }
+
+    // Spec 168, I18N-08: a language without templates of its own shows the
+    // borrowed ones, each until it has its own version.
+    #[test]
+    fn i18n_08_a_language_borrows_the_templates_it_lacks() {
+        let made = |list: &[(&str, &[&str])]| -> Vec<Template> {
+            let made = list.iter().map(|(name, tags)| listing(name, tags));
+            made.map(|l| Template::new(&l)).collect()
+        };
+        let mut list: Vec<(&str, &[&str])> = vec![
+            ("cafe.en", &["lang:en"]),
+            ("sale.en", &["lang:en"]),
+            ("shapes", &[]),
+        ];
+        let seen = |all: &[Template], borrowed| {
+            let paths = offered(all, Locale::Es, borrowed).map(|t| t.path.file_stem());
+            paths
+                .map(|p| p.expect("a name").to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
+        let all = made(&list);
+        assert_eq!(seen(&all, None), ["shapes"]);
+        assert_eq!(
+            seen(&all, Some(Locale::En)),
+            ["cafe.en", "sale.en", "shapes"]
+        );
+        list.push(("cafe.es", &["lang:es"]));
+        let all = made(&list);
+        assert_eq!(
+            seen(&all, Some(Locale::En)),
+            ["sale.en", "shapes", "cafe.es"]
+        );
     }
 
     fn names(all: &[&Template]) -> Vec<String> {

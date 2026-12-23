@@ -100,7 +100,7 @@ impl Template {
 
     /// The diagram with its sample words in the language of `locale`.
     pub(crate) fn sheet(&self, locale: Locale) -> Sheet {
-        let mut sheet = Sheet::new(locale == Locale::Es);
+        let mut sheet = Sheet::new(locale);
         (self.draw)(&mut sheet);
         if self.group == Group::Gauges {
             // A gauge goes with other things on its page.
@@ -212,7 +212,7 @@ impl Item {
     pub(crate) fn name(&self, texts: &Texts) -> String {
         match self {
             Self::BuiltIn(template) => plain(texts, template.key),
-            Self::Saved(entry) => entry.saved.name.get(texts.locale == Locale::Es).to_owned(),
+            Self::Saved(entry) => entry.saved.name.get(texts.locale).to_owned(),
         }
     }
 
@@ -227,10 +227,7 @@ impl Item {
     ) -> gafira_edit::NodeSpec {
         match self {
             Self::BuiltIn(template) => template.sheet(locale).spec(page_px, at, next, name),
-            Self::Saved(entry) => {
-                let spanish = locale == Locale::Es;
-                entry.saved.spec(spanish, (page_px, at), next, name)
-            }
+            Self::Saved(entry) => entry.saved.spec(locale, (page_px, at), next, name),
         }
     }
 }
@@ -312,7 +309,7 @@ pub(crate) struct Panel {
     /// What the search and «Ver todo» show besides the built-in ones, and
     /// the ones the person saved; read again when they change.
     pub(crate) extra: Option<Vec<Item>>,
-    thumbs: HashMap<(String, bool), egui::TextureHandle>,
+    thumbs: HashMap<(String, Locale), egui::TextureHandle>,
     /// Whether a picture was drawn on this frame: one each, so opening the
     /// panel does not stop the app.
     drew: bool,
@@ -458,7 +455,7 @@ impl Panel {
         // The paper is white in both themes, as a page is: the loose words
         // of a diagram are dark.
         painter.rect_filled(picture, theme.radius_md(), egui::Color32::WHITE);
-        let key = (item.id().to_owned(), texts.locale == Locale::Es);
+        let key = (item.id().to_owned(), texts.locale);
         if !self.thumbs.contains_key(&key) {
             if self.drew {
                 ui.ctx().request_repaint();
@@ -595,7 +592,7 @@ fn page_of(item: &Item, locale: Locale, size: (f64, f64)) -> Page {
         Item::Saved(entry) => {
             let mut saved = entry.saved.clone();
             saved.share = sheet::SHARE;
-            saved.spec(locale == Locale::Es, (size, None), 0, String::new())
+            saved.spec(locale, (size, None), 0, String::new())
         }
     };
     let px = |v| Length::new(v, Unit::Px);

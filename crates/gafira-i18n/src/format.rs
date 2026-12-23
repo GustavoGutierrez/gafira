@@ -1,15 +1,12 @@
 //! Locale-aware numbers with ICU4X (D-64, 02 §14.5) and the interim dates.
 
-use gafira_ports::i18n::{DateStyle, FormatLocale, Locale};
+use gafira_ports::i18n::{DateStyle, FormatLocale};
 use icu_decimal::DecimalFormatter;
 use icu_decimal::input::Decimal;
 
 /// The ICU locale of `f`: the language plus the region when there is one.
 pub(crate) fn icu_locale(f: &FormatLocale) -> icu_locale_core::Locale {
-    let language = match f.locale {
-        Locale::Es => "es",
-        Locale::En => "en",
-    };
+    let language = f.locale.tag();
     let tag = match f.region {
         Some(r) => format!("{language}-{}", r.as_str()),
         None => language.to_string(),
@@ -101,7 +98,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
-    use gafira_ports::i18n::Region;
+    use gafira_ports::i18n::{Locale, Region};
 
     use super::*;
 

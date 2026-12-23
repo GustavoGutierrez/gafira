@@ -228,7 +228,7 @@ mod tests {
             EngineEvent::LinksMissing(Vec::new()),
             EngineEvent::LicenseChanged(LicenseStatus::Unlicensed),
             EngineEvent::LocaleChanged {
-                preference: LanguagePreference::En,
+                preference: LanguagePreference::Only(Locale::En),
                 resolved: ResolvedLocale {
                     locale: Locale::En,
                     formats: FormatLocale {

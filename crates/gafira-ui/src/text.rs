@@ -20,6 +20,11 @@ impl Texts {
         }
     }
 
+    /// The texts of every language, to search in whatever language is typed.
+    pub(crate) fn every() -> [Self; Locale::ALL.len()] {
+        Locale::ALL.map(Self::new)
+    }
+
     /// The text of `message` in the language in force.
     pub(crate) fn t(&self, message: &Message) -> String {
         self.translator.text(self.locale, message).into_owned()

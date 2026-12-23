@@ -8,7 +8,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::common::UnixTime;
 
-/// A published UI language (D-08). Serialized as `"es"` or `"en"`.
+/// A published UI language (D-08): the one list of them, which Ajustes, the
+/// menus, the catalogs and the resolver read (spec 168). Serialized as its
+/// [`tag`](Self::tag).
+///
+/// A new language is a variant here, its place in [`ALL`](Self::ALL) and
+/// what the compiler then asks for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Locale {
@@ -17,44 +22,95 @@ pub enum Locale {
 }
 
 impl Locale {
-    /// Every published language, in the order they are offered.
+    /// Every published language, in the order they are declared and offered.
     pub const ALL: [Self; 2] = [Self::Es, Self::En];
-}
 
-impl From<Locale> for LanguagePreference {
-    fn from(locale: Locale) -> Self {
-        match locale {
-            Locale::Es => Self::Es,
-            Locale::En => Self::En,
+    /// Its language subtag, which also names its catalog.
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Es => "es",
+            Self::En => "en",
         }
+    }
+
+    /// The published language of a language subtag.
+    #[must_use]
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|locale| locale.tag() == tag)
+    }
+
+    /// The language after this one, round the published ones.
+    #[must_use]
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|locale| *locale == self);
+        Self::ALL[(at.unwrap_or(0) + 1) % Self::ALL.len()]
+    }
+
+    /// The language whose templates are offered where this one has none of
+    /// its own. Spanish and English have the whole set.
+    #[must_use]
+    pub const fn borrows(self) -> Option<Self> {
+        match self {
+            Self::Es | Self::En => None,
+        }
+    }
+
+    /// The marks of its numbers: the one of the thousands and the decimal one.
+    #[must_use]
+    pub const fn marks(self) -> (char, char) {
+        match self {
+            Self::Es => ('.', ','),
+            Self::En => (',', '.'),
+        }
+    }
+
+    /// `number`, written with a point and no thousands, with the decimal
+    /// mark of this language.
+    #[must_use]
+    pub fn decimal(self, number: &str) -> String {
+        number.replace('.', self.marks().1.encode_utf8(&mut [0; 4]))
+    }
+
+    /// What Gafira's own content says in this language, out of its words in
+    /// Spanish and in English; the other one when it has none.
+    #[must_use]
+    pub const fn say<'a>(self, (es, en): (&'a str, &'a str)) -> &'a str {
+        let (own, other) = match self {
+            Self::Es => (es, en),
+            Self::En => (en, es),
+        };
+        if own.is_empty() { other } else { own }
     }
 }
 
 /// The language choice in Settings (02 §14.4).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum LanguagePreference {
+    /// The one of the operating system.
     #[default]
     System,
-    Es,
-    En,
+    /// This one, whatever the system says.
+    Only(Locale),
+}
+
+impl From<Locale> for LanguagePreference {
+    fn from(locale: Locale) -> Self {
+        Self::Only(locale)
+    }
 }
 
 impl LanguagePreference {
     #[must_use]
     pub fn parse(text: &str) -> Self {
-        match text {
-            "es" => Self::Es,
-            "en" => Self::En,
-            _ => Self::System,
-        }
+        Locale::from_tag(text).map_or(Self::System, Self::Only)
     }
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
-            Self::Es => "es",
-            Self::En => "en",
+            Self::Only(locale) => locale.tag(),
         }
     }
 }

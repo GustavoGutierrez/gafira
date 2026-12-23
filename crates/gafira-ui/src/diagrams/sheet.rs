@@ -8,6 +8,7 @@ use gafira_doc::{
     TextNode, VerticalAlign,
 };
 use gafira_edit::NodeSpec;
+use gafira_ports::i18n::Locale;
 use kurbo::{BezPath, Point, Rect, Shape as _};
 
 use crate::colors::hex as color;
@@ -187,7 +188,7 @@ pub(super) struct At(usize);
 
 /// The sheet a diagram is drawn on.
 pub(crate) struct Sheet {
-    spanish: bool,
+    locale: Locale,
     parts: Vec<NodeSpec>,
     /// How the next connectors look.
     pub(super) wire: Wire,
@@ -196,9 +197,9 @@ pub(crate) struct Sheet {
 }
 
 impl Sheet {
-    pub(super) fn new(spanish: bool) -> Self {
+    pub(super) fn new(locale: Locale) -> Self {
         Self {
-            spanish,
+            locale,
             parts: Vec::new(),
             wire: Wire::elbow(0x33_4155, 2.5),
             share: SHARE,
@@ -206,7 +207,7 @@ impl Sheet {
     }
 
     fn say(&self, words: Words) -> &'static str {
-        if self.spanish { words.0 } else { words.1 }
+        self.locale.say(words)
     }
 
     fn push(&mut self, spec: NodeSpec) -> At {

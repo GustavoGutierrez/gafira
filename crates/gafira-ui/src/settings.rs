@@ -91,15 +91,20 @@ pub(crate) fn language_name(locale: Locale) -> gafira_doc::msg::Message {
     }
 }
 
+/// What its card says under the name.
+fn language_detail(locale: Locale) -> gafira_doc::msg::Message {
+    match locale {
+        Locale::Es => gafira_doc::msg!("settings.language.es_detail"),
+        Locale::En => gafira_doc::msg!("settings.language.en_detail"),
+    }
+}
+
 /// «Sistema · ahora: Español (es-MX)», or «… English (en)» when the system
 /// gave no language (03 §16.1).
 pub(crate) fn system_label(texts: &Texts, system: &ResolvedLocale) -> String {
     let tag = match &system.source {
         LocaleSource::System { tag } => tag.clone(),
-        LocaleSource::Manual | LocaleSource::Fallback => match system.locale {
-            Locale::Es => "es".to_owned(),
-            Locale::En => "en".to_owned(),
-        },
+        LocaleSource::Manual | LocaleSource::Fallback => system.locale.tag().to_owned(),
     };
     texts.t(&gafira_doc::msg!(
         "settings.language.system_now",
@@ -327,7 +332,7 @@ fn radio_mark(ui: &egui::Ui, theme: &Theme, center: egui::Pos2, on: bool) {
     }
 }
 
-/// General: the language, as three cards.
+/// General: the language, as cards: the one of the system, then each one.
 fn general(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -349,34 +354,34 @@ fn general(
     let now = now
         .split_once(" · ")
         .map_or(now.clone(), |(_, rest)| rest.to_owned());
-    let options = [
+    let mut options = vec![(
+        LanguagePreference::System,
+        texts.t(&gafira_doc::msg!("settings.language.system")),
+        now,
+    )];
+    options.extend(Locale::ALL.map(|locale| {
         (
-            LanguagePreference::System,
-            texts.t(&gafira_doc::msg!("settings.language.system")),
-            now,
-        ),
-        (
-            LanguagePreference::Es,
-            texts.t(&gafira_doc::msg!("settings.language.es")),
-            texts.t(&gafira_doc::msg!("settings.language.es_detail")),
-        ),
-        (
-            LanguagePreference::En,
-            texts.t(&gafira_doc::msg!("settings.language.en")),
-            texts.t(&gafira_doc::msg!("settings.language.en_detail")),
-        ),
-    ];
+            LanguagePreference::Only(locale),
+            texts.t(&language_name(locale)),
+            texts.t(&language_detail(locale)),
+        )
+    }));
     let gap = 12.0;
     let width = ((ui.available_width() - 2.0 * gap) / 3.0).clamp(160.0, 240.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        for (preference, title, detail) in options {
-            let on = current.language == preference;
-            if choice(ui, theme, Vec2::new(width, 92.0), on, &title, &detail) && !on {
-                change = Change::Language(preference);
-            }
+    for (at, row) in options.chunks(3).enumerate() {
+        if at > 0 {
+            ui.add_space(gap);
         }
-    });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (preference, title, detail) in row {
+                let on = current.language == *preference;
+                if choice(ui, theme, Vec2::new(width, 92.0), on, title, detail) && !on {
+                    change = Change::Language(*preference);
+                }
+            }
+        });
+    }
     ui.add_space(14.0);
     ui.label(
         RichText::new(texts.t(&gafira_doc::msg!("settings.language.help")))
@@ -699,7 +704,6 @@ fn packages(
         });
         return change;
     }
-    let spanish = texts.locale == Locale::Es;
     for pack in packs {
         let m = &pack.manifest;
         card(ui, theme, |ui| {
@@ -712,13 +716,13 @@ fn packages(
                 ui.add_space(14.0);
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new(m.name.get(spanish))
+                        RichText::new(m.name.get(texts.locale))
                             .font(theme.font("ui-label"))
                             .color(theme.c("text")),
                     );
                     ui.add(
                         egui::Label::new(
-                            RichText::new(m.description.get(spanish))
+                            RichText::new(m.description.get(texts.locale))
                                 .font(theme.font("body-sm"))
                                 .color(theme.c("text")),
                         )

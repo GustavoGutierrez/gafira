@@ -72,11 +72,7 @@ pub(crate) fn number(text: &str) -> Option<f64> {
 pub(crate) fn written(v: f64, texts: &Texts) -> String {
     let text = format!("{v:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.').to_owned();
-    if matches!(texts.locale, gafira_ports::i18n::Locale::Es) {
-        text.replace('.', ",")
-    } else {
-        text
-    }
+    texts.locale.decimal(&text)
 }
 
 /// The least and the greatest side of a custom size, in px (spec 076).
@@ -103,8 +99,7 @@ fn limits(unit: Unit) -> (f64, f64) {
 /// writes it: «8.000», «2.116,66» in Spanish; «8,000», «2,116.66» in
 /// English.
 fn grouped(v: f64, texts: &Texts) -> String {
-    let es = matches!(texts.locale, gafira_ports::i18n::Locale::Es);
-    let (group, mark) = if es { ('.', ',') } else { (',', '.') };
+    let (group, mark) = texts.locale.marks();
     let text = format!("{v:.2}");
     let (whole, cents) = text.split_once('.').unwrap_or((&text, "00"));
     let mut out = String::new();

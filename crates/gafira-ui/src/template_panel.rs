@@ -30,7 +30,7 @@ pub(crate) struct Panel {
     /// How many pages of the grid are shown.
     pages: usize,
     /// The texts in both languages, for a search in either.
-    both: Option<[Texts; 2]>,
+    every: Option<[Texts; Locale::ALL.len()]>,
 }
 
 impl Panel {
@@ -95,16 +95,14 @@ pub(crate) fn show(
         muted(ui, theme, &t(texts, "templates.loading"));
         return None;
     };
-    let both = panel
-        .both
-        .get_or_insert_with(|| [Texts::new(Locale::Es), Texts::new(Locale::En)]);
+    let every = panel.every.get_or_insert_with(Texts::every);
     let filter = Filter {
         query: panel.query.clone(),
         ..Filter::default()
     };
     let suited: Vec<Template> = templates::filtered(&all, &filter, texts.locale, |tpl| {
         let mut words = String::new();
-        for texts in both.iter() {
+        for texts in every.iter() {
             if let Some(kind) = tpl.kind {
                 words.push_str(&t(texts, kind.key));
                 words.push(' ');

@@ -113,7 +113,7 @@ pub(crate) fn confirm_remove(
 ) -> Answer {
     let what = ("diagram.remove", "diagram.delete_title", "diagram.delete");
     dialog(ctx, (theme, texts), what, |ui| {
-        let name = entry.saved.name.get(texts.locale == Locale::Es);
+        let name = entry.saved.name.get(texts.locale);
         ui.label(egui::RichText::new(name).strong());
         ui.label(plain(texts, "diagram.delete_hint"));
         true
@@ -155,13 +155,12 @@ impl PackDialog {
     pub(crate) fn show(&mut self, ctx: &egui::Context, theme: &Theme, texts: &Texts) -> Answer {
         let what = ("diagram.pack", "diagram.pack_title", "diagram.pack_make");
         dialog(ctx, (theme, texts), what, |ui| {
-            let spanish = texts.locale == Locale::Es;
             egui::ScrollArea::vertical()
                 .id_salt("diagram.pack.list")
                 .max_height(140.0)
                 .show(ui, |ui| {
                     for (entry, on) in &mut self.diagrams {
-                        ui.checkbox(on, entry.saved.name.get(spanish));
+                        ui.checkbox(on, entry.saved.name.get(texts.locale));
                     }
                 });
             ui.add_space(12.0);
@@ -269,6 +268,7 @@ fn files(chosen: &[&Arc<Entry>], about: &About, app: &str) -> Option<Vec<(String
     let clean = |text: &Localized| Localized {
         es: text.es.trim().to_owned(),
         en: text.en.trim().to_owned(),
+        others: text.others.clone(),
     };
     let (license, _) = LICENSES[about.license.min(LICENSES.len() - 1)];
     let author = about.author.trim().to_owned();

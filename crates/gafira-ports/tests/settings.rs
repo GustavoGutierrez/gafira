@@ -3,7 +3,7 @@
 use std::io;
 
 use gafira_doc::msg::{MessageKey, ToMessage};
-use gafira_ports::i18n::LanguagePreference;
+use gafira_ports::i18n::{LanguagePreference, Locale};
 use gafira_ports::settings::{Appearance, Settings, SettingsError};
 
 fn read(json: &str) -> Result<Settings, serde_json::Error> {
@@ -14,8 +14,8 @@ fn read(json: &str) -> Result<Settings, serde_json::Error> {
 fn s9_01_known_languages_round_trip() {
     for (text, pref) in [
         ("system", LanguagePreference::System),
-        ("es", LanguagePreference::Es),
-        ("en", LanguagePreference::En),
+        ("es", LanguagePreference::Only(Locale::Es)),
+        ("en", LanguagePreference::Only(Locale::En)),
     ] {
         let json = format!(r#"{{"language":"{text}"}}"#);
         let settings = read(&json).expect("a known language reads");
@@ -56,8 +56,8 @@ fn s9_01_missing_key_and_default_are_system() {
 
 #[test]
 fn s9_01_with_language_changes_only_the_language() {
-    let settings = Settings::default().with_language(LanguagePreference::Es);
-    assert_eq!(settings.language, LanguagePreference::Es);
+    let settings = Settings::default().with_language(LanguagePreference::Only(Locale::Es));
+    assert_eq!(settings.language, LanguagePreference::Only(Locale::Es));
 }
 
 #[test]
