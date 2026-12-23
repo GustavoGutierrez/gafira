@@ -56,6 +56,8 @@ mod fusion_tool;
 mod pen_tool;
 #[path = "pop_tool.rs"]
 mod pop_tool;
+#[path = "proofing.rs"]
+mod proofing;
 #[path = "shape_pattern.rs"]
 mod shape_pattern;
 #[path = "stroke_bar.rs"]
@@ -537,13 +539,8 @@ pub(crate) struct Editor {
     /// The right button went down during a move: its click opens no menu
     /// (spec 114).
     right_in_drag: bool,
-    /// The words being written that the dictionary does not know (spec
-    /// 116), checked again only when the words change.
-    spell: Option<crate::spell::Marks>,
-    /// The right click on a word it does not know, with its spellings.
-    spell_menu: Option<crate::spell::Menu>,
-    /// Words «Ignorar» took out until Gafira closes.
-    spell_ignored: std::collections::BTreeSet<String>,
+    /// The spell checker (specs 116 and 167).
+    proof: proofing::Proof,
     /// The section of «Acabados» unfolded, one at a time, and its family
     /// and «Avanzado» (specs 117, 118).
     finish_ui: crate::finish_panel::PanelState,
@@ -877,9 +874,7 @@ impl Default for Editor {
             element_menu_new: false,
             element_frame: None,
             right_in_drag: false,
-            spell: None,
-            spell_menu: None,
-            spell_ignored: std::collections::BTreeSet::new(),
+            proof: proofing::Proof::default(),
             finish_ui: crate::finish_panel::PanelState::default(),
             fusion_draft: None,
             finish_open: false,
@@ -1380,6 +1375,18 @@ struct Asked {
     end_crop: bool,
     /// The words written so far on the canvas.
     edit_text: Option<String>,
+    /// These words in place of the ones in the range, in the text being
+    /// written (spec 167).
+    fix_words: Option<(std::ops::Range<usize>, String)>,
+    /// The language chosen in «Idioma de revisión», and the next mark.
+    language: Option<crate::spell_ui::Choice>,
+    next_mistake: bool,
+    /// Open «Idioma de revisión», on these letters if any.
+    choose_language: Option<Option<std::ops::Range<usize>>>,
+    /// The time of the frame, in seconds.
+    now: f64,
+    /// Words came pasted into the text being written this frame.
+    pasted_words: bool,
     /// The writing on the canvas ends: Esc or a click elsewhere.
     end_edit: bool,
     /// The alignment of the selected shape's text, across and down.
@@ -1411,6 +1418,9 @@ struct Asked {
     font_panel: Option<bool>,
     /// Ver → Modo oscuro switched to this value (D-82).
     dark: Option<bool>,
+    /// Ver → Idioma de la interfaz: this one, or the next one with its keys.
+    interface: Option<gafira_ports::i18n::Locale>,
+    next_interface: bool,
     /// Archivo → Ajustes (spec 034).
     settings: bool,
     /// «Exportar» was pressed (spec 030).
@@ -2175,7 +2185,11 @@ impl Editor {
             self.shown = engine.settings().get().view;
             self.shown_loaded = true;
         }
-        let mut asked = Asked::default();
+        let mut asked = Asked {
+            now: ctx.input(|i| i.time),
+            ..Asked::default()
+        };
+        self.proof.escape(ctx);
         self.images_arrived(ctx, engine);
         self.looks.pump(ctx);
         self.model3d_studio.get_mut().pump(ctx);
@@ -2562,6 +2576,9 @@ impl Editor {
                 self.run_command(ctx, command, document.as_deref(), theme.dark, &mut asked);
             }
         }
+        if asked.next_interface {
+            asked.interface = Some(next_language(texts.locale));
+        }
         self.load_textures(ctx, engine, document.as_deref());
         let selection = self.prune(document.as_deref());
         if asked.duplicate || self.drag.as_ref().is_some_and(|d| d.copy) {
@@ -2581,6 +2598,12 @@ impl Editor {
                 .collect();
         }
         self.studio.models_panel(ctx, theme, texts);
+        self.language_dialog(ctx, theme, texts, &mut asked);
+        self.proof.begin(
+            ctx,
+            document.as_deref(),
+            crate::spell::of_the_app(texts.locale),
+        );
         self.can = CanArrange::of(document.as_deref(), &self.selected);
         self.bars(ctx, theme, texts, &document, &header, &mut asked);
         self.context_bar(
@@ -2672,6 +2695,9 @@ impl Editor {
             &mut asked,
         );
         self.canvas(ctx, engine, theme, texts, document.as_deref(), &mut asked);
+        if let (Some(word), Some(document)) = (asked.choose_language.take(), document.as_deref()) {
+            self.open_language(document, word);
+        }
         // The hand on the zoom slider wins over the canvas's cursor.
         if let Some(hand) = ctx.data_mut(|d| {
             d.remove_temp::<egui::CursorIcon>(egui::Id::new(crate::slider::CURSOR_OVERRIDE))
@@ -2923,6 +2949,8 @@ impl Editor {
                 });
             }
             MenuCommand::Grid => asked.grid_toggle = true,
+            MenuCommand::NextMistake => asked.next_mistake = true,
+            MenuCommand::InterfaceLanguage => asked.next_interface = true,
             MenuCommand::Dark => asked.dark = Some(!dark),
             MenuCommand::About => asked.about = true,
             MenuCommand::Notices => self.help = Some(crate::help::Dialog::Notices),
@@ -3222,6 +3250,22 @@ impl Editor {
                     asked.dark = Some(!dark);
                     ui.close();
                 }
+                // Each language by its own name, so anyone finds theirs.
+                let title = plain(texts, "view.interface_language");
+                submenu(ui, theme, (Icon::Language, title), |ui| {
+                    ui.set_min_width(200.0);
+                    let next = next_language(texts.locale);
+                    for locale in gafira_ports::i18n::Locale::ALL {
+                        let on = locale == texts.locale;
+                        let name = texts.t(&crate::settings::language_name(locale));
+                        let keys = (locale == next)
+                            .then(|| keys_text(ui.ctx(), &keys_of::INTERFACE_LANGUAGE));
+                        if widgets::check_item(ui, on, name, keys).clicked() {
+                            asked.interface = Some(locale).filter(|_| !on);
+                            ui.close();
+                        }
+                    }
+                });
             });
             // «Redimensionar» (spec 108): its panel under the button.
             let popup = egui::Id::new("editor.resize");
@@ -3378,6 +3422,10 @@ impl Editor {
                             label(texts.t(&gafira_doc::msg!("bottom.notes")))
                                 .color(theme.c("text.disabled")),
                         );
+                    }
+                    // The language and the mistakes, at the left (spec 167).
+                    if let Some(document) = document.as_deref() {
+                        self.proof_bar(ui, (theme, texts), document, asked);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         // Presentar en pantalla completa (spec 101).
@@ -5966,6 +6014,18 @@ impl Editor {
             Some(at) => canvas::text_at(px, words, &style, at),
             None => canvas::new_text(px, words, &style),
         };
+        self.insert_text(engine, document, page, spec)
+    }
+
+    /// Puts the text `spec` on top of `page` and selects it.
+    fn insert_text(
+        &mut self,
+        engine: &mut Gafira,
+        document: &Document,
+        page: PageId,
+        spec: gafira_edit::NodeSpec,
+    ) -> Option<(PageId, NodeId)> {
+        let on = document.page(page)?;
         let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
         let next = NodeId::new(document.next_id());
         match engine.edit().execute(Box::new(command)) {
@@ -7872,7 +7932,24 @@ impl Editor {
     /// gesture opened when it began.
     fn text_editing(&mut self, engine: &mut Gafira, asked: &Asked, theme: &Theme) {
         let default = shape_text_style(theme);
-        if let Some((page, node)) = asked.begin_edit {
+        if let Some(choice) = &asked.language {
+            self.set_language(engine, choice);
+        }
+        if let Some((range, words)) = &asked.fix_words {
+            self.fix_words(engine, range, words);
+        }
+        let next = if asked.next_mistake {
+            let document = engine.edit().document();
+            document.and_then(|d| self.next_mistake(&d, asked.now))
+        } else {
+            None
+        };
+        let open = self.editing.as_ref().map(|e| (e.page, e.node));
+        let begin = asked.begin_edit.or(next
+            .as_ref()
+            .map(|(page, node, _)| (*page, *node))
+            .filter(|at| Some(*at) != open));
+        if let Some((page, node)) = begin {
             if self.editing.take().is_some_and(|e| e.gesture.is_some()) {
                 let _ = engine.edit().end_gesture();
             }
@@ -7913,6 +7990,21 @@ impl Editor {
             });
             self.selected = Selection::one(page, node);
         }
+        if let Some((.., range)) = next
+            && let Some(editing) = self.editing.as_mut()
+        {
+            editing.selection = Some(range);
+            editing.focused = false;
+        }
+        // The language chosen for what is written here goes to it once.
+        let typed = self
+            .proof
+            .typing
+            .take_if(|(node, ..)| {
+                asked.edit_text.is_some() && self.editing.as_ref().is_some_and(|e| e.node == *node)
+            })
+            .map(|(.., tag)| tag);
+        let typed = typed.as_ref().map(Option::as_deref);
         if let Some(words) = &asked.edit_text
             && let Some(editing) = self.editing.as_mut()
             && let Some(document) = engine.edit().document()
@@ -7925,52 +8017,28 @@ impl Editor {
                 gafira_doc::NodeKind::Text(text) => {
                     let style = text.content.first_style().cloned().unwrap_or(default);
                     // The styles of what stayed are kept (spec 106).
-                    let content = kept_styles(&text.content, words, &style);
-                    // The words and the height of the box in one command,
-                    // so the whole edit stays one undo step (spec 061).
-                    // A text drawn from its outline (its own spacing, line
-                    // height, several styles…) is measured as it is drawn,
-                    // so the box is as tall while written as when left.
-                    let mut measured = text.clone();
-                    measured.content = content.clone();
-                    let outlined = (measured.styled() && measured.curve == 0.0)
-                        .then(|| {
-                            canvas::curved_height(
-                                &measured,
-                                node.base.placement.w,
-                                node.base.placement.h,
-                            )
-                        })
-                        .flatten();
-                    let mut fitted = outlined
-                        .or(asked.edit_height)
-                        .and_then(|h| canvas::text_fit(text.sizing, &node.base.placement, h))
-                        .unwrap_or(node.base.placement);
-                    // A box that grows sideways follows its widest line
-                    // as it is written (spec 095).
-                    if text.sizing == gafira_doc::TextSizing::AutoWidth {
-                        let mut written = text.clone();
-                        written.content = content.clone();
-                        let natural = canvas::natural_width(&written)
-                            .unwrap_or_else(|| crate::textbox::min_width(&written.content));
-                        if let Some(wide) = canvas::text_width_fit(text.align, &fitted, natural) {
-                            fitted = wide;
-                        }
-                    }
-                    let commands: Vec<Box<dyn Command>> = vec![
-                        Box::new(SetProperty::new(
-                            editing.page,
-                            vec![editing.node],
-                            Property::TextContent(content),
-                            editing.gesture,
-                        )),
-                        Box::new(SetProperty::new(
-                            editing.page,
-                            vec![editing.node],
-                            Property::Placement(fitted),
-                            editing.gesture,
-                        )),
-                    ];
+                    let content = kept_styles(&text.content, words, &style, typed);
+                    // The words and the box in one command, so the whole
+                    // edit stays one undo step (spec 061).
+                    let room = document
+                        .page(editing.page)
+                        .and_then(|p| canvas::text_room(p, document.dpi()));
+                    let (sizing, placement) = proofing::boxed(
+                        text,
+                        &content,
+                        &node.base.placement,
+                        asked.edit_height,
+                        room,
+                        asked.pasted_words,
+                    );
+                    let commands = proofing::text_commands(
+                        (editing.page, editing.node),
+                        text,
+                        content,
+                        sizing,
+                        placement,
+                        editing.gesture,
+                    );
                     if let Err(error) = engine.edit().execute(Box::new(Transaction::new(
                         MessageKey("edit.write"),
                         commands,
@@ -7990,7 +8058,7 @@ impl Editor {
                         if let Some(old) = old {
                             text.align = old.align;
                             text.valign = old.valign;
-                            text.content = kept_styles(&old.content, words, &style);
+                            text.content = kept_styles(&old.content, words, &style, typed);
                         }
                         text
                     })))
@@ -8006,7 +8074,7 @@ impl Editor {
                             .unwrap_or_else(|| line_label_style(theme));
                         let mut text = gafira_doc::ShapeText::plain(words, &style);
                         if let Some(old) = old {
-                            text.content = kept_styles(&old.content, words, &style);
+                            text.content = kept_styles(&old.content, words, &style, typed);
                         }
                         text
                     });
@@ -8499,6 +8567,22 @@ impl Editor {
         } else {
             halign
         };
+        // Line breaks of any system come in as one, and the menu of the
+        // checker reads its keys before the field (spec 167).
+        ui.input_mut(|i| {
+            for event in &mut i.events {
+                if let egui::Event::Paste(text) = event {
+                    *text = canvas::clean_breaks(text);
+                    asked.pasted_words = true;
+                }
+            }
+        });
+        let (act, mut held) = self
+            .proof
+            .before_field(ui, texts, editing.selection.as_ref());
+        if self.proof.comes_back(ui.ctx()) {
+            editing.focused = false;
+        }
         let field = egui::TextEdit::multiline(&mut editing.words)
             .frame(false)
             .background_color(Color32::TRANSPARENT)
@@ -8548,7 +8632,9 @@ impl Editor {
             ui.put(field_rect, show)
         };
         // The letters chosen, kept while the bar takes the pointer.
-        if let Some(range) = chosen {
+        // Letters asked for this frame are chosen below, so what the field
+        // had chosen until now does not count.
+        if let Some(range) = chosen.filter(|_| editing.focused) {
             self.caret = Some((editing.page, editing.node, range.clone()));
             editing.selection = (!range.is_empty()).then_some(range);
             self.last_range = editing
@@ -8592,104 +8678,43 @@ impl Editor {
         if let (Some(height), gafira_doc::NodeKind::Text(_)) = (height, &node.kind) {
             asked.edit_height = Some(f64::from(height / zoom));
         }
-        // The spell checker (spec 116): a wavy line under each word the
-        // dictionary of the interface's language does not know; a right
-        // click on one offers its spellings and «Ignorar».
-        let mut kept = false;
-        let language = crate::spell::language(texts.locale);
-        if let Some(speller) = crate::spell::speller(language) {
-            let stale = self
-                .spell
+        // The spell checker (specs 116 and 167): what is marked, over the
+        // words as they were laid out, and its menu.
+        if let (Some((galley, at)), Some(content)) = (&laid, crate::spell::text_of(&node.kind)) {
+            let written =
+                (content.plain_text() != editing.words).then(|| content.edited(&editing.words));
+            let caret = self
+                .caret
                 .as_ref()
-                .is_none_or(|marks| marks.language != language || marks.words != editing.words);
-            if stale {
-                self.spell = Some(crate::spell::Marks {
-                    language,
-                    words: editing.words.clone(),
-                    wrong: speller.misspelled(&editing.words),
-                });
+                .filter(|(p, n, _)| (*p, *n) == (editing.page, editing.node))
+                .map(|(_, _, range)| range.clone());
+            let field = proofing::Field {
+                node: editing.node,
+                words: written.as_ref().unwrap_or(content),
+                galley,
+                at: *at,
+                clip: field_rect.expand(6.0),
+                response: &response,
+                light: egui::Rgba::from(color).intensity() > 0.5,
+                chosen: editing.selection.clone().or(caret).unwrap_or(0..0),
+            };
+            let outcome = self.proof.over_field(ui, (theme, texts), &field, act);
+            held |= outcome.held;
+            match outcome.ask {
+                Some(proofing::TextAsk::Fix(range, words)) => {
+                    asked.fix_words = Some((range, words));
+                }
+                Some(proofing::TextAsk::Language(word)) => asked.choose_language = Some(word),
+                None => {}
             }
-            let wrong: Vec<std::ops::Range<usize>> = self
-                .spell
-                .as_ref()
-                .map(|marks| {
-                    marks
-                        .wrong
-                        .iter()
-                        .filter(|range| {
-                            let word = crate::spell::word_at(&editing.words, (*range).clone());
-                            !self.spell_ignored.contains(&word)
-                        })
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-            if let Some((galley, at)) = &laid {
-                let stroke = Stroke::new(1.0, theme.c("error.border"));
-                let painter = ui.painter_at(field_rect.expand(4.0));
-                for range in &wrong {
-                    for (from, to) in crate::spell::underlines(galley, range.clone()) {
-                        let (from, to) = (*at + from.to_vec2(), *at + to.to_vec2());
-                        let points = crate::spell::wave(from + Vec2::Y, to + Vec2::Y, 2.0, 2.0);
-                        painter.add(egui::Shape::line(points, stroke));
-                    }
-                }
-                if response.secondary_clicked()
-                    && let Some(pointer) = response.interact_pointer_pos()
-                {
-                    let index = galley.cursor_from_pos(pointer - *at).index;
-                    self.spell_menu = wrong
-                        .iter()
-                        .find(|range| range.start <= index && index <= range.end)
-                        .map(|range| {
-                            let word = crate::spell::word_at(&editing.words, range.clone());
-                            crate::spell::Menu {
-                                range: range.clone(),
-                                spellings: speller.suggestions(&word, crate::spell::SPELLINGS),
-                                word,
-                            }
-                        });
-                }
+            if let Some(range) = outcome.select {
+                editing.selection = Some(range);
+                editing.focused = false;
             }
-            if let Some(menu) = self.spell_menu.clone() {
-                let mut pick = None;
-                let mut ignore = false;
-                egui::Popup::context_menu(&response).show(|ui| {
-                    for spelling in &menu.spellings {
-                        if ui.button(spelling).clicked() {
-                            pick = Some(spelling.clone());
-                        }
-                    }
-                    if menu.spellings.is_empty() {
-                        ui.add_enabled(
-                            false,
-                            egui::Button::new(texts.t(&gafira_doc::msg!("editor.spell_none"))),
-                        );
-                    }
-                    ui.separator();
-                    if ui
-                        .button(texts.t(&gafira_doc::msg!("editor.spell_ignore")))
-                        .clicked()
-                    {
-                        ignore = true;
-                    }
-                });
-                if let Some(spelling) = pick {
-                    editing.words =
-                        crate::spell::replaced(&editing.words, menu.range.clone(), &spelling);
-                    asked.edit_text = Some(editing.words.clone());
-                    kept = true;
-                }
-                if ignore {
-                    self.spell_ignored.insert(menu.word.clone());
-                    kept = true;
-                }
-                if kept {
-                    self.spell_menu = None;
-                    // The click on the menu took the focus: writing goes on.
-                    response.request_focus();
-                }
-            }
+        }
+        if held && response.lost_focus() && self.proof.dialog.is_none() {
+            // The click was on the menu: writing goes on.
+            response.request_focus();
         }
         if !editing.focused {
             response.request_focus();
@@ -8706,7 +8731,7 @@ impl Editor {
                 state.cursor.set_char_range(Some(ends));
                 state.store(ui.ctx(), response.id);
             }
-        } else if response.lost_focus() && !kept {
+        } else if response.lost_focus() && !held {
             asked.end_edit = true;
         }
         if response.changed() || completed {
@@ -12269,16 +12294,19 @@ impl Editor {
                 self.place_images(engine, &rest, asked.drop_at);
             }
         }
+        // Text from outside: a short one as wide as its words, a long one a
+        // paragraph that fits the page (spec 167).
         if let Some(words) = &asked.paste_text
             && let Some(document) = document
-            && let Some(page) = self.current_page(document).map(|p| p.id)
-            && let Some(added) = self.add_text(
-                engine,
-                document,
-                theme,
-                (canvas::TextPreset::Body, words),
-                (page, None),
+            && let Some(page) = self.current_page(document)
+            && let Some(spec) = canvas::pasted_text(
+                page,
+                document.dpi(),
+                canvas::clean_breaks(words).trim_end(),
+                &text_style(theme, canvas::TextPreset::Body),
+                None,
             )
+            && let Some(added) = self.insert_text(engine, document, page.id, spec)
         {
             self.fit_pending = Some(added);
         }
@@ -13090,6 +13118,8 @@ impl Editor {
             Go::CopyResized(path, resize)
         } else if asked.about {
             Go::About
+        } else if let Some(locale) = asked.interface {
+            Go::Language(locale)
         } else if let Some(dark) = asked.dark {
             Go::Dark(dark)
         } else if let Some(kit) = &asked.brand {
@@ -21182,6 +21212,13 @@ fn guide_items(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Aske
     chosen
 }
 
+/// The language after `now`, round the ones published.
+fn next_language(now: gafira_ports::i18n::Locale) -> gafira_ports::i18n::Locale {
+    let all = gafira_ports::i18n::Locale::ALL;
+    let at = all.iter().position(|locale| *locale == now).unwrap_or(0);
+    all[(at + 1) % all.len()]
+}
+
 /// A submenu with its icon and its arrow.
 fn submenu(
     ui: &mut egui::Ui,
@@ -24893,17 +24930,23 @@ fn line_label_style(theme: &Theme) -> gafira_doc::SpanStyle {
 }
 
 /// `content` with `words` as its letters, the styles of what stayed kept
-/// (spec 106); in `style` when the text had none.
+/// (spec 106); in `style` when the text had none. `typed` is the language
+/// chosen for what is written, if any (spec 167).
 fn kept_styles(
     content: &gafira_doc::RichText,
     words: &str,
     style: &gafira_doc::SpanStyle,
+    typed: Option<Option<&str>>,
 ) -> gafira_doc::RichText {
-    let edited = content.edited(words);
+    let edited = content.edited_in(words, typed);
     if edited.plain_text() == words {
         edited
     } else {
-        gafira_doc::RichText::plain(words, style)
+        let mut plain = gafira_doc::RichText::plain(words, style);
+        if let Some(language) = typed {
+            plain.set_language(0..plain.char_count(), language);
+        }
+        plain
     }
 }
 
@@ -25867,6 +25910,18 @@ pub(crate) mod tests {
             ),
             Go::Dark(true)
         ));
+        // «Idioma de la interfaz» of the same menu.
+        use gafira_ports::i18n::Locale;
+        let english = Asked {
+            interface: Some(Locale::En),
+            ..Asked::default()
+        };
+        assert!(matches!(
+            run(&mut engine, &snapshot, &english),
+            Go::Language(Locale::En)
+        ));
+        assert_eq!(next_language(Locale::Es), Locale::En);
+        assert_eq!(next_language(Locale::En), Locale::Es);
         let settings = engine.settings().get().with_appearance(Appearance::Dark);
         engine.settings().set(settings).expect("saves");
         let again = fresh();
@@ -30401,9 +30456,6 @@ pub(crate) mod tests {
         let mut clip = None;
         frame(&ctx, &mut editor, &mut engine, None);
         frame(&ctx, &mut editor, &mut engine, None);
-        let marks = editor.spell.clone().expect("checked");
-        assert_eq!(marks.language, gafira_spell::Language::Spanish);
-        assert_eq!(marks.wrong, vec![0..5]);
         let (_, area) = editor.page_rects[0];
         let zoom = editor.zoom;
         let b = placements(&mut engine, &[node])[0];
@@ -30432,19 +30484,280 @@ pub(crate) mod tests {
             frame_events(&ctx, editor, engine, vec![], Modifiers::NONE, &mut clip);
         };
         click(&mut engine, &mut editor);
-        let menu = editor.spell_menu.clone().expect("the spellings");
-        assert_eq!((menu.word.as_str(), menu.range.clone()), ("munod", 0..5));
-        assert!(menu.spellings.iter().any(|w| w == "mundo"), "{menu:?}");
+        let menu = editor.proof.menu.clone().expect("the spellings");
+        let mark = menu.mark.expect("the word");
+        assert_eq!((mark.words.as_str(), mark.range.clone()), ("munod", 0..5));
+        assert_eq!(mark.language, "es");
+        assert!(menu.spellings.iter().any(|w| w == "mundo"));
         assert!(editor.editing.is_some(), "still writing");
         assert!(editor.element_menu.is_none(), "not the element menu");
-        // A spelling chosen replaces the word and writing goes on.
-        let fixed = crate::spell::replaced("munod", menu.range, "mundo");
-        assert_eq!(fixed, "mundo");
-        // Ignored, it is no longer offered.
-        editor.spell_ignored.insert("munod".to_owned());
-        editor.spell_menu = None;
+        // Ignored, it is no longer offered: the usual menu alone.
+        let word = ("es".to_owned(), "munod".to_owned());
+        editor.proof.ignored.insert(word);
+        editor.proof.menu = None;
         click(&mut engine, &mut editor);
-        assert!(editor.spell_menu.is_none(), "ignored");
+        assert_eq!(editor.proof.menu.clone().expect("a menu").mark, None);
+    }
+
+    /// A new text of `words`, being written, drawn twice.
+    fn writing_text(
+        engine: &mut Gafira,
+        editor: &mut Editor,
+        ctx: &egui::Context,
+        words: &str,
+    ) -> (PageId, NodeId) {
+        let insert = Asked {
+            insert_text: Some((canvas::TextPreset::Body, words.to_owned())),
+            ..Asked::default()
+        };
+        ask(engine, editor, insert);
+        let at = editor.selected.single().expect("the new text");
+        let begin = Asked {
+            begin_edit: Some(at),
+            ..Asked::default()
+        };
+        ask(engine, editor, begin);
+        theme().apply(ctx);
+        frame(ctx, editor, engine, None);
+        frame(ctx, editor, engine, None);
+        at
+    }
+
+    fn text_node(
+        engine: &mut Gafira,
+        (page, node): (PageId, NodeId),
+    ) -> (gafira_doc::TextNode, Placement) {
+        let document = engine.edit().document().expect("a document");
+        let found = document.page(page).and_then(|p| p.node(node)).expect("it");
+        match &found.kind {
+            gafira_doc::NodeKind::Text(text) => (text.clone(), found.base.placement),
+            _ => panic!("a text"),
+        }
+    }
+
+    // S167-04 (M02, M03): a spelling chosen with the keys takes the place of
+    // its word only, is one undo step of its own and leaves the text open.
+    #[test]
+    fn s167_04_a_spelling_from_the_menu_is_one_step() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let ctx = egui::Context::default();
+        let at = writing_text(&mut engine, &mut editor, &ctx, "Hola munod, munod");
+        let before = undo_depth(&mut engine);
+        let press = |editor: &mut Editor, engine: &mut Gafira, key: Key| {
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            let events = vec![event(true), event(false)];
+            frame_events(&ctx, editor, engine, events, Modifiers::NONE, &mut None);
+        };
+        let next = Asked {
+            next_mistake: true,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, next);
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let menu = editor.proof.menu.clone().expect("the menu of the first");
+        assert_eq!(menu.mark.expect("a word").range, 5..10);
+        let place = menu.spellings.iter().position(|w| w == "mundo");
+        for _ in 0..=place.expect("offered") {
+            press(&mut editor, &mut engine, Key::ArrowDown);
+        }
+        press(&mut editor, &mut engine, Key::Enter);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (text, _) = text_node(&mut engine, at);
+        assert_eq!(text.content.plain_text(), "Hola mundo, munod");
+        assert!(editor.editing.is_some(), "still writing");
+        assert!(editor.proof.menu.is_none(), "done with it");
+        assert_eq!(undo_depth(&mut engine), before + 1);
+        let caret = editor.caret.clone().map(|(.., range)| range);
+        assert_eq!(caret, Some(10..10), "after the word");
+        // Escape leaves the menu, not the text.
+        let next = Asked {
+            next_mistake: true,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, next);
+        frame(&ctx, &mut editor, &mut engine, None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.proof.menu.is_some(), "the second one");
+        let chosen = editor.editing.as_ref().and_then(|e| e.selection.clone());
+        assert_eq!(chosen, Some(12..17), "chosen too");
+        press(&mut editor, &mut engine, Key::Escape);
+        frame(&ctx, &mut editor, &mut engine, None);
+        assert!(editor.proof.menu.is_none());
+        assert!(editor.editing.is_some(), "still writing");
+        assert_eq!(editor.selected.single(), Some(at), "still chosen");
+    }
+
+    // S167-08 (I01, I02, I03): a language for the letters chosen is one undo
+    // step and leaves the rest alone; chosen at the caret it is of what is
+    // written next; for the document it keeps the ones set by hand.
+    #[test]
+    fn s167_08_a_language_for_a_piece_of_text() {
+        use crate::spell_ui::{Choice, Target};
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let ctx = egui::Context::default();
+        let words = "Nueva Summer collection";
+        let at = writing_text(&mut engine, &mut editor, &ctx, words);
+        let choose = |target: Target, language: Option<&str>| Asked {
+            language: Some(Choice {
+                target,
+                language: language.map(str::to_owned),
+            }),
+            ..Asked::default()
+        };
+        let marks = |editor: &mut Editor, engine: &mut Gafira| -> usize {
+            frame(&ctx, editor, engine, None);
+            let document = engine.edit().document().expect("a document");
+            editor.proof_status(&document, 0.0).count
+        };
+        assert_eq!(marks(&mut editor, &mut engine), 2);
+        let before = undo_depth(&mut engine);
+        let letters = Target::Letters(at.0, at.1, 6..23);
+        ask(&mut engine, &mut editor, choose(letters, Some("en-US")));
+        assert_eq!(undo_depth(&mut engine), before + 1);
+        assert_eq!(marks(&mut editor, &mut engine), 0);
+        let own = |engine: &mut Gafira| text_node(engine, at).0.content;
+        assert_eq!(own(&mut engine).language_at(2), None);
+        assert_eq!(own(&mut engine).language_at(8), Some("en-US"));
+        // At the caret: nothing changes until something is written.
+        let end = Target::Next(at.0, at.1, 23);
+        ask(&mut engine, &mut editor, choose(end, Some("fr")));
+        assert_eq!(own(&mut engine).languages(0..23).len(), 2);
+        let write = Asked {
+            edit_text: Some(format!("{words} été")),
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, write);
+        assert_eq!(own(&mut engine).language_at(20), Some("en-US"));
+        assert_eq!(own(&mut engine).language_at(25), Some("fr"));
+        // The document: what was set by hand stays.
+        ask(
+            &mut engine,
+            &mut editor,
+            choose(Target::Document, Some("es")),
+        );
+        let document = engine.edit().document().expect("a document");
+        assert_eq!(document.language(), Some("es"));
+        assert_eq!(own(&mut engine).language_at(25), Some("fr"));
+    }
+
+    // S167-08: closing «Idioma de revisión» goes back to the text, with the
+    // same letters chosen and the keyboard on it.
+    #[test]
+    fn s167_08_the_dialog_gives_the_text_back() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let ctx = egui::Context::default();
+        let at = writing_text(&mut engine, &mut editor, &ctx, "Nueva collection");
+        let document = engine.edit().document().expect("a document");
+        editor.open_language(&document, Some(6..16));
+        for _ in 0..3 {
+            frame(&ctx, &mut editor, &mut engine, None);
+        }
+        assert!(editor.proof.dialog.is_some() && editor.editing.is_some());
+        let none = Modifiers::NONE;
+        let away = Pos2::new(6.0, 500.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: away,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: none,
+        };
+        for event in [egui::Event::PointerMoved(away), press(true), press(false)] {
+            frame_events(&ctx, &mut editor, &mut engine, vec![event], none, &mut None);
+        }
+        for _ in 0..5 {
+            frame(&ctx, &mut editor, &mut engine, None);
+        }
+        assert!(editor.proof.dialog.is_none(), "closed");
+        let editing = editor.editing.as_ref().expect("still writing");
+        assert_eq!(editing.selection, Some(6..16));
+        assert_eq!(editor.selected.single(), Some(at));
+        assert!(ctx.memory(|m| m.focused()).is_some(), "the keyboard");
+        // What is written takes the place of the letters chosen.
+        let text = vec![egui::Event::Text("x".to_owned())];
+        frame_events(&ctx, &mut editor, &mut engine, text, none, &mut None);
+        frame(&ctx, &mut editor, &mut engine, None);
+        let (text, _) = text_node(&mut engine, at);
+        assert_eq!(text.content.plain_text(), "Nueva x");
+    }
+
+    // S167-19 (P01, P02, P04): a long text pasted on the page is a column
+    // inside it that grows down, with no line break added, one undo step; a
+    // short one is as wide as its words.
+    #[test]
+    fn s167_19_a_pasted_paragraph_fits_the_page() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let paste = |words: String| Asked {
+            paste_text: Some(words),
+            ..Asked::default()
+        };
+        let long = "Una frase que se repite para llenar la columna. ".repeat(12);
+        let words = format!("{}\r\n\r\n{}", long.trim(), long.trim());
+        let before = undo_depth(&mut engine);
+        ask(&mut engine, &mut editor, paste(words.clone()));
+        let at = editor.selected.single().expect("the new text");
+        let (text, place) = text_node(&mut engine, at);
+        assert_eq!(text.sizing, gafira_doc::TextSizing::AutoHeight);
+        assert_eq!(text.content.plain_text(), words.replace("\r\n", "\n"));
+        assert_eq!(text.content.paragraphs.len(), 3);
+        let page = engine.edit().document().expect("a document").pages()[0].clone();
+        let wide = page
+            .size
+            .to_px(gafira_doc::Dpi::default())
+            .expect("px")
+            .width();
+        assert!(place.w <= wide * 0.6 && place.x >= 0.0 && place.x + place.w <= wide);
+        assert!(place.h > place.w * 0.5, "it grows down: {place:?}");
+        assert_eq!(undo_depth(&mut engine), before + 1);
+        ask(&mut engine, &mut editor, paste("Un título".to_owned()));
+        let at = editor.selected.single().expect("the title");
+        let (text, title) = text_node(&mut engine, at);
+        assert_eq!(text.sizing, gafira_doc::TextSizing::AutoWidth);
+        assert!(title.w < place.w * 0.5);
+    }
+
+    // S167-19 (P03, P05): pasted into a text as wide as its words it becomes
+    // a paragraph no narrower than it was; a box with a width keeps it.
+    #[test]
+    fn s167_19_pasting_into_a_text() {
+        let mut engine = engine();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let mut editor = Editor::default();
+        let ctx = egui::Context::default();
+        let at = writing_text(&mut engine, &mut editor, &ctx, "Hola");
+        let before = text_node(&mut engine, at).1;
+        let long = "Una frase que se repite para llenar la columna. ".repeat(12);
+        let write = |words: &str, pasted: bool| Asked {
+            edit_text: Some(words.to_owned()),
+            pasted_words: pasted,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, write("Hola a todos", false));
+        let (text, place) = text_node(&mut engine, at);
+        assert_eq!(text.sizing, gafira_doc::TextSizing::AutoWidth);
+        assert!(place.w > before.w);
+        ask(&mut engine, &mut editor, write(&long, true));
+        let (text, column) = text_node(&mut engine, at);
+        assert_eq!(text.sizing, gafira_doc::TextSizing::AutoHeight);
+        assert!(column.w >= place.w && column.h > place.h * 3.0);
+        ask(&mut engine, &mut editor, write(&long.repeat(2), true));
+        let (_, taller) = text_node(&mut engine, at);
+        assert_eq!(taller.w, column.w, "its width is kept");
+        assert!(taller.h > column.h);
     }
 
     // S157-02, S157-03: «Inclinar» slants everything chosen in one step, one

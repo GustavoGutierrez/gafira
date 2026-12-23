@@ -1232,3 +1232,16 @@ Fecha: 18 de diciembre de 2026. Precisa ARQ-04 y D-01.
   - **ARQ-04 sigue cumpliéndose:** la mensajería nativa es comunicación entre procesos locales por tuberías, no una conexión de red. `cargo tree -p gafira-bridge` no muestra ningún cliente HTTP.
   - **Instalación:** `gafira-bridge --install` escribe el manifiesto del host para Chrome, Chromium, Edge y Brave del usuario (en Windows, con claves en `HKCU`); `--uninstall` lo quita. Los instaladores deben llamarlo (pendiente en la spec 140).
   - **Clave de la extensión:** la privada (`gafira-clip-2026.pem`) se guarda fuera del repositorio, junto a las de paquetes y versiones; perderla cambia el ID de la extensión y obliga a reinstalar el host con el ID nuevo.
+
+
+## D-142 Los diccionarios de otros idiomas se descargan cuando la persona los pide
+
+Fecha: 23 de diciembre de 2026.
+
+- **Decisión:**
+  - **Incluidos:** español e inglés de Estados Unidos van dentro de la app; los demás se descargan desde «Idioma de revisión» (spec 167).
+  - **Origen:** un CDN público, por HTTPS, con la versión de cada diccionario fijada en el catálogo de la app.
+  - **Comprobación:** tamaño y SHA-256 de cada archivo antes de guardarlo. Son datos, no programas.
+  - **Revisión local:** el texto nunca sale del equipo, tampoco para detectar el idioma ni para la puntuación.
+- **Por qué:** incluir los 60 idiomas sumaría decenas de MB a cada instalador para textos que la mayoría no escribe.
+- **Consecuencia:** la app tiene una conexión más, solo tras pulsar «Descargar». Privacidad lo dice. Cambiar la versión de un diccionario exige una versión nueva de Gafira.

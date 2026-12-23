@@ -29,6 +29,9 @@ pub struct Document {
     pub(crate) assets: AssetTable,
     /// The connected data of bulk create (spec 104), if any.
     pub(crate) data: Option<Arc<crate::DataSet>>,
+    /// The language its texts are spell checked in (spec 167); `None` takes
+    /// the one of the app.
+    pub(crate) language: Option<String>,
 }
 
 impl Document {
@@ -61,6 +64,20 @@ impl Document {
     #[must_use]
     pub fn asset(&self, reference: &AssetRef) -> Option<&AssetEntry> {
         self.assets.get(reference)
+    }
+
+    /// The language its texts are spell checked in (spec 167), as a tag;
+    /// `None` takes the one of the app.
+    #[must_use]
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
+    }
+
+    /// The same document spell checked in `language`.
+    #[must_use]
+    pub fn with_language(mut self, language: Option<String>) -> Self {
+        self.language = language;
+        self
     }
 
     /// The connected data of bulk create (spec 104), if any.
@@ -161,6 +178,7 @@ impl Document {
             sequences: Vec::new(),
             assets: BTreeMap::new(),
             data: None,
+            language: None,
         };
         doc.validate()?;
         Ok(doc)
@@ -184,6 +202,7 @@ impl Document {
             sequences: Vec::new(),
             assets,
             data: None,
+            language: None,
         };
         doc.validate()?;
         Ok(doc)
@@ -209,6 +228,7 @@ impl Default for Document {
             sequences: Vec::new(),
             assets: BTreeMap::new(),
             data: None,
+            language: None,
         }
     }
 }
@@ -225,6 +245,7 @@ pub(crate) fn test_document(next_id: u64, dpi: Dpi, pages: Vec<Arc<Page>>) -> Do
         sequences: Vec::new(),
         assets: BTreeMap::new(),
         data: None,
+        language: None,
     }
 }
 

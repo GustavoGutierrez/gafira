@@ -18,6 +18,7 @@ struct Content {
     pages: Vec<Arc<Page>>,
     sequences: Vec<Arc<Sequence>>,
     assets: AssetTable,
+    language: Option<String>,
 }
 
 impl Content {
@@ -28,6 +29,7 @@ impl Content {
             pages: document.pages().to_vec(),
             sequences: document.sequences().to_vec(),
             assets: document.assets().clone(),
+            language: document.language().map(str::to_owned),
         }
     }
 
@@ -38,6 +40,7 @@ impl Content {
             && self.pages == other.pages
             && self.sequences == other.sequences
             && self.assets == other.assets
+            && self.language == other.language
     }
 
     /// Every page and node it holds.
@@ -58,6 +61,7 @@ impl Content {
         doc.pages_mut().clone_from(&self.pages);
         doc.sequences_mut().clone_from(&self.sequences);
         doc.assets_mut().clone_from(&self.assets);
+        doc.set_language(self.language.clone());
     }
 }
 

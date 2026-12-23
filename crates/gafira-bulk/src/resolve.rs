@@ -109,12 +109,15 @@ pub fn resolve_rich(
         let span_at = |byte: usize| starts.iter().rposition(|s| *s <= byte).unwrap_or(0);
         let mut spans: Vec<Span> = Vec::new();
         let push = |spans: &mut Vec<Span>, text: &str, index: usize| {
-            let style = &paragraph.spans[index].style;
+            let from = &paragraph.spans[index];
             match spans.last_mut() {
-                Some(last) if last.style == *style => last.text.push_str(text),
+                Some(last) if last.style == from.style && last.lang == from.lang => {
+                    last.text.push_str(text);
+                }
                 _ => spans.push(Span {
                     text: text.to_owned(),
-                    style: style.clone(),
+                    style: from.style.clone(),
+                    lang: from.lang.clone(),
                 }),
             }
         };
@@ -150,6 +153,7 @@ pub fn resolve_rich(
             spans.push(Span {
                 text: String::new(),
                 style: first.style.clone(),
+                lang: first.lang.clone(),
             });
         }
         paragraphs.extend(split_lines(spans));
@@ -168,6 +172,7 @@ fn split_lines(spans: Vec<Span>) -> Vec<Paragraph> {
             current.spans.push(Span {
                 text: first.to_owned(),
                 style: span.style.clone(),
+                lang: span.lang.clone(),
             });
         }
         for line in lines {
@@ -175,6 +180,7 @@ fn split_lines(spans: Vec<Span>) -> Vec<Paragraph> {
                 spans: vec![Span {
                     text: line.to_owned(),
                     style: span.style.clone(),
+                    lang: span.lang.clone(),
                 }],
             });
         }

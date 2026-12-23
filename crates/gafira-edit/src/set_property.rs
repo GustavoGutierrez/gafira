@@ -17,8 +17,8 @@ use crate::{Applied, Command, CommandError, DirtySet, GestureId, MergeKey};
 ///
 /// `Fill`, `Geometry`, `Stroke` and `CornerRadius` only apply to `Shape`
 /// nodes. The `Page` variants,
-/// `Bleed`, `Margins`, `Guides` and `Grid` target a page and `Dpi` the
-/// document; build those commands with
+/// `Bleed`, `Margins`, `Guides` and `Grid` target a page and `Dpi` and
+/// `Language` the document; build those commands with
 /// [`SetProperty::page`] and [`SetProperty::document`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Property {
@@ -130,6 +130,9 @@ pub enum Property {
     /// The page grid settings (FD-07).
     Grid(GridSettings),
     Dpi(Dpi),
+    /// The language the texts of the document are spell checked in (spec
+    /// 167); `None` takes the one of the app.
+    Language(Option<String>),
 }
 
 impl Property {
@@ -186,6 +189,7 @@ impl Property {
             Self::Guides(_) => "set_property.guides",
             Self::Grid(_) => "set_property.grid",
             Self::Dpi(_) => "set_property.dpi",
+            Self::Language(_) => "set_property.language",
         }
     }
 
@@ -506,7 +510,7 @@ impl Property {
             | Self::Margins(_)
             | Self::Guides(_)
             | Self::Grid(_) => Scope::Page,
-            Self::Dpi(_) => Scope::Document,
+            Self::Dpi(_) | Self::Language(_) => Scope::Document,
             _ => Scope::Nodes,
         }
     }
@@ -621,7 +625,7 @@ impl SetProperty {
         Self::new(page, Vec::new(), value, gesture)
     }
 
-    /// A command that sets the document `Dpi`.
+    /// A command that sets the document `Dpi` or `Language`.
     pub fn document(value: Property, gesture: Option<GestureId>) -> Self {
         Self::new(PageId::new(0), Vec::new(), value, gesture)
     }
@@ -717,7 +721,17 @@ impl SetProperty {
         Ok(())
     }
 
-    fn apply_dpi(&mut self, doc: &mut DocMut<'_>) -> Result<Applied, CommandError> {
+    fn apply_document(&mut self, doc: &mut DocMut<'_>) -> Result<Applied, CommandError> {
+        if let Property::Language(language) = &self.value {
+            let held = doc.as_doc().language().map(str::to_owned);
+            if held == *language {
+                self.previous = Some(Vec::new());
+                return Ok(Applied::Unchanged);
+            }
+            doc.set_language(language.clone());
+            self.previous = Some(vec![Property::Language(held)]);
+            return Ok(Applied::Changed);
+        }
         let Property::Dpi(dpi) = self.value else {
             return Err(CommandError::InvalidValue(
                 "a node property on the document",
@@ -737,8 +751,15 @@ impl SetProperty {
         Ok(Applied::Changed)
     }
 
-    fn revert_dpi(&mut self, doc: &mut DocMut<'_>, old: Vec<Property>) -> Result<(), CommandError> {
+    fn revert_document(
+        &mut self,
+        doc: &mut DocMut<'_>,
+        old: Vec<Property>,
+    ) -> Result<(), CommandError> {
         for value in &old {
+            if let Property::Language(language) = value {
+                doc.set_language(language.clone());
+            }
             if let Property::Dpi(dpi) = value {
                 check_pages(doc.as_doc(), *dpi)?;
                 doc.set_dpi(*dpi);
@@ -777,7 +798,7 @@ impl Command for SetProperty {
         match scope {
             Scope::Nodes => self.apply_nodes(doc),
             Scope::Page => self.apply_page(doc),
-            Scope::Document => self.apply_dpi(doc),
+            Scope::Document => self.apply_document(doc),
         }
     }
 
@@ -789,7 +810,7 @@ impl Command for SetProperty {
         match self.value.scope() {
             Scope::Nodes => self.revert_nodes(doc, old),
             Scope::Page => self.revert_page(doc, old),
-            Scope::Document => self.revert_dpi(doc, old),
+            Scope::Document => self.revert_document(doc, old),
         }
     }
 

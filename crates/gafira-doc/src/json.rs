@@ -58,6 +58,9 @@ pub(crate) struct DocumentWire {
     /// Spec 104: additive, written only when there is a table.
     #[serde(default)]
     connected_data: Option<Arc<crate::DataSet>>,
+    /// Spec 167: additive, written only when the document has its own.
+    #[serde(default)]
+    language: Option<String>,
 }
 
 impl TryFrom<DocumentWire> for Document {
@@ -73,6 +76,7 @@ impl TryFrom<DocumentWire> for Document {
             sequences: w.sequences,
             assets: w.assets,
             data: w.connected_data,
+            language: w.language,
         };
         doc.validate()?;
         Ok(doc)
@@ -101,7 +105,7 @@ impl Serialize for Document {
         S: serde::Serializer,
     {
         use serde::ser::SerializeStruct;
-        let fields = 7 + usize::from(self.data.is_some());
+        let fields = 7 + usize::from(self.data.is_some()) + usize::from(self.language.is_some());
         let mut out = serializer.serialize_struct("Document", fields)?;
         out.serialize_field("schema_version", &self.schema_version)?;
         out.serialize_field("next_id", &self.next_id)?;
@@ -114,6 +118,9 @@ impl Serialize for Document {
         // so every other document keeps its bytes.
         if let Some(data) = &self.data {
             out.serialize_field("connected_data", data)?;
+        }
+        if let Some(language) = &self.language {
+            out.serialize_field("language", language)?;
         }
         out.end()
     }

@@ -344,6 +344,11 @@ fn main() -> eframe::Result {
     ));
     let ran = gafira_ui::run(gafira_ui::UiConfig {
         updates,
+        // Spec 167: the dictionaries of other languages, in the data folder.
+        dictionaries: Some(Arc::new(gafira_platform::Dictionaries::at(
+            &data_dir,
+            env!("CARGO_PKG_VERSION"),
+        ))),
         open: open_first,
         open_requests: Some(gafira_ui::OpenRequests {
             receiver: open_receiver,

@@ -137,6 +137,11 @@ impl DocMut<'_> {
         self.doc.data = data;
     }
 
+    /// Sets the language the texts are spell checked in (spec 167).
+    pub fn set_language(&mut self, language: Option<String>) {
+        self.doc.language = language;
+    }
+
     /// Sets the document resolution (not validated here).
     pub fn set_dpi(&mut self, dpi: Dpi) {
         self.doc.dpi = dpi;

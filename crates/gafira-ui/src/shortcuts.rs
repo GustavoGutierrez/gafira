@@ -137,6 +137,10 @@ pub(crate) const GUIDES_LOCK: KeyboardShortcut = on(ALT, Key::L);
 pub(crate) const GRID: KeyboardShortcut = on(ALT, Key::P);
 pub(crate) const DARK: KeyboardShortcut = on(CTRL_SHIFT, Key::O);
 pub(crate) const ABOUT: KeyboardShortcut = on(BARE, Key::F1);
+/// The interface in the next language.
+pub(crate) const INTERFACE_LANGUAGE: KeyboardShortcut = on(ALT, Key::I);
+/// The next mistake of the texts (spec 167).
+pub(crate) const NEXT_MISTAKE: KeyboardShortcut = on(BARE, Key::F7);
 pub(crate) const NOTICES: KeyboardShortcut = on(SHIFT, Key::F1);
 pub(crate) const WEBSITE: KeyboardShortcut = on(CTRL, Key::F1);
 pub(crate) const REPORT: KeyboardShortcut = on(CTRL_SHIFT, Key::F1);
@@ -186,6 +190,9 @@ pub(crate) enum MenuCommand {
     GuidesLock,
     Grid,
     Dark,
+    InterfaceLanguage,
+    /// The next mistake of the texts (spec 167).
+    NextMistake,
     About,
     Notices,
     Website,
@@ -292,6 +299,13 @@ pub(crate) static GROUPS: [Group; 7] = [
             act("tab_close", "tabs.close_current", TAB_CLOSE).anywhere(),
             run("home", "nav.home", HOME, MenuCommand::Home).anywhere(),
             act("shortcuts", "help.shortcuts", HELP_KEYS).anywhere(),
+            run(
+                "next_mistake",
+                "spelling.next",
+                NEXT_MISTAKE,
+                MenuCommand::NextMistake,
+            )
+            .anywhere(),
             run("about", "help.about", ABOUT, MenuCommand::About).anywhere(),
             run("notices", "help.notices", NOTICES, MenuCommand::Notices).anywhere(),
             run("website", "help.website", WEBSITE, MenuCommand::Website).anywhere(),
@@ -511,6 +525,13 @@ pub(crate) static GROUPS: [Group; 7] = [
             ),
             run("grid", "grid.title", GRID, MenuCommand::Grid),
             run("dark", "view.dark_mode", DARK, MenuCommand::Dark).anywhere(),
+            run(
+                "interface_language",
+                "view.interface_language_next",
+                INTERFACE_LANGUAGE,
+                MenuCommand::InterfaceLanguage,
+            )
+            .anywhere(),
         ],
     },
 ];

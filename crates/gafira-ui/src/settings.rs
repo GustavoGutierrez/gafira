@@ -84,7 +84,7 @@ impl Default for SettingsView {
 }
 
 /// The name of a language, always in its own language (03 §16.1).
-fn language_name(locale: Locale) -> gafira_doc::msg::Message {
+pub(crate) fn language_name(locale: Locale) -> gafira_doc::msg::Message {
     match locale {
         Locale::Es => gafira_doc::msg!("settings.language.es"),
         Locale::En => gafira_doc::msg!("settings.language.en"),

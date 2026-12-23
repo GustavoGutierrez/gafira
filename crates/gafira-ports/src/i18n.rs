@@ -16,6 +16,20 @@ pub enum Locale {
     En,
 }
 
+impl Locale {
+    /// Every published language, in the order they are offered.
+    pub const ALL: [Self; 2] = [Self::Es, Self::En];
+}
+
+impl From<Locale> for LanguagePreference {
+    fn from(locale: Locale) -> Self {
+        match locale {
+            Locale::Es => Self::Es,
+            Locale::En => Self::En,
+        }
+    }
+}
+
 /// The language choice in Settings (02 §14.4).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum LanguagePreference {

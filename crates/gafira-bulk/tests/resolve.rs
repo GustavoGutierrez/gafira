@@ -103,10 +103,12 @@ fn s104_23_resolve_keeps_styles() {
                 Span {
                     text: "Hola, {{nom".into(),
                     style: style("Inter"),
+                    lang: None,
                 },
                 Span {
                     text: "bre}} de {{[\"Curso\"]}}!".into(),
                     style: style("Lora"),
+                    lang: None,
                 },
             ],
         }],

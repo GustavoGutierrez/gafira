@@ -1406,6 +1406,87 @@ pub(crate) fn new_text(page_px: Vec2, text: &str, style: &SpanStyle) -> NodeSpec
     NodeSpec::new(NodeKind::Text(node), placement)
 }
 
+/// The part of a page texts go in (spec 167): the left edge and the width
+/// between its side margins, or with 5 % free at each side without them.
+pub(crate) fn text_room(page: &Page, dpi: gafira_doc::Dpi) -> Option<(f64, f64)> {
+    let width = page.size.to_px(dpi).ok()?.width();
+    let side = |m: gafira_geom::Length| m.to_px(f64::from(dpi.get())).unwrap_or(0.0);
+    let (left, right) = (side(page.margins.left), side(page.margins.right));
+    Some(if left <= 0.0 && right <= 0.0 || left + right >= width {
+        (width * 0.05, width * 0.9)
+    } else {
+        (left, width - left - right)
+    })
+}
+
+/// The widest a new paragraph in `style` is in a `room` px wide (spec 167):
+/// 60 % of it, or 65 letters if that is less, which reads well.
+pub(crate) fn paragraph_width(room: f64, style: &SpanStyle) -> f64 {
+    const SAMPLE: &str = "El veloz murciélago hindú comía feliz cardillo y kiwi en la sierra";
+    let letters = natural_width(&TextNode::plain(SAMPLE, style))
+        .map_or(f64::INFINITY, |w| w / SAMPLE.chars().count() as f64 * 65.0);
+    (room * 0.6).min(letters).max(style.size)
+}
+
+/// `text`, a box as wide as its lines, as a paragraph `width` px wide that
+/// grows downwards, and its height (spec 167). No line break is written in
+/// it: a wider box lays it out again.
+pub(crate) fn as_paragraph(text: &TextNode, width: f64) -> (TextNode, f64) {
+    let mut out = text.clone();
+    out.sizing = gafira_doc::TextSizing::AutoHeight;
+    let size = out.content.first_style().map_or(24.0, |s| s.size);
+    let height = curved_height(&out, width, size * 1.4).unwrap_or(size * 1.4);
+    (out, height.max(1.0))
+}
+
+/// `x` for a box `width` px wide to lie in the `(left, room)` of a page: in
+/// from the side it leaves by, before being any narrower.
+pub(crate) fn kept_in(x: f64, width: f64, (left, room): (f64, f64)) -> f64 {
+    x.min(left + room - width).max(left)
+}
+
+/// A text pasted on `page`, centred on `at` or on the page (spec 167): a
+/// short one as wide as its words, a long one a paragraph.
+pub(crate) fn pasted_text(
+    page: &Page,
+    dpi: gafira_doc::Dpi,
+    text: &str,
+    style: &SpanStyle,
+    at: Option<(f64, f64)>,
+) -> Option<NodeSpec> {
+    let px = page.size.to_px(dpi).ok()?;
+    let room = text_room(page, dpi)?;
+    let page_px = Vec2::new(px.width() as f32, px.height() as f32);
+    let mut spec = new_text(page_px, text, style);
+    let widest = paragraph_width(room.1, style);
+    if let NodeKind::Text(node) = &spec.kind {
+        let many = node.content.paragraphs.len() > 1;
+        if spec.placement.w > widest || many {
+            let width = spec.placement.w.min(widest);
+            let (node, height) = as_paragraph(node, width);
+            (spec.placement.w, spec.placement.h) = (width, height);
+            // Lines that all fit stay a box as wide as they are.
+            if spec.placement.w >= widest {
+                spec.kind = NodeKind::Text(node);
+            }
+        }
+    }
+    let at = at.unwrap_or((px.width() / 2.0, px.height() / 2.0));
+    spec.placement.x = kept_in(at.0 - spec.placement.w / 2.0, spec.placement.w, room);
+    // A text taller than the page starts at its top, so it is seen.
+    let top = px.height() * 0.05;
+    spec.placement.y = (at.1 - spec.placement.h / 2.0)
+        .min(px.height() - top - spec.placement.h)
+        .max(top);
+    Some(spec)
+}
+
+/// Line breaks as one `\n`, whatever system the text comes from.
+pub(crate) fn clean_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace(['\r', '\u{2028}', '\u{2029}'], "\n")
+}
+
 /// The width a text needs to lay each paragraph on one line (spec 095):
 /// the narrowest at which the export lays out its widest line whole.
 /// `None` when it draws nothing (no words).

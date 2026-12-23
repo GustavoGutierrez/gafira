@@ -118,6 +118,7 @@ mod shortcuts_dialog;
 mod slider;
 mod soften_panel;
 mod spell;
+mod spell_ui;
 mod splash;
 mod style;
 mod symbol_library;
