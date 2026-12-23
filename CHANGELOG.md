@@ -26,6 +26,7 @@ Join, subtract and cut shapes and drawings to make a logo in a few clicks, and w
 
 ### Fixed
 
+- Large circles and ellipses have smooth edges on the canvas; they were drawn with short straight sides.
 - Esc with a menu open only closes the menu: what you had selected stays selected.
 
 ## [2.4.0] - 2026-12-23

@@ -9732,7 +9732,12 @@ impl Editor {
                                         }
                                         continue;
                                     }
-                                    if upright {
+                                    // egui draws an ellipse with 32 straight
+                                    // sides: the turned outline has as many as
+                                    // its size on screen asks for.
+                                    let round = shape.geometry
+                                        == gafira_doc::ShapeGeometry::Ellipse;
+                                    if upright && !round {
                                         clip.add(canvas::painted(shape, at, zoom));
                                     } else {
                                         clip.add(canvas::painted_turned(shape, turn, zoom));
