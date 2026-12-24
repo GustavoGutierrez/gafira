@@ -81,13 +81,22 @@ async function fetchLatest(): Promise<Release> {
   }
 }
 
+const isDmg = (name: string) => /\.dmg$/i.test(name);
+
+/** The version in the name of a package. */
+export function versionOf(asset: Asset): string | undefined {
+  return /(\d+\.\d+\.\d+)/.exec(asset.name)?.[1];
+}
+
 /** Sorts the assets of `release` by system. */
 export function downloads(release: Release): Downloads {
   const find = (test: (name: string) => boolean) => release.assets.find((a) => test(a.name));
   return {
     windowsInstaller: find((n) => /-Setup-x64\.exe$/i.test(n)),
     windowsZip: find((n) => /-windows-x64\.zip$/i.test(n)),
-    macos: find((n) => /\.dmg$/i.test(n)),
+    // GitHub sometimes has no macOS machine for hours: until that package is
+    // built, the one of the pinned release is offered, never an empty card.
+    macos: find(isDmg) ?? fallback.assets.find((a) => isDmg(a.name)),
     deb: find((n) => /\.deb$/i.test(n)),
     appImage: find((n) => /\.AppImage$/i.test(n)),
     checksums: find((n) => n === 'SHA256SUMS'),
