@@ -31,7 +31,7 @@ use gafira_doc::{AssetRef, Document, NodeKind, PageId};
 use gafira_geom::IRect;
 use gafira_ports::export::{
     ExportError, ExportJob, ExportPiece, ExportReport, ExportRequest, ExportScope, ExportSink,
-    Exporter, ImageDecoder, ImagePixels, PageRenderRequest, PageRenderers, decode_image,
+    Exporter, ImageDecoder, ImagePixels, PageRenderRequest, PageRenderers, look_image,
 };
 use gafira_ports::format::FormatRegistry;
 use gafira_ports::store::ContentStore;
@@ -136,6 +136,21 @@ impl ExportService {
         request: ExportRequest,
         to: PathBuf,
     ) -> Result<PreparedExport, EngineError> {
+        self.prepare_over((document, Arc::clone(&self.store)), request, to)
+    }
+
+    /// [`prepare_document`](Self::prepare_document) with the images read
+    /// from `store`: the frames an animation shows are only there (spec
+    /// 173).
+    ///
+    /// # Errors
+    /// Those of [`prepare_document`](Self::prepare_document).
+    pub fn prepare_over(
+        &self,
+        (document, store): (Arc<Document>, Arc<dyn ContentStore>),
+        request: ExportRequest,
+        to: PathBuf,
+    ) -> Result<PreparedExport, EngineError> {
         if !self.license.can_export() {
             return Err(EngineError::ExportNotAllowed);
         }
@@ -159,7 +174,7 @@ impl ExportService {
             document,
             pages: Arc::clone(&self.pages),
             images: Arc::clone(&self.images),
-            store: Arc::clone(&self.store),
+            store,
             filesystem: Arc::clone(&self.filesystem),
         })
     }
@@ -261,15 +276,25 @@ impl ExportService {
             .as_mut()
             .map(crate::session::Session::shown)
             .ok_or(EngineError::NoSession)?;
-        Ok(ExportDesk {
+        Ok(self.desk_over((document, Arc::clone(&self.store))))
+    }
+
+    /// [`desk`](Self::desk) of `document`, its images read from `store`
+    /// (spec 173).
+    #[must_use]
+    pub fn desk_over(
+        &self,
+        (document, store): (Arc<Document>, Arc<dyn ContentStore>),
+    ) -> ExportDesk {
+        ExportDesk {
             document,
             exporters: self.exporters.clone(),
             pages: Arc::clone(&self.pages),
             images: Arc::clone(&self.images),
-            store: Arc::clone(&self.store),
+            store,
             last: Mutex::new(None),
             drawn: Mutex::new(std::collections::VecDeque::new()),
-        })
+        }
     }
 }
 
@@ -493,6 +518,23 @@ pub(crate) fn decode_images(
     decode_images_until(document, pages, (store, images), Some(SEEN_SMALL), &cancel)
 }
 
+/// The decoded pixels of the images of `page`, those with a look no longer
+/// than `most`, besides the ones already `given`, which are not read: the
+/// frames of its animations are in no store (spec 173).
+///
+/// # Errors
+/// As an export, when an image is missing or does not decode.
+pub fn page_images(
+    document: &Document,
+    page: PageId,
+    (store, images): (&dyn ContentStore, &dyn ImageDecoder),
+    given: ImagePixels,
+    most: Option<u32>,
+) -> Result<ImagePixels, ExportError> {
+    let cancel = CancelToken::new();
+    decode_besides(document, &[page], (store, images), (given, most), &cancel)
+}
+
 /// The longest side of an image with a look in a thumbnail or a preview: a
 /// save does not wait for all its pixels (spec 085).
 const SEEN_SMALL: u32 = 1024;
@@ -504,6 +546,17 @@ pub(crate) fn decode_images_until(
     pages: &[PageId],
     (store, images): (&dyn ContentStore, &dyn ImageDecoder),
     most: Option<u32>,
+    cancel: &CancelToken,
+) -> Result<ImagePixels, ExportError> {
+    let given = ImagePixels::new();
+    decode_besides(document, pages, (store, images), (given, most), cancel)
+}
+
+fn decode_besides(
+    document: &Document,
+    pages: &[PageId],
+    (store, images): (&dyn ContentStore, &dyn ImageDecoder),
+    (mut decoded, most): (ImagePixels, Option<u32>),
     cancel: &CancelToken,
 ) -> Result<ImagePixels, ExportError> {
     cancel.check()?;
@@ -530,8 +583,10 @@ pub(crate) fn decode_images_until(
                 .chain(page.nodes.values().flat_map(|node| node.base.finish.pixels()))
         })
         .collect();
-    let mut decoded = ImagePixels::new();
     for asset in assets {
+        if decoded.contains_key(&asset) {
+            continue;
+        }
         cancel.check()?;
         let mut bytes = Vec::new();
         store.open(asset.as_hash())?.read_to_end(&mut bytes)?;
@@ -560,7 +615,9 @@ pub(crate) fn decode_images_until(
             continue;
         }
         cancel.check()?;
-        decoded.insert(shown, Arc::new(decode_image(image, store, images, most)?));
+        let own = decoded.get(&image.asset).map(Arc::clone);
+        let looked = look_image(image, own.as_deref(), store, images, most)?;
+        decoded.insert(shown, Arc::new(looked));
     }
     // A 3D model is drawn as its camera sees it (spec 100 §8): for an export at four times
     // its box so any export scale keeps its detail (AC-14), for a preview at its box.
@@ -584,6 +641,9 @@ pub(crate) fn decode_images_until(
         }
     }
     for (shown, (model, size)) in models {
+        if decoded.contains_key(&shown) {
+            continue;
+        }
         cancel.check()?;
         let pixels = gafira_ports::export::render_model(model, store, images, size)?;
         decoded.insert(shown, Arc::new(pixels));

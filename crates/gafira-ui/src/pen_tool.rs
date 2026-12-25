@@ -775,12 +775,7 @@ impl Editor {
         let edit = self.points.as_ref()?;
         let page = pages.iter().find(|p| p.id == edit.page)?;
         let node = page.node(edit.node)?;
-        let gafira_doc::NodeKind::Shape(shape) = &node.kind else {
-            return None;
-        };
-        let ShapeGeometry::Path(path) = &shape.geometry else {
-            return None;
-        };
+        let path = text_path_tool::outline_of(node)?;
         let placement = node.base.placement;
         let local = pen::local_path(path, &placement);
         Some((placement, pen::contours_of(&local)))

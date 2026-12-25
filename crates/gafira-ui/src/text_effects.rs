@@ -296,7 +296,10 @@ impl Editing {
                 match view {
                     None => {
                         self.effects(ui, theme, texts, text, &mut asks);
-                        self.curve(ui, theme, texts, text, &mut asks);
+                        // On a path that is what bends it (spec 171).
+                        if text.path.is_none() {
+                            self.curve(ui, theme, texts, text, &mut asks);
+                        }
                         self.styles(ui, theme, texts, text, &mut asks);
                         // The relief and the texture, a row of each.
                         if let Some(part) = part.as_mut() {

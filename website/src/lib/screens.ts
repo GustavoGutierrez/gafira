@@ -25,12 +25,11 @@ import themeBeforeEs from '../assets/features/theme-before-es.webp';
 import themeAfterEs from '../assets/features/theme-after-es.webp';
 import gemEs from '../assets/features/gem-es.webp';
 import textEs from '../assets/features/text-es.webp';
-import brushEs from '../assets/features/brush-es.webp';
+import brush from '../assets/features/brush.webp';
 import themeBeforeEn from '../assets/features/theme-before-en.webp';
 import themeAfterEn from '../assets/features/theme-after-en.webp';
 import gemEn from '../assets/features/gem-en.webp';
 import textEn from '../assets/features/text-en.webp';
-import brushEn from '../assets/features/brush-en.webp';
 import type { Locale } from '../i18n/ui';
 
 export interface Screens {
@@ -78,11 +77,11 @@ export interface FeatureArt {
   gem: ImageMetadata;
   /** A headline with a text effect. */
   text: ImageMetadata;
-  /** The Drawing panel with the gem brush and a stroke drawn with it. */
+  /** A photo drawn over with the brushes; the same in both languages. */
   brush: ImageMetadata;
 }
 
 export const featureArt: Record<Locale, FeatureArt> = {
-  es: { themeBefore: themeBeforeEs, themeAfter: themeAfterEs, gem: gemEs, text: textEs, brush: brushEs },
-  en: { themeBefore: themeBeforeEn, themeAfter: themeAfterEn, gem: gemEn, text: textEn, brush: brushEn },
+  es: { themeBefore: themeBeforeEs, themeAfter: themeAfterEs, gem: gemEs, text: textEs, brush },
+  en: { themeBefore: themeBeforeEn, themeAfter: themeAfterEn, gem: gemEn, text: textEn, brush },
 };

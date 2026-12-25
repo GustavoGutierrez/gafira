@@ -8,7 +8,7 @@
 //! whole number (the JPEG quality). The pages are all of them, the current
 //! one or a range such as `1-3, 5`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
@@ -19,9 +19,10 @@ use gafira_doc::contract::{
     CancelToken, ParamDef, ParamKind, ParamSchema, ParamValue, ParamValues, Progress,
 };
 use gafira_doc::msg::{Message, MsgArg, ToMessage};
-use gafira_doc::{Document, Page, PageId};
+use gafira_doc::{Document, NodeId, Page, PageId};
 use gafira_engine::{EngineError, Gafira, PreparedExport};
 use gafira_ports::export::{ExportError, ExportPiece, ExportRequest, ExportScope, Exporter};
+use gafira_ports::store::ContentStore;
 
 use crate::export_desk::{self, Desk, Plan, Weight, shown};
 use crate::export_split::{self, Problem, Split};
@@ -157,6 +158,10 @@ pub(crate) struct Dialog {
     pub(crate) remember: bool,
     /// «Dividir por guías» (spec 156).
     pub(crate) split: Split,
+    /// The instant of each image that moves when it was opened, and whether
+    /// they go out as they start instead (spec 173).
+    instants: Option<BTreeMap<NodeId, u64>>,
+    from_start: bool,
 }
 
 impl Dialog {
@@ -177,9 +182,34 @@ impl Dialog {
             presets: std::collections::HashMap::new(),
             remember: false,
             split: Split::default(),
+            instants: None,
+            from_start: false,
         };
         dialog.pick(0);
         dialog
+    }
+
+    /// The images that move, at these instants (spec 173).
+    pub(crate) fn at_instants(mut self, instants: Option<BTreeMap<NodeId, u64>>) -> Self {
+        self.instants = instants;
+        self
+    }
+
+    /// `document` with what moves in it stopped where the person chose, and
+    /// where its images are; as it is when nothing moves.
+    pub(crate) fn posed(
+        &self,
+        document: Arc<Document>,
+        store: &Arc<dyn ContentStore>,
+    ) -> (Arc<Document>, Arc<dyn ContentStore>) {
+        let pose = self.instants.as_ref().and_then(|instants| {
+            crate::motions::Motions::pose(&document, store, |node, motion| {
+                let start = motion.still.unwrap_or(motion.segment().0);
+                let now = instants.get(&node).copied().unwrap_or(start);
+                if self.from_start { start } else { now }
+            })
+        });
+        pose.unwrap_or_else(|| (document, Arc::clone(store)))
     }
 
     /// The dialog with the settings kept for each format (spec 074): the
@@ -292,10 +322,12 @@ impl Dialog {
     /// The pieces to write, with the scale of an image format.
     fn pieces(&self, document: &Document) -> Result<Vec<ExportPiece>, Problem> {
         let raster = self.format().filter(|f| !f.multipage);
-        let raster = raster.filter(|f| f.schema.get(SCALE).is_some());
+        let raster = raster.filter(|f| {
+            f.schema.get(SCALE).is_some() || f.schema.get(gafira_io_image::TIFF_DPI).is_some()
+        });
         let scale = raster.and_then(|_| {
             let page = document.page(current(document, self.page)?)?;
-            let scale = self.values.float(SCALE).unwrap_or(1.0);
+            let scale = gafira_io_image::drawn_scale(&self.values, document.dpi());
             let (w, h) = pixels(page, document, scale)?;
             let side = |px| u32::try_from(px).unwrap_or(u32::MAX);
             Some((scale, (side(w), side(h))))
@@ -496,11 +528,13 @@ pub(crate) fn pixels(page: &Page, document: &Document, scale: f64) -> Option<(u6
 }
 
 /// `path` with the extension of `format`, added when the person typed none
-/// or another one. `jpeg` stands for `jpg`.
+/// or another one. `jpeg` stands for `jpg`, and `tiff` for `tif`.
 pub(crate) fn with_extension(path: PathBuf, format: &Format) -> PathBuf {
     let ext = format.extension;
     let same = |current: &std::ffi::OsStr| {
-        current.eq_ignore_ascii_case(ext) || (ext == "jpg" && current.eq_ignore_ascii_case("jpeg"))
+        current.eq_ignore_ascii_case(ext)
+            || (ext == "jpg" && current.eq_ignore_ascii_case("jpeg"))
+            || (ext == "tif" && current.eq_ignore_ascii_case("tiff"))
     };
     if path.extension().is_some_and(same) {
         path
@@ -722,7 +756,20 @@ pub(crate) fn prepare(
 ) -> Result<PreparedExport, EngineError> {
     let document = engine.edit().document().ok_or(EngineError::NoSession)?;
     let request = request(dialog, &document).map_err(|_| EngineError::NoSession)?;
-    engine.export().prepare(request, path)
+    let store = Arc::clone(&engine.ports().store);
+    let (document, store) = dialog.posed(document, &store);
+    // PowerPoint has no text on a path of any shape: it takes its letters as
+    // shapes (spec 171).
+    if request.format_id == "pptx"
+        && let Some(shapes) = crate::vector_ops::on_path::as_shapes(&document)
+    {
+        return engine
+            .export()
+            .prepare_over((Arc::new(shapes), store), request, path);
+    }
+    engine
+        .export()
+        .prepare_over((document, store), request, path)
 }
 
 /// The card of a running export, over the bottom right of the window and
@@ -829,7 +876,10 @@ pub(crate) fn show(
     let mut answer = Answer::Open;
     let document = engine.edit().document();
     if dialog.desk.is_none() {
-        dialog.desk = Desk::new(ctx, engine);
+        let store = Arc::clone(&engine.ports().store);
+        dialog.desk = document
+            .clone()
+            .map(|document| Desk::new(ctx, engine, dialog.posed(document, &store)));
     }
     let viewed = document.as_deref().and_then(|d| dialog.viewed(d));
     let transparent = dialog.transparent();
@@ -1030,7 +1080,9 @@ fn preview_column(
             dialog.view = chosen;
         }
     }
-    let scale = dialog.values.float(SCALE).unwrap_or(1.0);
+    let scale = document.map_or(1.0, |document| {
+        gafira_io_image::drawn_scale(&dialog.values, document.dpi())
+    });
     let size = document.and_then(|document| pixels(document.page(viewed?)?, document, scale));
     let multipage = dialog.format().is_some_and(|format| format.multipage);
     let (weight, busy) = match (request, &mut dialog.desk) {
@@ -1159,6 +1211,32 @@ fn options_column(
                 dialog.protect = false;
             }
             ui.end_row();
+
+            // The images that move go out still: as they were, or as they
+            // start (spec 173).
+            if dialog.instants.is_some() {
+                name(ui, &gafira_doc::msg!("motion.export_when"));
+                let word = |start: bool| {
+                    texts.t(&if start {
+                        gafira_doc::msg!("motion.export_start")
+                    } else {
+                        gafira_doc::msg!("motion.export_now")
+                    })
+                };
+                let before = dialog.from_start;
+                egui::ComboBox::from_id_salt("export.motion")
+                    .width(WIDE)
+                    .selected_text(word(before))
+                    .show_ui(ui, |ui| {
+                        for start in [false, true] {
+                            ui.selectable_value(&mut dialog.from_start, start, word(start));
+                        }
+                    });
+                if dialog.from_start != before {
+                    dialog.desk = None;
+                }
+                ui.end_row();
+            }
 
             // «Dividir por guías» (spec 156): of the page in view, so the
             // pages are not asked for.
@@ -1301,7 +1379,7 @@ pub(crate) fn format_options(
                 continue;
             }
         }
-        if advanced(def.id) {
+        if advanced(def.id) || !applies(def.id, &dialog.values) {
             continue;
         }
         name(ui, &label(def.label));
@@ -1373,16 +1451,27 @@ fn advanced(id: &str) -> bool {
             | "png_dither"
             | "image_quality"
             | "image_resolution"
+            | "color_space"
+            | "tiff_compression"
     )
 }
 
 /// Whether an advanced option changes anything with the others as they are.
 fn applies(id: &str, values: &ParamValues) -> bool {
     let compress = values.choice("png_quality") == Some("compress");
+    let gray = values.choice("color_space") == Some("gray");
     match id {
-        "png_colors" => compress,
-        "png_dither" => compress && values.choice("png_colors").is_some_and(|c| c != "all"),
+        // Without colour there is no detail of it to keep.
+        "jpeg_color" => !gray,
+        // One channel of grey needs no palette.
+        "png_colors" => compress && !gray,
+        "png_dither" => {
+            compress && !gray && values.choice("png_colors").is_some_and(|c| c != "all")
+        }
         "webp_level" => !values.bool("webp_lossless").unwrap_or(false),
+        // Spec 175: the resolution typed, and no transparency in CMYK.
+        "tiff_dpi_custom" => values.choice("tiff_dpi") == Some("custom"),
+        "transparent" => values.choice("color_space") != Some("cmyk"),
         "image_quality" | "image_resolution" => values.bool("compress").unwrap_or(false),
         _ => true,
     }
@@ -1458,6 +1547,7 @@ pub(crate) fn format_label(id: &str) -> Message {
         "jpeg" => gafira_doc::msg!("export.jpeg"),
         "webp" => gafira_doc::msg!("export.webp"),
         "avif" => gafira_doc::msg!("export.avif"),
+        "tiff" => gafira_doc::msg!("export.tiff"),
         "pdf" => gafira_doc::msg!("export.pdf"),
         "svg" => gafira_doc::msg!("export.svg"),
         "pptx" => gafira_doc::msg!("export.pptx"),
@@ -1548,8 +1638,11 @@ fn control(
                 .find(|o| o.id == current)
                 .map(|o| texts.t(&label(o.label)))
                 .unwrap_or_default();
-            egui::ComboBox::from_id_salt(("export.option", def.id))
+            // A list remembers its height: another number of choices, in
+            // another format, is another list.
+            egui::ComboBox::from_id_salt(("export.option", def.id, options.len()))
                 .width(wide)
+                .height(240.0)
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
                     for choice in *options {
@@ -1584,7 +1677,10 @@ fn hint_of(id: &str) -> Option<&'static str> {
         "compress" => Some("export.pdf_compress_hint"),
         "flatten" => Some("export.pdf_flatten_hint"),
         "password" => Some("export.pdf_password_hint"),
+        "tiff_dpi" => Some("export.dpi_hint"),
+        "tiff_compression" => Some("export.tiff_compression_hint"),
         "color_profile" => Some("export.pdf_color_hint"),
+        "color_space" => Some("export.space_hint"),
         "text_as_paths" => Some("export.svg_text_as_paths_hint"),
         "png_quality" => Some("export.png_quality_hint"),
         "quality" => Some("export.jpeg_quality_hint"),
@@ -1624,7 +1720,7 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use gafira_engine::Registries;
-    use gafira_io_image::{AvifExporter, JpegExporter, PngExporter, WebpExporter};
+    use gafira_io_image::{AvifExporter, JpegExporter, PngExporter, TiffExporter, WebpExporter};
     use gafira_io_pdf::PdfExporter;
     use gafira_ports::common::UnixTime;
     use gafira_ports::export::{Exporter, PageRenderers};
@@ -1672,6 +1768,7 @@ pub(crate) mod tests {
             Arc::new(JpegExporter::new()),
             Arc::new(WebpExporter::new()),
             Arc::new(AvifExporter::new()),
+            Arc::new(TiffExporter::new()),
             Arc::new(PdfExporter::new()),
             Arc::new(gafira_io_pdf::poster::PosterExporter::new()),
             Arc::new(gafira_io_svg::SvgExporter::new()),
@@ -2020,7 +2117,9 @@ pub(crate) mod tests {
                 vec![spec],
             )))
             .expect("the table");
-        for id in ["png", "jpeg", "webp", "avif", "pdf", "svg", "pptx", "xlsx"] {
+        for id in [
+            "png", "jpeg", "webp", "avif", "tiff", "pdf", "svg", "pptx", "xlsx",
+        ] {
             let dialog = dialog_on(&engine, id, None);
             let path = dir.join(format!("table.{id}"));
             export_to(&mut engine, &dialog, &path).expect(id);
@@ -2082,7 +2181,7 @@ pub(crate) mod tests {
             .collect();
         let insert = gafira_edit::InsertNodes::new(page.id, None, 0, specs);
         engine.edit().execute(Box::new(insert)).expect("the charts");
-        for id in ["png", "jpeg", "webp", "avif", "pdf", "svg", "pptx"] {
+        for id in ["png", "jpeg", "webp", "avif", "tiff", "pdf", "svg", "pptx"] {
             let dialog = dialog_on(&engine, id, None);
             let path = dir.join(format!("charts.{id}"));
             export_to(&mut engine, &dialog, &path).expect(id);
@@ -2101,6 +2200,63 @@ pub(crate) mod tests {
                 _ => assert!(bytes.len() > 500, "{id}"),
             }
         }
+        if std::env::var_os("GAFIRA_KEEP_EXPORTS").is_none() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    // S172-05: what moves in «Animar grupo» is drawn apart, each piece where
+    // it is on its page.
+    #[test]
+    fn s172_05_what_moves_between_two_pages_is_drawn_apart() {
+        let mut engine = document_engine(2);
+        let document = engine.edit().document().expect("a document");
+        let ids = [document.pages()[0].id, document.pages()[1].id];
+        for (page, x) in ids.into_iter().zip([100.0, 600.0]) {
+            // The colour of the page is not part of a piece.
+            let ground = gafira_doc::PageBackground::Solid(crate::colors::hex(0x00FF_FFFF));
+            let ground = gafira_edit::Property::PageBackground(Some(ground));
+            let command = gafira_edit::SetProperty::page(page, ground, None);
+            engine.edit().execute(Box::new(command)).expect("set");
+            let mut shape = gafira_doc::ShapeNode::new(gafira_doc::ShapeGeometry::Rect);
+            shape.fill = Some(gafira_color::Color::Srgb(gafira_color::Rgba::new(
+                1.0, 0.0, 0.0, 1.0,
+            )));
+            let placement = gafira_doc::Placement::new(x, 200.0, 200.0, 100.0);
+            let spec = gafira_edit::NodeSpec::new(gafira_doc::NodeKind::Shape(shape), placement);
+            let insert = gafira_edit::InsertNodes::new(page, None, 0, vec![spec]);
+            engine.edit().execute(Box::new(insert)).expect("inserted");
+        }
+        let desk = engine.export().desk().expect("a desk");
+        let places = crate::page_match::places(&desk, (ids[0], ids[1]), (400, 400));
+        assert_eq!(places.len(), 1);
+        let (from, to) = places[0];
+        assert!((from.left() - 100.0 / 1080.0).abs() < 0.01, "{from:?}");
+        assert!((to.left() - 600.0 / 1080.0).abs() < 0.01, "{to:?}");
+    }
+
+    // S172-10: the whole way from the design to the file: one slide a page,
+    // each with its transition.
+    #[test]
+    fn s172_10_a_presentation_goes_to_powerpoint_with_its_transitions() {
+        use gafira_doc::{PageTransition, TransitionKind};
+        let kinds = TransitionKind::ALL;
+        let mut engine = document_engine(kinds.len() + 1);
+        let document = engine.edit().document().expect("a document");
+        for (page, kind) in document.pages()[1..].iter().zip(kinds) {
+            let change = gafira_edit::Property::PageTransition(Some(PageTransition::new(kind)));
+            let command = gafira_edit::SetProperty::page(page.id, change, None);
+            engine.edit().execute(Box::new(command)).expect("set");
+        }
+        let dir = std::env::temp_dir().join(format!("gafira-s172-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let path = dir.join("transitions.pptx");
+        let dialog = dialog_on(&engine, "pptx", None);
+        export_to(&mut engine, &dialog, &path).expect("the export");
+        // What each slide holds is checked where it is written.
+        let bytes = std::fs::read(&path).expect("the file");
+        let last = format!("ppt/slides/slide{}.xml", kinds.len() + 1);
+        assert!(bytes.windows(last.len()).any(|w| w == last.as_bytes()));
         if std::env::var_os("GAFIRA_KEEP_EXPORTS").is_none() {
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -2186,6 +2342,51 @@ pub(crate) mod tests {
         assert_eq!(scope(&dialog, &document), Err(Refusal::Nothing));
     }
 
+    // S175-01: a TIFF goes out at 300 dots per inch unless another is chosen,
+    // the design at its size on paper: the pixels change, the inches do not.
+    #[test]
+    fn s175_01_a_tiff_is_drawn_at_its_resolution() {
+        use gafira_io_image as io;
+        let mut engine = document_engine(1);
+        let document = engine.edit().document().expect("a snapshot");
+        let page = &document.pages()[0];
+        let inches = pixels(page, &document, 1.0).expect("a size").0 as f64 / 96.0;
+        let dir = std::env::temp_dir().join(format!("gafira-s175-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let mut dialog = dialog_on(&engine, "tiff", None);
+        let set = |dialog: &mut Dialog, id: &'static str, choice: &str| {
+            dialog.values.set(id, ParamValue::Choice(choice.to_owned()));
+        };
+        assert_eq!(dialog.values.choice(io::TIFF_DPI).unwrap_or("300"), "300");
+        for dpi in [None, Some("72"), Some("120"), Some("240")] {
+            if let Some(dpi) = dpi {
+                set(&mut dialog, io::TIFF_DPI, dpi);
+            }
+            let path = dir.join("cartel.tif");
+            export_to(&mut engine, &dialog, &path).expect("exported");
+            let bytes = std::fs::read(&path).expect("the file");
+            assert_eq!(&bytes[..4], b"II*\0");
+            let dpi: f64 = dpi.unwrap_or("300").parse().expect("a number");
+            let scale = io::drawn_scale(&dialog.values, document.dpi());
+            let (width, _) = pixels(page, &document, scale).expect("a size");
+            assert_eq!(width as f64, (inches * dpi).round(), "{dpi}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        // What does not apply is not asked for.
+        assert!(!applies(io::TIFF_DPI_CUSTOM, &dialog.values));
+        assert!(applies(TRANSPARENT, &dialog.values));
+        set(&mut dialog, io::TIFF_DPI, "custom");
+        set(&mut dialog, io::COLOR_SPACE, "cmyk");
+        assert!(applies(io::TIFF_DPI_CUSTOM, &dialog.values));
+        assert!(!applies(TRANSPARENT, &dialog.values));
+        // Both extensions are TIFF.
+        let format = dialog.format().expect("TIFF").clone();
+        let kept = with_extension(PathBuf::from("a.tiff"), &format);
+        assert_eq!(kept, PathBuf::from("a.tiff"));
+        let added = with_extension(PathBuf::from("a"), &format);
+        assert_eq!(added, PathBuf::from("a.tif"));
+    }
+
     // S39-04: the options of the schema reach the request, and those the
     // format lacks do not; the PDF keeps its resolution of 2×.
     #[test]
@@ -2195,7 +2396,9 @@ pub(crate) mod tests {
         let mut dialog = dialog_on(&engine, "png", None);
         assert_eq!(
             dialog.formats.iter().map(|f| f.id).collect::<Vec<_>>(),
-            ["png", "jpeg", "webp", "avif", "pdf", "svg", "pptx", "xlsx"]
+            [
+                "png", "jpeg", "webp", "avif", "tiff", "pdf", "svg", "pptx", "xlsx"
+            ]
         );
         dialog.values.set(SCALE, ParamValue::Float(3.0));
         dialog.values.set(TRANSPARENT, ParamValue::Bool(true));
@@ -2497,6 +2700,49 @@ pub(crate) mod tests {
             woken.load(Ordering::Relaxed) >= 2,
             "progress and the end wake it"
         );
+    }
+
+    // S171-11: PowerPoint takes a text on a path as shapes, its words not
+    // among the texts of the slide; the document stays as it is.
+    #[test]
+    fn s171_11_a_text_on_a_path_goes_to_powerpoint_as_shapes() {
+        let mut engine = document_engine(1);
+        let document = engine.edit().document().expect("a document");
+        let page = document.pages()[0].id;
+        let style = gafira_doc::SpanStyle {
+            font: "Inter".to_owned(),
+            size: 60.0,
+            color: gafira_color::Color::Srgb(gafira_color::Rgba::new(0.0, 0.0, 1.0, 1.0)),
+            bold: false,
+            italic: false,
+            gradient: None,
+        };
+        let mut text = gafira_doc::TextNode::plain("Sobre la curva", &style);
+        text.path = Some(Box::new(gafira_doc::TextPath::new(
+            gafira_doc::ShapePath::new(vec![
+                gafira_doc::PathCommand::MoveTo([0.0, 1.0]),
+                gafira_doc::PathCommand::QuadTo([0.5, -1.0], [1.0, 1.0]),
+            ]),
+        )));
+        let spec = gafira_edit::NodeSpec::new(
+            gafira_doc::NodeKind::Text(text),
+            gafira_doc::Placement::new(10.0, 10.0, 400.0, 100.0),
+        );
+        let insert = gafira_edit::InsertNodes::new(page, None, 0, vec![spec]);
+        engine.edit().execute(Box::new(insert)).expect("inserted");
+        let before = engine.edit().document().expect("a document");
+        let dir = std::env::temp_dir().join(format!("gafira-ui-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let file = dir.join("curva.pptx");
+        let dialog = dialog_on(&engine, "pptx", None);
+        let job = prepare(&mut engine, &dialog, file.clone()).expect("prepares");
+        let mut running = spawn(job, Arc::new(|| {}));
+        let outcome = finish(&mut running);
+        let bytes = std::fs::read(&file);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(outcome, Outcome::Done));
+        assert!(bytes.expect("the slides").starts_with(b"PK"));
+        assert_eq!(engine.edit().document().expect("a document"), before);
     }
 
     // S35-05: «Cancelar» ends the export as cancelled and leaves no file.

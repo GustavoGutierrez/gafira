@@ -56,8 +56,9 @@ Website: <https://gafira.com> (Spanish) · <https://gafira.com/en/> (English). I
 - **Brand and packages:** brand kits (logos, colours, text styles, fonts) shared as `.gafkit`; asset packages (`.gafpack`, also made in the app from your diagrams), with signed and verified publishers, installed from Home and uninstalled from Settings or from their panel.
 - **Bulk create:** connect a CSV, Excel or pasted table to a design, put its fields in the texts as `{{field}}` (drag, buttons or autocomplete) and generate one design per row as a combined PDF, a PDF per row, images in any export format and an editable `.gaf`, in the background with progress and cancel. The table is saved inside the `.gaf`.
 - **Right-click and copy style:** a menu with the usual actions on every element and a painter to copy the style, effects or properties (Ctrl+Shift+C / Ctrl+Shift+V).
+- **Animations:** GIF, APNG, WebP, Lottie, dotLottie and SVG files that move play on the page, in frames and in full screen; play, trim, change the speed, repeat or hold them still, and find them in their own tab of Biblioteca.
 - **Gafira Clip:** a browser extension for Chrome, Edge and Brave that saves images, SVG, PDF, 3D models and screen captures from the web straight into Biblioteca, through a local bridge with no network connection (`apps/gafira-clip`, `gafira-bridge --install`).
-- **Export:** PNG, JPEG, WebP, AVIF, SVG, vector PDF (CMYK, password) and editable PowerPoint, in the background; or one page cut by its guides into numbered pieces, for carousels and grids.
+- **Export:** PNG, JPEG, WebP, AVIF, TIFF (300 dpi or another resolution), SVG, vector PDF (CMYK, password) and editable PowerPoint, in the background; or one page cut by its guides into numbered pieces, for carousels and grids.
 
 ## Download
 

@@ -20,6 +20,10 @@ pub struct ImageNode {
     /// The part of it that shows (spec 088). Additive to schema 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<Box<crate::ImageCrop>>,
+    /// The animation it plays, when it moves (spec 173); `asset` is then its
+    /// picture at rest. Additive to schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<Box<crate::Motion>>,
 }
 
 /// What an image was before it was changed (spec 084): nothing is lost, so
@@ -42,6 +46,7 @@ impl ImageNode {
             edit: None,
             look: None,
             crop: None,
+            motion: None,
         }
     }
 
@@ -70,7 +75,8 @@ impl ImageNode {
     }
 
     /// The image showing `asset`, made from `base`; nothing to go back to
-    /// when both are the original.
+    /// when both are the original. Its pixels were worked on, so it is a
+    /// still image from then on (spec 173).
     #[must_use]
     pub fn edited(&self, asset: AssetRef, base: AssetRef) -> Self {
         let original = self.original();
@@ -80,6 +86,7 @@ impl ImageNode {
             edit,
             look: self.look.clone(),
             crop: self.crop.clone(),
+            motion: None,
         }
     }
 
@@ -90,6 +97,7 @@ impl ImageNode {
         std::iter::once(self.asset)
             .chain(edit.into_iter().flatten())
             .chain(masks.map(|zone| zone.mask))
+            .chain(self.motion.iter().map(|motion| motion.source))
     }
 
     /// The image with `look`; none when there is nothing to it.
@@ -100,7 +108,19 @@ impl ImageNode {
             edit: self.edit,
             look: (!look.is_plain()).then(|| Box::new(look)),
             crop: self.crop.clone(),
+            motion: self.motion.clone(),
         }
+    }
+
+    /// The image at rest: `asset` as its picture and `motion` as what it
+    /// plays, or nothing for a still one (spec 173).
+    #[must_use]
+    pub fn moving(&self, asset: AssetRef, motion: Option<crate::Motion>) -> Self {
+        let mut image = self.clone();
+        image.asset = asset;
+        image.edit = None;
+        image.motion = motion.map(Box::new);
+        image
     }
 
     /// The image with the part `crop` of it; all of it when that is all.

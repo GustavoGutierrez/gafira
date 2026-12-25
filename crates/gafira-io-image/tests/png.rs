@@ -612,3 +612,37 @@ fn s156_04_a_page_drawn_in_blocks_has_the_same_pixels() {
         assert_eq!(off, 0, "piece {at}");
     }
 }
+
+// S175-09: a page larger than what is drawn at once goes out whole, with the
+// pixels it has when it is not.
+#[test]
+fn s175_09_a_page_past_the_side_of_one_drawing_goes_out_whole() {
+    let dot = |id: u64, x: f64| {
+        let mut shape = ShapeNode::new(ShapeGeometry::Ellipse);
+        shape.fill = Some(RED);
+        node(
+            id,
+            Placement::new(x, 5.0, 60.0, 30.0),
+            NodeKind::Shape(shape),
+        )
+    };
+    let made = |width: f64| {
+        let nodes = vec![dot(2, 4066.0), dot(3, 8100.0)];
+        let document = Document::from_parts(4, Dpi::default(), vec![page(1, width, 40.0, nodes)])
+            .expect("the document validates");
+        let mut sink = MemSink::default();
+        export(&document, &request(&[1], 1.0, true), &mut sink).expect("the export");
+        decode(&sink.bytes(0))
+    };
+    let (once, large) = (made(8192.0), made(9000.0));
+    assert_eq!((large.0, large.1), (9000, 40));
+    for y in 0..40 {
+        for x in 0..8192 {
+            assert_eq!(
+                pixel(&once.2, 8192, x, y),
+                pixel(&large.2, 9000, x, y),
+                "{x} {y}"
+            );
+        }
+    }
+}

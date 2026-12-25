@@ -133,6 +133,8 @@ pub(crate) const RESIZE: KeyboardShortcut = on(CTRL, Key::R);
 pub(crate) const FIT_PAGE: KeyboardShortcut = on(CTRL_SHIFT, Key::A);
 /// «Guardar como diagrama…» (spec 154).
 pub(crate) const DIAGRAM: KeyboardShortcut = on(CTRL_SHIFT, Key::K);
+/// «Guardar en una marca…» (spec 174).
+pub(crate) const BRAND_SAVE: KeyboardShortcut = on(ALT_SHIFT, Key::B);
 pub(crate) const MARGINS: KeyboardShortcut = on(CTRL_SHIFT, Key::M);
 pub(crate) const GUIDE_V: KeyboardShortcut = on(ALT, Key::J);
 pub(crate) const GUIDE_H: KeyboardShortcut = on(ALT, Key::K);
@@ -141,6 +143,10 @@ pub(crate) const GUIDES_ADD: KeyboardShortcut = on(ALT, Key::F);
 pub(crate) const GUIDES_DELETE: KeyboardShortcut = on(ALT, Key::Z);
 pub(crate) const GUIDES_LOCK: KeyboardShortcut = on(ALT, Key::L);
 pub(crate) const GRID: KeyboardShortcut = on(ALT, Key::P);
+/// The strip of pages under the canvas (spec 172).
+pub(crate) const PAGE_STRIP: KeyboardShortcut = on(ALT_SHIFT, Key::M);
+/// «Pausar las animaciones» (spec 173).
+pub(crate) const HOLD_MOTION: KeyboardShortcut = on(ALT_SHIFT, Key::R);
 pub(crate) const DARK: KeyboardShortcut = on(CTRL_SHIFT, Key::O);
 pub(crate) const ABOUT: KeyboardShortcut = on(BARE, Key::F1);
 /// The interface in the next language.
@@ -162,6 +168,9 @@ pub(crate) const VECTOR_SPLIT: KeyboardShortcut = on(ALT_SHIFT, Key::S);
 pub(crate) const VECTOR_FRACTURE: KeyboardShortcut = on(ALT_SHIFT, Key::F);
 pub(crate) const VECTOR_FLATTEN: KeyboardShortcut = on(ALT_SHIFT, Key::A);
 pub(crate) const VECTOR_OUTLINE: KeyboardShortcut = on(ALT_SHIFT, Key::O);
+pub(crate) const VECTOR_LETTERS: KeyboardShortcut = on(ALT_SHIFT, Key::L);
+/// A text on the selected line or shape (spec 171).
+pub(crate) const TEXT_ON_PATH: KeyboardShortcut = on(ALT_SHIFT, Key::P);
 pub(crate) const REPORT: KeyboardShortcut = on(CTRL_SHIFT, Key::F1);
 /// The tabs of the rail, top to bottom.
 pub(crate) const RAIL: [KeyboardShortcut; 8] = [
@@ -185,6 +194,7 @@ pub(crate) enum MenuCommand {
     SaveVersion,
     Versions,
     BrandTemplate,
+    BrandSave,
     CopyImage,
     CopyEffects,
     CopyProperties,
@@ -208,6 +218,9 @@ pub(crate) enum MenuCommand {
     GuidesDelete,
     GuidesLock,
     Grid,
+    PageStrip,
+    /// All that moves, stopped or on again (spec 173).
+    HoldMotion,
     Dark,
     InterfaceLanguage,
     /// The next mistake of the texts (spec 167).
@@ -218,6 +231,8 @@ pub(crate) enum MenuCommand {
     Report,
     /// An operation on the outlines of the selection (spec 169).
     Vector(VectorOp),
+    /// A text on the selected line or shape (spec 171).
+    TextOnPath,
     /// The tab of the rail at this place.
     Rail(usize),
 }
@@ -422,6 +437,12 @@ pub(crate) static GROUPS: [Group; 8] = [
             act("hide", "keys.hide", HIDE),
             act("lock", "keys.lock", LOCK),
             run("diagram", "diagram.save_as", DIAGRAM, MenuCommand::Diagram),
+            run(
+                "brand_save",
+                "brand.save_element",
+                BRAND_SAVE,
+                MenuCommand::BrandSave,
+            ),
         ],
     },
     Group {
@@ -528,6 +549,18 @@ pub(crate) static GROUPS: [Group; 8] = [
                 VECTOR_OUTLINE,
                 MenuCommand::Vector(VectorOp::Outline),
             ),
+            run(
+                "vector_letters",
+                "vector.letters",
+                VECTOR_LETTERS,
+                MenuCommand::Vector(VectorOp::Letters),
+            ),
+            run(
+                "text_on_path",
+                "textpath.add",
+                TEXT_ON_PATH,
+                MenuCommand::TextOnPath,
+            ),
         ],
     },
     Group {
@@ -622,6 +655,19 @@ pub(crate) static GROUPS: [Group; 8] = [
                 MenuCommand::GuidesLock,
             ),
             run("grid", "grid.title", GRID, MenuCommand::Grid),
+            run(
+                "page_strip",
+                "view.page_strip",
+                PAGE_STRIP,
+                MenuCommand::PageStrip,
+            ),
+            run(
+                "hold_motion",
+                "keys.hold_motion",
+                HOLD_MOTION,
+                MenuCommand::HoldMotion,
+            )
+            .anywhere(),
             run("dark", "view.dark_mode", DARK, MenuCommand::Dark).anywhere(),
             run(
                 "interface_language",

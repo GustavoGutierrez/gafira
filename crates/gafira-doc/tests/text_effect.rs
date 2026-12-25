@@ -93,3 +93,54 @@ fn s89_01_validation() {
     let many = |n| document(vec![TextEffect::new(TextEffectKind::Glow); n]).is_ok();
     assert!(many(4) && !many(5));
 }
+
+// S171-12: the path of a text loads back the same, is not written when there
+// is none, and a wrong one is refused.
+#[test]
+fn s171_12_the_path_of_a_text() {
+    use gafira_doc::{PathCommand, ShapePath, ShapeStroke, TextPath};
+    let with = |path: Option<TextPath>| {
+        let mut doc = document(Vec::new())
+            .expect("valid")
+            .to_json()
+            .expect("json");
+        assert!(!doc.contains("line_shown"));
+        if let Some(path) = path {
+            let path = serde_json::to_string(&path).expect("json");
+            let mark = "\"content\":";
+            assert_eq!(doc.matches(mark).count(), 1);
+            doc = doc.replace(mark, &format!("\"path\":{path},{mark}"));
+        }
+        Document::from_json(doc.as_bytes())
+    };
+    let good = TextPath {
+        shift: 0.25,
+        lift: -40.0,
+        flip: true,
+        line: Some(ShapeStroke::new(
+            Color::Srgb(Rgba::new(1.0, 0.0, 0.0, 1.0)),
+            4.0,
+        )),
+        line_shown: true,
+        ..TextPath::new(ShapePath::new(vec![
+            PathCommand::MoveTo([0.0, 1.0]),
+            PathCommand::QuadTo([0.5, 0.0], [1.0, 1.0]),
+        ]))
+    };
+    let doc = with(Some(good.clone())).expect("loads");
+    let json = doc.to_json().expect("json");
+    assert_eq!(Document::from_json(json.as_bytes()).expect("loads"), doc);
+    assert!(json.contains("line_shown"));
+    let empty = TextPath::new(ShapePath::default());
+    let far = TextPath {
+        shift: 1.5,
+        ..good.clone()
+    };
+    let high = TextPath {
+        lift: 301.0,
+        ..good
+    };
+    for wrong in [empty, far, high] {
+        assert!(with(Some(wrong)).is_err());
+    }
+}

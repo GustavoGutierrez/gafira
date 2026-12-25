@@ -315,6 +315,10 @@ fn the_merge_key_names_the_page_field_or_the_document() {
         (Property::PageSize(px(1.0, 1.0)), "set_property.page_size"),
         (Property::PageLocked(true), "set_property.page_locked"),
         (Property::PageHidden(true), "set_property.page_hidden"),
+        (
+            Property::PageTransition(None),
+            "set_property.page_transition",
+        ),
     ];
     for (value, kind) in rows {
         let key = SetProperty::page(P2, value, Some(GestureId(3))).merge_key();

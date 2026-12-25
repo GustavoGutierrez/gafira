@@ -381,6 +381,18 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
         let (w, h) = (shape.placement.w, shape.placement.h);
         let transform = rotation::to_screen(page_rect, zoom, &shape.placement);
         let local = rotation::local(transform, pointer)?;
+        // A text on a path takes the click near its letters or its line,
+        // not inside a large ring of them (spec 171).
+        if let Some(text) = &shape.text
+            && let Some(follows) = &text.path
+        {
+            let em = text.content.first_style().map_or(16.0, |s| s.size);
+            let reach = em * (1.0 + follows.lift.abs() / 100.0);
+            let path = crate::shapes::bez(&follows.path, w, h);
+            let at = kurbo::Point::new(local.x, local.y);
+            let reach = reach.max(5.0 / f64::from(zoom));
+            return near_outline(&path, at, reach).then_some(shape.node);
+        }
         let inside = match &shape.geometry {
             // An equation takes the click in its whole box: its letters are
             // thin and far apart (spec 166).
@@ -415,6 +427,10 @@ pub(crate) fn hit(shapes: &[Shape], page_rect: Rect, zoom: f32, pointer: Pos2) -
 /// Whether the points of `shape` can be edited (spec 128): an unlocked
 /// path shape, not a frame, a photo, a light, text or a group.
 pub(crate) fn editable_path(shape: &Shape) -> bool {
+    // The path of a text too (spec 171).
+    if shape.text.as_ref().is_some_and(|t| t.path.is_some()) {
+        return !shape.locked;
+    }
     matches!(shape.geometry, ShapeGeometry::Path(_))
         && !shape.locked
         && !shape.group
@@ -1396,7 +1412,8 @@ pub(crate) fn new_text(page_px: Vec2, text: &str, style: &SpanStyle) -> NodeSpec
     let mut node = TextNode::plain(text, style);
     node.sizing = gafira_doc::TextSizing::AutoWidth;
     let w = natural_width(&node).unwrap_or(f64::from(page_px.x) * 0.6);
-    let h = style.size * 1.4;
+    // As high as its line, which each font has its own.
+    let h = curved_height(&node, w, style.size * 1.4).unwrap_or(style.size * 1.4);
     let placement = Placement::new(
         (f64::from(page_px.x) - w) / 2.0,
         (f64::from(page_px.y) - h) / 2.0,
@@ -1496,6 +1513,7 @@ pub(crate) fn natural_width(text: &TextNode) -> Option<f64> {
     let mut flat = text.clone();
     flat.align = gafira_doc::TextAlign::Left;
     flat.curve = 0.0;
+    flat.path = None;
     let lay = |w: f64| gafira_render::text_outline(&flat, (w, size * 2.0), text_fonts());
     let (path, _, one_line) = lay(NATURAL_ROOM)?;
     let right = path.bounding_box().x1;
@@ -1537,6 +1555,22 @@ pub(crate) fn text_width_fit(
     };
     fitted.w = natural;
     Some(fitted)
+}
+
+/// The box of `text`, placed at `placement`, that its words fill: as high as
+/// its lines, and as wide as the widest one when it grows sideways. A box of
+/// fixed size, and a text bent or on a path, keep theirs (`None`).
+pub(crate) fn refit(text: &TextNode, placement: &Placement) -> Option<Placement> {
+    use gafira_doc::TextSizing;
+    if text.sizing == TextSizing::Fixed || text.curve != 0.0 || text.path.is_some() {
+        return None;
+    }
+    let wide = (text.sizing == TextSizing::AutoWidth)
+        .then(|| text_width_fit(text.align, placement, natural_width(text)?))
+        .flatten();
+    let now = wide.unwrap_or(*placement);
+    let high = curved_height(text, now.w, now.h).and_then(|h| text_fit(text.sizing, &now, h));
+    high.or(wide)
 }
 
 /// The box of a curved text that holds all its letters (spec 095): as
@@ -2777,8 +2811,8 @@ mod tests {
         // As wide as «Hola» (spec 095), centred on the page.
         let p = spec.placement;
         assert!(p.w > 40.0 && p.w < 200.0, "{}", p.w);
-        assert_eq!(p.h, 56.0);
-        assert_eq!((p.x + p.w / 2.0, p.y), (500.0, 472.0));
+        assert!((p.h - 48.4).abs() < 0.1, "as high as its line: {}", p.h);
+        assert_eq!((p.x + p.w / 2.0, p.y + p.h / 2.0), (500.0, 500.0));
         let mut page = page();
         let base = gafira_doc::ElementBase::new(NodeId::new(9), spec.placement);
         page.nodes
@@ -3373,7 +3407,7 @@ mod s41_tests {
         let spec = text_at(Vec2::new(1000.0, 800.0), "Hola", &style, (300.0, 100.0));
         let p = spec.placement;
         assert_eq!((p.x + p.w / 2.0, p.y + p.h / 2.0), (300.0, 100.0));
-        assert_eq!(p.h, 28.0, "the height of a new text");
+        assert!((p.h - 24.2).abs() < 0.1, "as high as its line: {}", p.h);
     }
 
     fn style_of(size: f64) -> SpanStyle {
@@ -3423,6 +3457,55 @@ mod s41_tests {
             (at_width - one_line).abs() < 0.5,
             "{at_width} vs {one_line}"
         );
+    }
+
+    // S95-03: a text in a font that is not Gafira's (of the system, or
+    // uploaded to a brand kit) is measured in that font, not in the one that
+    // stands in for it, even when it is found after it was asked for; and
+    // another style of the kit refits its box.
+    #[test]
+    fn s95_03_a_font_of_the_system_is_measured_in_its_own_letters() {
+        const NAME: &str = "Fuente de prueba del ancho";
+        let words = "Encabezado de sección";
+        let own = SpanStyle {
+            font: NAME.to_owned(),
+            ..style_of(28.0)
+        };
+        let width =
+            |style: &SpanStyle| natural_width(&TextNode::plain(words, style)).expect("laid");
+        let stand_in = width(&own);
+        // The face of the library whose width differs the most stands for it.
+        let known = |family: &str| SpanStyle {
+            font: family.to_owned(),
+            ..style_of(28.0)
+        };
+        let face = gafira_theme::library()
+            .iter()
+            .filter(|f| !f.bold && !f.italic)
+            .max_by(|a, b| width(&known(a.family)).total_cmp(&width(&known(b.family))))
+            .expect("a face");
+        let real = width(&known(face.family));
+        assert!(real > stand_in + 20.0, "{real} vs {stand_in}");
+        let path = std::env::temp_dir().join(format!("gafira-font-{}.ttf", std::process::id()));
+        std::fs::write(&path, face.bytes).expect("a font");
+        crate::system_fonts::install(crate::SystemFonts::new());
+        crate::system_fonts::catalogue().add(vec![crate::SystemFont {
+            family: NAME.to_owned(),
+            bold: false,
+            italic: false,
+            path: path.clone(),
+        }]);
+        let spec = new_text(Vec2::new(1920.0, 1080.0), words, &own);
+        assert_eq!(spec.placement.w, real);
+        let _ = std::fs::remove_file(&path);
+        // A box made for the other font takes the width of this one.
+        let NodeKind::Text(text) = &spec.kind else {
+            panic!("a text");
+        };
+        let mut old = spec.placement;
+        old.w = stand_in;
+        assert_eq!(refit(text, &old).map(|p| p.w), Some(real));
+        assert_eq!(refit(text, &spec.placement), None);
     }
 
     // S95-04: a new text grows sideways with its words.
@@ -3779,8 +3862,9 @@ mod s41_tests {
     }
 }
 
-/// The fonts the canvas draws a curved text with (FD-44): those of the
-/// theme and the library, as the export has them.
+/// The fonts the canvas measures a text and draws a curved one with
+/// (FD-44): those of the theme and the library, then those of the system and
+/// of the brand kits, as the export has them.
 pub(crate) fn text_fonts() -> &'static gafira_render::FontBook {
     static FONTS: std::sync::OnceLock<gafira_render::FontBook> = std::sync::OnceLock::new();
     FONTS.get_or_init(|| {
@@ -3788,12 +3872,16 @@ pub(crate) fn text_fonts() -> &'static gafira_render::FontBook {
             gafira_render::FontBook::new().with_symbols(gafira_theme::SYMBOLS.bytes),
             |book, font| book.with(font.family, font.bytes),
         );
-        gafira_theme::library().iter().fold(book, |book, face| {
+        let book = gafira_theme::library().iter().fold(book, |book, face| {
             book.with(
                 &gafira_theme::face_key(face.family, face.bold, face.italic),
                 face.bytes,
             )
-        })
+        });
+        book.with_loader(std::sync::Arc::new(|key: &str| {
+            let path = crate::system_fonts::catalogue().path(key)?;
+            Some(std::sync::Arc::from(std::fs::read(path).ok()?))
+        }))
     })
 }
 

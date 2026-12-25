@@ -8,6 +8,7 @@ use gafira_ports::common::LegalClass;
 use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
 
+use crate::color::{self, Space, color_param};
 use crate::palette;
 use crate::raster::{Raster, delegate_exporter, scale_param, transparent_param};
 
@@ -24,7 +25,7 @@ pub const PNG_FORMAT: FormatDescriptor = FormatDescriptor {
     legal: LegalClass::RoyaltyFree,
 };
 
-/// The PNG exporter: one 8-bit sRGB RGBA file per page of the scope, at a
+/// The PNG exporter: one 8-bit file per page of the scope, at a
 /// scale of 0.5× to 4×, on the page background or transparent (FD-55).
 pub struct PngExporter(Raster);
 
@@ -66,6 +67,7 @@ impl PngExporter {
                     kind: ParamKind::Bool { default: true },
                     animatable: false,
                 },
+                color_param(color::FOR_SCREEN),
                 transparent_param(),
             ]),
             transparency: true,
@@ -127,8 +129,8 @@ const PNG_COLOR_COUNTS: &[ParamChoice] = &[
 delegate_exporter!(PngExporter);
 
 /// The PNG bytes of straight 8-bit sRGB RGBA pixels, with the `sRGB` chunk
-/// (FD-55, «Perfil sRGB incrustado»).
-fn encode(
+/// (FD-55, «Perfil sRGB incrustado») or the ICC profile of other colours.
+pub(crate) fn encode(
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -136,6 +138,11 @@ fn encode(
 ) -> Result<Vec<u8>, ExportError> {
     // «Comprimir»: the strongest lossless compression (spec 074).
     let compress = options.choice(PNG_QUALITY) == Some("compress");
+    let space = Space::of(options);
+    if space == Space::Gray {
+        return gray(width, height, &pixels, compress);
+    }
+    let pixels = color::converted(pixels, space)?;
     let count = options.choice(PNG_COLORS).filter(|_| compress);
     let few = match count.and_then(|count| count.parse::<usize>().ok()) {
         Some(most) => {
@@ -147,13 +154,7 @@ fn encode(
         None => None,
     };
     let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width, height);
-    encoder.set_compression(if compress {
-        png::Compression::High
-    } else {
-        png::Compression::Fast
-    });
-    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    let mut encoder = started(&mut out, (width, height), space, compress)?;
     let data = match few {
         Some(few) => {
             let bits = few.bits();
@@ -175,14 +176,56 @@ fn encode(
         None if compress && pixels.chunks_exact(4).all(|p| p[3] == 255) => {
             encoder.set_color(png::ColorType::Rgb);
             encoder.set_depth(png::BitDepth::Eight);
-            let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]);
-            rgb.collect()
+            color::rgb(&pixels)
         }
         None => {
             encoder.set_color(png::ColorType::Rgba);
             encoder.set_depth(png::BitDepth::Eight);
             pixels
         }
+    };
+    let mut writer = encoder.write_header().map_err(png_error)?;
+    writer.write_image_data(&data).map_err(png_error)?;
+    writer.finish().map_err(png_error)?;
+    Ok(out)
+}
+
+/// A PNG of `size` that says its colours: the `sRGB` chunk, or a profile.
+fn started(
+    out: &mut Vec<u8>,
+    (width, height): (u32, u32),
+    space: Space,
+    compress: bool,
+) -> Result<png::Encoder<'static, &mut Vec<u8>>, ExportError> {
+    let mut info = png::Info::with_size(width, height);
+    if space != Space::Srgb {
+        info.icc_profile = space.profile().map(Into::into);
+    }
+    let mut encoder = png::Encoder::with_info(out, info).map_err(png_error)?;
+    if space == Space::Srgb {
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+    }
+    encoder.set_compression(if compress {
+        png::Compression::High
+    } else {
+        png::Compression::Fast
+    });
+    Ok(encoder)
+}
+
+/// A PNG of one channel of grey, and the transparency when there is any.
+fn gray(width: u32, height: u32, pixels: &[u8], compress: bool) -> Result<Vec<u8>, ExportError> {
+    let grays = color::grays(pixels);
+    let opaque = grays.iter().all(|[_, alpha]| *alpha == 255);
+    let mut out = Vec::new();
+    let mut encoder = started(&mut out, (width, height), Space::Gray, compress)?;
+    encoder.set_depth(png::BitDepth::Eight);
+    let data: Vec<u8> = if opaque {
+        encoder.set_color(png::ColorType::Grayscale);
+        grays.into_iter().map(|[grey, _]| grey).collect()
+    } else {
+        encoder.set_color(png::ColorType::GrayscaleAlpha);
+        grays.into_iter().flatten().collect()
     };
     let mut writer = encoder.write_header().map_err(png_error)?;
     writer.write_image_data(&data).map_err(png_error)?;

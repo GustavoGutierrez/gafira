@@ -9,6 +9,7 @@ use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
 use jpeg_encoder::{ChromaSubsamplingMethod, ColorType, Encoder, SamplingFactor};
 
+use crate::color::{self, Space, color_param};
 use crate::raster::{
     Raster, delegate_exporter, invalid, level_of, level_param, quality_param, scale_param,
 };
@@ -65,7 +66,7 @@ pub const JPEG_FORMAT: FormatDescriptor = FormatDescriptor {
     legal: LegalClass::RoyaltyFree,
 };
 
-/// The JPEG exporter: one 8-bit sRGB file per page of the scope, at a
+/// The JPEG exporter: one 8-bit file per page of the scope, at a
 /// scale of 0.5× to 4× and a quality of 1 to 100. JPEG has no alpha: the
 /// page is drawn on its background and what is left translucent is
 /// composed over white (FD-55).
@@ -102,6 +103,7 @@ impl JpegExporter {
                     kind: ParamKind::Bool { default: true },
                     animatable: false,
                 },
+                color_param(color::FOR_SCREEN),
             ]),
             transparency: false,
             encode,
@@ -111,25 +113,9 @@ impl JpegExporter {
 
 delegate_exporter!(JpegExporter);
 
-/// Straight 8-bit RGBA pixels composed over white, as RGB: each channel is
-/// `c·a + 255·(1 − a)`, rounded.
-fn over_white(rgba: &[u8]) -> Vec<u8> {
-    let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-    for pixel in rgba.chunks_exact(4) {
-        let alpha = u32::from(pixel[3]);
-        for channel in &pixel[..3] {
-            let mixed = u32::from(*channel) * alpha + 255 * (255 - alpha);
-            // In range: `mixed` is at most 255 · 255, so the quotient is at
-            // most 255.
-            rgb.push(((mixed + 127) / 255) as u8);
-        }
-    }
-    rgb
-}
-
 /// The JPEG bytes of straight 8-bit sRGB RGBA pixels, as `options` say,
 /// with the coding tables made for this image.
-fn encode(
+pub(crate) fn encode(
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -154,15 +140,29 @@ fn encode(
     encoder.set_chroma_subsampling_method(ChromaSubsamplingMethod::Average);
     encoder.set_progressive(options.bool(JPEG_PROGRESSIVE).unwrap_or(true));
     encoder.set_optimized_huffman_tables(true);
+    let space = Space::of(options);
+    let failed =
+        |error: jpeg_encoder::EncodingError| ExportError::Io(io::Error::other(error.to_string()));
+    if let Some(profile) = space.profile() {
+        encoder.add_icc_profile(&profile).map_err(failed)?;
+    }
+    let flat = color::flat(&pixels);
+    let (samples, kind) = if space == Space::Gray {
+        let grays = color::grays(&flat).into_iter().map(|[grey, _]| grey);
+        (grays.collect(), ColorType::Luma)
+    } else {
+        (color::rgb(&color::converted(flat, space)?), ColorType::Rgb)
+    };
     encoder
-        .encode(&over_white(&pixels), width, height, ColorType::Rgb)
-        .map_err(|error| ExportError::Io(io::Error::other(error.to_string())))?;
+        .encode(&samples, width, height, kind)
+        .map_err(failed)?;
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raster::over_white;
     use gafira_doc::contract::ParamValue;
 
     // S164-06: the level of «Personalizada» counts, less colour is a smaller

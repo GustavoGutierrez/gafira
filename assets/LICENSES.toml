@@ -8265,6 +8265,60 @@ origin = "The owner's own icon for the vector operations, generated with an AI i
 modificado = "false"
 
 [[asset]]
+path = "assets/icons/gafira/pause.svg"
+hash = "a7c1cd53b6d3b75469db788a4ae2500c688d00c4b81dd3e586ab6eac62924181"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 173)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/play.svg"
+hash = "53c965ac5b169dd66a8b0ee3edfbe15ded56445301e70f5b9adf1c6b0b44e9bf"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 173)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/restart.svg"
+hash = "6a535ef9ce51a50feddb030fe68391bef0e535c5a504312c824dd36edd8e254a"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 173)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/page-strip.svg"
+hash = "5c49432a5157ebedb6e97912b881d29c8297091400abb9a63903f101a0c44d0b"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 172)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/text-path.svg"
+hash = "7fa18c96b7cb76e4c70e6ef6b4b8871a8a5c104e2075520bb618f6658d6af62f"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 171)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
+path = "assets/icons/gafira/vector-letters.svg"
+hash = "86260115119d9a19c909eb4412635e3a3b7d28680140a0eb5dbdc651091c9508"
+license = "LicenseRef-Gafira"
+"autoría" = "Gafira (spec 170)"
+origin = "Drawn for Gafira on the 256-unit icon grid, as filled outlines for the non-zero fill."
+"exige atribución" = "false"
+modificado = "false"
+
+[[asset]]
 path = "assets/icons/gafira/vector-split.svg"
 hash = "9fb8fbb19764633124b275b6c78e52cd9894c5fc1c269e2e5beed8d6066ef484"
 license = "LicenseRef-Gafira"

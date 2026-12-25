@@ -858,7 +858,7 @@ impl<'a, P: WorkerPool> RenderGraphBuilder<'a, P> {
                         let size = (placement.w.abs(), placement.h.abs());
                         let (path, runs) = (Arc::new(path), Arc::new(runs));
                         for piece in
-                            effect_pieces(text, (&path, color), &runs, density_of(&transform))
+                            effect_pieces(text, size, (&path, color), &runs, density_of(&transform))
                         {
                             // Spec 106: the letters of each colour apart.
                             if matches!(piece, TextPiece::Letters(None))
@@ -2359,20 +2359,23 @@ pub(crate) struct TextPart {
 /// How a text is laid out besides its words: alignment, bend, letter
 /// spacing (thousandths of an em) and line height (FD-41, FD-44).
 #[derive(Clone, Copy)]
-struct Laid {
+struct Laid<'a> {
     align: TextAlign,
     curve: f64,
     letter_spacing: f64,
     line_height: Option<f64>,
+    /// The path the lines follow instead of a bend (spec 171).
+    path: Option<&'a gafira_doc::TextPath>,
 }
 
-impl Laid {
-    fn of(text: &TextNode) -> Self {
+impl<'a> Laid<'a> {
+    fn of(text: &'a TextNode) -> Self {
         Self {
             align: text.align,
             curve: text.curve,
             letter_spacing: text.letter_spacing,
             line_height: text.line_height,
+            path: text.path.as_deref(),
         }
     }
 
@@ -2382,6 +2385,7 @@ impl Laid {
             curve: 0.0,
             letter_spacing: 0.0,
             line_height: None,
+            path: None,
         }
     }
 }
@@ -2406,8 +2410,58 @@ fn density_of(transform: &Affine) -> f64 {
     a.hypot(b).max(c.hypot(d))
 }
 
-/// The pieces of a text laid out, with its effects (spec 089).
+/// The width a text on a path is laid out in, so its lines never wrap.
+const ON_PATH_ROOM: f64 = 1.0e6;
+
+/// The lines of `layout` along the path a text follows (spec 171) in the box
+/// `bounds`, with letters of `em` px.
+fn along_path(
+    layout: &gafira_text::TextLayout,
+    follows: &gafira_doc::TextPath,
+    on: gafira_text::OnPath,
+    (bounds, em): (gafira_geom::Size, f64),
+) -> Option<Vec<gafira_text::CurvedLine>> {
+    let rect = Rect::new(0.0, 0.0, bounds.width(), bounds.height());
+    let mut path = unit_path(&follows.path, rect);
+    if follows.flip {
+        path = path.reverse_subpaths();
+    }
+    let walk = gafira_pathops::PathWalk::new(&path)?;
+    // The letters stand on the line, not on its middle.
+    let half = follows.shown().map_or(0.0, |line| line.width / 2.0);
+    let on = gafira_text::OnPath {
+        shift: follows.shift * walk.length(),
+        lift: follows.lift / 100.0 * em + half,
+        ..on
+    };
+    gafira_text::path_layout(layout, &walk, on).ok()
+}
+
+/// The pieces of a text laid out in a box `size`, with its effects (spec
+/// 089) and, under them, the line it follows when it shows (spec 171).
 fn effect_pieces(
+    text: &TextNode,
+    size: (f64, f64),
+    letters: (&BezPath, Color),
+    runs: &[GlyphRun],
+    density: f64,
+) -> Vec<TextPiece> {
+    let mut out = Vec::new();
+    if let Some(follows) = &text.path
+        && let Some(line) = follows.shown()
+    {
+        let path = unit_path(&follows.path, Rect::new(0.0, 0.0, size.0, size.1));
+        let layers = crate::stroke_style::stroke_layers(&path, line);
+        out.extend(layers.into_iter().map(|path| TextPiece::Fill {
+            path,
+            color: line.color,
+        }));
+    }
+    out.extend(letter_pieces(text, letters, runs, density));
+    out
+}
+
+fn letter_pieces(
     text: &TextNode,
     (path, color): (&BezPath, Color),
     runs: &[GlyphRun],
@@ -2438,7 +2492,8 @@ pub fn text_pieces(
     let bounds = gafira_geom::Size::new(width.abs(), height.abs());
     let laid = laid_text(&text.content, Laid::of(text), bounds, fonts)?;
     let letters = (&laid.path, laid.color);
-    Some(effect_pieces(text, letters, &laid.runs, density))
+    let size = (bounds.width(), bounds.height());
+    Some(effect_pieces(text, size, letters, &laid.runs, density))
 }
 
 /// The text of a shape (spec 055) in the shape's box `rect`: laid out in
@@ -2478,7 +2533,7 @@ fn shape_text_path(
 /// other than 0 each letter sits on the arc of its line (FD-44).
 fn laid_text(
     content: &gafira_doc::RichText,
-    laid: Laid,
+    laid: Laid<'_>,
     bounds: gafira_geom::Size,
     fonts: &FontBook,
 ) -> Option<LaidText> {
@@ -2487,6 +2542,7 @@ fn laid_text(
         curve,
         letter_spacing,
         line_height,
+        path: follows,
     } = laid;
     let style = content.first_style()?;
     let words = content.plain_text();
@@ -2507,14 +2563,22 @@ fn laid_text(
         return None;
     }
     let size_pt = style.size.clamp(*TEXT_SIZE_PT.start(), *TEXT_SIZE_PT.end());
+    let across = match align {
+        TextAlign::Left => gafira_text::TextAlign::Left,
+        TextAlign::Center => gafira_text::TextAlign::Center,
+        TextAlign::Right => gafira_text::TextAlign::Right,
+        TextAlign::Justify => gafira_text::TextAlign::Justify,
+    };
+    // Along a path nothing wraps: its lines are those written.
+    let (room, lined) = if follows.is_some() {
+        let long = gafira_geom::Size::new(ON_PATH_ROOM, ON_PATH_ROOM);
+        (long, gafira_text::TextAlign::Left)
+    } else {
+        (bounds, across)
+    };
     let layout_style = gafira_text::TextStyle {
         size_pt,
-        align: match align {
-            TextAlign::Left => gafira_text::TextAlign::Left,
-            TextAlign::Center => gafira_text::TextAlign::Center,
-            TextAlign::Right => gafira_text::TextAlign::Right,
-            TextAlign::Justify => gafira_text::TextAlign::Justify,
-        },
+        align: lined,
         letter_spacing,
         line_height: line_height.unwrap_or(gafira_text::TextStyle::default().line_height),
         ..gafira_text::TextStyle::default()
@@ -2546,23 +2610,24 @@ fn laid_text(
             });
         }
         let stack: Vec<&[u8]> = owned.iter().map(AsRef::as_ref).collect();
-        gafira_text::layout_box_runs(&words, &stack, &layout_style, dpi, bounds, &runs).ok()?
+        gafira_text::layout_box_runs(&words, &stack, &layout_style, dpi, room, &runs).ok()?
     } else {
         fonts.lay(&face, &stack, |stack| {
             stack
-                .layout_box_face(
-                    &words,
-                    &layout_style,
-                    (style.bold, style.italic),
-                    dpi,
-                    bounds,
-                )
+                .layout_box_face(&words, &layout_style, (style.bold, style.italic), dpi, room)
                 .ok()
         })?
     };
     let stack: Vec<&[u8]> = owned.iter().map(AsRef::as_ref).collect();
     let outlines = gafira_text::outline_text(&layout, &stack).ok()?;
-    let curved = if curve == 0.0 {
+    let curved = if let Some(follows) = follows {
+        let on = gafira_text::OnPath {
+            align: across,
+            shift: 0.0,
+            lift: 0.0,
+        };
+        Some(along_path(&layout, follows, on, (bounds, style.size))?)
+    } else if curve == 0.0 {
         None
     } else {
         Some(gafira_text::curve_layout(&layout, bounds.width(), curve).ok()?)
@@ -2621,7 +2686,7 @@ fn laid_text(
     if path.elements().is_empty() {
         return None;
     }
-    if curved.is_some() && straight_top < f64::MAX {
+    if curved.is_some() && follows.is_none() && straight_top < f64::MAX {
         use kurbo::Shape as _;
         let top = path.bounding_box().y0;
         path.apply_affine(Affine::translate((0.0, straight_top - top)));
@@ -2655,6 +2720,10 @@ fn laid_text(
             )
         }
     );
+    let canonical = match follows {
+        Some(path) => format!("{canonical}\u{0}{path:?}~{bounds:?}"),
+        None => canonical,
+    };
     // The glyphs by line and font, where the outline put them (spec 073).
     let text: Arc<str> = Arc::from(words.as_str());
     let mut runs: Vec<GlyphRun> = Vec::new();

@@ -11,7 +11,7 @@ Un diseño de varias páginas (presentaciones, carruseles) no se podía mostrar 
 - Botón «Presentar en pantalla completa» en la barra inferior, a la derecha de «Páginas n de N», con su atajo en el tooltip.
 - La ventana pasa a pantalla completa; cada página se dibuja tan grande como cabe en la pantalla, centrada sobre un fondo oscuro (token `present.bg`), a la resolución real de la pantalla (máx. 4096 px por lado).
 - Empieza en la página actual; las páginas ocultas no se presentan.
-- Teclado: siguiente con →, ↓, Espacio, Av Pág e Intro; anterior con ←, ↑, Re Pág y Retroceso; Inicio y Fin; Esc sale. Un clic en la diapositiva pasa a la siguiente.
+- Teclado: siguiente con →, ↓, Espacio, Av Pág e Intro; anterior con ←, ↑, Re Pág y Retroceso; Inicio y Fin; Esc sale. El clic solo pasa de página en los lados (S101-09).
 - Barra inferior de la presentación: línea de progreso, anterior, «n/N», siguiente y «Salir de la pantalla completa». Se ve al empezar (2,5 s) y cuando el puntero está cerca del borde inferior; se oculta, con el cursor, cuando el puntero se aleja.
 - Al salir la ventana vuelve a su tamaño si no estaba a pantalla completa, y el editor queda en la última página presentada.
 
@@ -31,13 +31,16 @@ Notas del presentador, temporizador, vista en una segunda pantalla, otras transi
 - **S101-04** Teclas de navegación y salida descritas en el alcance.
 - **S101-05** La barra inferior se oculta cuando el puntero se aleja del borde inferior y reaparece al acercarse.
 - **S101-06** La diapositiva no se muestra hasta que la pantalla tiene su tamaño final; entra con un fundido.
-- **S101-07** Cambiar de página tiene una transición de fundido y desplazamiento.
-- **S101-08** Puntero láser y dibujo con borrador sobre la diapositiva, en coordenadas de la propia diapositiva.
+- **S101-07** Cambiar de página tiene una transición de fundido y desplazamiento. (Desde la spec 172, la transición es la elegida para cada página, o ninguna.)
+- **S101-08** Puntero láser y dibujo con borrador sobre la diapositiva, en coordenadas de la propia diapositiva. Los trazos y la estela del láser son curvas sin esquinas; el resaltador no se oscurece donde se cruza consigo mismo; el cursor es la herramienta en la mano, con su color y su grosor.
+- **S101-09** Sin herramienta en la mano, un círculo menta sigue al cursor mientras se mueve y, al parar, se encoge y se desvanece. En el cuarto izquierdo y en el derecho de la pantalla el cursor es una flecha hacia ese lado si hay página, y el clic va hacia donde apunta. En el centro, o en un lado sin más páginas, el cursor es el normal y el clic no hace nada.
 
 ## Pruebas
 
 - `s101_02_a_page_fits_the_screen` (`gafira-engine`, tamaño de la página presentada).
 - `s101_03_it_moves_within_the_pages` (`gafira-ui`, navegación y borrador).
+- `s101_08_*` (`gafira-ui`, trazos y estela del láser).
+- `s101_09_*` (`gafira-ui`, círculo del cursor y flechas de los lados).
 - Revisión en la app (Linux): botón, Ctrl+Alt+P, flecha derecha a la página 2, barra oculta y visible según el puntero, Esc vuelve a la ventana de 1440×900; diseño vertical (1080×1920) proporcional y centrado; trazo de bolígrafo y estela del láser.
 
 ## Implementación

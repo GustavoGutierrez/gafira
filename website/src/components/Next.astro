@@ -1,0 +1,248 @@
+---
+// Specs 173 and 174: what the next version brings, before it can be
+// downloaded, so it has no download button. When it is out, change the badge.
+import { Picture } from 'astro:assets';
+import Icon from './Icon.astro';
+import { copy, type Locale } from '../i18n/ui';
+import brandEs from '../assets/next/brand-es.webp';
+import brandEn from '../assets/next/brand-en.webp';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = copy[locale].next;
+const brand = locale === 'es' ? brandEs : brandEn;
+---
+
+<section class="section next" id="next" aria-labelledby="next-title">
+  <div class="container next__inner">
+    <div class="next__text reveal">
+      <p class="next__badge">{t.badge}</p>
+      <h2 id="next-title">{t.title}</h2>
+      <p class="next__lead">{t.lead}</p>
+      <ul class="next__points">
+        {
+          t.points.map((point) => (
+            <li>
+              <span class="next__icon">
+                <Icon name={point.icon} size={22} />
+              </span>
+              <div>
+                <h3>{point.title}</h3>
+                <p>{point.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="next__also">{t.also}</p>
+    </div>
+    <div class="next__shots">
+      <figure class="reveal reveal--zoom" style="--delay:60ms">
+        <svg class="next__cup" viewBox="0 0 360 450" role="img" aria-label={t.alts.motion}>
+          <rect width="360" height="450" fill="#18243B"></rect>
+          <circle class="next__sun" cx="180" cy="236" r="122" fill="#FF6B57"></circle>
+          <path class="next__steam" d="M140 186c-14-16 14-28 0-46"></path>
+          <path class="next__steam" d="M176 180c-14-16 14-28 0-46"></path>
+          <path class="next__steam" d="M212 186c-14-16 14-28 0-46"></path>
+          <path
+            d="M240 226h22a28 28 0 0 1 0 56h-30"
+            fill="none"
+            stroke="#FAFAF7"
+            stroke-width="14"></path>
+          <path d="M106 206h140v52a54 54 0 0 1-54 54h-32a54 54 0 0 1-54-54z" fill="#FAFAF7"></path>
+          <rect x="88" y="326" width="176" height="14" rx="7" fill="#3FBFA9"></rect>
+          <text
+            x="180"
+            y="408"
+            text-anchor="middle"
+            fill="#FAFAF7"
+            font-family="Manrope Variable, sans-serif"
+            font-size="34"
+            font-weight="700">{t.sample}</text>
+        </svg>
+      </figure>
+      <figure class="reveal reveal--zoom" style="--delay:160ms">
+        <Picture
+          src={brand}
+          formats={['avif', 'webp']}
+          fallbackFormat="webp"
+          widths={[468]}
+          sizes="(max-width: 1040px) 50vw, 360px"
+          alt={t.alts.brand}
+          loading="lazy"
+        />
+      </figure>
+    </div>
+  </div>
+</section>
+
+<style>
+  .next__inner {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    align-items: center;
+    gap: clamp(40px, 6vw, 80px);
+  }
+
+  .next__badge {
+    display: inline-block;
+    margin: 0 0 14px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--mint);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  h2 {
+    margin-top: 0;
+    font-size: clamp(30px, 4vw, 40px);
+    line-height: 1.2;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .next__lead {
+    margin-top: 16px;
+    font-size: 18px;
+    line-height: 29px;
+    text-wrap: pretty;
+  }
+
+  .next__points {
+    display: grid;
+    gap: 20px;
+    margin: 32px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .next__points li {
+    display: flex;
+    gap: 16px;
+  }
+
+  .next__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-md);
+    background: var(--mint);
+    color: var(--ink);
+  }
+
+  .next__points h3 {
+    font-size: 17px;
+    line-height: 26px;
+    font-weight: 700;
+  }
+
+  .next__points p,
+  .next__also {
+    margin-top: 2px;
+    font-size: 15px;
+    line-height: 24px;
+    text-wrap: pretty;
+  }
+
+  .next__also {
+    margin-top: 28px;
+  }
+
+  .next__cta {
+    margin-top: 28px;
+  }
+
+  .next__shots {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    align-items: center;
+    gap: clamp(12px, 2vw, 24px);
+  }
+
+  .next__shots figure {
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--mist);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 18px 44px rgb(24 36 59 / 14%);
+  }
+
+  .next__shots :global(img) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .next__cup {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .next__cup path,
+  .next__cup circle {
+    transform-box: fill-box;
+  }
+
+  .next__sun {
+    transform-origin: center;
+    animation: next-breathe 4s ease-in-out infinite;
+  }
+
+  .next__steam {
+    fill: none;
+    stroke: #fff;
+    stroke-width: 9;
+    stroke-linecap: round;
+    animation: next-rise 3s ease-in-out infinite;
+  }
+
+  .next__steam:nth-of-type(2) {
+    animation-delay: -1s;
+  }
+
+  .next__steam:nth-of-type(3) {
+    animation-delay: -2s;
+  }
+
+  @keyframes next-rise {
+    0% {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    45% {
+      opacity: 0.95;
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-26px);
+    }
+  }
+
+  @keyframes next-breathe {
+    50% {
+      transform: scale(1.06);
+    }
+  }
+
+  /* A still drawing for who asks for less motion. */
+  @media (prefers-reduced-motion: reduce) {
+    .next__sun,
+    .next__steam {
+      animation: none;
+    }
+  }
+
+  @media (max-width: 1040px) {
+    .next__inner {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

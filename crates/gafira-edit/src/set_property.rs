@@ -49,6 +49,8 @@ pub enum Property {
     TextContent(RichText),
     /// How much a text element bends (FD-44), in `[-100, 100]`.
     TextCurve(f64),
+    /// The path a text follows, with the box that holds both (spec 171).
+    TextPath(Placement, Option<Box<gafira_doc::TextPath>>),
     /// The effects of a text (spec 089).
     TextEffects(Vec<gafira_doc::TextEffect>),
     /// Where the lines of a text element sit across its box.
@@ -90,12 +92,13 @@ pub enum Property {
     /// The photo of a frame (spec 066, D-107); `None` empties it. One
     /// change, so putting, replacing or removing a photo is one undo step.
     FrameContent(Option<gafira_doc::FrameContent>),
-    /// The photo of a frame with what it can go back to and how it looks
-    /// (S148-03): one change, one undo step.
+    /// The photo of a frame with what it can go back to, how it looks
+    /// (S148-03) and what it plays (spec 173): one change, one undo step.
     FramePhoto(
         Option<gafira_doc::FrameContent>,
         Option<gafira_doc::ImageEdit>,
         Option<Box<gafira_doc::ImageLook>>,
+        Option<Box<gafira_doc::Motion>>,
     ),
     /// How the photo of a frame sits in it (spec 066).
     FrameFit(gafira_doc::Fit),
@@ -124,6 +127,8 @@ pub enum Property {
     PageSize(PageSize),
     PageLocked(bool),
     PageHidden(bool),
+    /// How the page takes the place of the one before it (spec 172).
+    PageTransition(Option<gafira_doc::PageTransition>),
     /// The page bleed, 0 to 10 mm (FD-05).
     Bleed(Length),
     /// The page margins (FD-05).
@@ -178,6 +183,7 @@ impl Property {
             Self::Image(_) => "set_property.image",
             Self::TextContent(_) => "set_property.text_content",
             Self::TextCurve(_) => "set_property.text_curve",
+            Self::TextPath(..) => "set_property.text_path",
             Self::TextEffects(_) => "set_property.text_effects",
             Self::TextAlign(_) => "set_property.text_align",
             Self::TextSizing(_) => "set_property.text_sizing",
@@ -188,6 +194,7 @@ impl Property {
             Self::PageSize(_) => "set_property.page_size",
             Self::PageLocked(_) => "set_property.page_locked",
             Self::PageHidden(_) => "set_property.page_hidden",
+            Self::PageTransition(_) => "set_property.page_transition",
             Self::Bleed(_) => "set_property.bleed",
             Self::Margins(_) => "set_property.margins",
             Self::Guides(_) => "set_property.guides",
@@ -263,6 +270,10 @@ impl Property {
                 "text_curve",
                 (-TextNode::MAX_CURVE..=TextNode::MAX_CURVE).contains(curve),
             ),
+            Self::TextPath(placement, path) => {
+                Self::Placement(*placement).check()?;
+                ("text_path", path.as_ref().is_none_or(|p| p.is_valid()))
+            }
             Self::TextEffects(effects) => (
                 "text_effects",
                 effects.len() <= gafira_doc::TextEffect::MAX
@@ -315,10 +326,11 @@ impl Property {
             Self::Chart(chart) => ("chart", chart.is_valid()),
             Self::Model3d(model) => ("model3d", model.is_valid()),
             Self::Mockup(mockup) => ("mockup", mockup.is_valid()),
-            Self::FramePhoto(content, _, look) => (
+            Self::FramePhoto(content, _, look, motion) => (
                 "frame_photo",
                 content.is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
-                    && look.as_ref().is_none_or(|look| look.is_valid()),
+                    && look.as_ref().is_none_or(|look| look.is_valid())
+                    && motion.as_ref().is_none_or(|motion| motion.is_valid()),
             ),
             Self::FrameContent(Some(content)) => (
                 "frame_content",
@@ -372,6 +384,9 @@ impl Property {
             (Self::CornerRadius(_), NodeKind::Shape(s)) => Self::CornerRadius(s.corner_radius),
             (Self::TextContent(_), NodeKind::Text(t)) => Self::TextContent(t.content.clone()),
             (Self::TextCurve(_), NodeKind::Text(t)) => Self::TextCurve(t.curve),
+            (Self::TextPath(..), NodeKind::Text(t)) => {
+                Self::TextPath(node.base.placement, t.path.clone())
+            }
             (Self::TextEffects(_), NodeKind::Text(t)) => Self::TextEffects(t.effects.clone()),
             (Self::TextAlign(_), NodeKind::Text(t)) => Self::TextAlign(t.align),
             (Self::TextSizing(_), NodeKind::Text(t)) => Self::TextSizing(t.sizing),
@@ -397,9 +412,12 @@ impl Property {
             }
             (Self::Effect(_), NodeKind::Shape(s)) => Self::Effect(s.effect.clone()),
             (Self::FrameContent(_), NodeKind::Frame(f)) => Self::FrameContent(f.content),
-            (Self::FramePhoto(..), NodeKind::Frame(f)) => {
-                Self::FramePhoto(f.content, f.photo_edit, f.photo_look.clone())
-            }
+            (Self::FramePhoto(..), NodeKind::Frame(f)) => Self::FramePhoto(
+                f.content,
+                f.photo_edit,
+                f.photo_look.clone(),
+                f.photo_motion.clone(),
+            ),
             (Self::FrameFit(_), NodeKind::Frame(f)) => Self::FrameFit(f.fit),
             (Self::FrameCrop(..), NodeKind::Frame(f)) => {
                 Self::FrameCrop(f.content_offset, f.content_scale, f.content_rotation_deg)
@@ -444,6 +462,10 @@ impl Property {
             (Self::CornerRadius(v), NodeKind::Shape(s)) => s.corner_radius = *v,
             (Self::TextContent(v), NodeKind::Text(t)) => t.content.clone_from(v),
             (Self::TextCurve(v), NodeKind::Text(t)) => t.curve = *v,
+            (Self::TextPath(placement, path), NodeKind::Text(t)) => {
+                t.path.clone_from(path);
+                node.base.placement = *placement;
+            }
             (Self::TextEffects(v), NodeKind::Text(t)) => t.effects.clone_from(v),
             (Self::TextAlign(v), NodeKind::Text(t)) => t.align = *v,
             (Self::TextSizing(v), NodeKind::Text(t)) => t.sizing = *v,
@@ -473,10 +495,11 @@ impl Property {
             (Self::StrokeGradient(v), NodeKind::Shape(s)) => s.stroke_gradient.clone_from(v),
             (Self::Effect(v), NodeKind::Shape(s)) => s.effect.clone_from(v),
             (Self::FrameContent(v), NodeKind::Frame(f)) => f.content = *v,
-            (Self::FramePhoto(content, edit, look), NodeKind::Frame(f)) => {
+            (Self::FramePhoto(content, edit, look, motion), NodeKind::Frame(f)) => {
                 f.content = *content;
                 f.photo_edit = *edit;
                 f.photo_look.clone_from(look);
+                f.photo_motion.clone_from(motion);
             }
             (Self::FrameFit(v), NodeKind::Frame(f)) => f.fit = *v,
             (Self::FrameCrop(offset, scale, degrees), NodeKind::Frame(f)) => {
@@ -531,6 +554,7 @@ impl Property {
             | Self::PageSize(_)
             | Self::PageLocked(_)
             | Self::PageHidden(_)
+            | Self::PageTransition(_)
             | Self::Bleed(_)
             | Self::Margins(_)
             | Self::Guides(_)
@@ -548,6 +572,7 @@ impl Property {
             Self::PageSize(_) => Self::PageSize(page.size),
             Self::PageLocked(_) => Self::PageLocked(page.locked),
             Self::PageHidden(_) => Self::PageHidden(page.hidden),
+            Self::PageTransition(_) => Self::PageTransition(page.transition),
             Self::Bleed(_) => Self::Bleed(page.bleed),
             Self::Margins(_) => Self::Margins(page.margins),
             Self::Guides(_) => Self::Guides(page.guides.clone()),
@@ -564,6 +589,7 @@ impl Property {
             Self::PageSize(v) => page.size = *v,
             Self::PageLocked(v) => page.locked = *v,
             Self::PageHidden(v) => page.hidden = *v,
+            Self::PageTransition(v) => page.transition = *v,
             Self::Bleed(v) => page.bleed = *v,
             Self::Margins(v) => page.margins = *v,
             Self::Guides(v) => page.guides.clone_from(v),
@@ -581,6 +607,7 @@ fn check_layout(page: PageId, value: &Property, dpi: Dpi) -> Result<(), CommandE
         Property::Margins(margins) => margins.check(),
         Property::Guides(guides) => guides.check(),
         Property::Grid(grid) => grid.check(),
+        Property::PageTransition(Some(transition)) => transition.check(),
         _ => Ok(()),
     };
     checked
@@ -1496,7 +1523,7 @@ mod tests {
         let mut doc = original.clone();
         let mut change = set(
             &[A],
-            Property::FramePhoto(Some(cut), edit, Some(Box::new(look.clone()))),
+            Property::FramePhoto(Some(cut), edit, Some(Box::new(look.clone())), None),
         );
         assert_eq!(apply(&mut change, &mut doc), Ok(Applied::Changed));
         let now = frame(&doc);
@@ -1509,7 +1536,7 @@ mod tests {
         wrong.adjust.brightness = 1.0e9;
         let mut bad = set(
             &[A],
-            Property::FramePhoto(Some(photo), None, Some(Box::new(wrong))),
+            Property::FramePhoto(Some(photo), None, Some(Box::new(wrong)), None),
         );
         assert!(apply(&mut bad, &mut doc).is_err());
         assert_eq!(doc, original);

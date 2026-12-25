@@ -115,10 +115,19 @@ impl SystemFonts {
     /// The file of the face named `key` (`gafira_theme::face_key`).
     #[must_use]
     pub fn path(&self, key: &str) -> Option<PathBuf> {
-        self.faces()
-            .iter()
-            .find(|face| gafira_theme::face_key(&face.family, face.bold, face.italic) == key)
-            .map(|face| face.path.clone())
+        // Asked for by every text laid out in a font that is not there: only
+        // the names that can match are put together.
+        let named = |face: &&SystemFont| {
+            key.starts_with(&face.family)
+                && gafira_theme::face_key(&face.family, face.bold, face.italic) == key
+        };
+        let added = self.1.read().ok()?;
+        if let Some(face) = added.iter().find(named) {
+            return Some(face.path.clone());
+        }
+        let scanned = self.0.read().ok()?;
+        let face = scanned.as_ref()?.iter().find(named)?;
+        Some(face.path.clone())
     }
 }
 
@@ -151,12 +160,15 @@ pub(crate) fn load_family(ctx: &egui::Context, family: &str) {
         return;
     }
     let system = catalogue();
-    let faces: Vec<SystemFont> = system
-        .faces()
-        .iter()
-        .filter(|f| f.family == family)
-        .cloned()
-        .collect();
+    let mut faces: Vec<SystemFont> = Vec::new();
+    for face in system.faces().iter().filter(|f| f.family == family) {
+        // The same face uploaded and on the system: the first one, which is
+        // the one `path` gives to what measures and exports.
+        let same = |f: &SystemFont| (f.bold, f.italic) == (face.bold, face.italic);
+        if !faces.iter().any(same) {
+            faces.push(face.clone());
+        }
+    }
     // Not found while the scan runs: it may come with it, so try again.
     if faces.is_empty() && !system.ready() {
         return;

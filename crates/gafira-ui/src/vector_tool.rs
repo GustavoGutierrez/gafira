@@ -48,8 +48,17 @@ impl VectorCan {
         self.why(op).is_ok()
     }
 
+    /// Whether the letters of a text can become shapes (spec 170), which has
+    /// a place of its own.
+    pub(super) fn letters(self) -> bool {
+        self.has(VectorOp::Letters)
+    }
+
+    /// Whether any of the others can be done.
     pub(super) fn any(self) -> bool {
-        self.0.iter().any(Result::is_ok)
+        VectorOp::ALL
+            .iter()
+            .any(|op| *op != VectorOp::Letters && self.has(*op))
     }
 }
 
@@ -85,6 +94,9 @@ impl VectorTool {
             document: document.cloned(),
             selected: selected.clone(),
             over: self.over,
+            // What was asked for is still wanted when only the document
+            // changed, as when the click that asks ends the writing.
+            run: self.run.filter(|_| self.selected == *selected),
             ..Self::default()
         };
         let page = selected.page().and_then(|page| document?.page(page));
@@ -199,7 +211,12 @@ impl Editor {
                 // Only on the very document it was worked out for.
                 let now = engine.edit().document();
                 let current = matches!((&now, &self.vector.document), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
-                let made = now.filter(|_| current).and_then(|document| {
+                if !current {
+                    // It changed in this very frame: worked out again.
+                    self.vector.run = now.is_some().then_some(op);
+                    return;
+                }
+                let made = now.and_then(|document| {
                     let page = document.page(self.selected.page()?)?;
                     let (command, chosen) = plan.command(page, document.next_id())?;
                     Some((page.id, command, chosen))
@@ -457,8 +474,11 @@ pub(super) fn vector_buttons(
     can: VectorCan,
     asked: &mut Asked,
 ) -> bool {
+    if can.letters() {
+        bar_button(ui, theme, texts, VectorOp::Letters, asked);
+    }
     if !can.any() {
-        return false;
+        return can.letters();
     }
     let first: &[VectorOp] = if can.has(VectorOp::Union) {
         // Exclusión goes first to the menu, then Intersección and Diferencia.
@@ -471,11 +491,7 @@ pub(super) fn vector_buttons(
         &[]
     };
     for op in first {
-        let button = IconButton::new(op.icon(), plain(texts, op.name()))
-            .small()
-            .tooltip(help(ui, texts, *op))
-            .show(ui, theme);
-        watch(&button, *op, asked);
+        bar_button(ui, theme, texts, *op, asked);
     }
     let more = if first.is_empty() {
         let icon = Some(Icon::VectorUnion);
@@ -488,6 +504,23 @@ pub(super) fn vector_buttons(
         vector_items(ui, theme, texts, can, asked);
     });
     true
+}
+
+fn bar_button(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, op: VectorOp, asked: &mut Asked) {
+    let button = IconButton::new(op.icon(), plain(texts, op.name()))
+        .small()
+        .tooltip(help(ui, texts, op))
+        .show(ui, theme);
+    watch(&button, op, asked);
+}
+
+/// «Convertir letras en forma» in the right click of a text (spec 170).
+pub(super) fn letters_item(ui: &mut egui::Ui, theme: &Theme, texts: &Texts, asked: &mut Asked) {
+    let op = VectorOp::Letters;
+    let keys = Some(keys_text(ui.ctx(), &op.keys())).filter(|k| !k.is_empty());
+    let what = (op.icon(), plain(texts, op.name()));
+    let item = menu_response(ui, theme, what, keys, true).on_hover_text(plain(texts, op.hint()));
+    watch(&item, op, asked);
 }
 
 /// The button of the menu: an arrow down, after an icon when it is alone.
@@ -535,4 +568,36 @@ fn more_button(
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name.clone()));
     response.on_hover_text(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::StartFormat;
+    use crate::shell::start;
+
+    // Spec 170: the click that asks for it may end the writing of the text,
+    // which changes the document.
+    #[test]
+    fn s170_what_was_asked_for_outlives_a_change_of_the_document() {
+        let document = || {
+            let mut engine = crate::editor::tests::engine_over(Arc::new(
+                gafira_format::GafRepository::default(),
+            ));
+            start(&mut engine, StartFormat::Social).expect("a document");
+            engine.edit().document().expect("a document")
+        };
+        let (one, two) = (document(), document());
+        let page = one.pages()[0].id;
+        let selected = Selection::of(page, vec![NodeId::new(9)]);
+        let mut tool = VectorTool::default();
+        tool.follow(Some(&one), &selected);
+        tool.run = Some(VectorOp::Letters);
+        tool.ready.push((VectorOp::Letters, Err(Reason::Failed)));
+        tool.follow(Some(&two), &selected);
+        assert_eq!(tool.run, Some(VectorOp::Letters));
+        assert!(tool.found(VectorOp::Letters).is_none(), "of the old one");
+        tool.follow(Some(&two), &Selection::of(page, vec![NodeId::new(8)]));
+        assert_eq!(tool.run, None);
+    }
 }

@@ -11,7 +11,7 @@ use gafira_doc::PageId;
 
 use crate::charts::plain;
 use crate::icons::{self, Icon, Weight};
-use crate::style::Theme;
+use crate::style::{Theme, px};
 use crate::text::Texts;
 
 /// The picture box of a tile, its label row, and the gaps between tiles, in points.
@@ -465,9 +465,14 @@ impl Grid {
         asks
     }
 
+    /// Opens the menu of `page` at `at` (spec 172).
+    pub(crate) fn open_menu(&mut self, page: &GridPage, at: Pos2) {
+        self.menu = Some((page.id, at, page.name.clone()));
+    }
+
     /// The «⋯» menu of a page: its title and size, duplicate, delete, add a page after,
     /// hide and lock (S102-07).
-    fn page_menu(
+    pub(crate) fn page_menu(
         &mut self,
         ctx: &egui::Context,
         (theme, texts): (&Theme, &Texts),
@@ -603,12 +608,30 @@ impl Grid {
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let all = egui::Button::new(
-                                RichText::new(plain(texts, "grid.select_all"))
-                                    .font(theme.font("ui-label")),
-                            )
-                            .frame(false);
-                            if ui.add(all).clicked() {
+                            // It answers to the pointer as the icons do, and is
+                            // as tall, so all share a middle.
+                            let all = ui.scope(|ui| {
+                                ui.spacing_mut().button_padding.x = 8.0;
+                                let states = &mut ui.visuals_mut().widgets;
+                                states.hovered.weak_bg_fill = theme.c("secondary.bg");
+                                states.active.weak_bg_fill = theme.c("secondary.bg.hover");
+                                for state in [&mut states.hovered, &mut states.active] {
+                                    state.bg_stroke = Stroke::NONE;
+                                    state.expansion = 0.0;
+                                }
+                                let tall = px(theme.tokens.size.control.sm);
+                                let text = RichText::new(plain(texts, "grid.select_all"))
+                                    .font(theme.font("ui-label"));
+                                ui.add(
+                                    egui::Button::new(text)
+                                        .frame_when_inactive(false)
+                                        .corner_radius(theme.radius_sm())
+                                        .min_size(Vec2::new(0.0, tall)),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            });
+                            if all.inner {
                                 self.selected = pages.iter().map(|p| p.id).collect();
                             }
                             let tool =

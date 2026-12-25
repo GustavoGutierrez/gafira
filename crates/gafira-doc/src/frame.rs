@@ -65,6 +65,9 @@ pub struct FrameNode {
     /// shadow: the frame would cut it. Additive to schema 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo_look: Option<Box<ImageLook>>,
+    /// The animation the photo plays (spec 173). Additive to schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo_motion: Option<Box<crate::Motion>>,
     /// «Marco con desborde»: how the photo leaves the frame (spec 162).
     /// Additive to schema 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,6 +97,7 @@ impl FrameNode {
             content_rotation_deg: 0.0,
             photo_edit: None,
             photo_look: None,
+            photo_motion: None,
             pop: None,
         }
     }
@@ -105,6 +109,7 @@ impl FrameNode {
         let content = self.content?;
         let mut image = ImageNode::new(content.asset);
         image.edit = self.photo_edit;
+        image.motion.clone_from(&self.photo_motion);
         if let Some(look) = self.photo_look.as_deref() {
             image = image.looking(unshadowed(look));
         }
@@ -122,6 +127,7 @@ impl FrameNode {
         };
         content.asset = image.asset;
         frame.photo_edit = image.edit;
+        frame.photo_motion.clone_from(&image.motion);
         frame.photo_look = image
             .look
             .as_deref()
@@ -147,6 +153,7 @@ impl FrameNode {
         let mut frame = self.clone();
         if frame.content.map(|c| c.asset) != content.map(|c| c.asset) {
             frame.photo_edit = None;
+            frame.photo_motion = None;
         }
         if content.is_none() {
             frame.photo_look = None;
@@ -170,7 +177,11 @@ impl FrameNode {
                 .content
                 .is_none_or(|c| c.natural.0 > 0 && c.natural.1 > 0)
             // S148-02: the effects are those of a photo.
-            && (self.content.is_some() || (self.photo_edit.is_none() && self.photo_look.is_none()))
+            && (self.content.is_some()
+                || (self.photo_edit.is_none()
+                    && self.photo_look.is_none()
+                    && self.photo_motion.is_none()))
+            && self.photo_motion.as_ref().is_none_or(|motion| motion.is_valid())
             && self.photo_look.as_ref().is_none_or(|look| look.is_valid())
             && self.pop.as_ref().is_none_or(|pop| pop.is_valid())
     }

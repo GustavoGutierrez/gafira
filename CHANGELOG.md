@@ -6,6 +6,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-25
+
+Bring your designs to life with animated images and page transitions, make text follow a curve, and export TIFF for the print shop.
+
+### Added
+
+- «Convertir letras en forma» (spec 170): right-click a text box and its letters become vector shapes you can reshape, join and cut. They keep their place, colours, gradients and effects. Also in the bar, in Edición and with Alt+Shift+L.
+- «Añadir texto al trazo» (spec 171): draw a curve, an arc, a polyline or a path, or pick any shape, and put a text on it that follows it. The text can still be written and keeps its font, colours and effects; move it along the line, away from it or to the other side, show the line, edit its points or take the text off. With the right click, in the bar and with Alt+Shift+P.
+- Page thumbnails (spec 172): «Páginas», next to the zoom, shows every page in a strip under the canvas. Click to go to one, drag to reorder, add a page between two or at the end. Presentations open with it. Also in Ver and with Alt+Shift+M.
+- Page transitions (spec 172): between two thumbnails choose one of eleven transitions: dissolve, slide, three reveals, «Animar grupo», flow, stack, helicopter, zoom and blinds. Pointing at one plays it on the page; each has its own duration, direction, colours or origin, and one button puts it on every page. They play in full screen and go to PowerPoint.
+- Animated images (spec 173): bring in animated GIF, APNG, WebP, Lottie, dotLottie and SVG files like any image. They play on the page and in full screen, also cropped, with effects, in frames and in groups. The panel plays, pauses, trims, repeats and changes the speed, holds one moment still or makes a still copy. The file is kept as it came. Exports show the moment you see, or the start.
+- «Animaciones» in Biblioteca (spec 173): the files that move have their own tab, with their format and length, and play under the pointer. «Pausar animaciones» in Ver, or Alt+Shift+R, stops them all.
+- «Guardar en una marca…» (spec 174): right-click anything on the page and keep it in a brand kit, among its graphics, icons, photos or logos. Shapes and texts are kept as vectors, photos with all their pixels. Also in Capas, in Edición and with Alt+Shift+B.
+- TIFF export (spec 175): for print shops and archives, at 300 dpi or at 600, 240, 150, 120, 96, 90, 72 or your own, with LZW, ZIP or no compression, transparency and CMYK.
+- «Perfil de color» in the advanced options of every image export (spec 175): sRGB unless you choose Display P3, Adobe RGB or grayscale; TIFF adds CMYK, and Rec. 2020 and ProPhoto RGB in 16 bits. AVIF has sRGB and grayscale.
+
+### Changed
+
+- JPG and WebP files now say that their colours are sRGB, so programs that ask show them right.
+- While presenting, a disc follows the pointer as it moves and fades when it rests, and near the left and right sides the pointer is an arrow: a click goes back or on. A click in the middle, or at a side with no more pages, does nothing.
+- While presenting, the laser leaves one smooth trail, drawings have no corners, and the pen, marker, highlighter and eraser are seen in hand instead of a cross.
+- Presenting draws its pages in the background and keeps only the ones nearby, so it opens and turns without a wait and takes less memory. A page without a transition now changes at once.
+
+### Fixed
+
+- A page larger than 8192 px a side at the scale chosen can be exported as an image, up to 16,384 px.
+- The box of a text in a font of the system, or one uploaded to a brand kit, takes the width and height of its own letters: it was measured in another font and cut the text short. The same for curved texts, tables, charts and letters turned into shapes. A brand style applied to several texts at once fits every box.
+- With a dialog open, Delete and Esc no longer delete or deselect what is behind it.
+
 ## [2.5.0] - 2026-12-23
 
 Join, subtract and cut shapes and drawings to make a logo in a few clicks, and write without mistakes in more than 60 languages.

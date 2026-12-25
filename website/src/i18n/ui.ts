@@ -74,6 +74,18 @@ export interface Copy {
     compare: { before: string; after: string; label: string; beforeAlt: string; afterAlt: string };
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
+  next: {
+    /** Says it cannot be downloaded yet. */
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    /** The other news of the version, one line each. */
+    also: string;
+    /** The words of the sample design. */
+    sample: string;
+    alts: { motion: string; brand: string };
+  };
   shapes: {
     badge: string;
     title: string;
@@ -345,15 +357,15 @@ const es: Copy = {
       {
         title: 'Pinceles con carácter',
         text: 'Dibuja a mano con tinta china, acuarela, tiza o neón, o deja un camino de gemas con un solo trazo. Cada trazo se puede editar.',
-        alt: 'El panel Dibujo con el pincel Gemas elegido y una corona de gemas de colores alrededor de un ramo de flores',
+        alt: 'Retrato de una mujer sonriente intervenido a mano: un sol amarillo de pincel seco, una corona rosa con gemas, rayos de tiza, ramas, estrellas y corazones',
       },
     ],
     compare: {
       before: 'Original',
-      after: 'Bosque de Niebla',
-      label: 'Comparar el diseño original con el tema Bosque de Niebla',
-      beforeAlt: 'El post Ramo Primavera con su fondo rosa claro original',
-      afterAlt: 'El mismo post con el tema Bosque de Niebla: fondo verde oscuro y textos en verde claro',
+      after: 'Marea de Jade',
+      label: 'Comparar el diseño original con el tema Marea de Jade',
+      beforeAlt: 'Portada de revista «Voces que crean»: retrato en un arco sobre crema y terracota, con título en letra con serifa',
+      afterAlt: 'La misma portada con el tema Marea de Jade: fondo verde petróleo, franja jade y título en letra sin serifa',
     },
     more: {
       title: 'Y además',
@@ -401,6 +413,39 @@ const es: Copy = {
           ],
         },
       ],
+    },
+  },
+  next: {
+    badge: 'Llega en la próxima versión',
+    title: 'Dale movimiento a tus diseños',
+    lead: 'Añade un GIF o una animación como cualquier otra imagen y mira cómo se mueve en la página y al presentar.',
+    points: [
+      {
+        icon: 'film-strip',
+        title: 'Imágenes animadas',
+        text: 'GIF, APNG, WebP, Lottie y SVG. Recórtalas, ponlas en un marco y cambia su velocidad. En Biblioteca tienen su propia pestaña.',
+      },
+      {
+        icon: 'palette',
+        title: 'Guarda en tu marca con el clic derecho',
+        text: 'Lo que creas en la página pasa a los gráficos, iconos, fotos o logos de tu marca, listo para el siguiente diseño.',
+      },
+      {
+        icon: 'presentation',
+        title: 'Presenta con más soltura',
+        text: 'Pasa de página con un clic a los lados. El puntero se ve mejor y lo que dibujas queda suave.',
+      },
+      {
+        icon: 'text-t',
+        title: 'Cajas a la medida de tu texto',
+        text: 'También con las fuentes de tu equipo y las que subes a tu marca.',
+      },
+    ],
+    also: 'También: exporta en TIFF a 300 ppp para la imprenta y elige el perfil de color de tus imágenes. Al exportar, una animación queda como imagen fija.',
+    sample: 'Hoy hay café',
+    alts: {
+      motion: 'Un diseño con una taza de café de la que sale vapor en movimiento',
+      brand: 'El diálogo «Guardar en una marca» de Gafira: la marca, dónde guardar y el nombre',
     },
   },
   shapes: {
@@ -1110,15 +1155,15 @@ const en: Copy = {
       {
         title: 'Brushes with character',
         text: 'Draw by hand with Indian ink, watercolour, chalk or neon, or lay a trail of gems in one stroke. Every stroke stays editable.',
-        alt: 'The Drawing panel with the Gems brush chosen and a crown of coloured gems around a bouquet',
+        alt: 'Portrait of a smiling woman drawn over by hand: a yellow dry brush sun, a pink crown with gems, chalk rays, branches, stars and hearts',
       },
     ],
     compare: {
       before: 'Original',
-      after: 'Misty Forest',
-      label: 'Compare the original design with the Misty Forest theme',
-      beforeAlt: 'The Spring Bouquet post with its original light pink background',
-      afterAlt: 'The same post with the Misty Forest theme: dark green background and light green text',
+      after: 'Jade Tide',
+      label: 'Compare the original design with the Jade Tide theme',
+      beforeAlt: '“Voices that create” magazine cover: a portrait in an arch over cream and terracotta, with a serif title',
+      afterAlt: 'The same cover with the Jade Tide theme: deep teal background, jade band and a sans serif title',
     },
     more: {
       title: 'And also',
@@ -1166,6 +1211,39 @@ const en: Copy = {
           ],
         },
       ],
+    },
+  },
+  next: {
+    badge: 'Coming in the next version',
+    title: 'Bring your designs to life',
+    lead: 'Add a GIF or an animation like any other image and watch it move on the page and while you present.',
+    points: [
+      {
+        icon: 'film-strip',
+        title: 'Animated images',
+        text: 'GIF, APNG, WebP, Lottie and SVG. Crop them, put them in a frame and change their speed. They have their own tab in Library.',
+      },
+      {
+        icon: 'palette',
+        title: 'Save to your brand with a right-click',
+        text: 'What you make on the page joins the graphics, icons, photos or logos of your brand, ready for the next design.',
+      },
+      {
+        icon: 'presentation',
+        title: 'Present with ease',
+        text: 'Turn the page with a click at either side. The pointer is easier to see and what you draw comes out smooth.',
+      },
+      {
+        icon: 'text-t',
+        title: 'Boxes that fit your text',
+        text: 'With the fonts of your computer and those you upload to your brand, too.',
+      },
+    ],
+    also: 'Also: export TIFF at 300 dpi for the print shop and choose the colour profile of your images. When you export, an animation becomes a still image.',
+    sample: 'Fresh coffee',
+    alts: {
+      motion: 'A design with a cup of coffee and its steam rising',
+      brand: 'The “Save to a brand” dialog of Gafira: the brand, where to save and the name',
     },
   },
   shapes: {

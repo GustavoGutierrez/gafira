@@ -13,8 +13,8 @@
 
 use gafira_doc::{PathCommand, Placement, ShapePath};
 use kurbo::{
-    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point, Shape,
-    Vec2,
+    Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point, Rect,
+    Shape, Vec2,
 };
 
 /// Below this length a handle is no handle, in px.
@@ -436,29 +436,32 @@ pub(crate) fn to_shape(path: &BezPath) -> Option<((f64, f64, f64, f64), ShapePat
             hull = hull.union_pt(p);
         }
     }
-    for rect in [tight, hull] {
-        let (w, h) = (rect.width().max(1.0), rect.height().max(1.0));
-        let unit = |p: Point| [(p.x - rect.x0) / w, (p.y - rect.y0) / h];
-        let commands: Vec<PathCommand> = path
-            .elements()
-            .iter()
-            .map(|el| match *el {
-                PathEl::MoveTo(p) => PathCommand::MoveTo(unit(p)),
-                PathEl::LineTo(p) => PathCommand::LineTo(unit(p)),
-                PathEl::QuadTo(c, p) => PathCommand::QuadTo(unit(c), unit(p)),
-                PathEl::CurveTo(a, b, p) => PathCommand::CubicTo(unit(a), unit(b), unit(p)),
-                PathEl::ClosePath => PathCommand::Close,
-            })
-            .collect();
-        let shape = ShapePath { commands };
-        if shape
-            .coordinates()
-            .all(|v| (ShapePath::MIN_COORDINATE..=ShapePath::MAX_COORDINATE).contains(&v))
-        {
-            return Some(((rect.x0, rect.y0, w, h), shape));
-        }
-    }
-    None
+    [tight, hull]
+        .into_iter()
+        .find_map(|rect| shape_in(path, rect))
+}
+
+/// `path` in the box `rect`, at least 1 px a side; `None` when a point is
+/// too far out of it.
+fn shape_in(path: &BezPath, rect: Rect) -> Option<((f64, f64, f64, f64), ShapePath)> {
+    let (w, h) = (rect.width().max(1.0), rect.height().max(1.0));
+    let unit = |p: Point| [(p.x - rect.x0) / w, (p.y - rect.y0) / h];
+    let commands: Vec<PathCommand> = path
+        .elements()
+        .iter()
+        .map(|el| match *el {
+            PathEl::MoveTo(p) => PathCommand::MoveTo(unit(p)),
+            PathEl::LineTo(p) => PathCommand::LineTo(unit(p)),
+            PathEl::QuadTo(c, p) => PathCommand::QuadTo(unit(c), unit(p)),
+            PathEl::CurveTo(a, b, p) => PathCommand::CubicTo(unit(a), unit(b), unit(p)),
+            PathEl::ClosePath => PathCommand::Close,
+        })
+        .collect();
+    let shape = ShapePath { commands };
+    let inside = shape
+        .coordinates()
+        .all(|v| (ShapePath::MIN_COORDINATE..=ShapePath::MAX_COORDINATE).contains(&v));
+    inside.then_some(((rect.x0, rect.y0, w, h), shape))
 }
 
 fn points_of(el: &PathEl) -> Vec<Point> {
@@ -479,7 +482,22 @@ pub(crate) fn local_path(path: &ShapePath, placement: &Placement) -> BezPath {
 /// box grown or shrunk to fit the path, its turn, slant and flips kept, so
 /// every point stays where it is on the page.
 pub(crate) fn reshape(placement: &Placement, local: &BezPath) -> Option<(Placement, ShapePath)> {
-    let ((x0, y0, w, h), shape) = to_shape(local)?;
+    Some(placed(placement, to_shape(local)?))
+}
+
+/// [`reshape`] with the box `around`, in the px of the old one.
+pub(crate) fn reshape_in(
+    placement: &Placement,
+    local: &BezPath,
+    around: Rect,
+) -> Option<(Placement, ShapePath)> {
+    Some(placed(placement, shape_in(local, around)?))
+}
+
+fn placed(
+    placement: &Placement,
+    ((x0, y0, w, h), shape): ((f64, f64, f64, f64), ShapePath),
+) -> (Placement, ShapePath) {
     let to_page: Affine = placement.to_transform();
     let centre = to_page * Point::new(x0 + w / 2.0, y0 + h / 2.0);
     let mut out = *placement;
@@ -487,7 +505,7 @@ pub(crate) fn reshape(placement: &Placement, local: &BezPath) -> Option<(Placeme
     out.h = h;
     out.x = centre.x - w / 2.0;
     out.y = centre.y - h / 2.0;
-    Some((out, shape))
+    (out, shape)
 }
 
 /// What `p` (in the contours' px) lands on: a handle of a knot in

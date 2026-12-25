@@ -1,6 +1,6 @@
 //! The Biblioteca panel (spec 068): the files imported into Gafira, newest
-//! first, as previews in three tabs, «Imágenes» (PNG, JPEG, and SVG brought in
-//! as vector shapes), «Diseños» (SVG and PDF brought in as the outlines
+//! first, as previews in four tabs, «Imágenes» (PNG, JPEG, and SVG brought in
+//! as vector shapes), «Animaciones» (the ones that move, spec 173), «Diseños» (SVG and PDF brought in as the outlines
 //! of frames) and «3D» (GLB and OBJ models, spec 100), with a search by name,
 //! ticks, a menu and details.
 
@@ -31,6 +31,8 @@ pub trait LibraryStore {
 pub(crate) enum Tab {
     #[default]
     Images,
+    /// The files that move (spec 173).
+    Motions,
     Designs,
     /// 3D models (spec 100).
     Models,
@@ -41,14 +43,20 @@ pub(crate) fn known(file: &Path) -> bool {
     file.extension().and_then(|e| e.to_str()).is_some_and(|e| {
         let e = e.to_ascii_lowercase();
         crate::files::IMAGES.contains(&e.as_str())
+            || gafira_io_motion::EXTENSIONS.contains(&e.as_str())
             || matches!(e.as_str(), "svg" | "pdf")
             || crate::model3d::EXTENSIONS.contains(&e.as_str())
     })
 }
 
 /// The entries of `tab` whose name holds `query` (any case), in order: an
-/// entry shows in the tab it came in as (spec 068).
-pub(crate) fn shown(files: &[LibraryEntry], tab: Tab, query: &str) -> Vec<LibraryEntry> {
+/// entry shows in the tab it came in as (spec 068), and one that `moves` apart
+/// from the images (spec 173).
+pub(crate) fn shown(
+    files: &[LibraryEntry],
+    (tab, query): (Tab, &str),
+    mut moves: impl FnMut(&LibraryEntry) -> bool,
+) -> Vec<LibraryEntry> {
     let query = query.trim().to_lowercase();
     files
         .iter()
@@ -56,7 +64,8 @@ pub(crate) fn shown(files: &[LibraryEntry], tab: Tab, query: &str) -> Vec<Librar
             let model = crate::model3d::is_model_path(&entry.path);
             known(&entry.path)
                 && match tab {
-                    Tab::Images => !entry.design && !model,
+                    Tab::Images => !entry.design && !model && !moves(entry),
+                    Tab::Motions => !entry.design && !model && moves(entry),
                     Tab::Designs => entry.design,
                     Tab::Models => model,
                 }
@@ -143,27 +152,38 @@ mod tests {
             entry("/x/notes.txt", false),
             entry("/x/Regalo.glb", false),
             entry("/x/fenix.OBJ", false),
+            entry("/x/Orbita.gif", false),
+            entry("/x/orbita.svg", false),
+            entry("/x/orbita.svg", true),
         ];
         let names = |tab, query| {
-            shown(&files, tab, query)
-                .iter()
-                .map(|e| {
-                    e.path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("")
-                        .to_owned()
-                })
-                .collect::<Vec<_>>()
+            shown(&files, (tab, query), |e| {
+                e.path.to_string_lossy().contains("rbita")
+            })
+            .iter()
+            .map(|e| {
+                e.path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
         };
         assert_eq!(
             names(Tab::Images, ""),
             ["Playa.png", "playa-2.jpg", "sol.png", "logo.svg"]
         );
         assert_eq!(names(Tab::Images, " PLAYA "), ["Playa.png", "playa-2.jpg"]);
-        assert_eq!(names(Tab::Designs, ""), ["perro.pdf", "logo.svg"]);
+        assert_eq!(
+            names(Tab::Designs, ""),
+            ["perro.pdf", "logo.svg", "orbita.svg"]
+        );
         assert_eq!(names(Tab::Designs, "per"), ["perro.pdf"]);
         assert!(names(Tab::Designs, "sol").is_empty());
+        // Spec 173: what moves has its own tab; as a design it does not move.
+        assert_eq!(names(Tab::Motions, ""), ["Orbita.gif", "orbita.svg"]);
+        assert_eq!(names(Tab::Motions, "gif"), ["Orbita.gif"]);
         // Spec 100: 3D models have their own tab and never show as images.
         assert_eq!(names(Tab::Models, ""), ["Regalo.glb", "fenix.OBJ"]);
         assert_eq!(names(Tab::Models, "reg"), ["Regalo.glb"]);

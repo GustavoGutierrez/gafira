@@ -356,7 +356,7 @@ fn path_coordinate(v: f64) -> bool {
 }
 
 /// What is wrong with the orders of a shape path, if anything (spec 054).
-fn path_problem(path: &crate::ShapePath) -> Option<crate::PathProblem> {
+pub(crate) fn path_problem(path: &crate::ShapePath) -> Option<crate::PathProblem> {
     use crate::{PathCommand, PathProblem};
     match path.commands.first() {
         None => Some(PathProblem::Empty),
@@ -518,6 +518,12 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     {
         return Err(ValidationError::InvalidPattern { node: id });
     }
+    // The path a text follows (spec 171).
+    if let NodeKind::Text(text) = &node.kind
+        && text.path.as_ref().is_some_and(|p| !p.is_valid())
+    {
+        return Err(ValidationError::InvalidTextPath { node: id });
+    }
     // The piece of a gauge (spec 154).
     if let NodeKind::Shape(shape) = &node.kind
         && shape.gauge.as_ref().is_some_and(|g| !g.is_valid())
@@ -570,7 +576,11 @@ fn check_node(page: &Page, node: &Node) -> Result<(), ValidationError> {
     }
     if let NodeKind::Image(image) = &node.kind
         && (image.look.as_ref().is_some_and(|look| !look.is_valid())
-            || image.crop.as_ref().is_some_and(|crop| !crop.is_valid()))
+            || image.crop.as_ref().is_some_and(|crop| !crop.is_valid())
+            || image
+                .motion
+                .as_ref()
+                .is_some_and(|motion| !motion.is_valid()))
     {
         return Err(ValidationError::InvalidImage { node: id });
     }

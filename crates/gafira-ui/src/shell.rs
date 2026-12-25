@@ -820,11 +820,20 @@ impl Shell {
         }
     }
 
+    /// The instants the images that move show in the design in view.
+    fn motion_instants(&mut self) -> Option<std::collections::BTreeMap<gafira_doc::NodeId, u64>> {
+        match &self.screen {
+            Screen::Editor(editor) => editor.motion_instants(&mut self.engine),
+            _ => None,
+        }
+    }
+
     /// Opens «Exportar» for `page`, cut by its guides when `split`.
     fn open_export(&mut self, page: Option<gafira_doc::PageId>, split: bool) {
         self.notice = None;
         let mut dialog = export::Dialog::new(export::formats(&self.engine), page)
-            .with_presets(self.export_presets.as_ref());
+            .with_presets(self.export_presets.as_ref())
+            .at_instants(self.motion_instants());
         dialog.split.on = split;
         self.export = Some(dialog);
     }
@@ -1790,11 +1799,9 @@ impl eframe::App for Shell {
             Go::Print(page) => {
                 self.notice = None;
                 if let Some(printing) = self.printers.clone() {
-                    self.print = Some(crate::print::Dialog::new(
-                        &self.engine,
-                        printing.as_ref(),
-                        page,
-                    ));
+                    let instants = self.motion_instants();
+                    let dialog = crate::print::Dialog::new(&self.engine, printing.as_ref(), page);
+                    self.print = Some(dialog.at_instants(instants));
                 }
             }
             Go::Export(page) => self.open_export(page, false),

@@ -25,6 +25,10 @@ jpeg-encoder.workspace = true
 # Spec 087, D-118: AVIF, read and written.
 re_rav1d.workspace = true
 ravif.workspace = true
+# Spec 175: the TIFF export, with its sRGB profile; pure Rust, and moxcms is
+# already in the tree (image).
+tiff.workspace = true
+moxcms.workspace = true
 
 # The pipeline tests draw real pages: the graph of gafira-render on the CPU
 # backend. Dev-only, so they are not layer edges (ARQ-06).

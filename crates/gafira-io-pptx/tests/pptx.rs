@@ -188,9 +188,13 @@ fn pptx() -> Vec<u8> {
 }
 
 fn pptx_of(document: &Document) -> Vec<u8> {
+    pptx_pages(document, vec![PageId::new(1)])
+}
+
+fn pptx_pages(document: &Document, pages: Vec<PageId>) -> Vec<u8> {
     let request = ExportRequest {
         format_id: "pptx".to_owned(),
-        scope: ExportScope::Pages(vec![PageId::new(1)]),
+        scope: ExportScope::Pages(pages),
         options: ParamValues::new(),
     };
     let store = OnePhoto(png());
@@ -559,4 +563,64 @@ fn s152_05_a_connector_goes_as_a_free_shape_with_its_words() {
         "both arrows"
     );
     assert!(slide.contains("<a:t>Sí</a:t>"), "its words");
+}
+
+// S172-10: each slide but the first comes in with the nearest transition
+// PowerPoint has, its direction and how long it lasts.
+#[test]
+fn s172_10_the_transitions_go_to_powerpoint() {
+    use gafira_doc::{PageTransition, TransitionDirection, TransitionKind};
+    let slides = |kind, direction| {
+        let base = document();
+        let change = PageTransition {
+            direction,
+            seconds: 1.2,
+            ..PageTransition::new(kind)
+        };
+        let mut one = Page::clone(&base.pages()[0]);
+        one.transition = Some(change);
+        let mut two = Page::new(PageId::new(900), "Q".to_owned(), one.size);
+        two.transition = Some(change);
+        let both = Document::from_parts_with_assets(
+            base.next_id().max(901),
+            base.dpi(),
+            vec![Arc::new(one), Arc::new(two)],
+            base.assets().clone(),
+        )
+        .expect("a document");
+        let bytes = pptx_pages(&both, vec![PageId::new(1), PageId::new(900)]);
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a zip");
+        [1, 2].map(|n| {
+            let mut xml = String::new();
+            zip.by_name(&format!("ppt/slides/slide{n}.xml"))
+                .expect("the slide")
+                .read_to_string(&mut xml)
+                .expect("reads");
+            roxmltree::Document::parse(&xml).expect("good XML");
+            xml
+        })
+    };
+    let [first, second] = slides(TransitionKind::Slide, TransitionDirection::Up);
+    assert!(!first.contains("<p:transition"), "nothing comes before it");
+    assert!(
+        second.contains(r#"p14:dur="1200"><p:push dir="u"/>"#),
+        "{second}"
+    );
+    for kind in TransitionKind::ALL {
+        for way in kind.directions() {
+            assert!(slides(kind, *way)[1].contains("<mc:Fallback><p:transition"));
+        }
+    }
+    let [_, corner] = slides(TransitionKind::Line, TransitionDirection::DownLeft);
+    assert!(corner.contains(r#"<p:strips dir="ld"/>"#));
+    // The newer ones, with a plain one behind for who does not know them.
+    let [_, morph] = slides(TransitionKind::Match, TransitionDirection::Left);
+    assert!(morph.contains(
+        r#"Requires="p159"><p:transition spd="slow" p14:dur="1200"><p159:morph option="byObject"/>"#
+    ));
+    assert!(morph.contains(r#"<mc:Fallback><p:transition spd="slow"><p:fade/>"#));
+    let [_, zoom] = slides(TransitionKind::Zoom, TransitionDirection::In);
+    assert!(zoom.contains(r#"<p14:warp dir="in"/>"#) && zoom.contains(r#"<p:zoom dir="in"/>"#));
+    let [_, swing] = slides(TransitionKind::Swing, TransitionDirection::Counterclockwise);
+    assert!(swing.contains(r#"<p15:prstTrans prst="fallOver" invX="1"/>"#));
 }

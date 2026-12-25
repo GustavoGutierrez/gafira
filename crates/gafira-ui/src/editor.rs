@@ -50,8 +50,12 @@ mod freehand_tool;
 #[path = "gradient_tool.rs"]
 mod gradient_tool;
 use gradient_tool::{Adjusted, GradientAsk, GradientEdit};
+#[path = "brand_save.rs"]
+mod brand_save;
 #[path = "fusion_tool.rs"]
 mod fusion_tool;
+#[path = "motion_tool.rs"]
+mod motion_tool;
 #[path = "pen_tool.rs"]
 mod pen_tool;
 #[path = "pop_tool.rs"]
@@ -62,12 +66,20 @@ mod proofing;
 mod shape_pattern;
 #[path = "stroke_bar.rs"]
 mod stroke_bar;
+#[path = "text_path_tool.rs"]
+mod text_path_tool;
+#[path = "transition_tool.rs"]
+mod transition_tool;
+use transition_tool::{TransitionAsk, TransitionPanel};
 #[path = "vector_tool.rs"]
 mod vector_tool;
 use freehand_tool::{FreeKind, Freehand, FreehandPrefs};
 pub(crate) use pen_tool::new_outline;
 use pen_tool::{PathKind, PenAsk, PenTool, PointEdit};
-use vector_tool::{VectorCan, VectorTool, vector_buttons, vector_menu, vector_submenu};
+use text_path_tool::PathAsk;
+use vector_tool::{
+    VectorCan, VectorTool, letters_item, vector_buttons, vector_menu, vector_submenu,
+};
 
 /// The tabs of the rail, in the order of 03 §2.3, with their icons.
 /// The tabs of the rail (owner request): Elementos first, the one open
@@ -214,6 +226,8 @@ struct CanArrange {
     fit_page: bool,
     /// The vector operations (spec 169), set by [`Editor::follow_vector`].
     vector: VectorCan,
+    /// A text can be put on it (spec 171).
+    text_path: bool,
 }
 
 impl CanArrange {
@@ -238,6 +252,7 @@ impl CanArrange {
             fit_page: document
                 .is_some_and(|d| crate::design_fit::can_fit_to_nodes(page, d.dpi(), nodes)),
             vector: VectorCan::default(),
+            text_path: crate::vector_ops::on_path::can_attach(page, nodes),
         }
     }
 }
@@ -459,6 +474,13 @@ pub(crate) struct Editor {
     pen_ask: Option<PenAsk>,
     /// The presentation on the whole screen, while it is open (spec 101).
     presenting: Option<crate::present::Presenting>,
+    /// The strip of pages under the canvas and «Transiciones» (spec 172).
+    strip: crate::page_strip::Strip,
+    /// Whether the strip shows, and what was chosen for this design: until
+    /// then a presentation has it and the rest follow Ajustes.
+    strip_on: bool,
+    strip_choice: Option<bool>,
+    transition_panel: Option<TransitionPanel>,
     /// The pictures of 3D models, drawn on a worker (spec 100, D-130).
     model3d_studio: std::cell::RefCell<crate::model3d::Studio>,
     /// The open 3D editing session (spec 100 §3.3).
@@ -469,6 +491,10 @@ pub(crate) struct Editor {
     model3d_gesture: Option<(NodeId, gafira_edit::GestureId)>,
     /// A note about the last 3D import (its catalog key) and when it came.
     model3d_note: Option<(&'static str, f64, bool)>,
+    /// The images that move (spec 173).
+    motion: motion_tool::MotionState,
+    /// «Guardar en una marca…» while it is open (spec 174).
+    brand_save: Option<brand_save::SaveDialog>,
     /// The box each curved text texture covers, by its key (FD-44).
     /// The part of the box each drawing of a frame with overflow covers
     /// (spec 162).
@@ -857,11 +883,17 @@ impl Default for Editor {
             gradient_ask: None,
             pen_ask: None,
             presenting: None,
+            strip: crate::page_strip::Strip::default(),
+            strip_on: false,
+            strip_choice: None,
+            transition_panel: None,
             model3d_studio: std::cell::RefCell::default(),
             model3d_session: None,
             model3d_tab: crate::model3d::Tab::default(),
             model3d_gesture: None,
             model3d_note: None,
+            motion: motion_tool::MotionState::default(),
+            brand_save: None,
             pop_covers: Default::default(),
             curved_covers: std::cell::RefCell::default(),
             pairing_samples: std::cell::RefCell::default(),
@@ -974,6 +1006,12 @@ struct Asked {
     symbol_insert: Option<crate::symbol_library::Picked>,
     /// Open or close the grid of pages (spec 102).
     grid_toggle: bool,
+    /// What the strip of pages and «Transiciones» ask (spec 172).
+    strip: Vec<crate::page_strip::StripAsk>,
+    strip_toggle: bool,
+    /// A change of an image that moves (spec 173).
+    motion: Option<motion_tool::MotionAsk>,
+    transition: Option<TransitionAsk>,
     /// What the grid of pages asks (spec 102).
     grid: Vec<crate::page_grid::GridAsk>,
     /// Present the design on the whole screen (spec 101).
@@ -1165,6 +1203,10 @@ struct Asked {
     pen_toggle: bool,
     /// «Editar puntos» of the selected path shape (spec 128).
     points_edit: bool,
+    /// «Añadir texto al trazo» (spec 171), with the words of a new one.
+    text_on_path: Option<String>,
+    /// How the selected text sits on its path (spec 171).
+    text_path: Option<PathAsk>,
     /// Back to selecting: V or the arrow of the pen's bar (spec 128).
     select_tool: bool,
     /// «Dibujo libre» in hand or down: its button or N (spec 128).
@@ -1212,6 +1254,8 @@ struct Asked {
     diagram_ask: Option<crate::diagrams::Ask>,
     /// «Guardar como diagrama…» of these.
     diagram_save: Option<(PageId, Vec<NodeId>)>,
+    /// Keep these elements in a brand kit (spec 174).
+    brand_save: Option<(PageId, Vec<NodeId>)>,
     /// The dialog of a diagram is done (spec 154).
     diagram_done: bool,
     /// A value, the theme or a step of a diagram (spec 154).
@@ -2188,7 +2232,10 @@ impl Editor {
         notice: Option<&str>,
         window: Option<&eframe::Frame>,
     ) -> Go {
+        // Before the design is read: what arrived is in it, selected.
+        self.motion_turn(ctx, engine);
         let document = engine.edit().document();
+        self.motion_draws(document.as_ref());
         let (can_undo, can_redo) = engine.edit().can_undo_redo();
         let header = Header {
             can_undo,
@@ -2211,7 +2258,7 @@ impl Editor {
         self.mockup_studio.get_mut().pump(ctx);
         // A presentation takes the whole screen and its keys (spec 101).
         if self.presenting.is_some() {
-            self.present_frame(ctx, engine, theme, texts);
+            self.present_frame(ctx, theme, texts);
             return Go::Stay;
         }
         // «Borrador de píxeles» takes the whole window and its keys: Ctrl+Z
@@ -2336,9 +2383,12 @@ impl Editor {
                 }
             }
         }
+        // Under a dialog no key acts on the design: Supr does not delete what
+        // is behind it, and the Esc that closes it keeps the selection.
+        let covered = ctx.memory(|m| m.top_modal_layer()).is_some();
         // P takes the pen; V, the usual key of the selection tool, puts it
         // down and leaves point editing. Only bare: Shift+V flips.
-        if !ctx.wants_keyboard_input() {
+        if !ctx.wants_keyboard_input() && !covered {
             let drawing = self.pen.is_some() || self.points.is_some() || self.freehand.is_some();
             let (pen, select, freehand, leave) = ctx.input_mut(|i| {
                 let bare = i.modifiers.is_none();
@@ -2363,7 +2413,7 @@ impl Editor {
             }
         }
         // «Lupa»: Z turns it on or off, Esc leaves it (not while writing).
-        if !ctx.wants_keyboard_input() {
+        if !ctx.wants_keyboard_input() && !covered {
             ctx.input_mut(|i| {
                 if i.consume_shortcut(&LUPA)
                     || (self.lupa && i.consume_key(Modifiers::NONE, Key::Escape))
@@ -2374,7 +2424,10 @@ impl Editor {
         }
         // The row shown large of «Crear en lote» takes the arrows and Esc:
         // they do not move or delete the selection behind it (spec 104).
-        let typing = ctx.wants_keyboard_input() || self.bulk.get_mut().zoom || self.help.is_some();
+        let typing = ctx.wants_keyboard_input()
+            || covered
+            || self.bulk.get_mut().zoom
+            || self.help.is_some();
         // The cells chosen of a table take the keys (S81-08).
         let in_cells = !typing && self.cell_keys(ctx, document.as_deref(), &mut asked);
         // Esc closes an open menu and nothing else: the selection stays.
@@ -2653,6 +2706,8 @@ impl Editor {
                 crate::dialogs::SvgImport::Cancel => asked.svg_cancel = true,
             }
         }
+        self.motion_dialogs(ctx, engine, (theme, texts));
+        self.brand_save_dialog(ctx, engine, (theme, texts));
         // «¿Qué hoja quieres insertar?» of the spreadsheets (spec 082).
         if self.pending_svg.is_none() && !self.sheets.is_empty() {
             asked.sheet = self.sheets.show(ctx, theme, texts);
@@ -2836,6 +2891,9 @@ impl Editor {
             self.pen = None;
             self.points = Some(PointEdit::new(page, node));
         }
+        if let Some(words) = asked.text_on_path.as_mut().filter(|w| w.is_empty()) {
+            *words = plain(texts, "textpath.words");
+        }
         let go = self.apply(engine, &document, &asked, theme, window);
         // The keyboard goes to the cell being written, and leaves the one
         // before, in this very frame: no letter typed next is lost.
@@ -2911,6 +2969,7 @@ impl Editor {
             MenuCommand::Versions => asked.versions = true,
             MenuCommand::BrandTemplate if self.brand.is_some() => self.save_as_brand_template(),
             MenuCommand::BrandTemplate => {}
+            MenuCommand::BrandSave => asked.brand_save = self.brand_save_ask(),
             MenuCommand::CopyImage => asked.copy_image = some,
             MenuCommand::CopyEffects => asked.paint_copy = paint(crate::paint::Part::Effects),
             MenuCommand::CopyProperties => asked.paint_copy = paint(crate::paint::Part::Properties),
@@ -2923,6 +2982,11 @@ impl Editor {
                     || self.freehand.is_some()
                     || self.gradient_edit.is_some() => {}
             MenuCommand::Vector(op) => asked.vector = Some(op),
+            // The words come from the catalog, which is not at hand here.
+            MenuCommand::TextOnPath if self.points.is_none() && !self.pen_on() => {
+                asked.text_on_path = can.text_path.then(String::new);
+            }
+            MenuCommand::TextOnPath => {}
             MenuCommand::DistributeH if can.distribute => {
                 asked.distribute = Some(DistributeAxis::Horizontal);
             }
@@ -2974,6 +3038,8 @@ impl Editor {
                 });
             }
             MenuCommand::Grid => asked.grid_toggle = true,
+            MenuCommand::PageStrip => asked.strip_toggle = true,
+            MenuCommand::HoldMotion => self.motion_hold(asked.now),
             MenuCommand::NextMistake => asked.next_mistake = true,
             MenuCommand::InterfaceLanguage => asked.next_interface = true,
             MenuCommand::Dark => asked.dark = Some(!dark),
@@ -3119,6 +3185,13 @@ impl Editor {
                     asked.copy_image = true;
                     ui.close();
                 }
+                let keep = self.brand_save_ask();
+                let item = egui::Button::new(plain(texts, "brand.save_element"))
+                    .shortcut_text(keys_text(ui.ctx(), &keys_of::BRAND_SAVE));
+                if ui.add_enabled(keep.is_some(), item).clicked() {
+                    asked.brand_save = keep;
+                    ui.close();
+                }
                 let delete = egui::Button::new(texts.t(&gafira_doc::msg!("editor.delete")))
                     .shortcut_text(plain(texts, "layers.delete_key"));
                 if ui.add_enabled(!self.selected.is_empty(), delete).clicked() {
@@ -3191,21 +3264,24 @@ impl Editor {
                         RULERS,
                         now.rulers,
                         ViewSettings::new(!now.rulers, now.guides, now.magnet)
-                            .with_margins(now.margins),
+                            .with_margins(now.margins)
+                            .with_pages(now.pages),
                     ),
                     (
                         "view.guides",
                         GUIDES,
                         now.guides,
                         ViewSettings::new(now.rulers, !now.guides, now.magnet)
-                            .with_margins(now.margins),
+                            .with_margins(now.margins)
+                            .with_pages(now.pages),
                     ),
                     (
                         "view.magnet",
                         MAGNET,
                         now.magnet,
                         ViewSettings::new(now.rulers, now.guides, !now.magnet)
-                            .with_margins(now.margins),
+                            .with_margins(now.margins)
+                            .with_pages(now.pages),
                     ),
                 ] {
                     let shortcut = keys_text(ui.ctx(), &keys);
@@ -3219,6 +3295,21 @@ impl Editor {
                 let text = plain(texts, "view.margins");
                 if widgets::check_item(ui, now.margins, text, Some(shortcut)).clicked() {
                     asked.shown = Some(now.with_margins(!now.margins));
+                    ui.close();
+                }
+                // The strip of pages under the canvas (spec 172).
+                let shortcut = keys_text(ui.ctx(), &keys_of::PAGE_STRIP);
+                let text = plain(texts, "view.page_strip");
+                if widgets::check_item(ui, self.strip_on, text, Some(shortcut)).clicked() {
+                    asked.strip_toggle = true;
+                    ui.close();
+                }
+                // All that moves, stopped at once (spec 173, RF-05).
+                let moves = document.as_deref().is_some_and(Self::has_motion);
+                let hold = egui::Button::new(plain(texts, self.motion_hold_key()))
+                    .shortcut_text(keys_text(ui.ctx(), &keys_of::HOLD_MOTION));
+                if ui.add_enabled(moves, hold).clicked() {
+                    self.motion_hold(asked.now);
                     ui.close();
                 }
                 // Agregar, Borrar and Bloquear guías (owner request): the
@@ -3529,7 +3620,9 @@ impl Editor {
                             }
                         }
                         ui.add_space(8.0);
-                        ui.label(label(texts.t(&gafira_doc::msg!("bottom.pages"))));
+                        if pages_button(ui, (theme, texts), self.strip_on) {
+                            asked.strip_toggle = true;
+                        }
                         bar_separator(ui, theme);
                         asked.zoom =
                             zoom_controls(ui, theme, texts, (self.zoom, self.view)).or(asked.zoom);
@@ -3564,7 +3657,8 @@ impl Editor {
                         {
                             asked.shown = Some(
                                 ViewSettings::new(now.rulers, now.guides, !now.magnet)
-                                    .with_margins(now.margins),
+                                    .with_margins(now.margins)
+                                    .with_pages(now.pages),
                             );
                         }
                     });
@@ -4748,7 +4842,10 @@ impl Editor {
                 // controls of «Editar imagen» (spec 088).
                 if let Some(asset) = shape.image {
                     let image = document.and_then(|d| image_of(d, shape.page, shape.node));
-                    let name = document.and_then(|d| d.asset(&asset));
+                    // One that moves is called as its file, not as its still.
+                    let motion = image.as_ref().and_then(|image| image.motion.as_ref());
+                    let named = motion.map_or(asset, |motion| motion.source);
+                    let name = document.and_then(|d| d.asset(&named));
                     let name = name.map(|entry| entry.name.clone()).unwrap_or_default();
                     egui::ScrollArea::vertical()
                         .id_salt("inspector.image")
@@ -4868,6 +4965,11 @@ impl Editor {
                         } else if let Some(frame) = &shape.frame {
                             let at = (shape.page, shape.node);
                             frame_fields(ui, (theme, texts), (frame, at, shape.locked), asked);
+                            if let Some(image) = frame.photo().filter(|_| !shape.locked) {
+                                let (page, node) = at;
+                                let target = crate::vision::Target { page, node, image };
+                                self.motion_fields(ui, (theme, texts), &target, asked);
+                            }
                         } else if let Some(effect) = &shape.effect {
                             effect_fields(ui, theme, texts, effect, asked);
                         } else if shape.text.is_none() && !shape.group && shape.line.is_none() {
@@ -5240,6 +5342,7 @@ impl Editor {
                 node: shape.node,
                 image,
             };
+            self.motion_fields(ui, (theme, texts), &target, asked);
             let ask = crate::vision::buttons(ui, theme, texts, &self.studio, target);
             asked.vision = ask.or(asked.vision.take());
         }
@@ -5431,6 +5534,11 @@ impl Editor {
                         mockup: matches!(node.kind, gafira_doc::NodeKind::Mockup(_)),
                         can,
                         paste,
+                        brand: self.brand.as_ref().map(|_| {
+                            let chosen = self.selected.contains(page.id, row.node);
+                            let nodes = self.selected.nodes().to_vec();
+                            (page.id, if chosen { nodes } else { vec![row.node] })
+                        }),
                         rename: true,
                         width: 250.0,
                     };
@@ -6213,34 +6321,7 @@ impl Editor {
             }
             None => crate::finished::key(node, scale, ready),
         };
-        let cover = crate::finished::cover(node, scale);
-        let s = f64::from(scale);
-        // Glass is rendered in place, its texture on whole device px.
-        let in_place = crate::finished::sees_under(node);
-        let placed = if in_place {
-            let region = crate::finished::region(cover, scale);
-            Placement::new(
-                f64::from(region.x0) / s,
-                f64::from(region.y0) / s,
-                f64::from(region.width()) / s,
-                f64::from(region.height()) / s,
-            )
-        } else {
-            let region = crate::finished::region(
-                [0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]],
-                scale,
-            );
-            Placement::new(
-                cover[0],
-                cover[1],
-                f64::from(region.width()) / s,
-                f64::from(region.height()) / s,
-            )
-        };
-        let at = crate::finished::Drawn {
-            element: node.base.placement,
-            cover: placed,
-        };
+        let at = crate::finished::place(node, scale);
         let keep = |texture: egui::TextureHandle, at| {
             let mut last = self.finish_last.borrow_mut();
             // Those of elements that are gone go too.
@@ -7707,7 +7788,8 @@ impl Editor {
             }
             content
         };
-        let commands: Vec<Box<dyn Command>> =
+        let mut fits: Vec<Box<dyn Command>> = Vec::new();
+        let mut commands: Vec<Box<dyn Command>> =
             self.selected
                 .nodes()
                 .iter()
@@ -7715,7 +7797,20 @@ impl Editor {
                     let node = on.node(*id)?;
                     let property = match &node.kind {
                         gafira_doc::NodeKind::Text(text) => {
-                            Property::TextContent(restyle(&text.content))
+                            let mut text = text.clone();
+                            text.content = restyle(&text.content);
+                            // Every box takes the size of its words, not
+                            // only that of a text chosen alone.
+                            if let Some(fitted) = canvas::refit(&text, &node.base.placement) {
+                                let fitted = Property::Placement(fitted);
+                                fits.push(Box::new(SetProperty::new(
+                                    page,
+                                    vec![*id],
+                                    fitted,
+                                    None,
+                                )));
+                            }
+                            Property::TextContent(text.content)
                         }
                         gafira_doc::NodeKind::Shape(shape) => {
                             let mut text = shape.text.clone()?;
@@ -7731,6 +7826,7 @@ impl Editor {
         if commands.is_empty() {
             return;
         }
+        commands.append(&mut fits);
         let step = Transaction::new(MessageKey("edit.brand_style"), commands);
         if let Err(error) = engine.edit().execute(Box::new(step)) {
             eprintln!("brand style: {error}");
@@ -8122,6 +8218,11 @@ impl Editor {
             self.range_life = 2;
             // A curved text is fitted to its arc once written (spec 095).
             self.fit_pending = Some((editing.page, editing.node));
+            // One on a path, in the same step (spec 171).
+            let at = (editing.page, editing.node);
+            if editing.gesture.is_some() && Self::fit_text_path(engine, at, editing.gesture) {
+                self.fit_pending = None;
+            }
             if editing.gesture.is_some()
                 && let Err(error) = engine.edit().end_gesture()
             {
@@ -8448,7 +8549,27 @@ impl Editor {
                 return;
             }
         };
-        let size = style.as_ref().map_or(24.0, |s| s.size) as f32 * zoom;
+        // On a path the words are written in a field under it, while the
+        // letters show where they go (spec 171).
+        let on_path = matches!(&node.kind, gafira_doc::NodeKind::Text(t) if t.path.is_some());
+        let field_rect = if on_path {
+            let lines = editing.words.split('\n').count();
+            let rect = text_path_tool::field_rect(field_rect, ui.clip_rect(), lines);
+            text_path_tool::paint_field(ui, theme, rect);
+            rect
+        } else {
+            field_rect
+        };
+        let align = if on_path {
+            gafira_doc::TextAlign::Left
+        } else {
+            align
+        };
+        let size = if on_path {
+            text_path_tool::FIELD_SIZE
+        } else {
+            style.as_ref().map_or(24.0, |s| s.size) as f32 * zoom
+        };
         // The room between its letters (thousandths of an em) and the
         // height of its lines on screen. A text drawn from its outline has
         // the lines of that drawing, measured on one line of it, so they
@@ -8458,7 +8579,7 @@ impl Editor {
         let mut down = 0.0;
         let spacing = match &node.kind {
             gafira_doc::NodeKind::Text(text) => {
-                let probe = (text.styled() && text.curve == 0.0)
+                let probe = (text.styled() && text.curve == 0.0 && !on_path)
                     .then(|| {
                         let mut probe = text.clone();
                         probe.content = gafira_doc::RichText::plain("H", style.as_ref()?);
@@ -8497,6 +8618,11 @@ impl Editor {
         let family = style.as_ref().map_or(egui::FontFamily::Proportional, |s| {
             text_family(ui.ctx(), theme, s)
         });
+        let (color, family) = if on_path {
+            (theme.c("text"), theme.font("body").family)
+        } else {
+            (color, family)
+        };
         let halign = match align {
             gafira_doc::TextAlign::Center => Align::Center,
             gafira_doc::TextAlign::Right => Align::RIGHT,
@@ -8573,7 +8699,7 @@ impl Editor {
             )),
             _ => None,
         }
-        .filter(|rich| rich.first_style().is_some());
+        .filter(|rich| rich.first_style().is_some() && !on_path);
         let mut layouter = rich.map(|rich| {
             let ctx = ui.ctx().clone();
             move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap: f32| {
@@ -8825,9 +8951,11 @@ impl Editor {
     ) {
         // The grid of pages takes the place of the canvas (spec 102).
         if self.grid.is_some() {
+            self.transition_panel = None;
             self.grid_view(ctx, engine, (theme, texts), document, asked);
             return;
         }
+        self.page_strip(ctx, engine, (theme, texts), document, asked);
         self.guide_card_view(ctx, (theme, texts), document, asked);
         self.guide_panel_view(ctx, (theme, texts), document, asked);
         // The wheel over the element being edited in 3D zooms its camera,
@@ -9153,7 +9281,9 @@ impl Editor {
                                     let outline = rotation::corners(turn, &shape.placement);
                                     // An element with a finish that draws: the
                                     // pixels of the exports (spec 118).
-                                    if self.paint_finished(ctx, &clip, document, (page, zoom), shape) {
+                                    if self.paint_moving((ctx, &clip), (page, zoom), shape)
+                                        || self.paint_finished(ctx, &clip, document, (page, zoom), shape)
+                                    {
                                         continue;
                                     }
                                     if let Some(asset) = shape.image {
@@ -9225,7 +9355,10 @@ impl Editor {
                                         }
                                     }
                                     let edited =
-                                        self.editing.as_ref().is_some_and(|e| e.node == shape.node);
+                                        self.editing.as_ref().is_some_and(|e| e.node == shape.node)
+                                            // On a path the words show as they are
+                                            // written (spec 171).
+                                            && shape.text.as_ref().is_none_or(|t| t.path.is_none());
                                     // A curved text is drawn from its outline,
                                         // as the export draws it (FD-44).
                                     if let Some(text) = shape
@@ -9264,7 +9397,7 @@ impl Editor {
                                             || self.fit_pending == Some((page_doc.id, shape.node));
                                         // A curved text never leaves its box
                                         // (spec 095).
-                                        if asked_fit && text.curve != 0.0 {
+                                        if asked_fit && text.curve != 0.0 && text.path.is_none() {
                                             self.curved_fit = Some((
                                                 page_doc.id,
                                                 shape.node,
@@ -9274,6 +9407,7 @@ impl Editor {
                                         if asked_fit
                                             && text.sizing != gafira_doc::TextSizing::Fixed
                                             && text.curve == 0.0
+                                            && text.path.is_none()
                                             && let Some(height) = canvas::curved_height(
                                                 text,
                                                 shape.placement.w,
@@ -9933,6 +10067,8 @@ impl Editor {
                                         page_doc.guides.0[index].axis,
                                     ));
                                 }
+                                let words = (theme, texts);
+                                self.paint_coming(ctx, &clip, words, (page_doc.id, page, zoom));
                                 page_rects.push((page_doc.id, page));
                                 laid.push((page_doc.id, page, shapes));
                             }
@@ -10702,6 +10838,7 @@ impl Editor {
                                 canvas::screen_color(line.color),
                             ));
                         }
+                        self.paint_text_path(painter, theme, pages, &page_rects, zoom);
                         self.paint_vector(painter, (theme, texts), &page_rects, zoom);
                         if let Some(view) = &self.line_view
                             && let Some((_, rect)) =
@@ -11229,6 +11366,11 @@ impl Editor {
                     });
                 });
                 self.rulers_and_guides(ui, theme, full, document, &page_rects, asked);
+                if let Some(document) = document {
+                    let painter = ui.painter().with_clip_rect(area);
+                    self.paint_transition((&painter, theme), engine, document, &page_rects);
+                }
+                self.transition_view(ctx, (theme, texts), document, area, asked);
                 self.page_rects = page_rects;
                 self.model3d_overlay(ctx, (theme, texts), document, area, asked);
             });
@@ -11550,6 +11692,8 @@ impl Editor {
         }
         // A stroke of what is marked to be erased comes first (spec 086).
         let (mut undo, mut redo) = (asked.undo, asked.redo);
+        // A file still being looked into is what there is to undo (spec 173).
+        undo = undo && !self.cancel_coming();
         if let Some(edit) = &mut self.image_edit {
             undo = undo && !edit.unmark(false);
             redo = redo && !edit.unmark(true);
@@ -11730,6 +11874,9 @@ impl Editor {
         if let Some((page, nodes)) = &asked.texture_import {
             self.import_texture(engine, (*page, nodes), window);
         }
+        if let Some(ask) = &asked.motion {
+            self.motion_act(engine, ask);
+        }
         self.images(engine, asked);
         self.image_looks(engine, asked);
         self.model3d_asks(engine, asked);
@@ -11770,6 +11917,7 @@ impl Editor {
             self.apply_model3d(engine);
             self.toggle_grid();
         }
+        self.strip_asks(engine, asked);
         if !asked.grid.is_empty() {
             self.grid_asks(engine, &asked.grid);
         }
@@ -11830,12 +11978,24 @@ impl Editor {
                 }
             }
             Some(PenAsk::Reshape(page, node, placement, geometry)) => {
-                let command = SetProperty::new(
-                    page,
-                    vec![node],
-                    Property::Reshape(placement, geometry),
-                    None,
-                );
+                // The path of a text (spec 171) takes its letters along.
+                let written = engine.edit().document().and_then(|d| {
+                    let found = d.page(page)?.node(node)?;
+                    let gafira_doc::NodeKind::Text(text) = &found.kind else {
+                        return None;
+                    };
+                    let ShapeGeometry::Path(path) = &geometry else {
+                        return None;
+                    };
+                    let follows = gafira_doc::TextPath {
+                        path: path.clone(),
+                        ..text.path.as_deref()?.clone()
+                    };
+                    text_path_tool::refitted(found, placement, follows)
+                });
+                let property =
+                    written.unwrap_or_else(|| Property::Reshape(placement, geometry.clone()));
+                let command = SetProperty::new(page, vec![node], property, None);
                 if let Err(error) = engine.edit().execute(Box::new(command)) {
                     eprintln!("points: {error}");
                 }
@@ -11851,7 +12011,7 @@ impl Editor {
         if let Some((file, design, at)) = asked.library_add.clone() {
             // An SVG of Biblioteca comes in the way it came in before: no
             // question (spec 068).
-            if is_svg_path(&file) {
+            if is_svg_path(&file) && (design || !motion_tool::may_move(&file)) {
                 self.pending_svg = Some((vec![file], at));
                 self.place_svgs(engine, !design);
             } else {
@@ -12166,6 +12326,9 @@ impl Editor {
         if let Some(style) = &asked.brand_style {
             self.apply_brand_style(engine, style);
         }
+        if let (Some(what), Some(on)) = (&asked.brand_save, document.as_deref()) {
+            self.open_brand_save(on, what.clone());
+        }
         if let Some((kit, name)) = &asked.brand_template {
             self.save_brand_template(engine, document.as_deref(), kit, name);
         }
@@ -12353,6 +12516,14 @@ impl Editor {
             )
         {
             self.fit_pending = Some(added);
+        }
+        // A text on a path keeps its box round both (spec 171).
+        if let Some(at) = self.fit_pending
+            && self.drag.is_none()
+            && self.editing.is_none()
+            && Self::fit_text_path(engine, at, None)
+        {
+            self.fit_pending = None;
         }
         // A curved text takes the box that holds its arc (spec 095): in the
         // gesture being dragged, or as its own step.
@@ -12856,6 +13027,13 @@ impl Editor {
         if asked.drag_end
             && let Some(drag) = self.drag.take()
         {
+            // A box stretched by a side no longer goes round the letters of a
+            // text on a path (spec 171).
+            if matches!(drag.hold, Some(Hold::Resize(_))) && drag.moved {
+                for (node, _) in &drag.origins {
+                    Self::fit_text_path(engine, (drag.page, *node), drag.gesture);
+                }
+            }
             log("end gesture", engine.edit().end_gesture());
             let moved: Vec<NodeId> = drag.origins.iter().map(|(node, _)| *node).collect();
             let copy = drag.copy && drag.moved && drag.hold.is_none();
@@ -13030,6 +13208,7 @@ impl Editor {
         }
         self.structure(engine, asked);
         self.do_vector(engine, asked);
+        self.do_text_path(engine, asked, theme);
         // A photo put in or taken out of the frames, with the rule of their
         // effects (S148-04).
         if let (Some(content), Some(page)) = (asked.frame_content, self.selected.page()) {
@@ -13118,7 +13297,7 @@ impl Editor {
                 commands.push(Box::new(SetProperty::new(
                     page,
                     emptied.clone(),
-                    Property::FramePhoto(None, None, None),
+                    Property::FramePhoto(None, None, None, None),
                     None,
                 )));
             }
@@ -13617,7 +13796,7 @@ impl Editor {
             Box::new(SetProperty::new(
                 page,
                 vec![frame],
-                Property::FramePhoto(None, None, None),
+                Property::FramePhoto(None, None, None, None),
                 None,
             )),
         ];
@@ -13695,8 +13874,14 @@ impl Editor {
         paths: &[std::path::PathBuf],
         at: Option<Pos2>,
     ) {
+        let mut moving = Vec::new();
         for (index, path) in paths.iter().enumerate() {
             let step = 24.0 * index as f32;
+            // What moves is looked into first (spec 173).
+            if motion_tool::may_move(path) {
+                moving.push((path.clone(), at.map(|at| at + Vec2::splat(step))));
+                continue;
+            }
             // An SVG waits for the person to say how it comes in: as it is
             // or as a frame (spec 067).
             if is_svg_path(path) {
@@ -13734,6 +13919,9 @@ impl Editor {
                 }
                 Err(error) => eprintln!("import: {error}"),
             }
+        }
+        if !moving.is_empty() {
+            self.bring_moving(engine, moving);
         }
     }
 
@@ -14227,6 +14415,7 @@ impl Editor {
             ui.horizontal(|ui| {
                 for (tab, key) in [
                     (Tab::Images, "library.images"),
+                    (Tab::Motions, "library.motions"),
                     (Tab::Designs, "library.designs"),
                     (Tab::Models, "library.models"),
                 ] {
@@ -14256,14 +14445,15 @@ impl Editor {
             ui.add_space(12.0);
             let files = shown(
                 view.0.files.as_deref().unwrap_or_default(),
-                view.0.tab,
-                &view.0.query,
+                (view.0.tab, &view.0.query),
+                |entry| self.library_format(ui.ctx(), entry).is_some(),
             );
             (files, view.0.tab, view.0.ticked.clone())
         };
         if files.is_empty() {
             let key = match tab {
                 Tab::Images => "library.empty_images",
+                Tab::Motions => "library.empty_motions",
                 Tab::Designs => "library.empty_designs",
                 Tab::Models => "library.empty_models",
             };
@@ -14375,8 +14565,18 @@ impl Editor {
         } else {
             0
         };
+        // One that moves: its first picture, and all of them under the
+        // pointer (spec 173, RF-02).
+        let playing = ui.rect_contains_pointer(rect);
+        let moving = (!design && !model && !pdf)
+            .then(|| self.library_motion(ui.ctx(), file, playing))
+            .flatten();
+        let lap = moving.as_ref().and_then(|card| card.lap);
         let preview = if model {
             None
+        } else if let Some(card) = moving {
+            let (w, h) = card.size;
+            Some((card.texture, (f64::from(w), f64::from(h))))
         } else if pdf {
             self.pdf_preview(ui.ctx(), file, page_shown, 256.0).zip(
                 self.pdf_pages(file)
@@ -14456,6 +14656,10 @@ impl Editor {
                         theme.c("text.secondary"),
                     );
                 }
+            }
+            if let Some(lap) = lap {
+                let format = self.library_format(ui.ctx(), entry);
+                motion_tool::paint_lap(painter, theme, texts, picture, (format, lap));
             }
             if pages > 1 {
                 let badge = texts.t(&gafira_doc::msg!(
@@ -14822,8 +15026,15 @@ impl Editor {
         ui.add_space(12.0);
         // A 3D model shows a picture of itself, drawn like its tile's (spec 100).
         let model = crate::model3d::is_model_path(file);
+        let motion = self.library_format(ui.ctx(), entry);
         let preview = if model {
             None
+        } else if motion.is_some() {
+            // One that moves plays here (spec 173).
+            self.library_motion(ui.ctx(), file, true).map(|card| {
+                let (w, h) = card.size;
+                (card.texture, (f64::from(w), f64::from(h)))
+            })
         } else {
             self.library_preview(ui.ctx(), file, entry.design)
         };
@@ -14880,12 +15091,15 @@ impl Editor {
             .and_then(|e| e.to_str())
             .map(str::to_ascii_uppercase)
             .unwrap_or_default();
+        let format = motion.map_or(format, |motion| motion.name().to_owned());
         let kind = plain(
             texts,
             if entry.design {
                 "library.kind_design"
             } else if crate::model3d::is_model_path(file) {
                 "library.kind_model"
+            } else if motion.is_some() {
+                "library.kind_motion"
             } else {
                 "library.kind_image"
             },
@@ -15035,7 +15249,7 @@ impl Editor {
         match usage {
             PackUse::File(file) => {
                 self.quiet.set(true);
-                if is_svg_path(&file) {
+                if is_svg_path(&file) && !motion_tool::may_move(&file) {
                     self.pending_svg = Some((vec![file], at));
                     self.place_svgs(engine, true);
                 } else {
@@ -15216,60 +15430,11 @@ impl Editor {
         let Some(document) = engine.edit().document() else {
             return;
         };
-        let dropped = at.and_then(|at| {
-            let (page, point) = canvas::drop_point(&self.page_rects, self.zoom, at)?;
-            Some((page, point, at))
-        });
-        let page = match dropped {
-            Some((page, _, _)) => page,
-            None => match self.current_page(&document) {
-                Some(page) => page.id,
-                None => return,
-            },
-        };
-        let Some(on) = document.page(page) else {
+        let Some(spot) = self.spot(&document, at, into_frame) else {
             return;
         };
-        // Over a frame: the photo of the frame (spec 066). Only the frames
-        // are hit, as when an image is dragged: one under the picture of a
-        // picture frame takes the photo too.
-        let frames: Vec<Shape> = canvas::shapes(on)
-            .into_iter()
-            .filter(|s| s.frame.is_some())
-            .collect();
-        if into_frame
-            && let Some((_, _, screen)) = dropped
-            && let Some((_, rect)) = self.page_rects.iter().find(|(id, _)| *id == page)
-            && let Some(frame) = canvas::hit(&frames, *rect, self.zoom, screen)
-            && let Some(held) = frame_of(&document, page, frame)
-        {
-            let content = gafira_doc::FrameContent { asset, natural };
-            let property = photo_property(&held.holding(Some(content)));
-            let command = SetProperty::new(page, vec![frame], property, None);
-            match engine.edit().execute(Box::new(command)) {
-                Ok(_) => self.selected = Selection::one(page, frame),
-                Err(error) => eprintln!("import into frame: {error}"),
-            }
-            return;
-        }
-        let Ok(size) = on.size.to_px(document.dpi()) else {
-            return;
-        };
-        let px = Vec2::new(size.width() as f32, size.height() as f32);
-        let mut spec = canvas::new_image(px, natural, asset);
-        if let Some((_, point, _)) = dropped {
-            spec.placement.x = point.0 - spec.placement.w / 2.0;
-            spec.placement.y = point.1 - spec.placement.h / 2.0;
-        }
-        let next = NodeId::new(document.next_id());
-        let command = InsertNodes::new(page, None, on.roots.len(), vec![spec]);
-        match engine.edit().execute(Box::new(command)) {
-            Ok(_) => {
-                self.selected = Selection::one(page, next);
-                self.active = Some(page);
-            }
-            Err(error) => eprintln!("import image: {error}"),
-        }
+        let image = gafira_doc::ImageNode::new(asset);
+        self.place_at(engine, &spot, (image, natural), Vec::new());
     }
 
     /// The cells of the table `node` a change goes to: the chosen ones, or
@@ -16353,7 +16518,9 @@ impl Editor {
     fn images(&mut self, engine: &mut Gafira, asked: &Asked) {
         use crate::vision::Ask;
         let store = Arc::clone(&engine.ports().store);
-        match asked.vision.clone() {
+        // These work on a still image: the person says so first (RF-04).
+        let waits = self.motion_first(asked.vision.as_ref());
+        match asked.vision.clone().filter(|_| !waits) {
             Some(Ask::Work(target, work)) => self.studio.work(&store, target, work),
             Some(Ask::Erase(target)) => self.studio.open(&store, target),
             Some(Ask::Background(target)) => {
@@ -16722,29 +16889,7 @@ impl Editor {
         document: Option<&Document>,
         asked: &mut Asked,
     ) {
-        let pages: Vec<crate::page_grid::GridPage> = document
-            .map(|d| {
-                d.pages()
-                    .iter()
-                    .map(|p| crate::page_grid::GridPage {
-                        id: p.id,
-                        // A changed page is a new allocation: its picture is drawn again.
-                        version: Arc::as_ptr(p) as usize,
-                        hidden: p.hidden,
-                        locked: p.locked,
-                        name: p.name.clone(),
-                        size: p.size.to_px(d.dpi()).map_or_else(
-                            |_| String::new(),
-                            |s| format!("{:.0} × {:.0} px", s.width(), s.height()),
-                        ),
-                        aspect: p
-                            .size
-                            .to_px(d.dpi())
-                            .map_or(1.0, |s| (s.width() / s.height()) as f32),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let pages = document.map(grid_pages).unwrap_or_default();
         let Some(grid) = self.grid.as_mut() else {
             return;
         };
@@ -16806,7 +16951,8 @@ impl Editor {
         if !self.shown.guides {
             asked.shown = Some(
                 ViewSettings::new(self.shown.rulers, true, self.shown.magnet)
-                    .with_margins(self.shown.margins),
+                    .with_margins(self.shown.margins)
+                    .with_pages(self.shown.pages),
             );
         }
     }
@@ -17177,30 +17323,34 @@ impl Editor {
         let Some(document) = engine.edit().document() else {
             return;
         };
-        let pages: Vec<PageId> = document
-            .pages()
-            .iter()
-            .filter(|p| !p.hidden)
-            .map(|p| p.id)
-            .collect();
-        if pages.is_empty() {
+        if document.pages().iter().all(|p| p.hidden) {
             return;
         }
         self.apply_model3d(engine);
         self.editing = None;
+        self.transition_panel = None;
+        // As it is after the 3D session.
+        let (Some(document), Ok(desk)) = (engine.edit().document(), engine.export().desk()) else {
+            return;
+        };
+        let pages: Vec<&Arc<Page>> = document.pages().iter().filter(|p| !p.hidden).collect();
+        let changes = pages
+            .iter()
+            .map(|page| {
+                let change = page.transition?;
+                Some((change, transition_tool::bands_on_screen(&change, page)))
+            })
+            .collect();
+        let ids = pages.iter().map(|p| p.id).collect();
         let current = self.current_page(&document).map(|p| p.id);
-        self.presenting = Some(crate::present::Presenting::new(pages, current, true));
+        let presenting = crate::present::Presenting::new(ids, current, true)
+            .with_motion(motion_tool::tools(engine));
+        self.presenting = Some(presenting.with_changes(Arc::new(desk), changes));
     }
 
     /// One frame of the presentation; on leaving it, the window goes back as it was and
     /// the editor shows the page that was presented last.
-    fn present_frame(
-        &mut self,
-        ctx: &egui::Context,
-        engine: &Gafira,
-        theme: &Theme,
-        texts: &Texts,
-    ) {
+    fn present_frame(&mut self, ctx: &egui::Context, theme: &Theme, texts: &Texts) {
         let Some(presenting) = self.presenting.as_mut() else {
             return;
         };
@@ -17210,14 +17360,7 @@ impl Editor {
             presenting.was_windowed = !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
-        let mut draw = |page: PageId, fit: (u32, u32)| {
-            engine
-                .export()
-                .present(page, fit)
-                .ok()
-                .map(|p| (p.width, p.height, p.rgba))
-        };
-        let asks = presenting.show(ctx, theme, texts, &mut draw);
+        let asks = presenting.show(ctx, theme, texts);
         if asks.exit {
             let last = presenting.current();
             let windowed = presenting.was_windowed;
@@ -17226,7 +17369,7 @@ impl Editor {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             }
             if let Some(page) = last {
-                self.active = Some(page);
+                self.go_to_page(page);
             }
         }
     }
@@ -18546,9 +18689,16 @@ impl Editor {
         };
         let nodes = self.selected.nodes().to_vec();
         let picked = crate::files::picker(window)
-            .add_filter("Imagen", &crate::files::IMAGES)
+            .add_filter(
+                "Imagen, GIF, Lottie",
+                &[&crate::files::IMAGES[..], &gafira_io_motion::EXTENSIONS[..]].concat(),
+            )
             .pick_file();
         let Some(path) = picked else { return };
+        if motion_tool::may_move(&path) {
+            self.bring_photo(page, &nodes, path);
+            return;
+        }
         let Some(natural) = crate::files::dimensions(&path) else {
             eprintln!("frame photo: {} is not a readable image", path.display());
             return;
@@ -18572,9 +18722,10 @@ impl Editor {
         // spreadsheets as tables (spec 082).
         let picked = crate::files::picker(window)
             .add_filter(
-                "Imagen, SVG, PDF, Excel, CSV, 3D (GLB, OBJ)",
+                "Imagen, GIF, Lottie, SVG, PDF, Excel, CSV, 3D (GLB, OBJ)",
                 &[
                     &crate::files::IMAGES[..],
+                    &gafira_io_motion::EXTENSIONS[..],
                     &["svg", "pdf", "xlsx", "xlsm", "csv", "tsv"],
                     &crate::model3d::EXTENSIONS[..],
                 ]
@@ -19403,6 +19554,47 @@ fn bar_icon(ui: &mut egui::Ui, theme: &Theme, icon: Icon, color: Color32) {
 }
 
 /// A thin upright line between groups of the bottom bar.
+/// «Páginas» in the bottom bar (spec 172): shows or hides the strip of pages.
+fn pages_button(ui: &mut egui::Ui, (theme, texts): (&Theme, &Texts), on: bool) -> bool {
+    let ink = theme.c("text");
+    let text =
+        ui.painter()
+            .layout_no_wrap(plain(texts, "bottom.pages"), theme.font("ui-label"), ink);
+    let size = Vec2::new(text.size().x + 38.0, 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let name = plain(
+        texts,
+        if on {
+            "bottom.pages_hide"
+        } else {
+            "bottom.pages_show"
+        },
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, name.clone())
+    });
+    if on || response.hovered() || response.has_focus() {
+        let fill = theme.c(if on {
+            "secondary.bg.hover"
+        } else {
+            "secondary.bg"
+        });
+        ui.painter().rect_filled(rect, theme.radius_md(), fill);
+    }
+    let icon = Rect::from_center_size(
+        Pos2::new(rect.left() + 17.0, rect.center().y),
+        Vec2::splat(18.0),
+    );
+    icons::paint(ui.painter(), icon, Icon::PageStrip, Weight::Regular, ink);
+    let at = Pos2::new(rect.left() + 30.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, ink);
+    let tooltip = with_keys(ui.ctx(), texts, name, keys_of::PAGE_STRIP);
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+        .clicked()
+}
+
 pub(crate) fn bar_separator(ui: &mut egui::Ui, theme: &Theme) {
     ui.add_space(8.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(1.0, 20.0), egui::Sense::hover());
@@ -19509,7 +19701,11 @@ fn vector_outline(path: &std::path::Path) -> Option<gafira_io_vector::Outline> {
 fn is_image_path(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| crate::files::IMAGES.contains(&e.to_ascii_lowercase().as_str()))
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|e| {
+            crate::files::IMAGES.contains(&e.as_str())
+                || gafira_io_motion::EXTENSIONS.contains(&e.as_str())
+        })
 }
 
 /// The image files a pasted text names, one per line, as paths or
@@ -20073,7 +20269,12 @@ fn put_frame_photo(
 
 /// The change that gives a frame the photo and effects of `frame`.
 fn photo_property(frame: &gafira_doc::FrameNode) -> Property {
-    Property::FramePhoto(frame.content, frame.photo_edit, frame.photo_look.clone())
+    Property::FramePhoto(
+        frame.content,
+        frame.photo_edit,
+        frame.photo_look.clone(),
+        frame.photo_motion.clone(),
+    )
 }
 
 /// Where the picture of `node` lies on its page: the box of an image, or
@@ -20131,11 +20332,13 @@ fn frame_key(shape: &Shape, zoom: f32) -> u64 {
 
 /// The key of the texture of a text drawn from its outline: its words,
 /// styles, bend, spacing and gradient, its box, where it is (the cover
-/// moves with it) and the zoom.
+/// moves with it) and the zoom. Drawn again once the fonts of the system are
+/// found, in case it asked for one of them before.
 fn curved_key(text: &gafira_doc::TextNode, placement: &Placement, zoom: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     format!("curved {text:?}{placement:?}{zoom}").hash(&mut hasher);
+    system_fonts::catalogue().ready().hash(&mut hasher);
     hasher.finish()
 }
 
@@ -21141,6 +21344,8 @@ struct LayerMenu {
     mockup: bool,
     can: CanArrange,
     paste: bool,
+    /// «Guardar en una marca…», with what it keeps (spec 174).
+    brand: Option<(PageId, Vec<NodeId>)>,
     /// «Cambiar nombre» is offered: in Capas, not on the canvas.
     rename: bool,
     /// The width of the menu.
@@ -21396,6 +21601,14 @@ fn layer_menu(
     let shortcut = keys(ui, &keys_of::HIDE);
     if menu_item(ui, theme, (icon, plain(texts, key)), shortcut, true) {
         asked.flag = Some((what.page, vec![what.node], Flag::Hidden, what.shown));
+    }
+    if let Some(keep) = &what.brand {
+        ui.separator();
+        let text = plain(texts, "brand.save_element");
+        let shortcut = keys(ui, &keys_of::BRAND_SAVE);
+        if menu_item(ui, theme, (Icon::Identity, text), shortcut, true) {
+            asked.brand_save = Some(keep.clone());
+        }
     }
     if what.mockup {
         ui.separator();
@@ -21921,21 +22134,35 @@ fn bar_one(
                     // «Curva», from a cup (-100) to an arch (100), as in the panel.
                     let mut curve = text.curve;
                     let max = gafira_doc::TextNode::MAX_CURVE;
-                    if bar_number(
-                        ui,
-                        theme,
-                        (
-                            BarName::Icon(Icon::Curve),
-                            Some(plain(texts, "inspector.curve")),
-                        ),
-                        &mut curve,
-                        (-max..=max, ""),
-                        (1.0, 0),
-                    ) {
+                    if text.path.is_none()
+                        && bar_number(
+                            ui,
+                            theme,
+                            (
+                                BarName::Icon(Icon::Curve),
+                                Some(plain(texts, "inspector.curve")),
+                            ),
+                            &mut curve,
+                            (-max..=max, ""),
+                            (1.0, 0),
+                        )
+                    {
                         asked.text_curve = Some(curve);
                     }
                 });
             });
+        // How it sits on its path (spec 171).
+        if let Some(follows) = text.path.as_deref().filter(|_| !shape.locked) {
+            let button = IconButton::new(Icon::TextPath, plain(texts, "textpath.title"))
+                .small()
+                .show(ui, theme);
+            egui::Popup::menu(&button)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.set_width(280.0);
+                    text_path_tool::path_controls(ui, theme, texts, follows, asked);
+                });
+        }
         bar_gap(ui, theme);
     }
     // «Editar puntos» of a path shape (spec 128).
@@ -22016,6 +22243,10 @@ fn bar_one(
     bar_opacity(ui, theme, texts, shape.opacity, asked);
     bar_gap(ui, theme);
     if group_button(ui, theme, texts, (can, 1), asked) {
+        bar_gap(ui, theme);
+    }
+    if can.text_path {
+        text_path_tool::path_button(ui, theme, texts, asked);
         bar_gap(ui, theme);
     }
     if vector_buttons(ui, theme, texts, can.vector, asked) {
@@ -22352,6 +22583,10 @@ fn bar_many(
     if group_button(ui, theme, texts, (can, shapes.len()), asked) {
         bar_gap(ui, theme);
     }
+    if can.text_path {
+        text_path_tool::path_button(ui, theme, texts, asked);
+        bar_gap(ui, theme);
+    }
     if vector_buttons(ui, theme, texts, can.vector, asked) {
         bar_gap(ui, theme);
     }
@@ -22441,7 +22676,7 @@ fn bar_nothing(
         ),
     ] {
         if ui.selectable_label(on, plain(texts, key)).clicked() {
-            asked.shown = Some(flip.with_margins(now.margins));
+            asked.shown = Some(flip.with_margins(now.margins).with_pages(now.pages));
         }
     }
     bar_gap(ui, theme);
@@ -23154,6 +23389,19 @@ fn text_fields(
         let lines = (b || text.line_height.is_some()).then_some(lines);
         asked.text_spacing = Some((letters, lines));
     }
+    // On a path that is what bends it (spec 171).
+    if let Some(follows) = text.path.as_deref() {
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new(plain(texts, "textpath.title"))
+                .font(theme.font("ui-label"))
+                .strong()
+                .color(theme.c("text")),
+        );
+        ui.add_space(4.0);
+        text_path_tool::path_controls(ui, theme, texts, follows, asked);
+        return;
+    }
     // «Curva»: from a cup (-100) through straight (0) to an arch (100).
     let mut curve = text.curve;
     let max = gafira_doc::TextNode::MAX_CURVE;
@@ -23193,6 +23441,28 @@ fn design_fills(document: Option<&Document>, page: PageId) -> Vec<TextFill> {
         .map(design_colors)
         .unwrap_or_default()
         .fills()
+}
+
+/// The pages of `document` as the grid and the strip show them.
+fn grid_pages(document: &Document) -> Vec<crate::page_grid::GridPage> {
+    let sized = |p: &Page| p.size.to_px(document.dpi());
+    document
+        .pages()
+        .iter()
+        .map(|p| crate::page_grid::GridPage {
+            id: p.id,
+            // A changed page is a new allocation: its picture is drawn again.
+            version: Arc::as_ptr(p) as usize,
+            hidden: p.hidden,
+            locked: p.locked,
+            name: p.name.clone(),
+            size: sized(p).map_or_else(
+                |_| String::new(),
+                |s| format!("{:.0} × {:.0} px", s.width(), s.height()),
+            ),
+            aspect: sized(p).map_or(1.0, |s| (s.width() / s.height()) as f32),
+        })
+        .collect()
 }
 
 /// The colours of the design on `page`, at most twelve of each.
@@ -24106,6 +24376,11 @@ impl Editor {
             mockup: matches!(found.kind, gafira_doc::NodeKind::Mockup(_)),
             can: self.can,
             paste: self.clip.is_some(),
+            brand: self.brand.as_ref().map(|_| {
+                let chosen = self.selected.contains(page, node);
+                let nodes = self.selected.nodes().to_vec();
+                (page, if chosen { nodes } else { vec![node] })
+            }),
             rename: false,
             width: 300.0,
         };
@@ -24236,6 +24511,14 @@ impl Editor {
                 )
             {
                 asked.ungroup = true;
+            }
+            if what.can.text_path {
+                ui.separator();
+                text_path_tool::path_item(ui, theme, texts, asked);
+            }
+            if what.can.vector.letters() {
+                ui.separator();
+                letters_item(ui, theme, texts, asked);
             }
             if what.can.vector.any() || chosen.len() > 1 {
                 vector_submenu(ui, theme, texts, what.can.vector, asked);
@@ -24467,7 +24750,8 @@ impl Editor {
                         let shortcut = keys_text(ui.ctx(), &shortcut);
                         if widgets::check_item(ui, on, plain(texts, key), Some(shortcut)).clicked()
                         {
-                            asked.shown = Some(flip.with_margins(now.margins));
+                            asked.shown =
+                                Some(flip.with_margins(now.margins).with_pages(now.pages));
                             chosen = true;
                         }
                     }
@@ -25381,7 +25665,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn theme() -> Theme {
+    pub(crate) fn theme() -> Theme {
         Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"))
     }
 
@@ -27411,7 +27695,11 @@ pub(crate) mod tests {
         };
         let original = model_of(&mut engine);
         assert_eq!(original.format, gafira_doc::Model3dFormat::Obj);
-        let shown = crate::library::shown(&library.existing(), crate::library::Tab::Models, "");
+        let shown = crate::library::shown(
+            &library.existing(),
+            (crate::library::Tab::Models, ""),
+            |_| false,
+        );
         assert_eq!(shown.len(), 1);
 
         // The 3D editor: a change stays in the session until Apply.

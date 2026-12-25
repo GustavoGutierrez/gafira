@@ -621,6 +621,16 @@ pub(crate) fn fit_node(node: &mut Node) -> bool {
         return false;
     };
     let mut placed = node.base.placement;
+    // On a path nothing is cut: its box goes round the new words (spec 171).
+    if text.path.is_some() {
+        if let Some((placement, follows)) = crate::vector_ops::on_path::fitted(text, &placed)
+            && let NodeKind::Text(text) = &mut node.kind
+        {
+            text.path = Some(Box::new(follows));
+            node.base.placement = placement;
+        }
+        return false;
+    }
     if text.sizing == TextSizing::AutoWidth
         && let Some(natural) = canvas::natural_width(text)
         && let Some(wide) = canvas::text_width_fit(text.align, &placed, natural)
