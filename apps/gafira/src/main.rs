@@ -476,12 +476,14 @@ fn export_pages(clock: Arc<SystemClock>, system: gafira_ui::SystemFonts) -> Arc<
 /// WebP (spec 039), in the order the export dialog lists them.
 fn registries() -> Registries {
     let mut registries = Registries::new();
-    let exporters: [Arc<dyn Exporter>; 9] = [
+    let exporters: [Arc<dyn Exporter>; 10] = [
         Arc::new(gafira_io_image::PngExporter::new()),
         Arc::new(gafira_io_image::JpegExporter::new()),
         Arc::new(gafira_io_image::WebpExporter::new()),
         // Spec 087: AVIF.
         Arc::new(gafira_io_image::AvifExporter::new()),
+        // Spec 175: TIFF, for print.
+        Arc::new(gafira_io_image::TiffExporter::new()),
         Arc::new(gafira_io_pdf::PdfExporter::new()),
         // Spec 145: a page as a poster over several sheets.
         Arc::new(gafira_io_pdf::poster::PosterExporter::new()),

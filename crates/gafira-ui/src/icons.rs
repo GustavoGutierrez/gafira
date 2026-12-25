@@ -74,6 +74,16 @@ pub(crate) enum Icon {
     VectorSplit,
     VectorFracture,
     VectorFlatten,
+    /// Letters as shapes (spec 170).
+    VectorLetters,
+    /// A text on a path (spec 171).
+    TextPath,
+    /// The strip of pages (spec 172).
+    PageStrip,
+    /// The controls of an image that moves (spec 173).
+    Play,
+    Pause,
+    Restart,
     /// «Pluma», on the title of Formas (spec 128).
     Pen,
     /// The pointer of «Pluma» on the canvas (spec 128).
@@ -209,7 +219,7 @@ pub(crate) enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 134] = [
+    pub(crate) const ALL: [Self; 140] = [
         Self::Home,
         Self::Undo,
         Self::Redo,
@@ -245,6 +255,12 @@ impl Icon {
         Self::VectorSplit,
         Self::VectorFracture,
         Self::VectorFlatten,
+        Self::VectorLetters,
+        Self::TextPath,
+        Self::PageStrip,
+        Self::Play,
+        Self::Pause,
+        Self::Restart,
         Self::Pen,
         Self::PenNib,
         Self::PathCurve,
@@ -384,6 +400,12 @@ impl Icon {
             Self::VectorSplit => "vector-split",
             Self::VectorFracture => "vector-fracture",
             Self::VectorFlatten => "vector-flatten",
+            Self::VectorLetters => "vector-letters",
+            Self::TextPath => "text-path",
+            Self::PageStrip => "page-strip",
+            Self::Play => "play",
+            Self::Pause => "pause",
+            Self::Restart => "restart",
             Self::Pen => "pen-nib",
             Self::PenNib => "pen-cursor",
             Self::PathCurve => "path-curve",
@@ -528,6 +550,12 @@ impl Icon {
                 | Self::VectorSplit
                 | Self::VectorFracture
                 | Self::VectorFlatten
+                | Self::VectorLetters
+                | Self::TextPath
+                | Self::PageStrip
+                | Self::Play
+                | Self::Pause
+                | Self::Restart
                 | Self::PenNib
                 | Self::PathCurve
                 | Self::PathPolyline

@@ -125,6 +125,12 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 167 | [Corrector ortográfico, idiomas y pegado de texto](167-corrector-y-pegado-de-texto.md) | in-progress: marcas y menú de sugerencias, idioma por fragmento o documento con diccionarios que se descargan (D-142), reglas de puntuación y errores frecuentes, contador con F7 y pegado como párrafo; falta la prueba del titular |
 | 168 | [La interfaz en portugués y francés](168-interfaz-en-portugues-y-frances.md) | in-progress: base hecha, el código ya no supone dos idiomas (D-143); siguen los textos en portugués de Brasil y en francés |
 | 169 | [Operaciones vectoriales sobre formas y trayectos](169-operaciones-vectoriales.md) | in-progress: unión, diferencia, cortes y fractura de formas, dibujos y líneas; barra, menú, atajos y vista previa |
+| 170 | [Convertir letras en forma](170-letras-en-forma.md) | in-progress: clic derecho en un texto, barra, menú y Alt+Mayús+L; falta la aceptación del titular |
+| 171 | [Texto en un trazo](171-texto-en-un-trazo.md) | in-progress: un texto que sigue una curva, un trayecto o una forma y se sigue editando; falta la aceptación del titular |
+| 172 | [Miniaturas y transiciones](172-miniaturas-y-transiciones.md) | in-progress: la tira de páginas bajo el lienzo y once transiciones entre páginas; falta la aceptación del titular |
+| 173 | [Importación de animaciones](173-importacion-animaciones.md) | in-progress: GIF, APNG, WebP, Lottie, dotLottie y SVG animados en el lienzo, en marcos y al presentar, con sus controles y pestaña propia en Biblioteca; pruebas `s173_*`; falta la aceptación del titular |
+| 174 | [Guardar en una marca](174-guardar-en-una-marca.md) | in-progress: «Guardar en una marca…» en el clic derecho, Capas y Edición guarda la selección como SVG o PNG en los gráficos, iconos, fotos o logos de una marca; pruebas `s174_*`; falta la aceptación del titular |
+| 175 | [Exportar a TIFF y perfiles de color](175-exportar-tiff.md) | in-progress: TIFF a 300 ppp o a otra resolución, con LZW, ZIP, CMYK y transparencia, y «Perfil de color» en las opciones avanzadas de las imágenes; pruebas `s175_*`; falta la aceptación del titular |
 
 ## Done
 
@@ -213,4 +219,4 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
 
-Siguiente ID libre: **170**.
+Siguiente ID libre: **176**.

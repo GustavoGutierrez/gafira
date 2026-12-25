@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gafira_color::{Color, LinearRgba};
-use gafira_doc::{TextEffect, TextEffectKind};
+use gafira_doc::{FinishShadowKind, ShadowFinish, TextEffect, TextEffectKind};
 use gafira_geom::{Affine, Point, Rect};
 use gafira_pathops::{FillRule, Path};
 use gafira_raster::{ImageBuf, soft_shape};
@@ -218,6 +218,45 @@ pub(crate) fn pieces(
         });
     }
     out
+}
+
+/// The shadow of «Sombra» nearest to what `text` draws out of focus: its
+/// soft shadow, glow or neon, for its letters as shapes (spec 170). `None`
+/// when all of it is sharp.
+#[must_use]
+pub fn text_shadow(text: &gafira_doc::TextNode) -> Option<ShadowFinish> {
+    use TextEffectKind as K;
+    let em = text.content.spans().map(|s| s.style.size);
+    let em = em.fold(0.0, f64::max);
+    let share = |v: f64| v / 100.0;
+    // A blur is seen to three times its deviation.
+    let seen = |sigma: f64| (3.0 * sigma).clamp(0.0, 200.0);
+    text.effects.iter().find_map(|effect| {
+        let strength = share(effect.intensity);
+        let glow = |sigma: f64| ShadowFinish {
+            color: effect.color,
+            opacity: 1.0,
+            // Nearer than a shadow: it fades out of sight sooner.
+            blur: seen(sigma) * 2.0 / 3.0,
+            distance: 0.0,
+            spread: 0.0,
+            ..ShadowFinish::for_kind(FinishShadowKind::Glow)
+        };
+        match effect.kind {
+            K::Drop if effect.blur > 0.0 => Some(ShadowFinish {
+                color: effect.color,
+                opacity: share(effect.opacity).clamp(0.0, 1.0),
+                blur: seen(share(effect.blur) * BLUR * em),
+                distance: (share(effect.distance) * FAR * em).clamp(0.0, 500.0),
+                spread: 0.0,
+                angle_deg: effect.angle_deg,
+                ..ShadowFinish::for_kind(FinishShadowKind::Soft)
+            }),
+            K::Glow => Some(glow((0.04 + 0.16 * strength) * em)),
+            K::Neon => Some(glow(0.22 * (0.4 + 0.8 * strength) * em)),
+            _ => None,
+        }
+    })
 }
 
 /// The boxes of the lines of a text: the runs of each, as `(baseline, size)`,

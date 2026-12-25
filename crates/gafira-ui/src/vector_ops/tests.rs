@@ -118,7 +118,7 @@ fn done(history: &mut History, nodes: &[NodeId], op: VectorOp) -> Vec<(ShapeNode
     page.roots
         .iter()
         .map(|id| {
-            let source = Source::of(page, *id).expect("a shape");
+            let source = Source::of(page, *id, VectorOp::Union).expect("a shape");
             (source.shape, source.path)
         })
         .collect()
@@ -300,7 +300,7 @@ fn v15_v16_turned_pieces_keep_their_paint_in_place() {
         )));
     });
     let page = scene.document().page(PAGE).expect("a page").clone();
-    let was = Source::of(&page, A).expect("a shape");
+    let was = Source::of(&page, A, VectorOp::Union).expect("a shape");
     let plan = plan(&page, &[A, B], VectorOp::Division).expect("a plan");
     let Fate::Becomes(pieces) = &plan.fates[0] else {
         panic!("pieces")
@@ -448,4 +448,473 @@ fn a_shape_with_fill_and_outline_parts_in_two() {
     assert_eq!(made.len(), 3);
     assert_eq!(areas(&made)[0], (Some(blue()), 10_000));
     assert_eq!(areas(&made)[1], (Some(orange()), 4_000));
+}
+
+// Spec 170: letters as shapes.
+
+fn letters(words: &str) -> TextNode {
+    let style = gafira_doc::SpanStyle {
+        font: "Inter".to_owned(),
+        size: 60.0,
+        color: blue(),
+        bold: false,
+        italic: false,
+        gradient: None,
+    };
+    TextNode::plain(words, &style)
+}
+
+fn written(text: TextNode) -> History {
+    let mut at = Placement::new(40.0, 50.0, 500.0, 90.0);
+    at.rotation_deg = 30.0;
+    history(vec![(A, at, NodeKind::Text(text))])
+}
+
+/// Converts A, checks that it is one step, and gives the page after it with
+/// what is selected.
+fn converted(history: &mut History) -> (Arc<Page>, NodeId) {
+    let before = history.document().clone();
+    let page = before.page(PAGE).expect("a page");
+    let plan = plan(page, &[A], VectorOp::Letters).expect("a plan");
+    let (command, chosen) = plan.command(page, before.next_id()).expect("a command");
+    history.execute(command, Duration::ZERO).expect("it runs");
+    let after = history.document().clone();
+    assert_eq!(after.validate(), Ok(()));
+    history.undo().expect("an undo");
+    assert_eq!(**history.document(), *before, "one undo step");
+    history.redo().expect("a redo");
+    assert_eq!(chosen.len(), 1);
+    (after.pages()[0].clone(), chosen[0])
+}
+
+/// The letters of `text` as the export draws them on the page.
+fn drawn(text: &TextNode, at: &Placement) -> BezPath {
+    let (path, _, _) =
+        gafira_render::text_outline(text, (at.w, at.h), crate::canvas::text_fonts()).expect("ink");
+    at.to_transform() * path
+}
+
+/// Whether both cover the same points.
+fn same_ink(was: &BezPath, now: &BezPath, side: i32) {
+    let bounds = was.bounding_box().inflate(1.0, 1.0);
+    for i in 0..side {
+        for j in 0..side {
+            let p = Point::new(
+                bounds.x0 + bounds.width() * f64::from(i) / f64::from(side - 1),
+                bounds.y0 + bounds.height() * f64::from(j) / f64::from(side - 1),
+            );
+            // Not on the very edge, where either answer is right.
+            let near = [(0.05, 0.0), (-0.05, 0.0), (0.0, 0.05), (0.0, -0.05)]
+                .iter()
+                .any(|d| (was.winding(p + *d) != 0) != (was.winding(p) != 0));
+            if !near {
+                assert_eq!(was.winding(p) != 0, now.winding(p) != 0, "{p:?}");
+            }
+        }
+    }
+}
+
+fn shapes_of(page: &Page, id: NodeId) -> Vec<Source> {
+    let node = page.node(id).expect("a node");
+    let ids = if node.children.is_empty() {
+        vec![id]
+    } else {
+        node.children.clone()
+    };
+    ids.iter()
+        .map(|id| Source::of(page, *id, VectorOp::Union).expect("a shape"))
+        .collect()
+}
+
+#[test]
+fn s170_02_and_05_the_letters_stay_where_they_were_with_their_holes() {
+    let text = letters("Boda");
+    let mut history = written(text.clone());
+    history = with(history, A, |node| node.base.opacity = 0.5);
+    let at = history.document().pages()[0]
+        .node(A)
+        .unwrap()
+        .base
+        .placement;
+    let was = drawn(&text, &at);
+    let (page, id) = converted(&mut history);
+    assert!(page.node(A).is_none());
+    let node = page.node(id).unwrap();
+    assert_eq!(node.base.name.as_deref(), Some("Boda"));
+    assert_eq!(node.base.opacity, 0.5);
+    assert_eq!(node.base.placement.rotation_deg, 30.0);
+    let [made] = shapes_of(&page, id).try_into().expect("one shape");
+    assert_eq!(made.shape.fill, Some(blue()));
+    same_ink(&was, &made.path, 90);
+}
+
+#[test]
+fn s170_03_and_06_colours_apart_and_the_theme_goes_on() {
+    let mut text = letters("Dos tonos");
+    text.content.restyle(4..9, &|s| s.color = orange());
+    let mut history = written(text);
+    let link = gafira_doc::ColorLink {
+        slot: gafira_doc::PaintSlot::Text,
+        role: gafira_doc::ColorRole::Accent1,
+        at: blue(),
+    };
+    history = with(history, A, |node| node.base.theme.colors = vec![link]);
+    let (page, id) = converted(&mut history);
+    assert!(group::is_group(&page, id));
+    let made = shapes_of(&page, id);
+    let fills: Vec<_> = made.iter().map(|s| s.shape.fill).collect();
+    assert_eq!(fills, [Some(blue()), Some(orange())]);
+    let links = &made[0].node.base.theme.colors;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].slot, gafira_doc::PaintSlot::Fill);
+    assert_eq!(links[0].slot.color(&made[0].node), Some(blue()));
+    assert!(made[1].node.base.theme.is_empty());
+}
+
+#[test]
+fn s170_02_a_gradient_paints_every_point_the_same() {
+    let mut text = letters("Hola");
+    text.gradient = Some(crate::colors::gradient(0x0018_243b, 0x00ff_6b57, 0.0));
+    let mut history = written(text);
+    let (page, id) = converted(&mut history);
+    let [made] = shapes_of(&page, id).try_into().expect("one shape");
+    let at = made.placement;
+    let Some(GradientKind::Axis { from, to }) = made.shape.gradient.map(|g| g.kind) else {
+        panic!("an axis")
+    };
+    // As long as the box of the text was, not as the letters.
+    let long = ((to[0] - from[0]) * at.w).hypot((to[1] - from[1]) * at.h);
+    assert!((long - 500.0).abs() < 1e-6, "{long}");
+}
+
+#[test]
+fn s170_04_the_effects_are_shapes_or_a_shadow() {
+    use gafira_doc::{FinishShadowKind, TextEffect, TextEffectKind as K};
+    let of = |kind: K| {
+        let mut text = letters("Hola");
+        text.effects = vec![TextEffect::new(kind)];
+        let mut history = written(text);
+        let (page, id) = converted(&mut history);
+        shapes_of(&page, id)
+    };
+    for (kind, count, shadow) in [
+        (K::Drop, 1, Some(FinishShadowKind::Soft)),
+        (K::Glow, 1, Some(FinishShadowKind::Glow)),
+        (K::Neon, 1, Some(FinishShadowKind::Glow)),
+        (K::Echo, 4, None),
+        (K::Outline, 2, None),
+        (K::Background, 2, None),
+        (K::Offset, 2, None),
+        (K::Hollow, 1, None),
+        (K::Glitch, 3, None),
+    ] {
+        let made = of(kind);
+        assert_eq!(made.len(), count, "{kind:?}");
+        let has: Vec<_> = made
+            .iter()
+            .filter_map(|s| s.node.base.finish.shadow.as_ref().map(|s| s.kind))
+            .collect();
+        assert_eq!(has, shadow.into_iter().collect::<Vec<_>>(), "{kind:?}");
+    }
+}
+
+#[test]
+fn s170_07_a_connector_stays_on_the_letters() {
+    let mut line = LineNode::new(
+        LineEnd::new([0.0, 0.0], LineCap::None),
+        LineEnd::new([1.0, 1.0], LineCap::None),
+        orange(),
+        4.0,
+    );
+    line.end.attached = Some(gafira_doc::Attachment::anchor(A, gafira_doc::Anchor::Left));
+    let at = Placement::new(40.0, 50.0, 300.0, 90.0);
+    let mut history = history(vec![
+        (A, at, NodeKind::Text(letters("Hola"))),
+        (
+            B,
+            Placement::new(0.0, 0.0, 30.0, 30.0),
+            NodeKind::Line(line),
+        ),
+    ]);
+    let (page, id) = converted(&mut history);
+    let NodeKind::Line(line) = &page.node(B).expect("the line").kind else {
+        panic!("a line")
+    };
+    assert_eq!(line.end.attached.map(|a| a.node), Some(id));
+}
+
+#[test]
+fn s170_08_a_long_text_is_a_group_of_whole_letters() {
+    let words = "Sobre gustos no hay nada escrito. ".repeat(40);
+    let mut text = letters(&words);
+    text.content.restyle(0..words.len(), &|s| s.size = 12.0);
+    let mut history = written(text.clone());
+    let at = history.document().pages()[0]
+        .node(A)
+        .unwrap()
+        .base
+        .placement;
+    let was = drawn(&text, &at);
+    let (page, id) = converted(&mut history);
+    let made = shapes_of(&page, id);
+    assert!(made.len() > 1);
+    let mut now = BezPath::new();
+    for part in &made {
+        now.extend(part.path.elements().iter().copied());
+    }
+    same_ink(&was, &now, 24);
+}
+
+#[test]
+fn s170_10_what_cannot_be_converted_says_why() {
+    let empty = written(letters("  "));
+    assert_eq!(why(&empty, &[A], VectorOp::Letters), Reason::NoWords);
+    let locked = with(written(letters("Hola")), A, |n| n.base.locked = true);
+    assert_eq!(why(&locked, &[A], VectorOp::Letters), Reason::Locked);
+    assert_eq!(why(&two(), &[A, B], VectorOp::Letters), Reason::NeedsText);
+}
+
+#[test]
+fn s170_11_the_letters_split_and_join() {
+    let mut history = written(letters("Boda"));
+    let (page, id) = converted(&mut history);
+    let split = plan(&page, &[id], VectorOp::Split).expect("a plan");
+    assert_eq!(split.outlines().len(), 4);
+}
+
+// Beside a text, a shape is left alone.
+#[test]
+fn s170_only_the_texts_of_the_selection_change() {
+    let mut nodes = history(vec![
+        (
+            A,
+            Placement::new(0.0, 0.0, 300.0, 90.0),
+            NodeKind::Text(letters("Hola")),
+        ),
+        (
+            B,
+            Placement::new(50.0, 0.0, 100.0, 100.0),
+            NodeKind::Shape(rect(orange())),
+        ),
+    ]);
+    let before = nodes.document().clone();
+    let page = &before.pages()[0];
+    let (command, chosen) = plan(page, &[B, A], VectorOp::Letters)
+        .expect("a plan")
+        .command(page, before.next_id())
+        .expect("a command");
+    nodes.execute(command, Duration::ZERO).expect("it runs");
+    let after = nodes.document().pages()[0].clone();
+    assert_eq!(after.roots, [chosen[0], B]);
+    assert_eq!(after.node(B), page.node(B));
+}
+
+/// A curve drawn from the right to the left, or an ellipse with a fill.
+fn drawn_curve() -> ShapeNode {
+    let path = gafira_doc::ShapePath::new(vec![
+        gafira_doc::PathCommand::MoveTo([1.0, 1.0]),
+        gafira_doc::PathCommand::QuadTo([0.5, -1.0], [0.0, 1.0]),
+    ]);
+    let mut shape = ShapeNode::new(ShapeGeometry::Path(path));
+    shape.stroke = Some(ShapeStroke::new(orange(), 4.0));
+    shape
+}
+
+fn style() -> gafira_doc::SpanStyle {
+    letters("a").content.first_style().expect("a style").clone()
+}
+
+fn run(history: &mut History, command: Box<dyn Command>) -> Arc<Page> {
+    history.execute(command, Duration::ZERO).expect("done");
+    Arc::clone(&history.document().pages()[0])
+}
+
+fn attached(history: &mut History, nodes: &[NodeId]) -> (Arc<Page>, NodeId, bool) {
+    let document = history.document().clone();
+    let page = &document.pages()[0];
+    assert!(on_path::can_attach(page, nodes));
+    let words = ("Texto en curva", &style());
+    let (command, id, new) =
+        on_path::attach(page, nodes, document.next_id(), words).expect("attached");
+    (run(history, command), id, new)
+}
+
+fn text_at(page: &Page, id: NodeId) -> (Placement, TextNode) {
+    let node = page.node(id).expect("the text");
+    let NodeKind::Text(text) = &node.kind else {
+        panic!("a text")
+    };
+    (node.base.placement, text.clone())
+}
+
+/// The path of a text on the page, and its letters.
+fn path_and_ink(at: &Placement, text: &TextNode) -> (BezPath, BezPath) {
+    let follows = text.path.as_deref().expect("a path");
+    let to_page: Affine = at.to_transform();
+    let (ink, ..) = gafira_render::text_outline(text, (at.w, at.h), crate::canvas::text_fonts())
+        .expect("letters");
+    (to_page * pen::local_path(&follows.path, at), to_page * ink)
+}
+
+#[test]
+fn s171_03_and_04_a_drawn_line_becomes_the_path() {
+    let at = Placement::new(100.0, 200.0, 400.0, 100.0);
+    let mut history = history(vec![(A, at, NodeKind::Shape(drawn_curve()))]);
+    let (page, id, new) = attached(&mut history, &[A]);
+    assert!(new && page.node(A).is_none());
+    let (box_, text) = text_at(&page, id);
+    let follows = text.path.as_deref().expect("a path");
+    assert_eq!(follows.line.map(|l| l.color), Some(orange()));
+    assert!(follows.shown().is_none());
+    let (path, ink) = path_and_ink(&box_, &text);
+    // Where it was, and run from the left.
+    let around = path.bounding_box();
+    assert!((around.x0 - 100.0).abs() < 0.1 && (around.x1 - 500.0).abs() < 0.1);
+    let start = path
+        .segments()
+        .next()
+        .map(|s| kurbo::ParamCurve::eval(&s, 0.0));
+    assert!(start.expect("a start").distance(Point::new(100.0, 300.0)) < 0.1);
+    // The box takes both in.
+    let whole = kurbo::Rect::new(box_.x, box_.y, box_.x + box_.w, box_.y + box_.h);
+    let both = around.union(ink.bounding_box());
+    for (a, b) in [
+        (whole.x0, both.x0),
+        (whole.y0, both.y0),
+        (whole.x1, both.x1),
+        (whole.y1, both.y1),
+    ] {
+        assert!((a - b).abs() < 1.0, "{whole:?} {both:?}");
+    }
+    assert!(on_path::fitted(&text, &box_).is_none(), "it fits already");
+}
+
+#[test]
+fn s171_03_a_filled_shape_stays_with_the_text_round_its_top() {
+    let mut shape = rect(blue());
+    shape.geometry = ShapeGeometry::Ellipse;
+    let at = Placement::new(200.0, 200.0, 200.0, 200.0);
+    let mut history = history(vec![(A, at, NodeKind::Shape(shape))]);
+    let (page, id, _) = attached(&mut history, &[A]);
+    assert_eq!(page.roots, [A, id], "over the shape");
+    let (box_, text) = text_at(&page, id);
+    let ink = path_and_ink(&box_, &text).1.bounding_box();
+    assert!((ink.center().x - 300.0).abs() < 6.0, "{ink:?}");
+    assert!(ink.y0 < 195.0 && ink.y1 < 320.0, "{ink:?}");
+    assert!(text.path.expect("a path").line.is_none());
+}
+
+#[test]
+fn s171_02_a_text_goes_to_the_line_as_it_is() {
+    let mut text = letters("Mi título");
+    text.effects = vec![gafira_doc::TextEffect::new(
+        gafira_doc::TextEffectKind::Drop,
+    )];
+    text.curve = 30.0;
+    text.letter_spacing = 50.0;
+    let mut history = history(vec![
+        (
+            A,
+            Placement::new(20.0, 20.0, 300.0, 90.0),
+            NodeKind::Text(text.clone()),
+        ),
+        (
+            B,
+            Placement::new(100.0, 300.0, 400.0, 100.0),
+            NodeKind::Shape(drawn_curve()),
+        ),
+    ]);
+    let (page, id, new) = attached(&mut history, &[B, A]);
+    assert_eq!((id, new), (A, false));
+    assert!(page.node(B).is_none());
+    let (_, made) = text_at(&page, A);
+    assert_eq!(made.content, text.content);
+    assert_eq!(made.effects, text.effects);
+    assert_eq!((made.letter_spacing, made.curve), (50.0, 0.0));
+}
+
+#[test]
+fn s171_08_fitting_the_box_moves_nothing_on_a_turned_text() {
+    let at = Placement::new(100.0, 200.0, 400.0, 100.0);
+    let mut history = history(vec![(A, at, NodeKind::Shape(drawn_curve()))]);
+    let (page, id, _) = attached(&mut history, &[A]);
+    let (mut box_, mut text) = text_at(&page, id);
+    box_.rotation_deg = 40.0;
+    text.content =
+        gafira_doc::RichText::plain("Un texto mucho más largo que el trazo que sigue", &style());
+    let was = path_and_ink(&box_, &text);
+    let (now, follows) = on_path::fitted(&text, &box_).expect("a larger box");
+    text.path = Some(Box::new(follows));
+    let is = path_and_ink(&now, &text);
+    assert_eq!(now.rotation_deg, 40.0);
+    for (a, b) in [(&was.0, &is.0), (&was.1, &is.1)] {
+        let (a, b) = (a.bounding_box(), b.bounding_box());
+        for (a, b) in [(a.x0, b.x0), (a.y0, b.y0), (a.x1, b.x1), (a.y1, b.y1)] {
+            assert!((a - b).abs() < 0.05, "{a} {b}");
+        }
+    }
+}
+
+#[test]
+fn s171_10_off_the_path_it_is_straight_and_the_line_is_back() {
+    let at = Placement::new(100.0, 200.0, 400.0, 100.0);
+    let mut history = history(vec![(A, at, NodeKind::Shape(drawn_curve()))]);
+    let (page, id, _) = attached(&mut history, &[A]);
+    let command = on_path::detach(&page, page.node(id).unwrap()).expect("detached");
+    let page = run(&mut history, command);
+    let (_, text) = text_at(&page, id);
+    assert!(text.path.is_none());
+    assert_eq!(page.roots.len(), 2);
+    let line = page.node(page.roots[0]).expect("the line");
+    let NodeKind::Shape(shape) = &line.kind else {
+        panic!("a shape")
+    };
+    assert_eq!(shape.stroke.map(|s| s.color), Some(orange()));
+    let p = line.base.placement;
+    assert!(
+        (p.x - 100.0).abs() < 0.5 && (p.w - 400.0).abs() < 0.5,
+        "{p:?}"
+    );
+}
+
+#[test]
+fn s171_11_and_13_its_letters_become_shapes_in_place() {
+    let at = Placement::new(100.0, 200.0, 400.0, 100.0);
+    let mut history = history(vec![(A, at, NodeKind::Shape(drawn_curve()))]);
+    let (page, id, _) = attached(&mut history, &[A]);
+    let (box_, text) = text_at(&page, id);
+    let ink = path_and_ink(&box_, &text).1.bounding_box();
+    let document = history.document().clone();
+    let out = on_path::as_shapes(&document).expect("shapes");
+    let page = &out.pages()[0];
+    assert!(
+        page.nodes
+            .values()
+            .all(|n| !matches!(n.kind, NodeKind::Text(_)))
+    );
+    let p = page
+        .node(page.roots[0])
+        .expect("the letters")
+        .base
+        .placement;
+    assert!((p.x - ink.x0).abs() < 0.5 && (p.y - ink.y0).abs() < 0.5);
+    assert!((p.w - ink.width()).abs() < 0.5 && (p.h - ink.height()).abs() < 0.5);
+    assert!(on_path::as_shapes(&out).is_none(), "nothing left to do");
+}
+
+#[test]
+fn s171_01_only_one_line_or_shape_takes_a_text() {
+    let at = Placement::new(0.0, 0.0, 100.0, 100.0);
+    let history = history(vec![
+        (A, at, NodeKind::Text(letters("Hola"))),
+        (B, at, NodeKind::Shape(rect(blue()))),
+        (NodeId::new(12), at, NodeKind::Shape(rect(blue()))),
+    ]);
+    let page = &history.document().pages()[0];
+    let can = |nodes: &[u64]| {
+        let nodes: Vec<NodeId> = nodes.iter().map(|n| NodeId::new(*n)).collect();
+        on_path::can_attach(page, &nodes)
+    };
+    assert!(can(&[11]) && can(&[10, 11]) && can(&[11, 10]));
+    assert!(!can(&[10]) && !can(&[11, 12]) && !can(&[]) && !can(&[10, 11, 12]));
 }

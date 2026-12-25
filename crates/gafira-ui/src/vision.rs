@@ -1122,7 +1122,7 @@ pub(crate) fn scan(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // S84-01: the opacity of a cut image goes with its better resolution;
@@ -1138,7 +1138,7 @@ mod tests {
 
     /// Contents in memory.
     #[derive(Default)]
-    struct Contents(std::sync::Mutex<std::collections::HashMap<ContentHash, Vec<u8>>>);
+    pub(crate) struct Contents(std::sync::Mutex<std::collections::HashMap<ContentHash, Vec<u8>>>);
 
     impl ContentStore for Contents {
         fn put(

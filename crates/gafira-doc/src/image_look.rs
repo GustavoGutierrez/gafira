@@ -454,21 +454,26 @@ impl ImageLook {
     /// under.
     #[must_use]
     pub fn key(&self, asset: AssetRef, crop: Option<&ImageCrop>) -> AssetRef {
-        // Four runs of FNV-1a from as many starts: a name for what is kept in
-        // memory, not a proof of content.
-        const PRIME: u64 = 0x0000_0100_0000_01b3;
         let written = serde_json::to_vec(&(self, crop)).unwrap_or_default();
-        let mut out = [0; 32];
-        for (lane, bytes) in out.chunks_exact_mut(8).enumerate() {
-            // Four lanes: the cast is exact.
-            let mut hash = 0xcbf2_9ce4_8422_2325 ^ (lane as u64 + 1).wrapping_mul(PRIME);
-            for byte in asset.as_hash().0.iter().chain(&written) {
-                hash = (hash ^ u64::from(*byte)).wrapping_mul(PRIME).rotate_left(5);
-            }
-            bytes.copy_from_slice(&hash.to_le_bytes());
-        }
-        AssetRef::new(ContentHash(out))
+        name_of(asset, &written)
     }
+}
+
+/// What something made from `asset` as `told` is kept under in memory: a
+/// name, not a proof of content.
+pub(crate) fn name_of(asset: AssetRef, told: &[u8]) -> AssetRef {
+    // Four runs of FNV-1a from as many starts.
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut out = [0; 32];
+    for (lane, bytes) in out.chunks_exact_mut(8).enumerate() {
+        // Four lanes: the cast is exact.
+        let mut hash = 0xcbf2_9ce4_8422_2325 ^ (lane as u64 + 1).wrapping_mul(PRIME);
+        for byte in asset.as_hash().0.iter().chain(told) {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(PRIME).rotate_left(5);
+        }
+        bytes.copy_from_slice(&hash.to_le_bytes());
+    }
+    AssetRef::new(ContentHash(out))
 }
 
 /// The shapes an image is cut to.

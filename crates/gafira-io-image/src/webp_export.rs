@@ -10,6 +10,7 @@ use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
 use image_webp::{ColorType, EncoderParams, WebPEncoder};
 
+use crate::color::{self, Space, color_param};
 use crate::raster::{
     CUSTOM, Raster, delegate_exporter, level_of, level_param, quality_param, scale_param,
     transparent_param,
@@ -55,6 +56,7 @@ impl WebpExporter {
                     animatable: false,
                 },
                 level_param(WEBP_LEVEL, webp_quality("medium")),
+                color_param(color::FOR_SCREEN),
                 transparent_param(),
             ]),
             transparency: true,
@@ -97,7 +99,7 @@ fn encoder_quality(level: u8) -> u8 {
 delegate_exporter!(WebpExporter);
 
 /// The WebP bytes of straight 8-bit sRGB RGBA pixels.
-fn encode(
+pub(crate) fn encode(
     width: u32,
     height: u32,
     pixels: Vec<u8>,
@@ -111,17 +113,22 @@ fn encode(
     params.use_lossy = !lossless;
     let level = level_of(options, (WEBP_QUALITY, WEBP_LEVEL), webp_quality);
     params.lossy_quality = encoder_quality(level);
+    // WebP has no channel of grey: its greys are those of sRGB.
+    let (pixels, space) = match Space::of(options) {
+        Space::Gray => (color::without_color(&pixels), Space::Srgb),
+        space => (color::converted(pixels, space)?, space),
+    };
     // An opaque page carries no transparency when it is lossy.
     let opaque = !lossless && pixels.chunks_exact(4).all(|p| p[3] == 255);
     let (pixels, color) = if opaque {
-        let rgb = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]);
-        (rgb.collect(), ColorType::Rgb8)
+        (color::rgb(&pixels), ColorType::Rgb8)
     } else {
         (pixels, ColorType::Rgba8)
     };
     let mut out = Vec::new();
     let mut encoder = WebPEncoder::new(&mut out);
     encoder.set_params(params);
+    encoder.set_icc_profile(space.profile().unwrap_or_default());
     encoder
         .encode(&pixels, width, height, color)
         .map_err(|error| ExportError::Io(io::Error::other(error.to_string())))?;

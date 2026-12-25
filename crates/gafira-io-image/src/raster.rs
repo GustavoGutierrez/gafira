@@ -73,6 +73,17 @@ fn whole_pixels(page: &Page, dpi: Dpi, scale: f64) -> Result<(u32, u32), ExportE
         .ok_or_else(|| invalid("the page is too large"))
 }
 
+/// How many times its size a page is drawn with `options`: the scale chosen,
+/// or what gives a page of `dpi` the resolution chosen at the same size on
+/// paper (spec 175).
+#[must_use]
+pub fn drawn_scale(options: &ParamValues, dpi: Dpi) -> f64 {
+    match crate::tiff_export::chosen_dpi(options) {
+        Some(chosen) => f64::from(chosen) / f64::from(dpi.get().max(1)),
+        None => options.float(SCALE).unwrap_or(1.0),
+    }
+}
+
 /// An export the request or the document makes impossible.
 pub(crate) fn invalid(detail: &str) -> ExportError {
     ExportError::Io(io::Error::new(io::ErrorKind::InvalidInput, detail))
@@ -167,6 +178,22 @@ pub(crate) fn level_of(
     }
 }
 
+/// Straight 8-bit RGBA pixels composed over white, as RGB: each channel is
+/// `c·a + 255·(1 − a)`, rounded.
+pub(crate) fn over_white(rgba: &[u8]) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
+    for pixel in rgba.chunks_exact(4) {
+        let alpha = u32::from(pixel[3]);
+        for channel in &pixel[..3] {
+            let mixed = u32::from(*channel) * alpha + 255 * (255 - alpha);
+            // In range: `mixed` is at most 255 · 255, so the quotient is at
+            // most 255.
+            rgb.push(((mixed + 127) / 255) as u8);
+        }
+    }
+    rgb
+}
+
 /// A picture of many colours and soft transparency, for the tests.
 #[cfg(test)]
 pub(crate) fn busy(width: usize, height: usize) -> Vec<u8> {
@@ -257,7 +284,7 @@ impl Exporter for Raster {
         cancel: &CancelToken,
     ) -> Result<ExportReport, ExportError> {
         let options = self.options(job.request)?;
-        let scale = options.float(SCALE).unwrap_or(1.0);
+        let scale = drawn_scale(&options, job.document.dpi());
         let transparent = self.transparency && options.bool(TRANSPARENT).unwrap_or(false);
         if scope_problem(job.request).is_some() {
             return Err(invalid("no page to export"));
@@ -278,18 +305,30 @@ impl Exporter for Raster {
                 .page(*id)
                 .ok_or_else(|| invalid("the page is not in the document"))?;
             let (width, height) = page_pixels(page, job.document.dpi(), scale)?;
-            let image = job.pages.render(
-                &PageRenderRequest {
-                    page: *id,
-                    time: Flicks::default(),
-                    scale: scale as f32,
-                    region: IRect::new(0, 0, width as i32, height as i32),
-                    transparent,
-                },
-                cancel,
-            )?;
-            let pixels = straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?;
-            let encoded = (self.encode)(image.width(), image.height(), pixels, &options)?;
+            let pixels = if width <= RENDER_SIDE && height <= RENDER_SIDE {
+                let image = job.pages.render(
+                    &PageRenderRequest {
+                        page: *id,
+                        time: Flicks::default(),
+                        scale: scale as f32,
+                        region: IRect::new(0, 0, width as i32, height as i32),
+                        transparent,
+                    },
+                    cancel,
+                )?;
+                straight_srgb8(&image).ok_or_else(|| invalid("the render is a mask"))?
+            } else {
+                // Spec 175: a page at a high resolution, in blocks.
+                let whole = PixelBounds {
+                    x0: 0,
+                    y0: 0,
+                    x1: width,
+                    y1: height,
+                };
+                let full = (width, height);
+                part_pixels(job, *id, (whole, full), (scale, transparent), cancel)?
+            };
+            let encoded = (self.encode)(width, height, pixels, &options)?;
             let name = self.name(at, pages.len());
             let mut out = sink.create(&name)?;
             out.write_all(&encoded)?;

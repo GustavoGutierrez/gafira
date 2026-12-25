@@ -9,6 +9,7 @@ use gafira_ports::export::ExportError;
 use gafira_ports::format::{ByteSignature, FormatDescriptor, FormatKind};
 use ravif::{Encoder, Img, RGBA8};
 
+use crate::color::{self, Space, color_param};
 use crate::raster::{
     Raster, delegate_exporter, level_of, level_param, quality_param, scale_param, transparent_param,
 };
@@ -89,6 +90,7 @@ impl AvifExporter {
                     },
                     animatable: false,
                 },
+                color_param(color::FOR_AVIF),
                 transparent_param(),
             ]),
             transparency: true,
@@ -112,6 +114,10 @@ pub(super) fn encode(
         Some("fast") => 10,
         Some("best") => 5,
         _ => 8,
+    };
+    let pixels = match Space::of(options) {
+        Space::Gray => color::without_color(&pixels),
+        _ => pixels,
     };
     let each: Vec<RGBA8> = pixels
         .chunks_exact(4)

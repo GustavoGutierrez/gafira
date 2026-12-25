@@ -2213,10 +2213,12 @@ dependencies = [
  "image",
  "image-webp",
  "jpeg-encoder",
+ "moxcms",
  "png 0.18.1",
  "proptest",
  "ravif",
  "re_rav1d",
+ "tiff",
 ]
 
 [[package]]
@@ -2233,6 +2235,23 @@ dependencies = [
  "rayon",
  "serde_json",
  "tobj",
+]
+
+[[package]]
+name = "gafira-io-motion"
+version = "2.5.0"
+dependencies = [
+ "base64 0.22.1",
+ "gif",
+ "image",
+ "image-webp",
+ "kurbo 0.13.1",
+ "png 0.18.1",
+ "resvg",
+ "roxmltree",
+ "serde_json",
+ "tiny-skia 0.12.0",
+ "zip",
 ]
 
 [[package]]
@@ -2599,6 +2618,7 @@ dependencies = [
  "gafira-i18n",
  "gafira-io-image",
  "gafira-io-model3d",
+ "gafira-io-motion",
  "gafira-io-pdf",
  "gafira-io-pptx",
  "gafira-io-svg",

@@ -99,11 +99,11 @@ impl Versions {
     ) -> (Option<String>, Option<String>) {
         let mut save = false;
         let mut cancel = false;
-        let response = egui::Modal::new(egui::Id::new("versions.name")).show(ctx, |ui| {
+        let response = crate::widgets::dialog(ctx, theme, "versions.name").show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(
                 RichText::new(texts.t(&gafira_doc::msg!("versions.name_title")))
-                    .font(theme.font("h3")),
+                    .font(theme.bold_font("body-lg")),
             );
             ui.add_space(8.0);
             let field = ui.add(
@@ -146,10 +146,11 @@ impl Versions {
         let rows = rows(&engine.projects().list_versions(), unix_now(), texts);
         let mut restore = None;
         let mut close = false;
-        let response = egui::Modal::new(egui::Id::new("versions.list")).show(ctx, |ui| {
+        let response = crate::widgets::dialog(ctx, theme, "versions.list").show(ctx, |ui| {
             ui.set_width(480.0);
             ui.label(
-                RichText::new(texts.t(&gafira_doc::msg!("versions.title"))).font(theme.font("h3")),
+                RichText::new(texts.t(&gafira_doc::msg!("versions.title")))
+                    .font(theme.bold_font("body-lg")),
             );
             if let Some(failure) = &self.failure {
                 ui.label(RichText::new(failure).color(theme.c("primary.bg")));

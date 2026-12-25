@@ -56,8 +56,9 @@ Web: <https://gafira.com> (español) · <https://gafira.com/en/> (inglés). Su c
 - **Marca y paquetes:** kits de marca (logotipos, colores, estilos de texto, fuentes) que se comparten como `.gafkit`; paquetes de recursos (`.gafpack`, que también se crean en la app con tus diagramas), con autor firmado y verificado, que se instalan desde Inicio y se desinstalan desde Ajustes o desde su panel.
 - **Crear en lote:** conecta una tabla CSV, Excel o pegada a un diseño, pon sus campos en los textos como `{{campo}}` (arrastrando, con botones, desde el clic derecho o con autocompletado) y genera un diseño por fila: un PDF con todo, un PDF por fila, imágenes en cualquier formato de exportación y un `.gaf` editable, en segundo plano con progreso y cancelación. La tabla se guarda dentro del `.gaf`.
 - **Clic derecho y copiar estilo:** menú con las acciones comunes en cada elemento y un pincel para copiar el estilo, los efectos o las propiedades (Ctrl+Mayús+C / Ctrl+Mayús+V).
+- **Animaciones:** los GIF, APNG, WebP, Lottie, dotLottie y SVG animados se mueven en la página, en los marcos y en pantalla completa; se reproducen, recortan, aceleran, repiten o dejan fijos, y tienen su propia pestaña en Biblioteca.
 - **Gafira Clip:** una extensión para Chrome, Edge y Brave que guarda imágenes, SVG, PDF, modelos 3D y capturas de pantalla de la web directamente en Biblioteca, por un puente local sin conexión de red (`apps/gafira-clip`, `gafira-bridge --install`).
-- **Exportar:** PNG, JPEG, WebP, AVIF, SVG, PDF vectorial (CMYK, contraseña) y PowerPoint editable, en segundo plano; o una página cortada por sus guías en piezas numeradas, para carruseles y cuadrículas.
+- **Exportar:** PNG, JPEG, WebP, AVIF, TIFF (a 300 ppp u otra resolución), SVG, PDF vectorial (CMYK, contraseña) y PowerPoint editable, en segundo plano; o una página cortada por sus guías en piezas numeradas, para carruseles y cuadrículas.
 
 ## Descargar
 

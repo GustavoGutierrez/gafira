@@ -298,14 +298,31 @@ pub fn decode_image(
     images: &dyn ImageDecoder,
     most: Option<u32>,
 ) -> Result<ImageBuf, ExportError> {
+    look_image(image, None, store, images, most)
+}
+
+/// As [`decode_image`], with the pixels of the asset already decoded when
+/// they are `given`: a frame of an animation is in no store (spec 173).
+///
+/// # Errors
+/// Those of [`decode_image`].
+pub fn look_image(
+    image: &ImageNode,
+    given: Option<&ImageBuf>,
+    store: &dyn ContentStore,
+    images: &dyn ImageDecoder,
+    most: Option<u32>,
+) -> Result<ImageBuf, ExportError> {
     let read = |asset: AssetRef| -> Result<ImageBuf, ExportError> {
         let mut bytes = Vec::new();
         io::Read::read_to_end(&mut store.open(asset.as_hash())?, &mut bytes)?;
         Ok(images.decode(&bytes)?)
     };
-    let pixels = read(image.asset)?;
     let part = image.part();
-    let pixels = cropped(&pixels, &part);
+    let pixels = match given {
+        Some(pixels) => cropped(pixels, &part),
+        None => cropped(&read(image.asset)?, &part),
+    };
     let Some(look) = &image.look else {
         return Ok(pixels);
     };

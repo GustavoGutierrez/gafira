@@ -69,6 +69,11 @@ impl BrandPanel {
         self.read_at = Some(now);
     }
 
+    /// The kits changed: they are read again in the next frame.
+    pub(crate) fn stale(&mut self) {
+        self.read_at = None;
+    }
+
     /// The kit in use: the one chosen, or the first.
     pub(crate) fn kit(&self) -> Option<&BrandKit> {
         self.active

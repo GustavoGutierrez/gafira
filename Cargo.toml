@@ -40,6 +40,7 @@ gafira-io-image = { path = "crates/gafira-io-image" }
 gafira-io-pdf = { path = "crates/gafira-io-pdf" }
 gafira-io-svg = { path = "crates/gafira-io-svg" }
 gafira-io-pptx = { path = "crates/gafira-io-pptx" }
+gafira-io-motion = { path = "crates/gafira-io-motion" }
 gafira-io-vector = { path = "crates/gafira-io-vector" }
 gafira-table = { path = "crates/gafira-table" }
 gafira-chart = { path = "crates/gafira-chart" }
@@ -117,6 +118,11 @@ ravif = { version = "0.13", default-features = false, features = ["threading"] }
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 # Spec 033: the lossless WebP thumbnails of the `.gaf` (`thumbs/`, 02 §7.1); already in the tree through krilla.
 image-webp = "0.2"
+# Spec 175: writing TIFF; no JPEG nor fax inside it.
+tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
+moxcms = "0.8"
+# Spec 173: animated GIF; already in the tree through resvg.
+gif = { version = "0.14", default-features = false, features = ["std"] }
 # Spec 164: progressive JPEG with reduced chroma and optimised tables, which `image` does not
 # write. (MIT OR Apache-2.0) AND IJG, see deny.toml; without `simd` it has no unsafe code.
 jpeg-encoder = { version = "0.7", default-features = false, features = ["std"] }

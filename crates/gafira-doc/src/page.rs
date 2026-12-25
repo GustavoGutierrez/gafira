@@ -65,6 +65,10 @@ pub struct Page {
     /// it had when it was linked (spec 136). Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground_link: Option<gafira_color::Color>,
+    /// How the page takes the place of the one before it (spec 172).
+    /// Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<crate::PageTransition>,
     /// Top-level node ids, back to front.
     #[serde(default)]
     pub roots: Vec<NodeId>,
@@ -81,6 +85,9 @@ impl Page {
         self.margins.check()?;
         self.guides.check()?;
         self.grid.check()?;
+        if let Some(transition) = &self.transition {
+            transition.check()?;
+        }
         self.check_duration()
     }
 
@@ -112,6 +119,7 @@ impl Page {
             background: None,
             theme: None,
             ground_link: None,
+            transition: None,
             roots: Vec::new(),
             nodes: BTreeMap::new(),
         }

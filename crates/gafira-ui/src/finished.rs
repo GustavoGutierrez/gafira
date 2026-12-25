@@ -209,6 +209,57 @@ pub(crate) fn under_key(page: &Page, node: NodeId) -> u64 {
     })
 }
 
+/// The part of `document` that [`render`] draws for `slot`: its page with
+/// the element and, when it shows what is under it, that too.
+pub(crate) fn drawn_with(document: &Document, (page, node): Slot) -> Option<Document> {
+    let on = document.page(page)?;
+    let only = if sees_under(on.node(node)?) {
+        up_to(on, node)
+    } else {
+        let mut only = Page::clone(on);
+        only.roots = vec![node];
+        only.background = None;
+        keep_reachable(&mut only);
+        only
+    };
+    Document::from_parts_with_assets(
+        document.next_id(),
+        document.dpi(),
+        vec![Arc::new(only)],
+        document.assets().clone(),
+    )
+    .ok()
+}
+
+/// Where the picture [`render`] makes of `node` at `scale` goes.
+pub(crate) fn place(node: &Node, scale: f32) -> Drawn {
+    let cover = cover(node, scale);
+    let s = f64::from(scale);
+    // Glass is rendered in place, its texture on whole device px.
+    let cover = if sees_under(node) {
+        let region = region(cover, scale);
+        gafira_doc::Placement::new(
+            f64::from(region.x0) / s,
+            f64::from(region.y0) / s,
+            f64::from(region.width()) / s,
+            f64::from(region.height()) / s,
+        )
+    } else {
+        let moved = [0.0, 0.0, cover[2] - cover[0], cover[3] - cover[1]];
+        let region = region(moved, scale);
+        gafira_doc::Placement::new(
+            cover[0],
+            cover[1],
+            f64::from(region.width()) / s,
+            f64::from(region.height()) / s,
+        )
+    };
+    Drawn {
+        element: node.base.placement,
+        cover,
+    }
+}
+
 /// `node` of `page` drawn with its finish at `scale` device px per
 /// document unit, over [`cover`]: premultiplied sRGB, as an image the
 /// canvas uploads. The element is drawn moved to the corner of its cover,

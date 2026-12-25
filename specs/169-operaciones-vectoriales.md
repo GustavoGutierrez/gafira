@@ -99,4 +99,4 @@ A es un rectángulo azul de (0, 0) a (100, 100); B, naranja, de (50, 0) a (150, 
 
 - Entre piezas contiguas de Fractura o Aplanar puede verse una línea muy fina, por el suavizado de los bordes.
 
-- Convertir textos en trazados queda para otra spec.
+- Convertir textos en trazados está en la [spec 170](170-letras-en-forma.md).

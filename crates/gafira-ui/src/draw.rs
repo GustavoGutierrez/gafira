@@ -1166,9 +1166,33 @@ pub(crate) fn paint_cursor(ctx: &egui::Context, at: Pos2, tool: Tool, state: &Dr
         egui::Order::Tooltip,
         egui::Id::new("draw.cursor"),
     ));
-    // Along the tool (up and right) and across it.
+    match tool {
+        Tool::Eraser => eraser_cursor(&painter, at, 1.0),
+        Tool::Brush(index) => {
+            brush_cursor(
+                &painter,
+                at,
+                BRUSHES[index].id,
+                state.settings[index].colour,
+                1.0,
+            );
+        }
+        // The gem brush shows what it lays, in the editor.
+        Tool::Select | Tool::Gems => {}
+    }
+}
+
+/// The eraser with its rubber end on `at`.
+pub(crate) fn eraser_cursor(painter: &egui::Painter, at: Pos2, scale: f32) {
     let u = Vec2::new(1.0, -1.0).normalized();
-    let v = Vec2::new(1.0, 1.0).normalized();
+    paint_eraser(painter, at + u * (18.0 * 0.62 * scale), 0.62 * scale);
+}
+
+/// The brush `id` with its point on `at` and its ink in `ink`.
+pub(crate) fn brush_cursor(painter: &egui::Painter, at: Pos2, id: &str, ink: Color32, scale: f32) {
+    // Along the tool (up and right) and across it.
+    let u = Vec2::new(1.0, -1.0).normalized() * scale;
+    let v = Vec2::new(1.0, 1.0).normalized() * scale;
     let quad = |a: f32, b: f32, wa: f32, wb: f32| {
         vec![
             at + u * a - v * (wa / 2.0),
@@ -1181,34 +1205,22 @@ pub(crate) fn paint_cursor(ctx: &egui::Context, at: Pos2, tool: Tool, state: &Dr
     let poly = |points: Vec<Pos2>, fill: Color32| {
         painter.add(egui::Shape::convex_polygon(points, fill, ink_line));
     };
-    match tool {
-        Tool::Eraser => {
-            // Its rubber end on the pointer.
-            paint_eraser(&painter, at + u * (18.0 * 0.62), 0.62);
-        }
-        Tool::Brush(index) => {
-            let brush = BRUSHES[index];
-            let ink = state.settings[index].colour;
-            let g = glyph(brush.id);
-            let body = if g.inked_body { ink } else { Color32::WHITE };
-            let tip_start = if g.chisel { g.tip_end * 0.6 } else { 0.0 };
-            poly(quad(0.0, g.tip, tip_start, g.tip_end), ink);
-            poly(quad(g.tip, g.tip + 18.0, g.body, g.body), body);
-            // The cap at the end, in the ink's colour.
-            poly(quad(g.tip + 18.0, g.tip + 22.0, g.body, g.body), ink);
-            if matches!(
-                brush.id,
-                "brush" | "brush_pen" | "ink" | "watercolor" | "dry_brush"
-            ) {
-                // The metal band between bristles and handle.
-                poly(
-                    quad(g.tip, g.tip + 4.0, g.body + 1.0, g.body + 1.0),
-                    Color32::from_gray(170),
-                );
-            }
-        }
-        // The gem brush shows what it lays, in the editor.
-        Tool::Select | Tool::Gems => {}
+    let g = glyph(id);
+    let body = if g.inked_body { ink } else { Color32::WHITE };
+    let tip_start = if g.chisel { g.tip_end * 0.6 } else { 0.0 };
+    poly(quad(0.0, g.tip, tip_start, g.tip_end), ink);
+    poly(quad(g.tip, g.tip + 18.0, g.body, g.body), body);
+    // The cap at the end, in the ink's colour.
+    poly(quad(g.tip + 18.0, g.tip + 22.0, g.body, g.body), ink);
+    if matches!(
+        id,
+        "brush" | "brush_pen" | "ink" | "watercolor" | "dry_brush"
+    ) {
+        // The metal band between bristles and handle.
+        poly(
+            quad(g.tip, g.tip + 4.0, g.body + 1.0, g.body + 1.0),
+            Color32::from_gray(170),
+        );
     }
 }
 

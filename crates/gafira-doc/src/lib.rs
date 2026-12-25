@@ -35,6 +35,7 @@ mod layout;
 mod line;
 mod mockup;
 mod model3d;
+mod motion;
 pub mod msg;
 mod node;
 mod page;
@@ -51,8 +52,10 @@ mod show_when;
 mod table;
 mod text;
 mod text_effect;
+mod text_path;
 mod theme;
 pub mod timeline;
+mod transition;
 mod validate;
 pub mod visit;
 
@@ -102,6 +105,7 @@ pub use mockup::{
     MockupSettings, MockupSurface,
 };
 pub use model3d::{Model3dCamera, Model3dFormat, Model3dLighting, Model3dNode, Model3dProjection};
+pub use motion::{Motion, Plays};
 pub use node::{
     ExtensionNode, GroupNode, MAX_EXTENSION_DEPTH, Node, NodeKind, PathCommand, ShapeGeometry,
     ShapeNode, ShapePath, ShapeStroke, ShapeText, StrokeCap, StrokeDash, StrokeJoin, VerticalAlign,
@@ -129,6 +133,7 @@ pub use text::{
     nearest_face,
 };
 pub use text_effect::{TextEffect, TextEffectKind, TextEffectNumber};
+pub use text_path::TextPath;
 pub use theme::{
     ColorLink, ColorRole, FontLink, PAPER, PageTheme, PaintSlot, TextRole, ThemeLinks,
     set_text_family, text_family,
@@ -137,3 +142,4 @@ pub use timeline::{
     AssetEntry, AssetRef, AssetStorage, AssetTable, Clip, ClipSource, Marker, PixelSize, Sequence,
     Speed, TimelineError, Track, TrackKind,
 };
+pub use transition::{PageTransition, TransitionCorner, TransitionDirection, TransitionKind};

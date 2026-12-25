@@ -33,6 +33,8 @@ pub enum PageField {
     GridSubdivisions,
     /// `Page.duration`, in flicks.
     DurationTicks,
+    /// `Page.transition.seconds`.
+    TransitionSeconds,
 }
 
 impl fmt::Display for PageField {
@@ -47,6 +49,7 @@ impl fmt::Display for PageField {
             Self::GridStep => "grid step",
             Self::GridSubdivisions => "grid subdivisions",
             Self::DurationTicks => "duration",
+            Self::TransitionSeconds => "transition duration",
         })
     }
 }

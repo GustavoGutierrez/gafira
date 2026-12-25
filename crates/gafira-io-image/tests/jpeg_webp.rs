@@ -173,12 +173,12 @@ fn decode_webp(bytes: &[u8]) -> (u32, u32, Vec<u8>, bool) {
     assert!(decoder.has_alpha(), "RGBA");
     let mut pixels = vec![0; decoder.output_buffer_size().expect("a size")];
     decoder.read_image(&mut pixels).expect("the WebP decodes");
-    // A lossless WebP holds a `VP8L` chunk.
+    // A lossless WebP holds a `VP8L` chunk, after its colour profile.
     (
         width,
         height,
         pixels,
-        bytes.get(12..16) == Some(&b"VP8L"[..]),
+        bytes.windows(4).any(|tag| tag == b"VP8L"),
     )
 }
 

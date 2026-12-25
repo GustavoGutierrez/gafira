@@ -118,6 +118,28 @@ fn property() -> impl Strategy<Value = Property> {
                 };
                 Property::Reshape(at, ShapeGeometry::Path(path))
             }),
+        // S171-12: a text on a path, none, and one moved too far, which the
+        // command must refuse.
+        (
+            placement(),
+            prop_oneof![Just(None), Just(Some(0.5_f64)), Just(Some(9.0))]
+        )
+            .prop_map(|(at, shift)| {
+                use gafira_doc::{PathCommand, ShapePath, TextPath};
+                Property::TextPath(
+                    at,
+                    shift.map(|shift| {
+                        let commands = vec![
+                            PathCommand::MoveTo([0.0, 0.5]),
+                            PathCommand::LineTo([1.0, 0.5]),
+                        ];
+                        Box::new(TextPath {
+                            shift,
+                            ..TextPath::new(ShapePath { commands })
+                        })
+                    }),
+                )
+            }),
     ]
 }
 
@@ -387,6 +409,24 @@ fn page_size() -> impl Strategy<Value = PageSize> {
     (side.clone(), side).prop_map(|(width, height)| PageSize { width, height })
 }
 
+/// No transition or one of any kind, its duration sometimes out of range.
+fn page_transition() -> impl Strategy<Value = Option<gafira_doc::PageTransition>> {
+    prop::option::of(
+        (
+            prop::sample::select(gafira_doc::TransitionKind::ALL.to_vec()),
+            prop::sample::select(gafira_doc::TransitionDirection::ALL.to_vec()),
+            0.0..3.3_f64,
+        )
+            .prop_map(|(kind, direction, seconds)| gafira_doc::PageTransition {
+                kind,
+                direction,
+                seconds,
+                colors: None,
+                corner: gafira_doc::TransitionCorner::default(),
+            }),
+    )
+}
+
 /// A page field or the DPI. DPI values reach past both ends of the valid
 /// range, and the pages the generator builds make some of them overflow.
 fn page_property() -> impl Strategy<Value = Property> {
@@ -395,6 +435,7 @@ fn page_property() -> impl Strategy<Value = Property> {
         page_size().prop_map(Property::PageSize),
         any::<bool>().prop_map(Property::PageLocked),
         any::<bool>().prop_map(Property::PageHidden),
+        page_transition().prop_map(Property::PageTransition),
         prop_oneof![
             8 => 1..=10_000_u32,
             1 => Just(0_u32),

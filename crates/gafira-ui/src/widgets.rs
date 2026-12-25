@@ -45,6 +45,15 @@ pub(crate) fn toggle(ui: &mut Ui, theme: &Theme, on: &mut bool) -> Response {
     response
 }
 
+/// A dialog over the screen with room round what it says: 24 px at every
+/// side (owner request), where egui leaves 6.
+pub(crate) fn dialog(ctx: &egui::Context, theme: &Theme, id: &'static str) -> egui::Modal {
+    let frame = egui::Frame::popup(&ctx.style())
+        .corner_radius(theme.radius_md())
+        .inner_margin(egui::Margin::same(24));
+    egui::Modal::new(egui::Id::new(id)).frame(frame)
+}
+
 /// The coral button: one per view (DIS-15).
 pub(crate) fn primary(ui: &mut Ui, theme: &Theme, text: String) -> Response {
     let height = px(theme.tokens.size.control.lg);

@@ -972,6 +972,10 @@ pub(super) fn boxed(
     pasted: bool,
 ) -> (gafira_doc::TextSizing, Placement) {
     use gafira_doc::TextSizing;
+    // On a path the box is made to fit once written (spec 171).
+    if text.path.is_some() {
+        return (text.sizing, *placement);
+    }
     let mut next = text.clone();
     next.content = content.clone();
     // A text drawn from its outline (its own spacing, line height, several

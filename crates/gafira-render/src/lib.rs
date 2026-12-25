@@ -43,4 +43,4 @@ pub use planner::{
 pub use pool::{InlinePool, WorkerPool};
 pub use scope::{PageScope, ScopeError};
 pub use stroke_style::stroke_layers;
-pub use text_effects::{TextPiece, pieces_bounds};
+pub use text_effects::{TextPiece, pieces_bounds, text_shadow};

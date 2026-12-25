@@ -52,6 +52,10 @@ pub struct ViewSettings {
     /// default, and not written while off, so the file stays as before.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub margins: bool,
+    /// The strip of pages under the canvas (spec 172). Off by default, and
+    /// not written while off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pages: bool,
 }
 
 impl Default for ViewSettings {
@@ -69,6 +73,7 @@ impl ViewSettings {
             guides,
             magnet,
             margins: false,
+            pages: false,
         }
     }
 
@@ -76,6 +81,13 @@ impl ViewSettings {
     #[must_use]
     pub const fn with_margins(mut self, margins: bool) -> Self {
         self.margins = margins;
+        self
+    }
+
+    /// These switches with the strip of pages shown or not.
+    #[must_use]
+    pub const fn with_pages(mut self, pages: bool) -> Self {
+        self.pages = pages;
         self
     }
 

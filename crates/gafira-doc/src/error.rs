@@ -195,6 +195,8 @@ pub enum ValidationError {
     /// P4/P7: a mockup out of its ranges, or whose photo, maps or designs
     /// are not in the asset table (spec 151).
     InvalidMockup { node: NodeId },
+    /// P4: the path of a text is not well formed (spec 171).
+    InvalidTextPath { node: NodeId },
     /// P4: an effect is not well formed (spec 065).
     InvalidEffect {
         node: NodeId,
@@ -313,6 +315,9 @@ impl fmt::Display for ValidationError {
             }
             Self::InvalidFrame { node } => {
                 write!(f, "node {node}: the frame is not valid")
+            }
+            Self::InvalidTextPath { node } => {
+                write!(f, "node {node}: the path of the text is not valid")
             }
             Self::InvalidEffect { node, problem } => {
                 write!(f, "node {node}: the effect is not valid ({problem:?})")

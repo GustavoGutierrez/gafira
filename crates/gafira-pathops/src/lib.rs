@@ -15,12 +15,14 @@ mod simplify;
 mod stroke;
 mod validate;
 pub mod vector;
+mod walk;
 
 pub use error::{InvalidNumber, NonFiniteValue, PathOpError};
 pub use hittest::Containment;
 pub use path::Path;
 pub use pop::{PopPaths, coverage, frame_outline, pop_paths};
 pub use stroke::StrokeStyle;
+pub use walk::PathWalk;
 
 pub use gafira_geom::{Affine, Point, Rect, Vec2};
 pub use kurbo::{BezPath, Cap, Join, PathEl};

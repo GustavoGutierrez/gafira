@@ -13,7 +13,7 @@ use gafira_text::FontStack;
 pub type FontLoader = Arc<dyn Fn(&str) -> Option<Arc<[u8]>> + Send + Sync>;
 
 /// A face name and what the loader gave for it.
-type Loaded = (String, Option<Arc<[u8]>>);
+type Loaded = (String, Arc<[u8]>);
 
 /// Font files by family name, in the order they were added.
 ///
@@ -27,8 +27,10 @@ pub struct FontBook {
     /// What draws the characters a face lacks, before the other faces (spec
     /// 165).
     symbols: Option<Arc<[u8]>>,
-    /// The loader of the faces the book lacks, and what it gave, once per
-    /// name (spec 062).
+    /// The loader of the faces the book lacks, and the ones it gave, read
+    /// once (spec 062). One it lacks is asked for again: the fonts of the
+    /// system are found while the app already draws, and a person can add
+    /// one at any time.
     loader: Option<FontLoader>,
     loaded: Arc<Mutex<Vec<Loaded>>>,
     /// The stacks ready to lay text out, by face, for the next text that
@@ -70,11 +72,11 @@ impl FontBook {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((_, bytes)) = loaded.iter().find(|(name, _)| name == family) {
-            return bytes.clone();
+            return Some(Arc::clone(bytes));
         }
-        let bytes = loader(family);
-        loaded.push((family.to_owned(), bytes.clone()));
-        bytes
+        let bytes = loader(family)?;
+        loaded.push((family.to_owned(), Arc::clone(&bytes)));
+        Some(bytes)
     }
 
     /// An empty book: no text draws.
@@ -146,6 +148,12 @@ impl FontBook {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         };
+        // A face nobody has yet is laid out with the first one, and kept as
+        // it: its own name is free for when it arrives.
+        let face = match self.faces.first() {
+            Some((first, _)) if !self.contains(face) => first.as_str(),
+            _ => face,
+        };
         let kept = ready().get_mut(face).and_then(Vec::pop);
         let mut stack = match kept {
             Some(stack) => stack,
@@ -208,12 +216,27 @@ mod tests {
         assert_eq!(book.stack("Otra")[0].as_ref(), [1u8]);
         let before = calls.load(std::sync::atomic::Ordering::SeqCst);
         let _ = book.stack("Sistema Bold");
-        assert!(!book.contains("Otra"));
         assert_eq!(
             calls.load(std::sync::atomic::Ordering::SeqCst),
             before,
             "loaded once"
         );
+    }
+
+    // S62-05: a font found after a text asked for it is used from then on.
+    #[test]
+    fn s62_05_a_font_that_arrives_late_is_used() {
+        let here = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = Arc::clone(&here);
+        let book = FontBook::new()
+            .with("Inter", vec![1u8])
+            .with_loader(Arc::new(move |_: &str| {
+                seen.load(std::sync::atomic::Ordering::SeqCst)
+                    .then(|| Arc::from(vec![9u8]))
+            }));
+        assert_eq!(book.stack("Tarde")[0].as_ref(), [1u8]);
+        here.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(book.stack("Tarde")[0].as_ref(), [9u8]);
     }
 
     // S30-01: the family asked for leads the stack; an unknown one falls back

@@ -1,0 +1,29 @@
+[package]
+name = "gafira-io-motion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Spec 173: the patches and the times of each animated image, read below the
+# level of `image`, which drops the repetitions of a GIF.
+gif.workspace = true
+png.workspace = true
+image-webp.workspace = true
+# The pictures inside a Lottie file, and smaller previews.
+image.workspace = true
+# Lottie: its own reader over the drawing library the app already has.
+serde_json.workspace = true
+base64.workspace = true
+kurbo.workspace = true
+tiny-skia.workspace = true
+# dotLottie.
+zip.workspace = true
+# Animated SVG.
+roxmltree.workspace = true
+resvg.workspace = true
+
+[lints]
+workspace = true

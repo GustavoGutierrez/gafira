@@ -11,6 +11,7 @@ use gafira_doc::msg::{Message, MsgArg};
 use gafira_doc::{Document, PageId};
 use gafira_engine::{ExportDesk, Gafira, PagePreview};
 use gafira_ports::export::{ExportRequest, ExportScope};
+use gafira_ports::store::ContentStore;
 
 use crate::icons::Icon;
 use crate::style::Theme;
@@ -149,8 +150,13 @@ pub(crate) struct Weight {
 }
 
 impl Desk {
-    pub(crate) fn new(ctx: &egui::Context, engine: &Gafira) -> Option<Self> {
-        let desk = Arc::new(engine.export().desk().ok()?);
+    /// The desk of `over`: a design and where its images are read.
+    pub(crate) fn new(
+        ctx: &egui::Context,
+        engine: &Gafira,
+        over: (Arc<Document>, Arc<dyn ContentStore>),
+    ) -> Self {
+        let desk = Arc::new(engine.export().desk_over(over));
         let waker = |ctx: &egui::Context| {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -174,7 +180,7 @@ impl Desk {
                 }
             },
         );
-        Some(Self {
+        Self {
             painter,
             scale,
             large: Vec::new(),
@@ -184,7 +190,7 @@ impl Desk {
             rested: (Vec::new(), 0.0),
             strip_at: None,
             last: Weight::default(),
-        })
+        }
     }
 
     /// Takes what the threads made and wishes for `view`, then for the pages

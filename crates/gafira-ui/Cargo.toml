@@ -59,6 +59,7 @@ sha2.workspace = true
 ed25519-dalek.workspace = true
 arboard.workspace = true
 # Spec 066, S66-10: custom frames from SVG and PDF outlines.
+gafira-io-motion.workspace = true
 gafira-io-vector.workspace = true
 # Spec 100: 3D models, read and drawn on the CPU (D-130).
 gafira-model3d.workspace = true

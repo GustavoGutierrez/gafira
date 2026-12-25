@@ -55,6 +55,76 @@ pub(crate) fn slide_size(document: &Document, page: &Page) -> Result<(i64, i64),
     Ok((clamp(px.width()), clamp(px.height())))
 }
 
+/// How the slide of `page` comes in (spec 172): the nearest one PowerPoint
+/// has, its duration in milliseconds where it is understood. Nothing for the
+/// first page, which comes after none.
+fn transition(document: &Document, page: &Page) -> String {
+    use gafira_doc::{TransitionDirection as D, TransitionKind as K};
+    let first = document.pages().first().is_some_and(|p| p.id == page.id);
+    let Some(change) = page.transition.filter(|_| !first) else {
+        return String::new();
+    };
+    // Only some of them go to a corner there.
+    let (to, corner) = match change.way() {
+        D::Left | D::In | D::Out | D::Clockwise | D::Counterclockwise => ("l", false),
+        D::Right => ("r", false),
+        D::Up => ("u", false),
+        D::Down => ("d", false),
+        D::UpLeft => ("lu", true),
+        D::UpRight => ("ru", true),
+        D::DownRight => ("rd", true),
+        D::DownLeft => ("ld", true),
+    };
+    let zoom = if change.way() == D::Out { "out" } else { "in" };
+    // What every PowerPoint reads, and what others read too.
+    let plain = match change.kind {
+        K::Dissolve | K::Match => "<p:fade/>".to_owned(),
+        K::Slide | K::Flow if !corner => format!("<p:push dir=\"{to}\"/>"),
+        K::Slide | K::Flow | K::Stack => format!("<p:cover dir=\"{to}\"/>"),
+        K::Circle => "<p:circle/>".to_owned(),
+        K::Colors | K::Line if !corner => format!("<p:wipe dir=\"{to}\"/>"),
+        K::Colors | K::Line => format!("<p:strips dir=\"{to}\"/>"),
+        K::Zoom => format!("<p:zoom dir=\"{zoom}\"/>"),
+        K::Blinds if matches!(change.way(), D::Left | D::Right) => {
+            "<p:blinds dir=\"vert\"/>".to_owned()
+        }
+        K::Blinds => "<p:blinds dir=\"horz\"/>".to_owned(),
+        K::Swing => "<p:wheel spokes=\"1\"/>".to_owned(),
+    };
+    // The nearer one of the newer versions, where there is one: Morph for
+    // what both pages have, Zoom, and Fall Over.
+    let (needs, space, rich) = match change.kind {
+        K::Match => (
+            "p159",
+            " xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\"",
+            "<p159:morph option=\"byObject\"/>".to_owned(),
+        ),
+        K::Zoom => ("p14", "", format!("<p14:warp dir=\"{zoom}\"/>")),
+        K::Swing => {
+            let mirrored = if change.way() == D::Counterclockwise {
+                " invX=\"1\""
+            } else {
+                ""
+            };
+            (
+                "p15",
+                " xmlns:p15=\"http://schemas.microsoft.com/office/powerpoint/2012/main\"",
+                format!("<p15:prstTrans prst=\"fallOver\"{mirrored}/>"),
+            )
+        }
+        _ => ("p14", "", plain.clone()),
+    };
+    let speed = match change.seconds {
+        s if s <= 0.5 => "fast",
+        s if s <= 1.0 => "med",
+        _ => "slow",
+    };
+    let ms = (change.seconds * 1000.0).round();
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"><mc:Choice{space} Requires=\"{needs}\"><p:transition spd=\"{speed}\" p14:dur=\"{ms}\">{rich}</p:transition></mc:Choice><mc:Fallback><p:transition spd=\"{speed}\">{plain}</p:transition></mc:Fallback></mc:AlternateContent>"
+    )
+}
+
 /// The slide of `page`.
 pub(crate) fn slide(document: &Document, page: &Page, media: &mut Media<'_>) -> Slide {
     let mut writer = Writer {
@@ -77,7 +147,8 @@ pub(crate) fn slide(document: &Document, page: &Page, media: &mut Media<'_>) -> 
         }
     }
     let xml = format!(
-        "{HEAD}<p:sld {NS}><p:cSld>{background}<p:spTree>{EMPTY_TREE}{tree}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
+        "{HEAD}<p:sld {NS}><p:cSld>{background}<p:spTree>{EMPTY_TREE}{tree}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{}</p:sld>",
+        transition(document, page)
     );
     Slide {
         xml,

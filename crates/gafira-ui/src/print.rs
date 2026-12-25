@@ -52,6 +52,15 @@ pub(crate) enum Answer {
 }
 
 impl Dialog {
+    /// The images that move, at these instants (spec 173).
+    pub(crate) fn at_instants(
+        mut self,
+        instants: Option<std::collections::BTreeMap<gafira_doc::NodeId, u64>>,
+    ) -> Self {
+        self.pdf = self.pdf.at_instants(instants);
+        self
+    }
+
     /// The dialog for the page of the selection, if any, with the printers
     /// of the system, the default one first and chosen (S124-01).
     pub(crate) fn new(engine: &Gafira, printing: &dyn Printing, page: Option<PageId>) -> Self {

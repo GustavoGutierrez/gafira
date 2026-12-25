@@ -123,6 +123,12 @@ fn s44_12_view_switches_round_trip_and_default_to_on() {
         partial.rulers && partial.guides && !partial.magnet,
         "a missing switch reads as on"
     );
+    // S172-01: so are the pages under the canvas.
+    assert!(!view.pages);
+    let pages = Settings::default().with_view(view.with_pages(true));
+    let json = serde_json::to_string(&pages).expect("writes");
+    assert!(json.contains(r#""pages":true"#), "{json}");
+    assert_eq!(read(&json).expect("reads"), pages);
     // Márgenes (owner request): off by default, written only when on.
     assert!(!view.margins);
     let margins = Settings::default().with_view(view.with_margins(true));

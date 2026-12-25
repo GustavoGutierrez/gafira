@@ -44,6 +44,28 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl ExportDesk {
+    /// The design it holds.
+    #[must_use]
+    pub fn document(&self) -> &Arc<Document> {
+        &self.document
+    }
+
+    /// As [`ExportService::picture_document`](crate::ExportService::picture_document),
+    /// away from the window thread (spec 172).
+    ///
+    /// # Errors
+    /// Those of `ExportService::picture_document`.
+    pub fn picture_document(
+        &self,
+        document: &Document,
+        page: PageId,
+        transparent: bool,
+        fit: (u32, u32),
+    ) -> Result<PagePreview, EngineError> {
+        let ports = (&*self.pages, &*self.images, &*self.store);
+        draw_page(ports, document, page, transparent, Some(fit))
+    }
+
     /// As [`ExportService::preview`](crate::ExportService::preview), of the
     /// snapshot.
     ///
@@ -63,6 +85,40 @@ impl ExportDesk {
     /// [`EngineError::Export`], as the export itself; its `Cancelled` when
     /// `cancel` fires.
     pub fn weigh(&self, request: &ExportRequest, cancel: &CancelToken) -> Result<u64, EngineError> {
+        let mut scale = Scale::default();
+        self.run(request, &mut scale, cancel)?;
+        Ok(scale
+            .0
+            .iter()
+            .map(|size| size.load(Ordering::Relaxed))
+            .sum())
+    }
+
+    /// The files the export of `request` would write, in memory (spec 174).
+    ///
+    /// # Errors
+    /// Those of [`weigh`](Self::weigh).
+    pub fn files(
+        &self,
+        request: &ExportRequest,
+        cancel: &CancelToken,
+    ) -> Result<Vec<Vec<u8>>, EngineError> {
+        let mut shelf = Shelf::default();
+        self.run(request, &mut shelf, cancel)?;
+        Ok(shelf
+            .0
+            .iter()
+            .map(|file| std::mem::take(held(file).get_mut()))
+            .collect())
+    }
+
+    /// Runs the export of `request` into `sink`.
+    fn run(
+        &self,
+        request: &ExportRequest,
+        sink: &mut dyn ExportSink,
+        cancel: &CancelToken,
+    ) -> Result<(), EngineError> {
         let exporter = self
             .exporters
             .iter()
@@ -87,19 +143,13 @@ impl ExportDesk {
             store: &*self.store,
             pages: &pages,
         };
-        let mut scale = Scale::default();
         let outcome = exporter
-            .export(&job, &mut scale, &NoProgress, cancel)
+            .export(&job, sink, &NoProgress, cancel)
             .and_then(|_| cancel.check().map_err(Into::into));
         if let Some(error) = held(&pages.failed).take() {
             return Err(EngineError::Export(error));
         }
-        outcome.map_err(EngineError::Export)?;
-        Ok(scale
-            .0
-            .iter()
-            .map(|size| size.load(Ordering::Relaxed))
-            .sum())
+        outcome.map(|_| ()).map_err(EngineError::Export)
     }
 
     /// The renderer of `pages`, their images decoded once.
@@ -178,6 +228,36 @@ impl PageRenderer for Kept<'_> {
         cancel: &CancelToken,
     ) -> Result<Option<Vec<RenderOp>>, RenderError> {
         self.renderer(cancel)?.vectors(page, cancel)
+    }
+}
+
+/// Keeps what each file would hold.
+#[derive(Default)]
+struct Shelf(Vec<Arc<Mutex<io::Cursor<Vec<u8>>>>>);
+
+impl ExportSink for Shelf {
+    fn create(&mut self, _name: &str) -> io::Result<Box<dyn WriteSeek + Send>> {
+        let file = Arc::new(Mutex::new(io::Cursor::new(Vec::new())));
+        self.0.push(Arc::clone(&file));
+        Ok(Box::new(Held(file)))
+    }
+}
+
+struct Held(Arc<Mutex<io::Cursor<Vec<u8>>>>);
+
+impl Write for Held {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        held(&self.0).write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Seek for Held {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        held(&self.0).seek(to)
     }
 }
 

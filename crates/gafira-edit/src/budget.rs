@@ -58,7 +58,13 @@ fn rich_bytes(text: &gafira_doc::RichText) -> usize {
 fn node_bytes(node: &Node) -> usize {
     let heap = match &node.kind {
         NodeKind::Extension(ext) => ext.type_id.len() + value_bytes(&ext.payload),
-        NodeKind::Text(text) => rich_bytes(&text.content),
+        NodeKind::Text(text) => {
+            let path = text.path.as_ref().map_or(0, |path| {
+                size_of::<gafira_doc::TextPath>()
+                    + path.path.commands.len() * size_of::<gafira_doc::PathCommand>()
+            });
+            rich_bytes(&text.content) + path
+        }
         // A path keeps its orders on the heap (spec 054), and a shape's
         // text its words (spec 055).
         NodeKind::Shape(shape) => {

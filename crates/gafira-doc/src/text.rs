@@ -479,6 +479,10 @@ pub struct TextNode {
     /// What is done to its letters (spec 089). Additive to schema 1.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::TextEffect>,
+    /// The path its lines follow (spec 171), which wins over `curve`.
+    /// Additive to schema 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<Box<crate::TextPath>>,
 }
 
 fn is_straight(curve: &f64) -> bool {
@@ -498,8 +502,8 @@ impl TextNode {
     /// The line height range, as a multiple of the size (FD-41).
     pub const LINE_HEIGHT: std::ops::RangeInclusive<f64> = 0.5..=4.0;
 
-    /// Whether it is drawn from its outline (curve, spacing, line height,
-    /// gradient or effects) rather than as plain lines of words.
+    /// Whether it is drawn from its outline (curve, path, spacing, line
+    /// height, gradient or effects) rather than as plain lines of words.
     #[must_use]
     pub fn styled(&self) -> bool {
         self.curve != 0.0
@@ -507,6 +511,7 @@ impl TextNode {
             || self.line_height.is_some()
             || self.gradient.is_some()
             || !self.effects.is_empty()
+            || self.path.is_some()
             || self.content.mixed()
     }
 
@@ -522,6 +527,7 @@ impl TextNode {
             line_height: None,
             gradient: None,
             effects: Vec::new(),
+            path: None,
         }
     }
 }

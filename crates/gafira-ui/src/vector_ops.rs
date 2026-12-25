@@ -9,8 +9,8 @@
 use egui::KeyboardShortcut;
 use gafira_doc::msg::MessageKey;
 use gafira_doc::{
-    BlendMode, Gradient, GradientKind, LineDash, Node, NodeId, NodeKind, Page, Placement,
-    RoutePiece, ShapeGeometry, ShapeNode, ShapeStroke, StrokeDash,
+    BlendMode, FinishStack, Gradient, GradientKind, LineDash, Node, NodeId, NodeKind, Page,
+    Placement, RoutePiece, ShapeGeometry, ShapeNode, ShapeStroke, StrokeDash, ThemeLinks,
 };
 use gafira_edit::{
     Command, InsertNodes, NodeSpec, Property, RemoveNodes, SetProperty, Transaction,
@@ -24,6 +24,9 @@ use kurbo::{Affine, BezPath, Point, Shape as _};
 use crate::icons::Icon;
 use crate::shortcuts as keys_of;
 use crate::{gradient_edit, group, pen, shapes};
+
+mod letters;
+pub(crate) mod on_path;
 
 /// Two areas this close, as a part of the larger, are the same one.
 const SAME_AREA: f64 = 1e-7;
@@ -45,11 +48,13 @@ pub(crate) enum VectorOp {
     /// The outline of a line or a path as a shape with a fill, so the
     /// operations on areas take it.
     Outline,
+    /// The letters of a text as a shape, no longer written (spec 170).
+    Letters,
 }
 
 impl VectorOp {
     /// In the order of the menus.
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Union,
         Self::Difference,
         Self::Intersection,
@@ -62,6 +67,7 @@ impl VectorOp {
         Self::Fracture,
         Self::Flatten,
         Self::Outline,
+        Self::Letters,
     ];
 
     /// Whether a line follows it in the menus.
@@ -85,6 +91,7 @@ impl VectorOp {
             Self::Fracture => "vector.fracture",
             Self::Flatten => "vector.flatten",
             Self::Outline => "vector.outline",
+            Self::Letters => "vector.letters",
         }
     }
 
@@ -102,6 +109,7 @@ impl VectorOp {
             Self::Fracture => "vector.fracture_hint",
             Self::Flatten => "vector.flatten_hint",
             Self::Outline => "vector.outline_hint",
+            Self::Letters => "vector.letters_hint",
         }
     }
 
@@ -119,6 +127,7 @@ impl VectorOp {
             Self::Fracture => Icon::VectorFracture,
             Self::Flatten => Icon::VectorFlatten,
             Self::Outline => Icon::PathCurve,
+            Self::Letters => Icon::VectorLetters,
         }
     }
 
@@ -136,6 +145,7 @@ impl VectorOp {
             Self::Fracture => keys_of::VECTOR_FRACTURE,
             Self::Flatten => keys_of::VECTOR_FLATTEN,
             Self::Outline => keys_of::VECTOR_OUTLINE,
+            Self::Letters => keys_of::VECTOR_LETTERS,
         }
     }
 
@@ -169,6 +179,10 @@ pub(crate) enum Reason {
     /// It takes one.
     NeedsOne,
     NeedsAny,
+    /// It takes a text.
+    NeedsText,
+    /// A text with nothing written.
+    NoWords,
     Locked,
     /// Not all in the same group.
     Apart,
@@ -205,6 +219,8 @@ impl Reason {
             Self::NeedsPair => "vector.why_pair",
             Self::NeedsOne => "vector.why_one",
             Self::NeedsAny => "vector.why_any",
+            Self::NeedsText => "vector.why_needs_text",
+            Self::NoWords => "vector.why_no_words",
             Self::Locked => "vector.why_locked",
             Self::Apart => "vector.why_apart",
             Self::Text => "vector.why_text",
@@ -231,15 +247,16 @@ impl Reason {
 #[derive(Clone, Debug)]
 struct Source {
     node: Node,
-    /// A line becomes a shape; a shape keeps being the one it is.
-    line: bool,
+    /// A line or a text gives way to new shapes; a shape keeps being the
+    /// one it is.
+    replaced: bool,
     placement: Placement,
     shape: ShapeNode,
     path: BezPath,
 }
 
 impl Source {
-    fn of(page: &Page, id: NodeId) -> Result<Self, Reason> {
+    fn of(page: &Page, id: NodeId, op: VectorOp) -> Result<Self, Reason> {
         let node = page.node(id).ok_or(Reason::Other)?;
         if node.base.locked {
             return Err(Reason::Locked);
@@ -259,7 +276,7 @@ impl Source {
                     return Err(Reason::Failed);
                 }
                 Ok(Self {
-                    line: false,
+                    replaced: false,
                     placement,
                     shape: shape.clone(),
                     path: to_page * local(shape, &placement),
@@ -298,13 +315,14 @@ impl Source {
                 });
                 shape.stroke_gradient.clone_from(&line.stroke_gradient);
                 Ok(Self {
-                    line: true,
+                    replaced: true,
                     placement: Placement::new(x, y, w, h),
                     shape,
                     path,
                     node: node.clone(),
                 })
             }
+            NodeKind::Text(_) if op == VectorOp::Letters => letters::source(page, node),
             NodeKind::Text(_) => Err(Reason::Text),
             NodeKind::Image(_) | NodeKind::Frame(_) => Err(Reason::Picture),
             NodeKind::Group(_) => Err(Reason::Group),
@@ -426,6 +444,7 @@ impl Source {
             placement,
             shape,
             path: path.clone(),
+            look: None,
         })
     }
 }
@@ -479,6 +498,8 @@ pub(crate) struct Piece {
     placement: Placement,
     shape: ShapeNode,
     pub(crate) path: BezPath,
+    /// Its finishes and theme, when not those of its source.
+    look: Option<Box<(FinishStack, ThemeLinks)>>,
 }
 
 /// What becomes of one element.
@@ -543,7 +564,7 @@ impl Plan {
             let mut rest = pieces.as_slice();
             let mut made = Vec::new();
             if let Some((first, others)) = pieces.split_first()
-                && !source.line
+                && !source.replaced
             {
                 commands.push(Box::new(SetProperty::new(
                     page.id,
@@ -558,24 +579,43 @@ impl Plan {
             }
             if !rest.is_empty() {
                 let base = &source.node.base;
-                let specs: Vec<NodeSpec> = rest
+                let name = base.name.clone().or_else(|| letters::name(&source.node));
+                let mut specs: Vec<NodeSpec> = rest
                     .iter()
-                    .map(|piece| NodeSpec {
-                        name: base.name.clone(),
-                        opacity: base.opacity,
-                        blend: base.blend,
-                        visible: base.visible,
-                        finish: base.finish.clone(),
-                        theme: base.theme.clone(),
-                        ..NodeSpec::new(NodeKind::Shape(piece.shape.clone()), piece.placement)
+                    .map(|piece| {
+                        let (finish, theme) = match piece.look.as_deref() {
+                            Some((finish, theme)) => (finish, theme),
+                            None => (&base.finish, &base.theme),
+                        };
+                        NodeSpec {
+                            name: name.clone(),
+                            opacity: base.opacity,
+                            blend: base.blend,
+                            visible: base.visible,
+                            finish: finish.clone(),
+                            theme: theme.clone(),
+                            ..NodeSpec::new(NodeKind::Shape(piece.shape.clone()), piece.placement)
+                        }
                     })
                     .collect();
-                for _ in &specs {
-                    made.push(NodeId::new(next));
-                    next += 1;
+                let first = NodeId::new(next);
+                let count = specs.len() as u64;
+                if self.op == VectorOp::Letters {
+                    // A text goes on being one thing on the page.
+                    if count > 1 {
+                        specs = vec![letters::together(specs, name)];
+                        next += 1;
+                    }
+                    made.push(first);
+                } else {
+                    made.extend((next..next + count).map(NodeId::new));
                 }
+                next += count;
                 let at = list.iter().position(|other| *other == id)? + 1;
                 commands.push(Box::new(InsertNodes::new(page.id, parent, at, specs)));
+                if self.op == VectorOp::Letters {
+                    commands.extend(letters::reconnect(page, id, first));
+                }
             }
             chosen.push(made);
         }
@@ -593,7 +633,8 @@ pub(crate) fn enough(op: VectorOp, count: usize) -> Result<(), Reason> {
     match op {
         VectorOp::Uncombine | VectorOp::Split if count != 1 => Err(Reason::NeedsOne),
         VectorOp::Outline if count == 0 => Err(Reason::NeedsAny),
-        VectorOp::Uncombine | VectorOp::Split | VectorOp::Outline => Ok(()),
+        VectorOp::Letters if count == 0 => Err(Reason::NeedsText),
+        VectorOp::Uncombine | VectorOp::Split | VectorOp::Outline | VectorOp::Letters => Ok(()),
         VectorOp::Division | VectorOp::Cut if count != 2 => Err(Reason::NeedsPair),
         _ if count < 2 => Err(Reason::NeedsTwo),
         _ => Ok(()),
@@ -615,9 +656,21 @@ fn sources(page: &Page, nodes: &[NodeId], op: VectorOp) -> Result<Vec<Source>, R
         }
         above = parents.get(&id).copied().flatten();
     }
-    list.iter()
-        .filter(|id| nodes.contains(id))
-        .map(|id| Source::of(page, *id))
+    // Beside a text, anything else is left as it is.
+    let is_text = |id: &NodeId| {
+        page.node(*id)
+            .is_some_and(|n| matches!(n.kind, NodeKind::Text(_)))
+    };
+    let taken: Vec<NodeId> = list
+        .into_iter()
+        .filter(|id| nodes.contains(id) && (op != VectorOp::Letters || is_text(id)))
+        .collect();
+    if taken.is_empty() {
+        return Err(Reason::NeedsText);
+    }
+    taken
+        .into_iter()
+        .map(|id| Source::of(page, id, op))
         .collect()
 }
 
@@ -670,7 +723,7 @@ pub(crate) fn plan(page: &Page, nodes: &[NodeId], op: VectorOp) -> Result<Plan, 
     // with anything else in it, it is a shape like any other.
     let joins = !matches!(
         op,
-        VectorOp::Outline | VectorOp::Fracture | VectorOp::Flatten
+        VectorOp::Outline | VectorOp::Fracture | VectorOp::Flatten | VectorOp::Letters
     );
     if joins && !sources.iter().all(|s| s.shape.drawn_with.is_some()) {
         sources[0].shape.drawn_with = None;
@@ -815,6 +868,10 @@ pub(crate) fn plan(page: &Page, nodes: &[NodeId], op: VectorOp) -> Result<Plan, 
             fates
         }
         VectorOp::Outline => sources.iter().map(outlined).collect::<Result<_, _>>()?,
+        VectorOp::Letters => sources
+            .iter()
+            .map(|source| letters::shapes(source).map(Fate::Becomes))
+            .collect::<Result<_, _>>()?,
     };
     Ok(Plan {
         op,
@@ -861,6 +918,7 @@ fn outlined(source: &Source) -> Result<Fate, Reason> {
             placement: source.placement,
             shape: under,
             path: source.path.clone(),
+            look: None,
         });
     }
     pieces.push(line);

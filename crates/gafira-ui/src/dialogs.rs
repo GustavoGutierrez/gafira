@@ -5,6 +5,7 @@ use egui::RichText;
 use gafira_engine::RecoveryEntry;
 
 use crate::files::project_name;
+use crate::icons::{self, Icon, Weight};
 use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
@@ -30,19 +31,35 @@ pub(crate) fn recovery(
     failure: Option<&str>,
 ) -> RecoveryChoice {
     let mut choice = RecoveryChoice::None;
-    egui::Modal::new(egui::Id::new("recovery")).show(ctx, |ui| {
+    widgets::dialog(ctx, theme, "recovery").show(ctx, |ui| {
         ui.set_width(520.0);
-        ui.label(
-            RichText::new(texts.t(&gafira_doc::msg!("recovery.title"))).font(theme.font("h3")),
-        );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            // The clock that goes back, on a disc (owner request).
+            let (disc, _) = ui.allocate_exact_size(egui::Vec2::splat(40.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(disc.center(), 20.0, theme.c("selection.bg"));
+            icons::paint(
+                ui.painter(),
+                egui::Rect::from_center_size(disc.center(), egui::Vec2::splat(22.0)),
+                Icon::Versions,
+                Weight::Regular,
+                theme.c("text"),
+            );
+            ui.label(
+                RichText::new(texts.t(&gafira_doc::msg!("recovery.title")))
+                    .font(theme.bold_font("body-lg")),
+            );
+        });
         if let Some(failure) = failure {
             ui.label(RichText::new(failure).color(theme.c("primary.bg")));
         }
-        ui.add_space(12.0);
         for (index, entry) in entries.iter().enumerate() {
+            ui.add_space(16.0);
             let name = project_name(entry.origin.as_deref())
                 .unwrap_or_else(|| texts.t(&gafira_doc::msg!("recovery.unnamed")));
             ui.label(RichText::new(name).font(theme.font("ui-label")));
+            ui.add_space(8.0);
             if confirming == Some(index) {
                 ui.label(texts.t(&gafira_doc::msg!("recovery.confirm_discard")));
                 ui.horizontal(|ui| {
@@ -81,7 +98,6 @@ pub(crate) fn recovery(
                     }
                 });
             }
-            ui.add_space(12.0);
         }
     });
     choice
@@ -97,9 +113,12 @@ pub(crate) enum LeaveChoice {
 
 pub(crate) fn leave(ctx: &egui::Context, theme: &Theme, texts: &Texts) -> LeaveChoice {
     let mut choice = LeaveChoice::None;
-    let response = egui::Modal::new(egui::Id::new("leave")).show(ctx, |ui| {
+    let response = widgets::dialog(ctx, theme, "leave").show(ctx, |ui| {
         ui.set_width(420.0);
-        ui.label(RichText::new(texts.t(&gafira_doc::msg!("leave.title"))).font(theme.font("h3")));
+        ui.label(
+            RichText::new(texts.t(&gafira_doc::msg!("leave.title")))
+                .font(theme.bold_font("body-lg")),
+        );
         ui.label(texts.t(&gafira_doc::msg!("leave.body")));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
@@ -138,10 +157,11 @@ pub(crate) fn svg_import(
     files: &[std::path::PathBuf],
 ) -> SvgImport {
     let mut choice = SvgImport::Waiting;
-    let response = egui::Modal::new(egui::Id::new("svg_import")).show(ctx, |ui| {
+    let response = widgets::dialog(ctx, theme, "svg_import").show(ctx, |ui| {
         ui.set_width(460.0);
         ui.label(
-            RichText::new(texts.t(&gafira_doc::msg!("svg_import.title"))).font(theme.font("h3")),
+            RichText::new(texts.t(&gafira_doc::msg!("svg_import.title")))
+                .font(theme.bold_font("body-lg")),
         );
         let names: Vec<String> = files
             .iter()
