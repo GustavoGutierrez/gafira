@@ -32,7 +32,7 @@ const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
           <Picture
             src={art.themeAfter}
             formats={formats}
-            widths={[480, 720, 900]}
+            widths={[480, 720, 900, 1200]}
             sizes="(max-width: 900px) calc(100vw - 48px), 680px"
             alt={t.compare.afterAlt}
             loading="lazy"
@@ -41,7 +41,7 @@ const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
             <Picture
               src={art.themeBefore}
               formats={formats}
-              widths={[480, 720, 900]}
+              widths={[480, 720, 900, 1200]}
               sizes="(max-width: 900px) calc(100vw - 48px), 680px"
               alt={t.compare.beforeAlt}
               loading="lazy"
@@ -112,7 +112,7 @@ const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
             <Picture
               src={art.brush}
               formats={formats}
-              widths={[560, 800, 1022]}
+              widths={[480, 720, 1086]}
               sizes="(max-width: 900px) calc(100vw - 48px), 480px"
               alt={brush.alt}
               loading="lazy"
@@ -301,10 +301,9 @@ const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
     min-height: 300px;
   }
 
-  /* The brush list is the point of this one: keep it in frame. */
+  /* The person and the crown stay in frame when the sides are cut. */
   .tile--brush .tile__art :global(img) {
-    object-position: left center;
-    transform-origin: left center;
+    object-position: 48% top;
   }
 
   .tile__art :global(img) {
@@ -411,8 +410,8 @@ const formats: ('avif' | 'webp')[] = ['avif', 'webp'];
 
   .compare__tag {
     position: absolute;
-    top: 16px;
-    padding: 4px 12px;
+    bottom: 12px;
+    padding: 2px 12px;
     border-radius: 999px;
     background: rgb(24 36 59 / 0.82);
     color: #fff;
