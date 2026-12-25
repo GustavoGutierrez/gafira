@@ -1,9 +1,8 @@
 ---
-// Specs 173 and 174: what the next version brings, before it can be
-// downloaded, so it has no download button. When it is out, change the badge.
+// Specs 170 to 175: what Gafira 2.6.0 brings.
 import { Picture } from 'astro:assets';
 import Icon from './Icon.astro';
-import { copy, type Locale } from '../i18n/ui';
+import { copy, homePath, type Locale } from '../i18n/ui';
 import brandEs from '../assets/next/brand-es.webp';
 import brandEn from '../assets/next/brand-en.webp';
 
@@ -38,6 +37,10 @@ const brand = locale === 'es' ? brandEs : brandEn;
         }
       </ul>
       <p class="next__also">{t.also}</p>
+      <a class="button button--primary next__cta" href={`${homePath(locale)}#download`}>
+        <Icon name="download-simple" size={20} />
+        {t.cta}
+      </a>
     </div>
     <div class="next__shots">
       <figure class="reveal reveal--zoom" style="--delay:60ms">
@@ -80,6 +83,10 @@ const brand = locale === 'es' ? brandEs : brandEn;
 </section>
 
 <style>
+  .next__cta {
+    margin-top: 28px;
+  }
+
   .next__inner {
     display: grid;
     grid-template-columns: 5fr 7fr;

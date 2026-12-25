@@ -75,13 +75,13 @@ export interface Copy {
     more: { title: string; groups: { title: string; items: { icon: string; label: string }[] }[] };
   };
   next: {
-    /** Says it cannot be downloaded yet. */
     badge: string;
     title: string;
     lead: string;
     points: Feature[];
     /** The other news of the version, one line each. */
     also: string;
+    cta: string;
     /** The words of the sample design. */
     sample: string;
     alts: { motion: string; brand: string };
@@ -325,7 +325,7 @@ const es: Copy = {
       },
       {
         title: 'Comparte',
-        text: 'Exporta en PNG, JPEG, WebP, AVIF, SVG, PDF o PowerPoint, listo para publicar o imprimir.',
+        text: 'Exporta en PNG, JPEG, WebP, AVIF, TIFF, SVG, PDF o PowerPoint, listo para publicar o imprimir.',
       },
     ],
     motion: {
@@ -416,7 +416,7 @@ const es: Copy = {
     },
   },
   next: {
-    badge: 'Llega en la próxima versión',
+    badge: 'Nuevo en Gafira 2.6',
     title: 'Dale movimiento a tus diseños',
     lead: 'Añade un GIF o una animación como cualquier otra imagen y mira cómo se mueve en la página y al presentar.',
     points: [
@@ -432,16 +432,17 @@ const es: Copy = {
       },
       {
         icon: 'presentation',
-        title: 'Presenta con más soltura',
-        text: 'Pasa de página con un clic a los lados. El puntero se ve mejor y lo que dibujas queda suave.',
+        title: 'Presenta con transiciones',
+        text: 'Elige entre once transiciones y pasa de página con un clic a los lados. Lo que dibujas al presentar queda suave.',
       },
       {
         icon: 'text-t',
-        title: 'Cajas a la medida de tu texto',
-        text: 'También con las fuentes de tu equipo y las que subes a tu marca.',
+        title: 'Textos que siguen una curva',
+        text: 'Escribe sobre un trazo o alrededor de una forma, o convierte tus letras en formas para darles tu estilo.',
       },
     ],
-    also: 'También: exporta en TIFF a 300 ppp para la imprenta y elige el perfil de color de tus imágenes. Al exportar, una animación queda como imagen fija.',
+    also: 'También en la 2.6: exporta en TIFF a 300 ppp para la imprenta y elige el perfil de color de tus imágenes. Al exportar, una animación queda como imagen fija.',
+    cta: 'Descargar Gafira',
     sample: 'Hoy hay café',
     alts: {
       motion: 'Un diseño con una taza de café de la que sale vapor en movimiento',
@@ -673,7 +674,7 @@ const es: Copy = {
       {
         title: 'Exporta en el formato justo',
         text: 'Ve la vista previa, elige formato, páginas, escala y calidad, y recuerda tu configuración para la próxima vez.',
-        points: ['PNG, JPG, WebP, AVIF, PDF, SVG y PowerPoint', 'Fondo transparente', 'Exporta en segundo plano'],
+        points: ['PNG, JPG, WebP, AVIF, TIFF, PDF, SVG y PowerPoint', 'Fondo transparente', 'Exporta en segundo plano'],
         alt: 'El diálogo Exportar de Gafira con la lista de formatos abierta y la vista previa de un diseño',
       },
     ],
@@ -1123,7 +1124,7 @@ const en: Copy = {
       },
       {
         title: 'Share',
-        text: 'Export to PNG, JPEG, WebP, AVIF, SVG, PDF or PowerPoint, ready to post or print.',
+        text: 'Export to PNG, JPEG, WebP, AVIF, TIFF, SVG, PDF or PowerPoint, ready to post or print.',
       },
     ],
     motion: {
@@ -1214,7 +1215,7 @@ const en: Copy = {
     },
   },
   next: {
-    badge: 'Coming in the next version',
+    badge: 'New in Gafira 2.6',
     title: 'Bring your designs to life',
     lead: 'Add a GIF or an animation like any other image and watch it move on the page and while you present.',
     points: [
@@ -1230,16 +1231,17 @@ const en: Copy = {
       },
       {
         icon: 'presentation',
-        title: 'Present with ease',
-        text: 'Turn the page with a click at either side. The pointer is easier to see and what you draw comes out smooth.',
+        title: 'Present with transitions',
+        text: 'Choose from eleven transitions and turn the page with a click at either side. What you draw while presenting comes out smooth.',
       },
       {
         icon: 'text-t',
-        title: 'Boxes that fit your text',
-        text: 'With the fonts of your computer and those you upload to your brand, too.',
+        title: 'Text that follows a curve',
+        text: 'Write along a path or around a shape, or turn your letters into shapes to give them your own style.',
       },
     ],
-    also: 'Also: export TIFF at 300 dpi for the print shop and choose the colour profile of your images. When you export, an animation becomes a still image.',
+    also: 'Also in 2.6: export TIFF at 300 dpi for the print shop and choose the colour profile of your images. When you export, an animation becomes a still image.',
+    cta: 'Download Gafira',
     sample: 'Fresh coffee',
     alts: {
       motion: 'A design with a cup of coffee and its steam rising',
@@ -1471,7 +1473,7 @@ const en: Copy = {
       {
         title: 'Export in the right format',
         text: 'See the preview, pick format, pages, scale and quality, and keep your settings for next time.',
-        points: ['PNG, JPG, WebP, AVIF, PDF, SVG and PowerPoint', 'Transparent background', 'Exports in the background'],
+        points: ['PNG, JPG, WebP, AVIF, TIFF, PDF, SVG and PowerPoint', 'Transparent background', 'Exports in the background'],
         alt: 'The Gafira Export dialog with the format list open and a design preview',
       },
     ],
