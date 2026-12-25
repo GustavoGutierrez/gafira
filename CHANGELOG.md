@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-25
+
+Bring your designs to life with animated images and page transitions, make text follow a curve, and export TIFF for the print shop.
+
 ### Added
 
 - «Convertir letras en forma» (spec 170): right-click a text box and its letters become vector shapes you can reshape, join and cut. They keep their place, colours, gradients and effects. Also in the bar, in Edición and with Alt+Shift+L.
