@@ -31,6 +31,14 @@ impl Document {
 
     /// P9: the connected data of bulk create keeps its table rules (spec 104).
     fn check_data(&self) -> Result<(), ValidationError> {
+        // Spec 177: every table valid, and each id once. A link whose table
+        // is not here keeps what it shows.
+        let mut ids = std::collections::BTreeSet::new();
+        if self.tables.len() > crate::DataTable::MAX_TABLES
+            || !self.tables.iter().all(|t| t.is_valid() && ids.insert(t.id))
+        {
+            return Err(ValidationError::InvalidTables);
+        }
         match self.data.as_deref().and_then(crate::DataSet::problem) {
             Some(problem) => Err(ValidationError::InvalidData { problem }),
             None => Ok(()),
@@ -111,6 +119,11 @@ impl Document {
                 page: page.id,
                 error,
             })?;
+        }
+        for page in &self.pages {
+            if page.flow.as_ref().is_some_and(|flow| !flow.is_valid()) {
+                return Err(ValidationError::InvalidSections { page: page.id });
+            }
         }
         for page in &self.pages {
             let layout = page.check_layout(self.dpi);

@@ -13,6 +13,8 @@ pub(crate) enum FileAction {
     Save,
     SaveAs,
     SaveCopy,
+    /// «Guardar copia para compartir» (spec 177).
+    Share,
 }
 
 /// What came of an action, for the shell.
@@ -92,12 +94,13 @@ pub(crate) fn plan(engine: &Gafira, action: FileAction, window: Option<&eframe::
             },
         }),
         FileAction::Save if engine.projects().path().is_some() => Plan::Save(SaveRequest::Save),
-        FileAction::Save | FileAction::SaveAs | FileAction::SaveCopy => {
+        FileAction::Save | FileAction::SaveAs | FileAction::SaveCopy | FileAction::Share => {
             match pick_new(engine, window) {
                 None => Plan::Cancelled,
                 Some(path) if action == FileAction::SaveCopy => {
                     Plan::Save(SaveRequest::SaveCopy(path))
                 }
+                Some(path) if action == FileAction::Share => Plan::Save(SaveRequest::Share(path)),
                 Some(path) => Plan::Save(SaveRequest::SaveAs(path)),
             }
         }

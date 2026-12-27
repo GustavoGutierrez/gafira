@@ -359,6 +359,24 @@ pub(crate) fn ungroup_command(
                 now.nodes.insert(owner, Arc::new(node));
             }
         }
+        // A connector stuck to the group stays where it is.
+        for (id, line, placement) in crate::lines::let_go(&now, *group) {
+            let mut node = now.node(id)?.clone();
+            node.kind = NodeKind::Line(line.clone());
+            node.base.placement = placement;
+            now.nodes.insert(id, Arc::new(node));
+            for property in [
+                gafira_edit::Property::Line(Box::new(line)),
+                gafira_edit::Property::Placement(placement),
+            ] {
+                commands.push(Box::new(gafira_edit::SetProperty::new(
+                    page.id,
+                    vec![id],
+                    property,
+                    None,
+                )));
+            }
+        }
         now.nodes.remove(group);
         freed.extend(plan.children.iter().copied());
         commands.push(Box::new(Reparent::new(

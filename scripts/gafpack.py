@@ -167,7 +167,7 @@ DIAGRAM_VERSION = 1
 DIAGRAM_MOST_BYTES = 2 * 1024 * 1024
 DIAGRAM_MOST_NODES = 400
 DIAGRAM_KINDS = {"group", "shape", "text", "line"}
-DIAGRAM_GROUPS = {"process", "lanes", "hierarchy", "ideas", "analysis", "comparison", "stages", "education",
+DIAGRAM_GROUPS = {"process", "lanes", "hierarchy", "ideas", "analysis", "comparison", "lists", "stages", "education",
                   "gauges"}
 MOCKUP_FORMAT = "gafira.mockup"
 MOCKUP_VERSIONS = (2, 3)

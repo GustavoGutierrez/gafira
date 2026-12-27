@@ -527,6 +527,8 @@ pub(crate) struct Editor {
     /// Elementos → Gráficos, the panel of the chart being edited, and its
     /// undo step: the chart, the field, the gesture (spec 083).
     chart_panel: std::cell::RefCell<crate::chart_templates::Panel>,
+    /// Elementos → Infografías (spec 177).
+    figure_panel: std::cell::RefCell<crate::chart_templates::Panel>,
     chart_edit: Option<charts::Editing>,
     /// Elementos → Diagramas (spec 153).
     diagram_panel: std::cell::RefCell<crate::diagrams::Panel>,
@@ -557,6 +559,8 @@ pub(crate) struct Editor {
     bulk: std::cell::RefCell<crate::bulk::Panel>,
     bulk_read: Option<crate::bulk_run::Reading>,
     bulk_ctx: Option<egui::Context>,
+    /// The charts linked to tables (spec 177).
+    pub(crate) links: crate::data_link::Links,
     /// The fields of the connected data, by key and name, and the one
     /// offered while `{{` is written in a text (§7.3).
     field_keys: Vec<(String, String)>,
@@ -909,6 +913,7 @@ impl Default for Editor {
             bulk: std::cell::RefCell::default(),
             bulk_read: None,
             bulk_ctx: None,
+            links: crate::data_link::Links::default(),
             field_keys: Vec::new(),
             field_hint: None,
             element_menu: None,
@@ -935,6 +940,7 @@ impl Default for Editor {
             studio: crate::vision::Studio::default(),
             eraser: None,
             chart_panel: std::cell::RefCell::default(),
+            figure_panel: crate::chart_templates::Panel::figures().into(),
             diagram_panel: std::cell::RefCell::default(),
             chart_edit: None,
             chart_gesture: None,
@@ -1270,6 +1276,12 @@ struct Asked {
     chart_rest: bool,
     controls_rest: bool,
     chart_import: Option<(PageId, NodeId)>,
+    /// What the panel of a chart asks of its link (spec 177).
+    chart_link: Option<((PageId, NodeId), crate::data_link::Ask)>,
+    /// What is done to the sections of a page (spec 177).
+    sections: Option<(PageId, gafira_edit::SectionEdit)>,
+    /// «Guardar copia para compartir».
+    share: bool,
     /// The panel «Editar imagen» opens on this image, or closes; the image a
     /// control changes, and one that is a step of its own (spec 085).
     image_open: Option<(PageId, NodeId)>,
@@ -2708,6 +2720,11 @@ impl Editor {
         }
         self.motion_dialogs(ctx, engine, (theme, texts));
         self.brand_save_dialog(ctx, engine, (theme, texts));
+        let wake = self.waker();
+        let pick = || Self::pick_sheet(None);
+        if self.links.show(ctx, engine, (theme, texts), &pick, wake) {
+            asked.file = Some(FileAction::Share);
+        }
         // «¿Qué hoja quieres insertar?» of the spreadsheets (spec 082).
         if self.pending_svg.is_none() && !self.sheets.is_empty() {
             asked.sheet = self.sheets.show(ctx, theme, texts);
@@ -3102,6 +3119,11 @@ impl Editor {
                         asked.file = Some(action);
                         ui.close();
                     }
+                }
+                let share = texts.t(&gafira_doc::msg!("file.share_copy"));
+                if ui.button(share).clicked() {
+                    asked.share = true;
+                    ui.close();
                 }
                 for (key, shortcut, flag) in [
                     (
@@ -4228,19 +4250,31 @@ impl Editor {
                             });
                         return;
                     }
-                    if category == Category::Charts {
+                    if matches!(category, Category::Charts | Category::Infographics) {
                         // Spec 083: a chart is added with a click or a drag
                         // (D-105).
                         let rects = self.page_rects.clone();
                         let zoom = self.zoom;
                         let over = move |at: Pos2| canvas::drop_point(&rects, zoom, at).is_some();
                         egui::ScrollArea::vertical()
-                            .id_salt("editor.charts")
+                            .id_salt(("editor.charts", category.key()))
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.set_max_width(ui.available_width() - 12.0);
-                                let mut panel = self.chart_panel.borrow_mut();
-                                asked.chart_chosen = panel.show(ui, theme, texts, &over);
+                                let panel = match category {
+                                    Category::Charts => &self.chart_panel,
+                                    _ => &self.figure_panel,
+                                };
+                                let mut panel = panel.borrow_mut();
+                                let mut drawn = self.diagrams_read();
+                                use crate::chart_templates::Chosen;
+                                match panel.show(ui, theme, texts, &over, &mut drawn) {
+                                    Some(Chosen::Diagram(ask)) => asked.diagram_ask = Some(ask),
+                                    Some(Chosen::Open(category)) => {
+                                        go = Some(Move::Enter(category));
+                                    }
+                                    other => asked.chart_chosen = other,
+                                }
                             });
                         return;
                     }
@@ -4254,17 +4288,7 @@ impl Editor {
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.set_max_width(ui.available_width() - 12.0);
-                                let mut panel = self.diagram_panel.borrow_mut();
-                                if panel.extra.is_none() {
-                                    let mut extra = self
-                                        .diagrams
-                                        .as_deref()
-                                        .map(crate::diagrams::own)
-                                        .unwrap_or_default();
-                                    let packs = self.installed_packs();
-                                    extra.extend(crate::diagrams::installed(&packs));
-                                    panel.extra = Some(extra);
-                                }
+                                let mut panel = self.diagrams_read();
                                 asked.diagram_ask = panel.show(ui, theme, texts, &over);
                             });
                         return;
@@ -4309,7 +4333,7 @@ impl Editor {
                     }
                     if category == Category::Icons {
                         // Spec 103: the icon set of Gafira; the icons of the installed
-                        // packages (spec 097) are under it.
+                        // packages (spec 097) open its list and scroll with it.
                         let rects = self.page_rects.clone();
                         let zoom = self.zoom;
                         let can_drop =
@@ -4319,7 +4343,11 @@ impl Editor {
                             &[crate::packs::PackSection::Icons],
                         )
                         .is_empty();
-                        if has_packs {
+                        let mut panel = self.icon_panel.borrow_mut();
+                        let picked = panel.show(ui, theme, texts, &can_drop, |ui| {
+                            if !has_packs {
+                                return;
+                            }
                             egui::CollapsingHeader::new(plain(texts, "icons.from_packs"))
                                 .id_salt("editor.icons.packs")
                                 .show(ui, |ui| {
@@ -4332,11 +4360,8 @@ impl Editor {
                                     );
                                 });
                             ui.add_space(6.0);
-                        }
-                        asked.icon_insert = self
-                            .icon_panel
-                            .borrow_mut()
-                            .show(ui, theme, texts, &can_drop);
+                        });
+                        asked.icon_insert = picked;
                         return;
                     }
                     if matches!(category, Category::Emojis | Category::Symbols) {
@@ -4672,6 +4697,11 @@ impl Editor {
                             Some(page) => {
                                 egui::ScrollArea::vertical().show(ui, |ui| {
                                     self.background_fields(ui, theme, texts, page, asked);
+                                    let dpi =
+                                        document.map_or(gafira_doc::Dpi::DEFAULT, |d| d.dpi());
+                                    let look = (theme, texts);
+                                    let edit = crate::sections_panel::section(ui, look, page, dpi);
+                                    asked.sections = edit.map(|edit| (page.id, edit));
                                 });
                             }
                             None => {
@@ -6679,7 +6709,7 @@ impl Editor {
             && self.selected.single().is_some_and(|(_, node)| {
                 !matches!(
                     page.node(node).map(|n| &n.kind),
-                    Some(gafira_doc::NodeKind::Line(_) | gafira_doc::NodeKind::Group(_)) | None
+                    Some(gafira_doc::NodeKind::Line(_)) | None
                 )
             });
         let lift = if connectable { 58.0 } else { 40.0 };
@@ -7202,6 +7232,22 @@ impl Editor {
             );
         }
         cached.clone().unwrap_or_default()
+    }
+
+    /// The panel of the diagrams, with the saved ones and the ones of the
+    /// packages read.
+    fn diagrams_read(&self) -> std::cell::RefMut<'_, crate::diagrams::Panel> {
+        let mut panel = self.diagram_panel.borrow_mut();
+        if panel.extra.is_none() {
+            let mut extra = self
+                .diagrams
+                .as_deref()
+                .map(crate::diagrams::own)
+                .unwrap_or_default();
+            extra.extend(crate::diagrams::installed(&self.installed_packs()));
+            panel.extra = Some(extra);
+        }
+        panel
     }
 
     /// The packages were installed or removed: the panels read them again.
@@ -10368,7 +10414,7 @@ impl Editor {
                                     // The handles out of its sides that draw
                                     // a connector from it (spec 152); the top
                                     // one beyond the rotate handle.
-                                    if !shape.group && self.drag.is_none() {
+                                    if self.drag.is_none() {
                                         for anchor in [
                                             gafira_doc::Anchor::Top,
                                             gafira_doc::Anchor::Right,
@@ -16314,8 +16360,13 @@ impl Editor {
         name: String,
         at: Option<Pos2>,
     ) {
-        self.put_table(engine, at, |page_px, _, point| {
-            crate::chart_templates::spec(chart, page_px, point, name)
+        self.put_spec(engine, at, |page, page_px, _, point| {
+            let mut chart = chart;
+            if chart.figure().is_some() {
+                crate::figures::follow(&mut chart, page);
+            }
+            let spec = crate::chart_templates::spec(chart, page_px, point, name);
+            (spec, None)
         });
     }
 
@@ -16499,8 +16550,8 @@ impl Editor {
         }
         let gesture = self.dial_gesture.map(|(_, _, gesture)| gesture);
         let texts = Texts::new(engine.settings().locale().locale);
-        let words = plain(&texts, "diagram.new_step");
-        let around = ((size.width(), size.height()), document.next_id(), &*words);
+        let words = crate::diagrams::Words::new(&texts);
+        let around = ((size.width(), size.height()), document.next_id(), &words);
         let Some((command, select)) = crate::diagrams::act_command(on, act, around, gesture) else {
             return;
         };
@@ -17739,7 +17790,8 @@ impl Editor {
                     self.open_sheet(engine, &path, purpose, None);
                 }
             }
-            None => {}
+            // These two were taken where the panel is shown.
+            Some(Chosen::Diagram(_) | Chosen::Open(_)) | None => {}
         }
         if asked.table_menu == Some(tables::Menu::Chart)
             && let Some((page, node)) = self.selected.single()
@@ -17762,6 +17814,22 @@ impl Editor {
         {
             let purpose = crate::sheets::Purpose::Data(page, node);
             self.open_sheet(engine, &path, purpose, None);
+        }
+        if let Some(ask) = asked.chart_link {
+            self.end_chart_step(engine);
+            let texts = Texts::new(engine.settings().locale().locale);
+            let wake = self.waker();
+            self.links
+                .ask(engine, ask, &texts, &|| Self::pick_sheet(window), wake);
+        }
+        if let Some((page, edit)) = asked.sections.clone() {
+            let command = gafira_edit::EditSections::new(page, edit);
+            if let Err(error) = engine.edit().execute(Box::new(command)) {
+                eprintln!("sections: {error}");
+            }
+        }
+        if asked.share {
+            self.links.share();
         }
         if let Some((page, node)) = asked.chart_open {
             self.finish_open = false;
@@ -17804,7 +17872,9 @@ impl Editor {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(ctx, |ui| {
-                let asks = edit.panel(ui, theme, texts, &chart);
+                let link = chart.link.as_ref();
+                let table = link.zip(document).and_then(|(l, d)| d.table(l.table()));
+                let asks = edit.panel(ui, theme, texts, (&chart, size, table));
                 take_chart(asked, at, asks);
             });
         true
@@ -20039,6 +20109,9 @@ fn take_chart(asked: &mut Asked, at: (PageId, NodeId), asks: charts::Asks) {
     }
     if asks.font {
         asked.font_panel = Some(true);
+    }
+    if let Some(link) = asks.link {
+        asked.chart_link = Some((at, link));
     }
     asked.chart_close |= asks.close;
 }
@@ -24264,7 +24337,7 @@ impl Editor {
         let wake = self.waker();
         self.bulk_read = Some(crate::bulk_run::Reading::start(
             path,
-            crate::sheets::marks(&texts),
+            (crate::sheets::marks(&texts), false),
             wake,
         ));
     }
@@ -24428,6 +24501,11 @@ impl Editor {
             d.page(page)
                 .is_some_and(|p| crate::design_fit::can_fit_to_nodes(p, d.dpi(), &chosen))
         });
+        let sections = document.and_then(|d| d.page(page)).and_then(|p| {
+            let flow = p.flow.as_ref().filter(|_| p.roots.contains(&node))?;
+            let ground = flow.sections.iter().any(|s| s.ground == Some(node));
+            (!ground).then(|| (flow.clone(), flow.free.contains(&node)))
+        });
         // «Guardar como diagrama…» (spec 154), of what a diagram can hold.
         let diagram = self.diagrams.is_some()
             && document
@@ -24477,6 +24555,21 @@ impl Editor {
                 let keys = Some(keys_text(ui.ctx(), &keys_of::FIT_PAGE));
                 if menu_item(ui, theme, (Icon::CategoryFrames, text), keys, true) {
                     asked.fit_page_to = Some((page, chosen.clone()));
+                }
+            }
+            // Out of the sections of the page, or back in them (spec 177).
+            if let Some((flow, free)) = &sections {
+                ui.separator();
+                let key = if *free {
+                    "sections.with_section"
+                } else {
+                    "sections.set_free"
+                };
+                let text = plain(texts, key);
+                if menu_item(ui, theme, (Icon::Stack, text), None, true) {
+                    let next = crate::sections_panel::switched(flow, node);
+                    let edit = gafira_edit::SectionEdit::Set(Some(next));
+                    asked.sections = Some((page, edit));
                 }
             }
             if diagram {
@@ -25390,6 +25483,8 @@ fn artistic_page(page: &Page, artistic: &gafira_doc::ArtisticFinish) -> Vec<Node
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod site_examples;
+
     use std::io;
     use std::path::Path;
     use std::sync::Arc;
@@ -25513,6 +25608,16 @@ pub(crate) mod tests {
         repository: Arc<dyn ProjectRepository>,
         store: Arc<dyn ContentStore>,
     ) -> Gafira {
+        engine_drawn_by(dir, repository, store, crate::export::tests::pages())
+    }
+
+    /// [`engine_in`] whose exports are drawn by `pages`.
+    pub(crate) fn engine_drawn_by(
+        dir: &std::path::Path,
+        repository: Arc<dyn ProjectRepository>,
+        store: Arc<dyn ContentStore>,
+        pages: Arc<dyn gafira_ports::export::PageRenderers>,
+    ) -> Gafira {
         let clock = Arc::new(SystemClock::new());
         let ports = Ports::new(
             repository,
@@ -25530,7 +25635,7 @@ pub(crate) mod tests {
                 Arc::new(D08LocaleResolver::new(Arc::new(EnvLocale))),
             ),
             ExportPorts::new(
-                crate::export::tests::pages(),
+                pages,
                 Arc::new(gafira_io_model3d::ModelDecoder::new(
                     gafira_io_image::RasterDecoder::new(),
                 )),
@@ -29628,6 +29733,106 @@ pub(crate) mod tests {
             );
             assert_eq!(node.base.name.as_deref(), Some(name));
         }
+    }
+
+    // S152-07: an icon of several colours is a group, and connects as any
+    // icon does: from its side, onto another one as a whole, following it
+    // when it moves and staying in place when it is ungrouped.
+    #[test]
+    fn s152_07_an_icon_of_several_colours_connects() {
+        use gafira_doc::{Anchor, Attachment, NodeKind};
+        let mut engine = engine();
+        let mut editor = Editor::default();
+        start(&mut engine, StartFormat::Social).expect("a new document");
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'>\
+            <path fill='#f80' d='M0 0h48v48H0z'/>\
+            <path fill='#fff' d='M12 12h10v24H12z'/></svg>";
+        let mut icons = Vec::new();
+        for _ in 0..2 {
+            let picked = crate::icon_library::Picked {
+                svg: svg.to_owned(),
+                name: "lambda".to_owned(),
+                at: None,
+            };
+            let insert = Asked {
+                icon_insert: Some(picked),
+                ..Asked::default()
+            };
+            ask(&mut engine, &mut editor, insert);
+            icons.push(editor.selected.single().expect("the icon"));
+        }
+        let ((page, first), (_, second)) = (icons[0], icons[1]);
+        let doc = |engine: &mut Gafira| engine.edit().document().expect("doc");
+        let made = doc(&mut engine);
+        let icon = made.page(page).unwrap().node(first).unwrap();
+        assert!(matches!(icon.kind, NodeKind::Group(_)), "several colours");
+        let nudge = |engine: &mut Gafira, editor: &mut Editor, node, by| {
+            editor.selected = Selection::one(page, node);
+            let asked = Asked {
+                nudge: Some(by),
+                ..Asked::default()
+            };
+            ask(engine, editor, asked);
+        };
+        nudge(&mut engine, &mut editor, second, (400.0, 300.0));
+        // From the right of the first, let go well inside the second.
+        let side = |engine: &mut Gafira, node, at: [f64; 2]| {
+            let document = engine.edit().document().expect("doc");
+            gafira_doc::LineNode::anchor_point(document.page(page).unwrap(), node, at).unwrap()
+        };
+        let from = side(&mut engine, first, Anchor::Right.unit());
+        let to = side(&mut engine, second, [0.35, 0.5]);
+        editor.selected = Selection::one(page, first);
+        let by = Vec2::new((to.x - from.x) as f32, (to.y - from.y) as f32) * editor.zoom;
+        for asked in [
+            Asked {
+                drag_begin: Some(Some(Hold::Connect(Anchor::Right))),
+                ..Asked::default()
+            },
+            Asked {
+                drag_to: Some(by),
+                ..Asked::default()
+            },
+            Asked {
+                drag_end: true,
+                ..Asked::default()
+            },
+        ] {
+            ask(&mut engine, &mut editor, asked);
+        }
+        let (_, id) = editor.selected.single().expect("the connector");
+        let line = |engine: &mut Gafira| {
+            let document = engine.edit().document().expect("doc");
+            let on = document.page(page).unwrap();
+            let node = on.node(id).unwrap();
+            let NodeKind::Line(line) = &node.kind else {
+                panic!("a line")
+            };
+            (line.clone(), line.ends(on, &node.base.placement))
+        };
+        let (made, ends) = line(&mut engine);
+        assert_eq!(
+            made.start.attached,
+            Some(Attachment::anchor(first, Anchor::Right))
+        );
+        assert_eq!(
+            made.end.attached.map(|a| a.node),
+            Some(second),
+            "the whole icon"
+        );
+        nudge(&mut engine, &mut editor, second, (30.0, 0.0));
+        let (_, moved) = line(&mut engine);
+        assert!((moved[1].x - ends[1].x - 30.0).abs() < 1e-6, "it follows");
+        editor.selected = Selection::one(page, second);
+        let ungroup = Asked {
+            ungroup: true,
+            ..Asked::default()
+        };
+        ask(&mut engine, &mut editor, ungroup);
+        assert!(doc(&mut engine).page(page).unwrap().node(second).is_none());
+        let (loose, stayed) = line(&mut engine);
+        assert_eq!(loose.end.attached, None);
+        assert!((stayed[1] - moved[1]).hypot() < 1e-6, "it stays in place");
     }
 
     // S166-02: a formula is added as one shape and changed in place, each

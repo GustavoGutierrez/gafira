@@ -26,19 +26,53 @@ pub(crate) struct Stick {
 }
 
 /// The elements a line end may stick to: everything drawn on `page` but
-/// lines, groups and `exclude`, front first.
+/// lines and `exclude`, front first. The many parts of a drawing, such as
+/// an icon of several colours, count as the one thing they look like: their
+/// group.
 fn targets(page: &Page, exclude: NodeId) -> Vec<NodeId> {
+    let drawings = drawings(page);
+    let mut seen = std::collections::BTreeSet::new();
     crate::canvas::shapes(page)
         .into_iter()
         .rev()
-        .filter(|shape| shape.node != exclude && shape.line.is_none())
-        .map(|shape| shape.node)
+        .filter(|shape| shape.line.is_none())
+        .map(|shape| drawings.get(&shape.node).copied().unwrap_or(shape.node))
+        .filter(|id| *id != exclude && seen.insert(*id))
         .collect()
+}
+
+/// Every part of a drawing on `page` with the group that is the drawing: the
+/// outermost one with nothing but outlines without words.
+fn drawings(page: &Page) -> std::collections::BTreeMap<NodeId, NodeId> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut left: Vec<NodeId> = page.roots.clone();
+    while let Some(id) = left.pop() {
+        let Some(node) = page.node(id) else { continue };
+        if !matches!(node.kind, NodeKind::Group(_)) {
+            continue;
+        }
+        let below = crate::diagrams::below(page, id);
+        let drawn = below.iter().all(|part| {
+            page.node(*part).is_some_and(|part| match &part.kind {
+                NodeKind::Group(_) => true,
+                NodeKind::Shape(shape) => {
+                    matches!(shape.geometry, ShapeGeometry::Path(_)) && shape.text.is_none()
+                }
+                _ => false,
+            })
+        });
+        if drawn {
+            found.extend(below.into_iter().map(|part| (part, id)));
+        } else {
+            left.extend(node.children.iter().copied());
+        }
+    }
+    found
 }
 
 /// The box of `node` on the page, upright around its turned box.
 fn page_box(page: &Page, node: NodeId) -> Option<kurbo::Rect> {
-    let p = page.node(node)?.base.placement;
+    let p = LineNode::target_box(page, node)?;
     Some(
         p.to_transform()
             .transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, p.w, p.h)),
@@ -126,7 +160,7 @@ pub(crate) fn connect_target(page: &Page, p: Point, snap: f64, exclude: NodeId) 
 /// box and on the page; the outline of a path is followed point by point.
 pub(crate) fn outline_point(page: &Page, node: NodeId, p: Point) -> Option<([f64; 2], Point)> {
     let target = page.node(node)?;
-    let placement = target.base.placement;
+    let placement = LineNode::target_box(page, node)?;
     let (w, h) = (placement.w, placement.h);
     if !(w > 0.0 || h > 0.0) {
         return None;
@@ -134,7 +168,7 @@ pub(crate) fn outline_point(page: &Page, node: NodeId, p: Point) -> Option<([f64
     let transform = placement.to_transform();
     let local = transform.inverse() * p;
     let nearest = match &target.kind {
-        NodeKind::Line(_) | NodeKind::Group(_) | NodeKind::Extension(_) => return None,
+        NodeKind::Line(_) | NodeKind::Extension(_) => return None,
         NodeKind::Shape(shape) => match &shape.geometry {
             ShapeGeometry::Ellipse => {
                 // Along the ray from the centre: on the ellipse.
@@ -177,7 +211,8 @@ pub(crate) fn outline_point(page: &Page, node: NodeId, p: Point) -> Option<([f64
             }
             ShapeGeometry::Rect => box_point(local, w, h),
         },
-        NodeKind::Text(_)
+        NodeKind::Group(_)
+        | NodeKind::Text(_)
         | NodeKind::Image(_)
         | NodeKind::Frame(_)
         | NodeKind::Qr(_)
@@ -199,7 +234,9 @@ pub(crate) fn outline(page: &Page, node: NodeId) -> Vec<Vec<Point>> {
     let Some(target) = page.node(node) else {
         return Vec::new();
     };
-    let p = target.base.placement;
+    let Some(p) = LineNode::target_box(page, node) else {
+        return Vec::new();
+    };
     let (w, h) = (p.w, p.h);
     let transform = p.to_transform();
     let path = match &target.kind {
@@ -223,7 +260,7 @@ pub(crate) fn outline(page: &Page, node: NodeId) -> Vec<Vec<Point>> {
                 kurbo::Shape::to_path(&kurbo::RoundedRect::new(0.0, 0.0, w, h, r), 0.1)
             }
         },
-        NodeKind::Text(_) | NodeKind::Image(_) => {
+        NodeKind::Text(_) | NodeKind::Image(_) | NodeKind::Group(_) => {
             kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, w, h), 0.1)
         }
         _ => return Vec::new(),
@@ -454,6 +491,29 @@ pub(crate) fn connector(
         at: s.at,
     });
     Some(with_end(&line, &base, page, 1, end, attach))
+}
+
+/// The lines of `page` stuck to `node` let go of it where they are now, as
+/// the new line and its box: what is left when a group is ungrouped.
+pub(crate) fn let_go(page: &Page, node: NodeId) -> Vec<(NodeId, LineNode, Placement)> {
+    page.nodes
+        .iter()
+        .filter_map(|(id, on)| {
+            let NodeKind::Line(line) = &on.kind else {
+                return None;
+            };
+            let ends = line.ends(page, &on.base.placement);
+            let mut now = (line.clone(), on.base.placement);
+            let mut any = false;
+            for (which, end) in [line.start, line.end].into_iter().enumerate() {
+                if end.attached.is_some_and(|a| a.node == node) {
+                    now = with_end(&now.0, &now.1, page, which, ends[which], None);
+                    any = true;
+                }
+            }
+            any.then_some((*id, now.0, now.1))
+        })
+        .collect()
 }
 
 /// The length of the segment from `a` to `b` and its angle in degrees,

@@ -5,7 +5,7 @@
 use gafira_geom::{Point, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
-use crate::{LineEnd, LineNode, NodeKind, Page, Placement};
+use crate::{LineEnd, LineNode, Page, Placement};
 
 /// How long an elbow runs straight out of a shape before it turns, in px.
 pub const ELBOW_STUB: f64 = 20.0;
@@ -487,13 +487,9 @@ fn elbow_end(
     let Some(attached) = end.attached else {
         return (here, None, None);
     };
-    let Some(target) = page.node(attached.node) else {
+    let Some(p) = LineNode::target_box(page, attached.node) else {
         return (here, None, None);
     };
-    if matches!(target.kind, NodeKind::Line(_)) {
-        return (here, None, None);
-    }
-    let p = &target.base.placement;
     let t = p.to_transform();
     let at = |u: [f64; 2]| t * Point::new(u[0] * p.w, u[1] * p.h);
     let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(at);

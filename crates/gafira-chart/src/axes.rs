@@ -1,6 +1,7 @@
 //! The plot of the charts with axes (S83-04).
 
-use kurbo::{Point, Rect, Shape as _};
+use gafira_doc::LabelFit;
+use kurbo::{BezPath, Point, Rect, Shape as _};
 
 use crate::scale::{short, ticks};
 use crate::scene::{Anchor, Scene};
@@ -10,10 +11,14 @@ pub(crate) struct Plot {
     pub area: Rect,
     /// Whether the values go along x.
     pub along_x: bool,
+    /// Where the box of the chart ends.
+    right: f64,
     min: f64,
     max: f64,
     /// How many labels share the other side.
     pub count: usize,
+    /// The mark and what it says.
+    mark: Option<(f64, String)>,
 }
 
 /// What the plot writes.
@@ -30,10 +35,15 @@ pub(crate) struct Want<'a> {
     /// Whether the axis is written.
     pub axis: bool,
     pub percent: bool,
+    /// Whether the mark of the chart is on these values.
+    pub marked: bool,
 }
 
 /// The most of a side the margins take.
 const MOST_MARGIN: f64 = 0.45;
+
+/// How much the names lean, in degrees.
+const LEAN: f64 = 45.0;
 
 impl Plot {
     pub fn new(scene: &mut Scene<'_>, area: Rect, want: &Want<'_>) -> Self {
@@ -43,8 +53,12 @@ impl Plot {
         } else {
             area.height() / (scene.size * 3.0)
         };
+        let mark = scene.mark().filter(|_| want.marked);
+        // The axis reaches the mark.
+        let reach = mark.as_ref().map(|(v, _)| *v);
+        let (min, max) = reach.map_or((want.min, want.max), |v| (want.min.min(v), want.max.max(v)));
         // Two to six: the cast is exact.
-        let marks = ticks(want.min, want.max, steps.clamp(2.0, 6.0) as usize);
+        let marks = ticks(min, max, steps.clamp(2.0, 6.0) as usize);
         let (min, max) = match (marks.first(), marks.last()) {
             (Some(a), Some(b)) => (*a, *b),
             _ => (0.0, 1.0),
@@ -56,7 +70,7 @@ impl Plot {
                 if want.percent {
                     crate::data::plain(*v, true, scene.data.comma)
                 } else {
-                    short(*v, most, scene.data.comma)
+                    scene.with_unit(short(*v, most, scene.data.comma))
                 }
             })
             .collect();
@@ -82,8 +96,20 @@ impl Plot {
             }
             if named {
                 bottom = line + gap;
+                if scene.fit_of() == LabelFit::Turned {
+                    let long = widest(scene, want.labels) * LEAN.to_radians().sin();
+                    bottom = (long + line).min(area.height() * 0.35) + gap;
+                }
             }
             top = f64::max(top, want.room);
+        }
+        // What the mark says has its own room.
+        if let Some((_, text)) = &mark {
+            if want.along_x {
+                top = f64::max(top, line);
+            } else {
+                right = f64::max(right, (scene.width(text) + gap).min(area.width() * 0.25));
+            }
         }
         let x = |v: f64| v.min(area.width() * MOST_MARGIN);
         let y = |v: f64| v.min(area.height() * MOST_MARGIN);
@@ -95,15 +121,58 @@ impl Plot {
                 area.y1 - y(bottom),
             ),
             along_x: want.along_x,
+            right: area.x1,
             min,
             max,
             count: want.labels.len().max(1),
+            mark,
         };
         plot.write_axis(scene, &marks, &written, axis);
         if named {
             plot.write_labels(scene, area, want);
         }
         plot
+    }
+
+    /// The line of the mark, over what is drawn, and what it says.
+    pub fn write_mark(&self, scene: &mut Scene<'_>) {
+        let Some((v, text)) = &self.mark else {
+            return;
+        };
+        let (at, a) = (self.at(*v), self.area);
+        let thin = (scene.size / 8.0).clamp(1.0, 4.0);
+        let (from, to) = if self.along_x {
+            (a.y0, a.y1)
+        } else {
+            (a.x0, a.x1)
+        };
+        // Dashes, so it is not one more line of the grid.
+        let dash = (scene.size * 0.6).max((to - from) / 200.0);
+        let color = scene.chart.text.color;
+        let mut path = BezPath::new();
+        let mut start = from;
+        while start < to {
+            let end = (start + dash).min(to);
+            let rect = if self.along_x {
+                Rect::new(at - thin / 2.0, start, at + thin / 2.0, end)
+            } else {
+                Rect::new(start, at - thin / 2.0, end, at + thin / 2.0)
+            };
+            path.extend(rect.path_elements(0.1));
+            start = end + dash * 0.7;
+        }
+        scene.fill(path, color);
+        let gap = scene.size * 0.4;
+        if self.along_x {
+            let half = scene.width(text) / 2.0;
+            let x = at.min(a.x1 - half).max(a.x0 + half);
+            let at = Point::new(x, a.y0 - gap * 0.4);
+            scene.words(text, at, Anchor::Middle, Anchor::End);
+        // Half a pixel over, for what the sums lose.
+        } else if let Some(text) = scene.fit(text, self.right - a.x1 - gap + 0.5) {
+            let at = Point::new(a.x1 + gap, at);
+            scene.words(&text, at, Anchor::Start, Anchor::Middle);
+        }
     }
 
     fn write_axis(&self, scene: &mut Scene<'_>, marks: &[f64], written: &[String], axis: bool) {
@@ -136,9 +205,12 @@ impl Plot {
         let labels = want.labels;
         if self.along_x {
             let step = (scene.line() / self.band()).ceil().max(1.0) as usize;
+            scene.hidden += labels.len() - labels.len().div_ceil(step);
             for (i, label) in labels.iter().enumerate().step_by(step) {
                 let room = self.area.x0 - gap - area.x0;
-                if let Some(text) = scene.fit(label, room) {
+                let text = scene.fit(label, room);
+                scene.hidden += usize::from(text.as_ref() != Some(label));
+                if let Some(text) = text {
                     let at = Point::new(self.area.x0 - gap, self.middle(i));
                     scene.words(&text, at, Anchor::End, Anchor::Middle);
                 }
@@ -152,12 +224,19 @@ impl Plot {
         } else {
             self.band()
         };
+        if scene.fit_of() == LabelFit::Turned {
+            self.write_leaning(scene, area, want);
+            return;
+        }
         let widest = labels.iter().map(|l| scene.width(l)).fold(0.0, f64::max);
         let wanted = (widest + gap).min(scene.size * 7.0);
         // At most one step for each label: the cast is exact.
         let step = (wanted / band).ceil().clamp(1.0, self.count as f64) as usize;
+        scene.hidden += labels.len() - labels.len().div_ceil(step);
         for (i, label) in labels.iter().enumerate().step_by(step) {
-            let Some(text) = scene.fit(label, band * step as f64 - gap) else {
+            let text = scene.fit(label, band * step as f64 - gap);
+            scene.hidden += usize::from(text.as_ref() != Some(label));
+            let Some(text) = text else {
                 continue;
             };
             let half = scene.width(&text) / 2.0;
@@ -170,6 +249,37 @@ impl Plot {
             let x = x.min(area.x1 - half).max(area.x0 + half);
             let at = Point::new(x, self.area.y1 + gap);
             scene.words(&text, at, Anchor::Middle, Anchor::Start);
+        }
+    }
+
+    /// The labels leaning, each one ending under its place.
+    fn write_leaning(&self, scene: &mut Scene<'_>, area: Rect, want: &Want<'_>) {
+        let (sin, cos) = LEAN.to_radians().sin_cos();
+        let gap = scene.size * 0.4;
+        let down = (area.y1 - self.area.y1 - gap - scene.line() * cos).max(0.0) / sin;
+        // Leaning, each takes the height of its line across.
+        let across = if want.to_ends {
+            self.area.width() / (self.count.max(2) - 1) as f64
+        } else {
+            self.band()
+        };
+        // At most one step for each label: the cast is exact.
+        let step = (scene.line() / sin / across)
+            .ceil()
+            .clamp(1.0, self.count as f64) as usize;
+        scene.hidden += want.labels.len() - want.labels.len().div_ceil(step);
+        for (i, label) in want.labels.iter().enumerate().step_by(step) {
+            let x = if want.to_ends {
+                self.end(i)
+            } else {
+                self.middle(i)
+            };
+            let text = scene.fit(label, down.min((x - area.x0) / cos));
+            scene.hidden += usize::from(text.as_ref() != Some(label));
+            if let Some(text) = text {
+                let at = Point::new(x, self.area.y1 + gap);
+                scene.leaning(&text, at, -LEAN);
+            }
         }
     }
 

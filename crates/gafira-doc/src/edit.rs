@@ -137,6 +137,11 @@ impl DocMut<'_> {
         self.doc.data = data;
     }
 
+    /// Sets the tables of the project (spec 177; not validated here).
+    pub fn set_tables(&mut self, tables: Vec<Arc<crate::DataTable>>) {
+        self.doc.tables = tables;
+    }
+
     /// Sets the language the texts are spell checked in (spec 167).
     pub fn set_language(&mut self, language: Option<String>) {
         self.doc.language = language;

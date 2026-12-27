@@ -3,14 +3,14 @@
 
 use gafira_color::{Color, ColorSpaceId, Rgba};
 use gafira_doc::{
-    ChartKind, ChartLabels, ChartNode, Flip, NodeKind, PathCommand, Placement, ShapeGeometry,
-    ShapeNode, ShapePath, SpanStyle, TextAlign, TextNode,
+    ChartKind, ChartLabels, ChartNode, Flip, LabelFit, NodeKind, PathCommand, Placement,
+    ShapeGeometry, ShapeNode, ShapePath, SpanStyle, TextAlign, TextNode,
 };
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _, Vec2};
 
 use crate::data::{Colored, Data, colored, plain, read};
 use crate::paths::marker;
-use crate::{areas, bars, lines, round};
+use crate::{areas, bars, indicator, lines, map, round};
 
 /// Where words lie from their point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +32,8 @@ pub struct Words {
     pub size: f64,
     pub bold: bool,
     pub color: Color,
+    /// Degrees clockwise around the point.
+    pub turn: f64,
 }
 
 /// A piece of a drawing.
@@ -56,31 +58,48 @@ pub(crate) struct Scene<'a> {
     /// The size of the words.
     pub size: f64,
     pub out: Vec<Piece>,
+    /// How many names are cut or left out.
+    pub hidden: usize,
 }
 
 /// The pieces of `chart` in a box of `w` × `h` px; none when there is
 /// nothing to draw or nowhere to.
 #[must_use]
-pub fn draw(chart: &ChartNode, (w, h): (f64, f64), measure: &Measure<'_>) -> Vec<Piece> {
+pub fn draw(chart: &ChartNode, size: (f64, f64), measure: &Measure<'_>) -> Vec<Piece> {
+    make(chart, size, measure).0
+}
+
+/// How many names of its axis or of its slices `chart` cuts or leaves out in
+/// a box of that size (S177-13).
+#[must_use]
+pub fn hidden_names(chart: &ChartNode, size: (f64, f64), measure: &Measure<'_>) -> usize {
+    make(chart, size, measure).1
+}
+
+fn make(chart: &ChartNode, (w, h): (f64, f64), measure: &Measure<'_>) -> (Vec<Piece>, usize) {
     let sized = |v: f64| v.is_finite() && v >= 1.0;
     if !(sized(w) && sized(h)) {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     let mut scene = Scene {
         chart,
-        data: read(chart),
+        data: chart
+            .figure()
+            .map_or_else(|| read(chart), crate::indicator::data),
         measure,
         size: chart.text.size,
         out: Vec::new(),
+        hidden: 0,
     };
     let mut area = Rect::new(0.0, 0.0, w, h);
     scene.title(&mut area);
     if scene.data.series.is_empty() || scene.data.labels.is_empty() {
-        return scene.out;
+        return (scene.out, scene.hidden);
     }
     scene.legend(&mut area);
+    scene.keys(&mut area);
     if area.width() < 1.0 || area.height() < 1.0 {
-        return scene.out;
+        return (scene.out, scene.hidden);
     }
     match chart.kind {
         ChartKind::Columns | ChartKind::GroupedColumns => bars::grouped(&mut scene, area, false),
@@ -107,16 +126,26 @@ pub fn draw(chart: &ChartNode, (w, h): (f64, f64), measure: &Measure<'_>) -> Vec
         ChartKind::NestedPack => areas::nested(&mut scene, area),
         ChartKind::Treemap => areas::treemap(&mut scene, area),
         ChartKind::Funnel => areas::funnel(&mut scene, area),
+        ChartKind::Map => map::map(&mut scene, area),
+        ChartKind::HeatMap => map::heat(&mut scene, area),
+        ChartKind::ResultCard => indicator::card(&mut scene, area),
+        ChartKind::Pictogram => indicator::pictogram(&mut scene, area),
+        ChartKind::Comparison => indicator::comparison(&mut scene, area),
     }
     // What data and boxes out of all measure leave behind.
     scene.out.retain(|piece| match piece {
         Piece::Fill { path, .. } => path.is_finite() && !path.elements().is_empty(),
         Piece::Words(words) => words.at.is_finite(),
     });
-    scene.out
+    (scene.out, scene.hidden)
 }
 
 impl Scene<'_> {
+    /// Whether the last value stands out and is the only one written.
+    pub fn only_last(&self) -> bool {
+        self.chart.scale.as_ref().is_some_and(|s| s.last)
+    }
+
     /// The colour of the series, the label or the group at `index`.
     pub fn color(&self, index: usize) -> Color {
         let colors = &self.chart.colors;
@@ -173,7 +202,87 @@ impl Scene<'_> {
                 size,
                 bold: self.chart.text.bold,
                 color,
+                turn: 0.0,
             }));
+        }
+    }
+
+    /// Words that end at `at`, turned `turn` degrees around it.
+    pub fn leaning(&mut self, text: &str, at: Point, turn: f64) {
+        self.words(text, at, Anchor::End, Anchor::Middle);
+        if let Some(Piece::Words(words)) = self.out.last_mut() {
+            words.turn = turn;
+        }
+    }
+
+    pub fn fit_of(&self) -> LabelFit {
+        self.chart.scale.as_ref().map_or(LabelFit::Auto, |s| s.fit)
+    }
+
+    /// `words`, a value, with the unit of the chart.
+    pub fn with_unit(&self, words: String) -> String {
+        match self.chart.scale.as_ref().map(|s| s.unit.trim()) {
+            None | Some("") => words,
+            Some(unit) => format!("{words} {unit}"),
+        }
+    }
+
+    /// The value of the mark and what it says.
+    pub fn mark(&self) -> Option<(f64, String)> {
+        let scale = self.chart.scale.as_ref()?;
+        let v = scale.mark?;
+        let (v, words) = if self.data.percent {
+            (v / 100.0, plain(v / 100.0, true, self.data.comma))
+        } else {
+            (v, self.with_unit(plain(v, false, self.data.comma)))
+        };
+        Some((v, format!("{} {words}", scale.mark_label).trim().to_owned()))
+    }
+
+    /// A number in place of each name, and what they stand for at the bottom.
+    fn keys(&mut self, area: &mut Rect) {
+        let along = matches!(
+            self.chart.kind,
+            ChartKind::Columns
+                | ChartKind::Rows
+                | ChartKind::GroupedColumns
+                | ChartKind::GroupedRows
+                | ChartKind::StackedColumns
+                | ChartKind::StackedRows
+                | ChartKind::Line
+                | ChartKind::Area
+                | ChartKind::StackedArea
+                | ChartKind::PercentArea
+        );
+        if !along || !self.chart.names || self.fit_of() != LabelFit::Keyed {
+            return;
+        }
+        let names = std::mem::take(&mut self.data.labels);
+        self.data.labels = (1..=names.len()).map(|i| i.to_string()).collect();
+        let entries: Vec<String> = (names.iter().zip(1..))
+            .map(|(name, i)| format!("{i} {name}"))
+            .collect();
+        let gap = self.size;
+        let widest = entries.iter().map(|t| self.width(t)).fold(1.0, f64::max);
+        // In columns as wide as the widest; few: the casts are exact.
+        let across = ((area.width() + gap) / (widest + gap)).floor().max(1.0) as usize;
+        let tall = self.line();
+        let most = (area.height() / 2.0 / tall).max(0.0) as usize;
+        let rows = entries.len().div_ceil(across).min(most);
+        let wide = (area.width() + gap) / across as f64;
+        let top = area.y1 - tall * rows as f64;
+        self.hidden += entries.len().saturating_sub(rows * across);
+        for (i, entry) in entries.iter().take(rows * across).enumerate() {
+            let text = self.fit(entry, wide - gap);
+            self.hidden += usize::from(text.as_ref() != Some(entry));
+            if let Some(text) = text {
+                let x = area.x0 + wide * (i % across) as f64;
+                let y = top + tall * (i / across) as f64;
+                self.words(&text, Point::new(x, y), Anchor::Start, Anchor::Start);
+            }
+        }
+        if rows > 0 {
+            area.y1 = top - self.size * 0.4;
         }
     }
 
@@ -207,7 +316,7 @@ impl Scene<'_> {
         let v = of.values.get(row).copied().flatten()?;
         match self.chart.numbers {
             ChartLabels::None => None,
-            ChartLabels::Value => of.words.get(row).cloned(),
+            ChartLabels::Value => of.words.get(row).cloned().map(|w| self.with_unit(w)),
             ChartLabels::Percent if whole > 0.0 => Some(self.share(v / whole)),
             ChartLabels::Percent => None,
         }
@@ -284,7 +393,7 @@ impl Scene<'_> {
     /// The names of the colours, when there are two or more, in rows at the
     /// bottom.
     fn legend(&mut self, area: &mut Rect) {
-        if !self.chart.legend {
+        if !self.chart.legend || map::shaded(self.chart.kind) {
             return;
         }
         let by = colored(self.chart);
@@ -460,6 +569,15 @@ pub fn parts(chart: &ChartNode, placement: &Placement) -> Vec<(NodeKind, Placeme
                 let mut at = part_of(placement, to_page, bounds);
                 // Words are not read backwards.
                 at.flip = Flip::default();
+                if words.turn != 0.0 {
+                    // Around its point, not around its middle.
+                    let centre =
+                        Affine::rotate_about(words.turn.to_radians(), words.at) * bounds.center();
+                    let centre = to_page * centre;
+                    at.x = centre.x - bounds.width() / 2.0;
+                    at.y = centre.y - bounds.height() / 2.0;
+                    at.rotation_deg += words.turn;
+                }
                 out.push((NodeKind::Text(text), at));
             }
         }

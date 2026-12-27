@@ -7,8 +7,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use egui::RichText;
+use gafira_doc::flow::Flow;
+use gafira_doc::{Guide, GuideAxis, GuideSet, PageId};
+use gafira_edit::{Property, SetProperty};
 use gafira_engine::Gafira;
-use gafira_geom::Rect;
+use gafira_geom::{Length, Rect, Unit};
 use gafira_ports::export::ExportPiece;
 
 use crate::charts::plain;
@@ -71,20 +74,40 @@ pub(crate) struct Split {
     told: Option<(Vec<PathBuf>, usize)>,
     /// Columns and rows of «Dividir»; `None` until the page is known.
     by: Option<(u32, u32)>,
+    /// The sections of the page, how wide it is and the shape of the pieces
+    /// to cut them into (spec 177).
+    flow: Option<Flow>,
+    width: f64,
+    shape: usize,
 }
+
+/// The cut asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Cut {
+    /// Equal columns and rows.
+    Even((u32, u32)),
+    /// At these heights, between sections.
+    At(Vec<f64>),
+}
+
+/// The shapes a piece of a carousel has at most: its height over its width.
+const SHAPES: [(&str, f64); 3] = [("1:1", 1.0), ("4:5", 1.25), ("9:16", 16.0 / 9.0)];
 
 impl Split {
     /// The pieces of `sheet`, all chosen, named after `base`. The choices
     /// stay while the cut is the same.
-    pub(crate) fn sync(&mut self, sheet: &Sheet<'_>, base: &str) {
+    pub(crate) fn sync(&mut self, sheet: &Sheet<'_>, base: &str, flow: Option<&Flow>) {
         self.by
             .get_or_insert_with(|| guide_panel::suggested(sheet.size));
+        self.flow = flow.cloned();
+        self.width = sheet.size.0;
         let areas = sheet.areas();
         if self.base == base && areas.iter().eq(self.pieces.iter().map(|p| &p.area)) {
             return;
         }
         base.clone_into(&mut self.base);
-        let digits = areas.len().to_string().len().max(2);
+        let least = if flow.is_some() { 3 } else { 2 };
+        let digits = areas.len().to_string().len().max(least);
         self.pieces = areas
             .into_iter()
             .enumerate()
@@ -282,6 +305,54 @@ impl Split {
         }
     }
 
+    /// «Cortar entre secciones», and what to do with one that is taller than
+    /// a piece: that is for the person to say (S177-15).
+    fn sections(&mut self, ui: &mut egui::Ui, theme: &Theme, texts: &Texts) -> Option<Cut> {
+        let flow = self.flow.as_ref().filter(|f| f.sections.len() > 1)?;
+        let mut cut = None;
+        ui.horizontal(|ui| {
+            let label = ui.label(plain(texts, "export.sections_shape"));
+            egui::ComboBox::from_id_salt("export.shape")
+                .width(70.0)
+                .selected_text(SHAPES[self.shape].0)
+                .show_ui(ui, |ui| {
+                    for (at, (name, _)) in SHAPES.iter().enumerate() {
+                        ui.selectable_value(&mut self.shape, at, *name);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        });
+        let most = self.width * SHAPES[self.shape].1;
+        let taller = flow.taller(most);
+        if taller.is_empty() {
+            if widgets::quiet(ui, theme, plain(texts, "export.sections_cut")).clicked() {
+                cut = Some(Cut::At(flow.cuts(most)));
+            }
+        } else {
+            let names: Vec<String> = taller
+                .iter()
+                .map(|at| crate::sections_panel::name_of(texts, flow, *at))
+                .collect();
+            let text = texts.t(&gafira_doc::msg::Message {
+                key: gafira_doc::msg::MessageKey("export.sections_taller"),
+                args: vec![("names", gafira_doc::msg::MsgArg::Text(names.join(", ")))],
+            });
+            let text = RichText::new(text).font(theme.font("body-sm"));
+            widgets::note(ui, crate::icons::Icon::Warning, text, theme.c("text"));
+            ui.horizontal_wrapped(|ui| {
+                if widgets::quiet(ui, theme, plain(texts, "export.sections_whole")).clicked() {
+                    cut = Some(Cut::At(flow.cuts(most)));
+                }
+                if widgets::quiet(ui, theme, plain(texts, "export.sections_part")).clicked() {
+                    cut = Some(Cut::At(flow.parted(most)));
+                }
+            });
+        }
+        ui.add_space(8.0);
+        cut
+    }
+
     /// Under the preview: the pieces with their names, or the way to make
     /// them when no guide cuts the page. The columns and rows to make.
     pub(crate) fn list(
@@ -290,7 +361,10 @@ impl Split {
         theme: &Theme,
         texts: &Texts,
         pixels: impl Fn(&Rect) -> (u64, u64),
-    ) -> Option<(u32, u32)> {
+    ) -> Option<Cut> {
+        if let Some(cut) = self.sections(ui, theme, texts) {
+            return Some(cut);
+        }
         if self.pieces.len() < 2 {
             ui.add(egui::Label::new(plain(texts, "export.split_none")).wrap());
             let by = self.by.get_or_insert((2, 1));
@@ -298,7 +372,7 @@ impl Split {
             let make = ui.add_enabled_ui(*by != (1, 1), |ui| {
                 widgets::primary(ui, theme, plain(texts, "export.split_make"))
             });
-            return make.inner.clicked().then_some(*by);
+            return make.inner.clicked().then_some(Cut::Even(*by));
         }
         let total = ui.label(
             RichText::new(texts.t(&gafira_doc::msg!(
@@ -357,11 +431,34 @@ impl Split {
     }
 }
 
-/// Cuts the pages into `by` equal columns and rows with new guides, one
-/// undo step.
-pub(crate) fn cut(engine: &mut Gafira, sheet: &Sheet<'_>, by: (u32, u32)) {
-    let set = guide_panel::evenly(sheet.guides, sheet.size, by, sheet.dpi);
-    guide_panel::set_guides(engine, &set);
+/// Cuts the page with new guides, one undo step. Equal parts go on every
+/// page; the cuts between sections are of the `page` that has them.
+pub(crate) fn cut(engine: &mut Gafira, sheet: &Sheet<'_>, page: PageId, cut: &Cut) {
+    let ys = match cut {
+        Cut::Even(by) => {
+            let set = guide_panel::evenly(sheet.guides, sheet.size, *by, sheet.dpi);
+            return guide_panel::set_guides(engine, &set);
+        }
+        Cut::At(ys) => ys,
+    };
+    let guides = Property::Guides(between(sheet, ys));
+    let command = SetProperty::page(page, guides, None);
+    if let Err(error) = engine.edit().execute(Box::new(command)) {
+        eprintln!("guides: {error}");
+    }
+}
+
+/// The guides of `sheet` with these cuts in place of the ones across that
+/// are not locked.
+fn between(sheet: &Sheet<'_>, ys: &[f64]) -> GuideSet {
+    let stays = |g: &&Guide| g.locked || g.axis == GuideAxis::Vertical;
+    let mut set = GuideSet(sheet.guides.0.iter().filter(stays).copied().collect());
+    set.0.extend(ys.iter().map(|y| Guide {
+        axis: GuideAxis::Horizontal,
+        position: Length::new(*y, Unit::Px),
+        locked: false,
+    }));
+    set
 }
 
 /// The name the files take from the project at `path`.

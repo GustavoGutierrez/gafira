@@ -7,7 +7,9 @@ mod fields;
 mod file;
 mod flows;
 mod gauges;
+mod items;
 mod links;
+mod lists;
 mod maker;
 mod sheet;
 mod steps;
@@ -25,9 +27,10 @@ use gafira_ports::render::{RenderOp, RenderQuality};
 use gafira_render::{GraphParams, InlinePool, RenderGraphBuilder};
 
 pub(crate) use self::dials::{dials, show};
-pub(crate) use self::fields::{Act, act_command, group_fields, step_fields};
+pub(crate) use self::fields::{Act, Words, act_command, group_fields, step_fields};
 pub use self::file::DiagramStore;
 pub(crate) use self::file::{Saved, can_save, read, save, write};
+pub(crate) use self::items::count;
 pub(crate) use self::links::{below, follow, follows, is_diagram, link, unlink};
 pub(crate) use self::maker::{About, Answer, PackDialog, SaveDialog, confirm_remove, slug};
 pub(crate) use self::sheet::{Sheet, between};
@@ -47,19 +50,21 @@ pub(crate) enum Group {
     Ideas,
     Analysis,
     Comparison,
+    Lists,
     Stages,
     Education,
     Gauges,
 }
 
 impl Group {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Process,
         Self::Lanes,
         Self::Hierarchy,
         Self::Ideas,
         Self::Analysis,
         Self::Comparison,
+        Self::Lists,
         Self::Stages,
         Self::Education,
         Self::Gauges,
@@ -78,6 +83,7 @@ impl Group {
             Self::Ideas => "diagram.g_ideas",
             Self::Analysis => "diagram.g_analysis",
             Self::Comparison => "diagram.g_comparison",
+            Self::Lists => "diagram.g_lists",
             Self::Stages => "diagram.g_stages",
             Self::Education => "diagram.g_education",
             Self::Gauges => "diagram.g_gauges",
@@ -110,7 +116,7 @@ impl Template {
     }
 }
 
-pub(crate) const TEMPLATES: [Template; 46] = [
+pub(crate) const TEMPLATES: [Template; 54] = [
     Template::new("diagram.request", Group::Process, flows::request),
     Template::new("diagram.decision", Group::Process, flows::decision),
     Template::new("diagram.algorithm", Group::Process, flows::algorithm),
@@ -144,6 +150,14 @@ pub(crate) const TEMPLATES: [Template; 46] = [
         Group::Comparison,
         boards::before_after,
     ),
+    Template::new("diagram.list_steps", Group::Lists, lists::steps),
+    Template::new("diagram.list_tips", Group::Lists, lists::tips),
+    Template::new("diagram.list_cards", Group::Lists, lists::cards),
+    Template::new("diagram.list_numbers", Group::Lists, lists::numbers),
+    Template::new("diagram.list_row", Group::Lists, lists::row),
+    Template::new("diagram.list_checklist", Group::Lists, lists::checklist),
+    Template::new("diagram.list_bands", Group::Lists, lists::bands),
+    Template::new("diagram.list_reasons", Group::Lists, lists::reasons),
     Template::new("diagram.funnel", Group::Stages, boards::funnel),
     Template::new("diagram.pyramid", Group::Stages, boards::pyramid),
     Template::new("diagram.cycle", Group::Stages, boards::cycle),
@@ -323,7 +337,7 @@ impl Panel {
         texts: &Texts,
         over: &dyn Fn(Pos2) -> bool,
     ) -> Option<Ask> {
-        self.drew = false;
+        self.begin();
         let mut chosen = None;
         ui.add(widgets::field(
             &mut self.query,
@@ -379,6 +393,34 @@ impl Panel {
             ui.add_space(10.0);
         }
         chosen
+    }
+
+    /// Some diagrams in the panel of something else (spec 177), with the
+    /// pictures of this one.
+    pub(crate) fn some(
+        &mut self,
+        ui: &mut Ui,
+        (theme, texts): (&Theme, &Texts),
+        items: &[Item],
+        over: &dyn Fn(Pos2) -> bool,
+        chosen: &mut Option<Ask>,
+    ) {
+        self.tiles(ui, theme, texts, items, over, chosen);
+    }
+
+    /// A new frame: one more picture may be drawn.
+    pub(crate) fn begin(&mut self) {
+        self.drew = false;
+    }
+
+    /// The diagrams `query` finds, in small letters.
+    pub(crate) fn finds(&self, texts: &Texts, query: &str) -> Vec<Item> {
+        found(texts, query, self.extra.as_deref().unwrap_or_default())
+    }
+
+    /// The lists, with the ones of packages.
+    pub(crate) fn lists(&self) -> Vec<Item> {
+        with(Group::Lists, self.extra.as_deref().unwrap_or_default())
     }
 
     /// «Mis diagramas»: the ones the person saved, and «Crear paquete…».
@@ -540,6 +582,22 @@ fn drag(
     }
 }
 
+/// The built-in ones an infographic is most often made with (spec 177).
+pub(crate) fn useful() -> Vec<Item> {
+    const KEYS: [&str; 6] = [
+        "diagram.timeline",
+        "diagram.chevrons",
+        "diagram.cycle",
+        "diagram.funnel",
+        "diagram.pyramid",
+        "diagram.pros_cons",
+    ];
+    KEYS.into_iter()
+        .filter_map(|key| TEMPLATES.into_iter().find(|t| t.key == key))
+        .map(Item::BuiltIn)
+        .collect()
+}
+
 fn in_group(group: Group) -> Vec<Template> {
     TEMPLATES.into_iter().filter(|t| t.group == group).collect()
 }
@@ -564,10 +622,13 @@ fn found(texts: &Texts, query: &str, extra: &[Item]) -> Vec<Item> {
         .chain(extra.iter().cloned())
         .filter(|item| {
             let words = match item {
-                Item::BuiltIn(_) => "",
-                Item::Saved(entry) => &entry.words,
+                Item::BuiltIn(template) if template.group == Group::Lists => {
+                    plain(texts, "diagram.also_lists")
+                }
+                Item::BuiltIn(_) => String::new(),
+                Item::Saved(entry) => entry.words.clone(),
             };
-            [&item.name(texts), &plain(texts, item.group().key()), words]
+            [&item.name(texts), &plain(texts, item.group().key()), &words]
                 .into_iter()
                 .any(|said| said.to_lowercase().contains(query))
         })

@@ -20,6 +20,25 @@ pub(crate) enum Act {
     Value(NodeId, u8, f64),
     Follow(NodeId, bool),
     Step(NodeId, Step),
+    /// One item more at the end of a list (spec 177), or the last one out.
+    Item(NodeId, bool),
+}
+
+/// What the new parts of a diagram say.
+pub(crate) struct Words {
+    step: String,
+    item: String,
+    about: String,
+}
+
+impl Words {
+    pub(crate) fn new(texts: &Texts) -> Self {
+        Self {
+            step: plain(texts, "diagram.new_step"),
+            item: plain(texts, "diagram.new_item"),
+            about: plain(texts, "diagram.new_item_about"),
+        }
+    }
 }
 
 /// The fields of the group `root`, when it is a diagram.
@@ -48,6 +67,24 @@ pub(crate) fn group_fields(
         });
     }
     if !found.is_empty() {
+        ui.add_space(12.0);
+    }
+    if let Some(count) = super::count(page, root) {
+        widgets::subsection_heading(ui, theme, plain(texts, "diagram.items"));
+        ui.horizontal_wrapped(|ui| {
+            for (more, key) in [(true, "diagram.add_item"), (false, "diagram.remove_item")] {
+                let button = egui::Button::new(plain(texts, key));
+                let button = ui.add_enabled(more || count > 2, button);
+                let hint = if more {
+                    "diagram.add_item_hint"
+                } else {
+                    "diagram.remove_item_hint"
+                };
+                if button.on_hover_text(plain(texts, hint)).clicked() {
+                    act = Some(Act::Item(root, more));
+                }
+            }
+        });
         ui.add_space(12.0);
     }
     ui.horizontal(|ui| {
@@ -100,7 +137,7 @@ pub(crate) fn step_fields(
 pub(crate) fn act_command(
     page: &Page,
     act: Act,
-    (size, next, words): ((f64, f64), u64, &str),
+    (size, next, words): ((f64, f64), u64, &Words),
     gesture: Option<GestureId>,
 ) -> Option<(Box<dyn Command>, Option<NodeId>)> {
     match act {
@@ -125,7 +162,11 @@ pub(crate) fn act_command(
                 (command, None)
             })
         }
-        Act::Step(node, step) => super::command(page, node, step, (size, next, words))
+        Act::Step(node, step) => super::command(page, node, step, (size, next, &words.step))
             .map(|(command, select)| (command, Some(select))),
+        Act::Item(root, more) => {
+            let said = (&*words.item, &*words.about);
+            super::items::command(page, root, more, (size, next, said)).map(|c| (c, None))
+        }
     }
 }

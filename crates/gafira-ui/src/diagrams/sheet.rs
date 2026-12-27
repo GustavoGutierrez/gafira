@@ -251,6 +251,15 @@ impl Sheet {
         self.put(Piece::Square, area, words, look)
     }
 
+    /// The icon `name` of the Iconos panel, its longer side `side` px,
+    /// around the middle `(x, y)`.
+    pub(super) fn icon(&mut self, name: &str, (x, y, side): (f64, f64, f64), fill: u32) {
+        if let Some((geometry, aspect)) = crate::icon_geometry(name) {
+            let (w, h) = (side * aspect.min(1.0), side / aspect.max(1.0));
+            self.shape(geometry, (x, y, w, h), NONE, Look::new(fill, fill));
+        }
+    }
+
     /// An outline of its own, in px of the sheet.
     pub(super) fn path(&mut self, path: BezPath, words: Words, look: Look) -> At {
         let b = path.bounding_box();

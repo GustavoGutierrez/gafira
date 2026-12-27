@@ -13,7 +13,7 @@ use crate::style::Theme;
 /// The height of a line of the grid.
 pub(crate) const ROW: f32 = 30.0;
 
-/// The width of the squares before each line.
+/// The width of the squares before each line, when nothing else is said.
 const HEAD: f32 = 34.0;
 
 /// A table the grid shows and changes. Line 0 holds the names of the
@@ -40,6 +40,10 @@ pub(crate) trait Cells {
     /// What is wrong with the words of a cell, said over it in red.
     fn wrong(&self, _row: usize, _col: usize, _words: &str) -> Option<String> {
         None
+    }
+    /// The width of the squares before each line.
+    fn head(&self) -> f32 {
+        HEAD
     }
     /// Draws what goes in the square over a column.
     fn column_head(&mut self, _ui: &mut Ui, _theme: &Theme, _rect: Rect, _col: usize) {}
@@ -76,6 +80,7 @@ pub(crate) fn grid(
         .max(fill(ui.available_width(), wide))
         .min(most_columns);
     let line = Stroke::new(1.0, theme.c("border"));
+    let before = cells.head();
     let mut next_focus = None;
     egui::Frame::NONE.stroke(line).show(ui, |ui| {
         egui::ScrollArea::both()
@@ -85,20 +90,20 @@ pub(crate) fn grid(
             .auto_shrink([false, false])
             .show_rows(ui, ROW, rows + 1, |ui, shown| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                ui.set_min_width(HEAD + wide * columns as f32);
+                ui.set_min_width(before + wide * columns as f32);
                 for line_of in shown {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::ZERO;
                         // The first line says what each column holds.
                         let Some(row) = line_of.checked_sub(1) else {
-                            square(ui, theme, HEAD);
+                            square(ui, theme, before);
                             for col in 0..columns {
                                 let rect = square(ui, theme, wide);
                                 cells.column_head(ui, theme, rect, col);
                             }
                             return;
                         };
-                        let head = square(ui, theme, HEAD);
+                        let head = square(ui, theme, before);
                         cells.row_head(ui, theme, head, row);
                         for col in 0..columns {
                             let cell = Cell {

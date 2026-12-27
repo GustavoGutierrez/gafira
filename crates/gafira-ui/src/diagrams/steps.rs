@@ -111,18 +111,30 @@ struct Join {
 
 /// The diagram around a shape: its siblings in the group, or, out of a
 /// group, the shapes its connectors reach.
-struct Diagram {
-    page: Page,
+pub(super) struct Diagram {
+    pub(super) page: Page,
     /// The first id of a new node.
-    next: u64,
+    pub(super) next: u64,
     parent: Option<NodeId>,
-    units: Vec<NodeId>,
+    pub(super) units: Vec<NodeId>,
     joins: Vec<Join>,
     /// The connectors that are an S, drawn again when their ends move.
     curves: BTreeSet<NodeId>,
 }
 
 impl Diagram {
+    /// The parts `units` of the group `parent`, with no connectors.
+    pub(super) fn plain(page: Page, next: u64, parent: NodeId, units: Vec<NodeId>) -> Self {
+        Self {
+            page,
+            next,
+            parent: Some(parent),
+            units,
+            joins: Vec::new(),
+            curves: BTreeSet::new(),
+        }
+    }
+
     fn around(page: &Page, node: NodeId, next: u64) -> Option<Self> {
         let parent = *group::parents(page).get(&node)?;
         if !matches!(page.node(node)?.kind, NodeKind::Shape(_)) {
@@ -340,7 +352,7 @@ impl Diagram {
     }
 
     /// Adds `node` above `under` in its list.
-    fn add(&mut self, node: Node, under: NodeId) {
+    pub(super) fn add(&mut self, node: Node, under: NodeId) {
         let id = node.base.id;
         self.page.nodes.insert(id, Arc::new(node));
         match self.parent {
@@ -769,7 +781,7 @@ impl Diagram {
 
     /// Its connectors in the box between their ends, and the whole of it on
     /// a page of `size`: moved in, and smaller when it is too large.
-    fn settle(&mut self, size: (f64, f64)) {
+    pub(super) fn settle(&mut self, size: (f64, f64)) {
         let around = self
             .units
             .iter()
@@ -969,6 +981,19 @@ pub(crate) fn command(
 ) -> Option<(Box<dyn Command>, NodeId)> {
     let (after, select, gone) = stepped(page, node, step, (size, next, words))?;
     let parent = *group::parents(page).get(&node)?;
+    let label = MessageKey("edit.set_property");
+    Some((difference(page, &after, parent, gone, label)?, select))
+}
+
+/// The one-step command that turns `page` into `after`, whose new nodes are
+/// in `parent` and which lost the ones of `gone`.
+pub(super) fn difference(
+    page: &Page,
+    after: &Page,
+    parent: Option<NodeId>,
+    gone: Vec<NodeId>,
+    label: MessageKey,
+) -> Option<Box<dyn Command>> {
     let list = |page: &Page| match parent {
         None => Some(page.roots.clone()),
         Some(group) => page.node(group).map(|n| n.children.clone()),
@@ -981,14 +1006,14 @@ pub(crate) fn command(
         .copied()
         .filter(|id| page.node(*id).is_none())
         .collect();
-    let order = list(&after)?;
+    let order = list(after)?;
     for (n, id) in made.iter().enumerate() {
         let index = order
             .iter()
             .take_while(|x| *x != id)
             .filter(|x| !made[n..].contains(x))
             .count();
-        let spec = group::spec_of(&after, *id)?;
+        let spec = group::spec_of(after, *id)?;
         commands.push(Box::new(InsertNodes::new(
             page.id,
             parent,
@@ -1006,8 +1031,7 @@ pub(crate) fn command(
     if !gone.is_empty() {
         commands.push(Box::new(RemoveNodes::new(page.id, gone)));
     }
-    let label = MessageKey("edit.set_property");
-    Some((Box::new(Transaction::new(label, commands)), select))
+    Some(Box::new(Transaction::new(label, commands)))
 }
 
 #[cfg(test)]

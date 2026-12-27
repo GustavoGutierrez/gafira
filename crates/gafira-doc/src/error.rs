@@ -247,6 +247,10 @@ pub enum ValidationError {
     },
     /// P9: the connected data breaks a rule of its table (spec 104).
     InvalidData { problem: crate::DataProblem },
+    /// The tables the charts are linked to break their rules (spec 177).
+    InvalidTables,
+    /// The sections of a page break their rules (spec 177).
+    InvalidSections { page: PageId },
 }
 
 impl fmt::Display for ValidationError {
@@ -364,6 +368,10 @@ impl fmt::Display for ValidationError {
             Self::TimelineLaw { sequence, error } => {
                 write!(f, "sequence {sequence}: {error}")
             }
+            Self::InvalidSections { page } => {
+                write!(f, "page {page}: its sections are not valid")
+            }
+            Self::InvalidTables => f.write_str("the tables of the project are not valid"),
             Self::InvalidData { problem } => {
                 write!(f, "the connected data is not valid ({problem:?})")
             }

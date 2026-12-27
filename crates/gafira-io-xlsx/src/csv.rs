@@ -267,6 +267,7 @@ impl Grid {
             table,
             size,
             used,
+            rows: (0..self.rows.len()).map(|r| first + r + 1).collect(),
             data: (0..self.rows.len())
                 .map(|r| (0..data_cols).map(|c| word(r, c).to_owned()).collect())
                 .collect(),

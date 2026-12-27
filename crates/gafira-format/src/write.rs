@@ -226,6 +226,19 @@ fn write<W: Write + Seek>(
         &sizes,
         &version_ids,
     );
+    if let Some(required) = manifest.pointer_mut("/features/required") {
+        let mut needs = Vec::new();
+        if main.root.get("project_tables").is_some() {
+            needs.push(manifest::TABLES);
+        }
+        if document.pages().iter().any(|p| p.flow.is_some()) {
+            needs.push(manifest::SECTIONS);
+        }
+        if document.pages().iter().any(|p| has_figures(p)) {
+            needs.push(manifest::FIGURES);
+        }
+        *required = Value::from(needs);
+    }
     if let (Some(meta), Some(fields)) = (template, manifest.as_object_mut()) {
         fields.insert("template".to_owned(), manifest::template_value(meta));
     }
@@ -353,4 +366,19 @@ pub fn set_template<R: Read + Seek, W: Write + Seek>(
     }
     out.finish().map_err(io)?;
     Ok(())
+}
+
+/// Whether `page` has a chart with anything of spec 177.
+fn has_figures(page: &gafira_doc::Page) -> bool {
+    use gafira_doc::{ChartKind, NodeKind};
+    page.nodes.values().any(|node| match &node.kind {
+        NodeKind::Chart(c) => {
+            c.kind.needs_indicator()
+                || matches!(c.kind, ChartKind::Map | ChartKind::HeatMap)
+                || c.indicator.is_some()
+                || c.scale.is_some()
+                || c.link.is_some()
+        }
+        _ => false,
+    })
 }

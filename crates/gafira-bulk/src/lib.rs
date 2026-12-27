@@ -13,6 +13,7 @@
 mod files;
 mod import;
 mod keys;
+pub mod links;
 mod names;
 mod resolve;
 mod rules;

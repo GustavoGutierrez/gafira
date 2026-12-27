@@ -118,6 +118,43 @@ impl gafira_ui::ExportPresets for Presets {
     }
 }
 
+/// Where the sheet of each table is on this computer, in
+/// `<data_dir>/data-places.json` (spec 177): `{"123": "/…/mes-1.csv"}`.
+struct Places {
+    file: std::path::PathBuf,
+}
+
+impl Places {
+    fn read(&self) -> std::collections::BTreeMap<String, std::path::PathBuf> {
+        std::fs::read(&self.file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+}
+
+impl gafira_ui::DataPlaces for Places {
+    fn place(&self, table: u64) -> Option<std::path::PathBuf> {
+        self.read().remove(&table.to_string())
+    }
+
+    fn keep(&self, table: u64, file: &std::path::Path) {
+        let mut all = self.read();
+        all.insert(table.to_string(), file.to_owned());
+        let written = serde_json::to_vec_pretty(&all)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| {
+                if let Some(folder) = self.file.parent() {
+                    std::fs::create_dir_all(folder)?;
+                }
+                std::fs::write(&self.file, bytes)
+            });
+        if let Err(error) = written {
+            eprintln!("data places: {error}");
+        }
+    }
+}
+
 /// Biblioteca over `<data_dir>/library.json` (spec 068).
 struct Library {
     file: ImportedFiles,
@@ -358,6 +395,9 @@ fn main() -> eframe::Result {
         }),
         library: Box::new(Library {
             file: ImportedFiles::at(data_dir.join("library.json")),
+        }),
+        data_places: Box::new(Places {
+            file: data_dir.join("data-places.json"),
         }),
         export_presets: Box::new(Presets {
             file: data_dir.join("export-presets.json"),

@@ -286,6 +286,36 @@ fn unambiguous(whole: &str, decimals: &mut String) {
 
 /// `value` as a cell with no format shows it: in full, in the eleven
 /// characters a spreadsheet gives it.
+/// `value` with every decimal it has: a percentage as one, and none for a
+/// date, that is read as it is shown.
+pub(crate) fn exact(value: f64, code: &str, locale: Locale) -> Option<String> {
+    let mut percent = false;
+    if code.len() <= MAX_CODE && !code.is_empty() && !code.eq_ignore_ascii_case("general") {
+        for section in sections(code) {
+            for token in &section.tokens {
+                match token {
+                    Token::Date(..) | Token::Elapsed(_) | Token::SystemDate | Token::SystemTime => {
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        percent = code.contains('%');
+    }
+    // Fifteen digits: what a sheet keeps, without the dust of ×100.
+    let value = if percent { value * 100.0 } else { value };
+    let value: f64 = format!("{value:.14e}").parse().unwrap_or(value);
+    let mut words = value.to_string();
+    if words.split_once('.').is_some_and(|(_, d)| d.len() == 3) {
+        words.push('0');
+    }
+    if locale.comma {
+        words = words.replace('.', ",");
+    }
+    Some(if percent { format!("{words}%") } else { words })
+}
+
 fn general(value: f64, locale: Locale) -> String {
     let size = value.abs();
     if size != 0.0 && !(1e-9..1e15).contains(&size) {

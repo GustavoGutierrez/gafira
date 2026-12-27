@@ -142,7 +142,7 @@ use Look as L;
 use Unit::{In, Mm, Px};
 
 /// Every size, by category.
-pub(crate) const SIZES: [DesignSize; 56] = [
+pub(crate) const SIZES: [DesignSize; 57] = [
     // Social media, by platform (names only, no brand marks).
     size(
         "size.ig_square",
@@ -378,6 +378,14 @@ pub(crate) const SIZES: [DesignSize; 56] = [
         L::Infographic,
         C::Print,
         Some("marketing"),
+    ),
+    size(
+        "size.infographic_tall",
+        "infografía vertical larga secciones infographic long sections",
+        (1080.0, 2700.0, Px),
+        L::Infographic,
+        C::Social,
+        None,
     ),
     size(
         "size.postcard",
@@ -824,6 +832,17 @@ impl DesignSize {
     pub(crate) fn page(&self) -> Page {
         let mut page = Page::new(PageId::new(1), String::new(), self.page_size());
         page.guides = self.guides();
+        if self.key == "size.infographic_tall" {
+            // A heading, the data and the close (spec 177).
+            let cuts = [self.h * 0.2, self.h * 0.8];
+            let dpi = gafira_doc::Dpi::DEFAULT;
+            page.flow = Some(gafira_doc::flow::divided(
+                &page,
+                &cuts,
+                &|_| String::new(),
+                dpi,
+            ));
+        }
         page
     }
 }

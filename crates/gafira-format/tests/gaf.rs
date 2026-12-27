@@ -377,6 +377,30 @@ fn s19_08_a_newer_container_or_an_unknown_capability_opens_read_only() {
     ));
 }
 
+// S177-11: the tables travel in the file, that says it needs them.
+#[test]
+fn s177_11_the_tables_travel_and_are_required() {
+    let mut value: Value =
+        serde_json::from_str(&document().to_json().expect("json")).expect("json");
+    let plain = entry(&gaf(&document()), "manifest.json");
+    assert_eq!(plain["features"]["required"], json!([]));
+    value["project_tables"] = json!([{
+        "id": 7, "name": "mes-1", "file": "mes-1.csv", "header": 1, "key": "region",
+        "updated": "2026-12-26", "fields": [{ "name": "region", "type": "text" }],
+        "records": [{ "row": 2, "cells": ["Norte"] }],
+    }]);
+    let linked = Document::from_json(value.to_string().as_bytes()).expect("valid");
+    let bytes = gaf(&linked);
+    let manifest = entry(&bytes, "manifest.json");
+    assert_eq!(manifest["features"]["required"], json!(["projectTables"]));
+    let back = read(bytes).expect("reads");
+    assert!(!back.read_only);
+    assert_eq!(back.document.tables(), linked.tables());
+    // A folder never gets in.
+    value["project_tables"][0]["file"] = json!("/home/ana/mes-1.csv");
+    assert!(Document::from_json(value.to_string().as_bytes()).is_err());
+}
+
 #[test]
 fn s19_09_the_repository_writes_a_synced_file_and_reads_it_back() {
     let dir = std::env::temp_dir().join(format!("gafira-format-{}", std::process::id()));

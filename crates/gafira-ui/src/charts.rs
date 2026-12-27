@@ -88,6 +88,8 @@ pub(crate) struct Editing {
     wide: bool,
     /// The cell written last.
     cell: Option<(usize, usize)>,
+    /// How many names do not fit, of the chart with this key.
+    hidden: Option<(u64, usize)>,
     preview: Option<(u64, egui::TextureHandle)>,
 }
 
@@ -100,11 +102,13 @@ pub(crate) struct Asks {
     pub close: bool,
     /// «Fuente».
     pub font: bool,
+    /// What is asked of the link to a table (spec 177).
+    pub link: Option<crate::data_link::Ask>,
 }
 
 impl Asks {
     /// The chart to change: the one changed already, or `of`.
-    fn edit(&mut self, of: &ChartNode, change: impl FnOnce(&mut ChartNode)) {
+    pub fn edit(&mut self, of: &ChartNode, change: impl FnOnce(&mut ChartNode)) {
         let mut next = self.chart.take().unwrap_or_else(|| Box::new(of.clone()));
         change(&mut next);
         if *next != *of {
@@ -121,12 +125,19 @@ impl Editing {
             tab: Tab::default(),
             wide: false,
             cell: None,
+            hidden: None,
             preview: None,
         }
     }
 
     /// The panel.
-    pub fn panel(&mut self, ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode) -> Asks {
+    pub fn panel(
+        &mut self,
+        ui: &mut Ui,
+        theme: &Theme,
+        texts: &Texts,
+        (c, size, table): (&ChartNode, (f64, f64), Option<&gafira_doc::DataTable>),
+    ) -> Asks {
         let mut asks = Asks::default();
         ui.horizontal(|ui| {
             ui.label(RichText::new(plain(texts, "chart.title")).font(theme.font("h3")));
@@ -157,8 +168,26 @@ impl Editing {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_max_width(ui.available_width() - 12.0);
+
+                if c.figure().is_none() {
+                    let hidden = self.hidden(c, size);
+                    crate::chart_axis::notes(ui, (theme, texts), (c, hidden), &mut asks);
+                }
+                if self.tab == Tab::Data {
+                    let link = (c.link.as_deref(), table);
+                    crate::data_link::section(ui, theme, texts, link, &mut asks.link);
+                }
                 match self.tab {
+                    Tab::Data if c.figure().is_some() => {
+                        crate::figures::fields(ui, theme, texts, c, &mut asks);
+                    }
                     Tab::Data => {
+                        crate::shades_panel::which(ui, theme, texts, c, &mut asks);
+                        crate::shades_panel::matches(ui, theme, texts, c, &mut asks);
+                        // What a table says is changed in the table.
+                        if c.link.is_some() {
+                            ui.disable();
+                        }
                         self.grid(ui, theme, texts, c, (230.0, 96.0, "panel"), &mut asks);
                         ui.add_space(8.0);
                         self.data_buttons(ui, theme, texts, c, &mut asks);
@@ -169,6 +198,19 @@ impl Editing {
                 }
             });
         asks
+    }
+
+    /// How many names of `c` do not fit, worked out when it changes.
+    fn hidden(&mut self, c: &ChartNode, size: (f64, f64)) -> usize {
+        let key = key(c, (size.0.to_bits(), size.1.to_bits()));
+        if let Some((of, count)) = self.hidden
+            && of == key
+        {
+            return count;
+        }
+        let count = gafira_render::chart_hidden_names(c, size, canvas::text_fonts());
+        self.hidden = Some((key, count));
+        count
     }
 
     /// «Editar la tabla de datos», over everything.
@@ -259,6 +301,9 @@ impl Editing {
         asks: &mut Asks,
     ) {
         ui.horizontal_wrapped(|ui| {
+            if c.link.is_some() {
+                ui.disable();
+            }
             let text = plain(texts, "chart.import");
             if widgets::secondary(ui, theme, text).clicked() {
                 asks.import = true;
@@ -278,6 +323,14 @@ impl Editing {
                 asks.edit(c, |c| {
                     gafira_chart::transpose(c);
                 });
+            }
+            let text = plain(texts, "chart_axis.copy");
+            let copy = widgets::secondary(ui, theme, text);
+            if copy
+                .on_hover_text(plain(texts, "chart_axis.copy_hint"))
+                .clicked()
+            {
+                ui.ctx().copy_text(gafira_chart::table(c));
             }
             let text = plain(texts, "chart.clear");
             if widgets::secondary(ui, theme, text).clicked() {
@@ -368,16 +421,26 @@ impl crate::data_grid::Cells for ChartCells<'_> {
         wrong.then(|| plain(self.texts, "chart.not_number"))
     }
 
+    /// With room for the colour of a line and its eyedropper.
+    fn head(&self) -> f32 {
+        match self.by {
+            Colored::Rows => crate::eyedropper::SMALL.x + 2.0 * ROUND,
+            _ => 34.0,
+        }
+    }
+
     fn column_head(&mut self, ui: &mut Ui, theme: &Theme, rect: Rect, col: usize) {
         let text = if self.numbers(col) { "123" } else { "abc" };
-        crate::data_grid::head_words(ui, theme, rect, text);
+        let mut words = rect;
         let series = self.values.iter().position(|v| *v == col);
         if self.by == Colored::Series
-            && let Some(series) = series
+            && let Some(series) = series.filter(|s| *s < self.names)
         {
-            let at = rect.left_center() + Vec2::new(14.0, 0.0);
-            dot(ui, self.c, series, at, (self.place, "column"), self.asks);
+            let salt = (self.place, "column");
+            let taken = dot(ui, self.c, series, rect, salt, self.asks);
+            words.min.x = taken.right();
         }
+        crate::data_grid::head_words(ui, theme, words, text);
     }
 
     fn row_head(&mut self, ui: &mut Ui, _theme: &Theme, rect: Rect, row: usize) {
@@ -386,41 +449,53 @@ impl crate::data_grid::Cells for ChartCells<'_> {
             _ => None,
         };
         if let Some(index) = color.filter(|i| *i < self.names) {
-            dot(
-                ui,
-                self.c,
-                index,
-                rect.center(),
-                (self.place, "row"),
-                self.asks,
-            );
+            dot(ui, self.c, index, rect, (self.place, "row"), self.asks);
         }
     }
 }
 
-/// A dot with the colour `index`, which a click changes.
+/// Free on each side of the colour of a line or a column.
+const ROUND: f32 = 5.0;
+
+/// The colour `index` and its eyedropper, whole in the square `rect` of the
+/// edge of the data, at its left; what they take.
 fn dot(
     ui: &mut Ui,
     c: &ChartNode,
     index: usize,
-    at: Pos2,
+    rect: Rect,
     salt: (&'static str, &'static str),
     asks: &mut Asks,
-) {
-    let rect = Rect::from_center_size(at, Vec2::splat(18.0));
+) -> Rect {
+    let size = crate::eyedropper::SMALL;
+    let at = Pos2::new(rect.left() + ROUND, rect.center().y - size.y / 2.0);
+    let rect = Rect::from_min_size(at, size);
     ui.push_id((salt, index), |ui| {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        child.spacing_mut().interact_size = Vec2::splat(16.0);
-        swatch(&mut child, c, index, asks);
-    });
+        swatch(
+            &mut child,
+            c,
+            index,
+            crate::eyedropper::color_edit_small,
+            asks,
+        );
+        child.min_rect()
+    })
+    .inner
 }
 
 /// The colour at `index`, which a click changes.
-fn swatch(ui: &mut Ui, c: &ChartNode, index: usize, asks: &mut Asks) -> egui::Response {
+fn swatch(
+    ui: &mut Ui,
+    c: &ChartNode,
+    index: usize,
+    edit: fn(&mut Ui, &mut [u8; 4]) -> egui::Response,
+    asks: &mut Asks,
+) -> egui::Response {
     let place = index % c.colors.len().max(1);
     let color = c.colors.get(place).copied();
     let mut rgba = canvas::picker_rgba(color);
-    let response = crate::eyedropper::color_edit(ui, &mut rgba);
+    let response = edit(ui, &mut rgba);
     if response.changed() {
         let picked = canvas::picked_color(color, rgba);
         asks.edit(c, |c| set_color(c, index, picked));
@@ -450,11 +525,21 @@ fn kinds(ui: &mut Ui, texts: &Texts, c: &ChartNode, place: &str, asks: &mut Asks
         .width(wide)
         .height(420.0)
         .show_ui(ui, |ui| {
-            for group in Group::ALL {
+            // A figure stays a figure, and data stay data.
+            let figure = c.figure().is_some();
+            let groups: &[Group] = if figure {
+                &Group::FIGURES[..1]
+            } else {
+                &Group::ALL
+            };
+            for group in groups.iter().copied() {
                 ui.add_space(4.0);
                 ui.label(RichText::new(plain(texts, group.key())).small().strong());
                 let mut seen: Vec<ChartKind> = Vec::new();
-                for template in TEMPLATES.iter().filter(|t| t.group == group) {
+                for template in TEMPLATES
+                    .iter()
+                    .filter(|t| t.group == group && (!figure || t.kind.takes_indicator()))
+                {
                     if seen.contains(&template.kind) {
                         continue;
                     }
@@ -462,7 +547,10 @@ fn kinds(ui: &mut Ui, texts: &Texts, c: &ChartNode, place: &str, asks: &mut Asks
                     let on = c.kind == template.kind;
                     let text = plain(texts, kind_key(template.kind));
                     if ui.selectable_label(on, text).clicked() && !on {
-                        asks.edit(c, |c| set_kind(c, template.kind));
+                        asks.edit(c, |c| {
+                            set_kind(c, template.kind);
+                            crate::shades_panel::ready(c, texts);
+                        });
                     }
                 }
             }
@@ -592,6 +680,7 @@ fn single(kind: ChartKind) -> bool {
             | ChartKind::NestedPack
             | ChartKind::Sunburst
             | ChartKind::Histogram
+            | ChartKind::Map
             | ChartKind::Funnel
     )
 }
@@ -638,7 +727,7 @@ fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut As
     for (index, name) in names.iter().enumerate().take(count) {
         ui.push_id(("color", index), |ui| {
             ui.horizontal(|ui| {
-                swatch(ui, c, index, asks);
+                swatch(ui, c, index, crate::eyedropper::color_edit, asks);
                 let text = if name.is_empty() { "—" } else { name };
                 ui.add(egui::Label::new(text).truncate());
             });
@@ -713,7 +802,7 @@ fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut As
     if smooth {
         switches.push(("chart.smooth", c.smooth, |c, on| c.smooth = on));
     }
-    if lines {
+    if lines || c.kind == K::Map {
         switches.push(("chart.markers", c.markers, |c, on| c.markers = on));
     }
     for (key, was, set) in switches {
@@ -721,6 +810,14 @@ fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut As
         if switch(ui, theme, plain(texts, key), &mut on) {
             asks.edit(c, |c| set(c, on));
         }
+    }
+    crate::shades_panel::controls(ui, theme, texts, c, asks);
+    crate::chart_axis::controls(ui, (theme, texts), c, asks);
+    if widgets::secondary(ui, theme, plain(texts, "infographic.reset"))
+        .on_hover_text(plain(texts, "infographic.reset_hint"))
+        .clicked()
+    {
+        asks.edit(c, crate::figures::reset);
     }
     let bars = matches!(
         c.kind,
@@ -732,13 +829,18 @@ fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut As
             | K::StackedRows
             | K::Histogram
             | K::ProgressBar
+            | K::Comparison
     );
-    let rounded = bars || matches!(c.kind, K::Treemap | K::ProgressRing | K::ProgressArc);
+    let rounded = bars
+        || matches!(
+            c.kind,
+            K::Treemap | K::ProgressRing | K::ProgressArc | K::ResultCard | K::HeatMap
+        );
     let hollow = matches!(
         c.kind,
         K::Donut | K::Sunburst | K::ProgressRing | K::ProgressArc | K::Gauge
     );
-    let weighed = lines || matches!(c.kind, K::Scatter | K::DotColumns | K::DotRows);
+    let weighed = lines || matches!(c.kind, K::Scatter | K::DotColumns | K::DotRows | K::Map);
     if rounded || hollow || weighed {
         title(ui, "chart.shape");
     }
@@ -747,7 +849,7 @@ fn looks(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, asks: &mut As
             asks.edit(c, |c| c.round = v);
         });
     }
-    if bars {
+    if bars || c.kind == K::HeatMap {
         share(
             ui,
             (theme, texts),
@@ -822,7 +924,7 @@ fn palette_row(ui: &mut Ui, theme: &Theme, name: &str, colors: &[Color], on: boo
         .clicked()
 }
 
-fn switch(ui: &mut Ui, theme: &Theme, name: String, on: &mut bool) -> bool {
+pub(crate) fn switch(ui: &mut Ui, theme: &Theme, name: String, on: &mut bool) -> bool {
     ui.horizontal(|ui| {
         ui.label(name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -910,7 +1012,7 @@ pub(crate) fn bar(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode) -> (
     let names = gafira_chart::color_names(c);
     for (index, name) in names.iter().enumerate().take(IN_BAR) {
         ui.push_id(("chart.bar", index), |ui| {
-            swatch(ui, c, index, &mut asks).on_hover_text(name);
+            swatch(ui, c, index, crate::eyedropper::color_edit, &mut asks).on_hover_text(name);
         });
     }
     ink_controls(ui, theme, texts, c, &mut asks);
@@ -961,6 +1063,27 @@ mod tests {
                 (&c.cells, &c.colors, &c.text),
                 (&before.cells, &before.colors, &before.text)
             );
+        }
+    }
+
+    // The colour of a column or a line and its eyedropper are whole in the
+    // square of the table they go in, in the panel and in the window.
+    #[test]
+    fn the_colours_of_the_table_are_whole_in_their_squares() {
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let c = TEMPLATES[0].chart(&texts);
+        let line = crate::eyedropper::SMALL.x + 2.0 * ROUND;
+        for wide in [96.0, 170.0, line] {
+            let ctx = egui::Context::default();
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let size = Vec2::new(wide, crate::data_grid::ROW);
+                    let rect = Rect::from_min_size(Pos2::new(40.0, 40.0), size);
+                    let taken = dot(ui, &c, 0, rect, ("test", "column"), &mut Asks::default());
+                    // The rim of the swatch is a pixel out of it.
+                    assert!(rect.shrink(2.0).contains_rect(taken), "{rect} {taken}");
+                });
+            });
         }
     }
 

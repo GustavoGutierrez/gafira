@@ -114,3 +114,67 @@ fn s91_09_the_bundled_templates_open_with_kind_thumbnail_and_both_languages() {
         }
     }
 }
+
+#[test]
+fn s177_17_the_twelve_infographics_open_with_their_kind_sections_and_samples() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/infographics");
+    let mut paths = Vec::new();
+    gafs(&root, &mut paths);
+    assert_eq!(paths.len(), 24, "twelve, in two languages");
+    for (lang, kinds, says) in [
+        (
+            "es",
+            [
+                "educativa",
+                "estadística",
+                "comparativa",
+                "procesos",
+                "cronología",
+                "informe",
+            ],
+            "Cifras de ejemplo",
+        ),
+        (
+            "en",
+            [
+                "educational",
+                "statistics",
+                "comparison",
+                "process",
+                "timeline",
+                "report",
+            ],
+            "Sample figures",
+        ),
+    ] {
+        let mut count = [0; 6];
+        for path in &paths {
+            let bytes = std::fs::read(path).expect("reads");
+            let name = path.display();
+            let info = read_template_info(Cursor::new(&bytes), Limits::default())
+                .expect("a .gaf")
+                .expect("a template");
+            let has = |tag: &str| info.meta.tags.iter().any(|t| t == tag);
+            if !has(&format!("lang:{lang}")) {
+                continue;
+            }
+            assert!(has("version:1"), "{name} has a version");
+            assert!(has("size.infographic_tall"), "{name} is an infographic");
+            for (n, kind) in count.iter_mut().zip(kinds) {
+                *n += usize::from(has(kind));
+            }
+            // A store with nothing in it is a profile nobody has used.
+            let loaded =
+                read_gaf(Cursor::new(&bytes), Limits::default(), &Empty).expect("it opens");
+            let page = &loaded.document.pages()[0];
+            let flow = page.flow.as_ref().expect("sections");
+            assert!(flow.is_valid() && flow.sections.len() >= 3, "{name}");
+            let json = loaded.document.to_json().expect("json");
+            assert!(json.contains(says), "{name} says its figures are samples");
+            for path in ["/home/", "/Users/", ":\\\\", "file://"] {
+                assert!(!json.contains(path), "{name} carries a path");
+            }
+        }
+        assert_eq!(count, [2; 6], "two of each kind in {lang}");
+    }
+}

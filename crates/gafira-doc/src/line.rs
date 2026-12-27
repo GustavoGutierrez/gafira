@@ -210,16 +210,44 @@ impl LineNode {
         }
     }
 
+    /// The box a line end sticks to: the placement of an element, or the
+    /// upright box around everything in a group, which has no box of its own
+    /// that follows its parts (D-35). `None` for a line or a missing node.
+    #[must_use]
+    pub fn target_box(page: &Page, node: NodeId) -> Option<Placement> {
+        let target = page.node(node)?;
+        match target.kind {
+            crate::NodeKind::Line(_) => return None,
+            crate::NodeKind::Group(_) if !target.children.is_empty() => {}
+            _ => return Some(target.base.placement),
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut left = target.children.clone();
+        let mut around: Option<gafira_geom::Rect> = None;
+        while let Some(id) = left.pop() {
+            let Some(part) = page.node(id).filter(|_| seen.insert(id)) else {
+                continue;
+            };
+            if matches!(part.kind, crate::NodeKind::Group(_)) && !part.children.is_empty() {
+                left.extend(part.children.iter().copied());
+                continue;
+            }
+            let p = &part.base.placement;
+            let own = p
+                .to_transform()
+                .transform_rect_bbox(gafira_geom::Rect::new(0.0, 0.0, p.w, p.h));
+            around = Some(around.map_or(own, |all| all.union(own)));
+        }
+        let b = around?;
+        Some(Placement::new(b.x0, b.y0, b.width(), b.height()))
+    }
+
     /// Where the point `at` of the unit box of `node` lies on `page`, in
     /// page px: turned and flipped with the node. `None` when the node is
     /// not on the page or is itself a line.
     #[must_use]
     pub fn anchor_point(page: &Page, node: NodeId, at: [f64; 2]) -> Option<Point> {
-        let target = page.node(node)?;
-        if matches!(target.kind, crate::NodeKind::Line(_)) {
-            return None;
-        }
-        let p = &target.base.placement;
+        let p = Self::target_box(page, node)?;
         Some(p.to_transform() * Point::new(at[0] * p.w, at[1] * p.h))
     }
 

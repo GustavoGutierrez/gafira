@@ -114,9 +114,11 @@ pub(crate) fn pie(scene: &mut Scene<'_>, area: Rect) {
         let tall = scene.line() * shown.len() as f64;
         let spot = taken(at, anchor, wide, tall);
         if placed.iter().any(|other| other.overlaps(spot)) {
+            scene.hidden += 1;
             continue;
         }
         placed.push(spot);
+        scene.hidden += usize::from(shown.first() != lines[r].first());
         for (i, text) in shown.iter().enumerate() {
             // Both lines share the middle of their box.
             let at = Point::new(spot.center().x, spot.y0 + scene.line() * i as f64);
@@ -219,6 +221,20 @@ fn middle(scene: &mut Scene<'_>, at: Point, room: f64, row: usize, done: f64) {
     }
 }
 
+/// The mark of the goal across a ring that goes from `start` for `turns`.
+fn goal(scene: &mut Scene<'_>, (centre, outer, inner): (Point, f64, f64), start: f64, turns: f64) {
+    let figure = scene.chart.figure();
+    let Some(at) = figure.and_then(gafira_doc::Indicator::goal_at) else {
+        return;
+    };
+    let over = (outer - inner) * 0.12;
+    let mut line = BezPath::new();
+    line.move_to(polar(centre, inner - over, start + turns * at));
+    line.line_to(polar(centre, outer + over, start + turns * at));
+    let mark = stroke(&line, (outer * 0.025).max(1.0));
+    scene.fill(mark, scene.chart.text.color);
+}
+
 /// A ring, or half of one, filled as far as it goes.
 pub(crate) fn progress(scene: &mut Scene<'_>, area: Rect, whole: bool) {
     let (radius, centre, start, turns) = if whole {
@@ -257,6 +273,7 @@ pub(crate) fn progress(scene: &mut Scene<'_>, area: Rect, whole: bool) {
     if done > 0.0 {
         scene.fill(ring(start, turns * done), color);
     }
+    goal(scene, (centre, radius, radius - thick), start, turns);
     let room = (radius - thick) * 1.6;
     let at = if whole {
         centre
@@ -281,6 +298,7 @@ pub(crate) fn gauge(scene: &mut Scene<'_>, area: Rect) {
         let start = -0.25 + each * i as f64;
         scene.fill(slice(centre, radius, inner, start, each * 0.985), color);
     }
+    goal(scene, (centre, radius, inner), -0.25, 0.5);
     let done = share(scene, 0);
     let turns = -0.25 + 0.5 * done;
     let ink = scene.chart.text.color;

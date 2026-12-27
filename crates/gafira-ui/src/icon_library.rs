@@ -171,12 +171,15 @@ pub(crate) struct IconPanel {
 
 impl IconPanel {
     /// The panel. `can_drop` tells whether a screen point is over a page.
+    /// `packs` draws the icons of the installed packages: they come first in
+    /// the list and scroll with it, however many they are.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         theme: &Theme,
         texts: &Texts,
         can_drop: &dyn Fn(Pos2) -> bool,
+        packs: impl FnOnce(&mut egui::Ui),
     ) -> Option<Picked> {
         let lib = library();
         let names: Vec<String> = lib
@@ -340,6 +343,7 @@ impl IconPanel {
                     grid(ui, &all, self, &mut drawn);
                     return;
                 }
+                packs(ui);
                 for (c, name) in names.iter().enumerate() {
                     let mut items: Vec<usize> = (0..lib.icons.len())
                         .filter(|&i| {
@@ -485,5 +489,46 @@ mod tests {
         for c in &lib.categories {
             assert!(gafira_doc::msg::is_valid_key(leak(&category_key(c))), "{c}");
         }
+    }
+
+    // S97-11: a package with hundreds of icons is taller than the panel; the
+    // wheel reaches its last one.
+    #[test]
+    fn s97_11_a_large_package_scrolls_with_the_icons() {
+        let ctx = egui::Context::default();
+        let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+        theme.apply(&ctx);
+        let texts = Texts::new(gafira_ports::i18n::Locale::Es);
+        let mut panel = IconPanel::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 600.0));
+        let mut frame = |scroll: f32| {
+            let mut events = vec![egui::Event::PointerMoved(Pos2::new(150.0, 400.0))];
+            if scroll != 0.0 {
+                events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, scroll),
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..egui::RawInput::default()
+            };
+            let mut last = false;
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    panel.show(ui, &theme, &texts, &|_| false, |ui| {
+                        ui.allocate_space(Vec2::new(200.0, 4000.0));
+                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                        last = ui.is_rect_visible(rect);
+                    });
+                });
+            });
+            last
+        };
+        assert!(!frame(0.0), "it starts at the top");
+        let seen = (0..60).any(|_| frame(-200.0));
+        assert!(seen, "the wheel reaches the end of the package");
     }
 }

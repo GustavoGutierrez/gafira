@@ -1641,7 +1641,7 @@ fn chart_pieces(
     chart: &gafira_doc::ChartNode,
     size: (f64, f64),
     fonts: &FontBook,
-) -> Vec<(gafira_chart::Piece, Option<LaidText>, kurbo::Vec2)> {
+) -> Vec<(gafira_chart::Piece, Option<LaidText>, Affine)> {
     use gafira_chart::{Anchor, Piece};
     // Wider than any line: a label does not wrap.
     const WIDE: f64 = 1e5;
@@ -1675,10 +1675,10 @@ fn chart_pieces(
         .into_iter()
         .map(|piece| {
             let Piece::Words(words) = &piece else {
-                return (piece, None, kurbo::Vec2::ZERO);
+                return (piece, None, Affine::IDENTITY);
             };
             let Some((text, width)) = lay(&words.text, words.size, words.bold) else {
-                return (piece, None, kurbo::Vec2::ZERO);
+                return (piece, None, Affine::IDENTITY);
             };
             let x = match words.h {
                 Anchor::Start => 0.0,
@@ -1691,7 +1691,8 @@ fn chart_pieces(
                 Anchor::End => text.height,
             };
             let at = words.at.to_vec2() - kurbo::Vec2::new(x, y);
-            (piece, Some(text), at)
+            let turn = Affine::rotate_about(words.turn.to_radians(), words.at);
+            (piece, Some(text), turn * Affine::translate(at))
         })
         .collect()
 }
@@ -1715,11 +1716,37 @@ fn chart_ops(
             gafira_chart::Piece::Words(words) => text.map(|text| RenderOp::Text {
                 path: Arc::new(text.path),
                 color: words.color,
-                transform: transform * Affine::translate(at),
+                transform: transform * at,
                 runs: Arc::new(text.runs),
             }),
         })
         .collect()
+}
+
+/// How many names `chart` cuts or leaves out in a box of `w` × `h` px (spec
+/// 177).
+#[must_use]
+pub fn chart_hidden_names(
+    chart: &gafira_doc::ChartNode,
+    size: (f64, f64),
+    fonts: &FontBook,
+) -> usize {
+    let measure = |text: &str, size: f64, bold: bool| {
+        let style = gafira_doc::SpanStyle {
+            font: chart.text.font.clone(),
+            size,
+            color: chart.text.color,
+            bold,
+            italic: chart.text.italic,
+            gradient: None,
+        };
+        let content = gafira_doc::RichText::plain(text, &style);
+        let wide = gafira_geom::Size::new(1e5, 1.0);
+        laid_text(&content, Laid::plain(TextAlign::Left), wide, fonts).map_or((0.0, size), |text| {
+            (text.path.bounding_box().x1.max(0.0), text.height)
+        })
+    };
+    gafira_chart::hidden_names(chart, size, &measure)
 }
 
 /// The outlines that draw `chart` in a box of `w` × `h` px and their
@@ -1734,9 +1761,7 @@ pub fn chart_outlines(
         .into_iter()
         .filter_map(|(piece, text, at)| match piece {
             gafira_chart::Piece::Fill { path, color } => Some((path, color)),
-            gafira_chart::Piece::Words(words) => {
-                text.map(|text| (Affine::translate(at) * text.path, words.color))
-            }
+            gafira_chart::Piece::Words(words) => text.map(|text| (at * text.path, words.color)),
         })
         .collect()
 }

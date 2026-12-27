@@ -1032,6 +1032,7 @@ pub fn fit_page(page: &Page, dpi: Dpi, request: &Request) -> Option<Fitted> {
     }
     let ppi = f64::from(dpi.get());
     let (gx, gy, dx, dy) = guide;
+    out.flow = page.flow.as_ref().map(|flow| flow.fitted(gy, dy, z.h1));
     for guide in &mut out.guides.0 {
         let at = guide.position.to_px(ppi).ok()?;
         let at = match guide.axis {
