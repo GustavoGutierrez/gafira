@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- A note beside the maps, in «Infografías» and in the settings of a map: the borders are those of Natural Earth and take no position on the sovereignty of any territory.
+
 ## [2.7.0] - 2026-12-26
 
 Turn a sheet of numbers into an infographic: figures, maps, mini charts and lists that you update next month without redoing the design.

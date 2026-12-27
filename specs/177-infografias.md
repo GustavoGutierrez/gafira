@@ -53,6 +53,7 @@ Spec 083 (gráficos), 104 (tabla de lote), 143 (archivos), 153 (diagramas), 156 
 | S177-20 | Bloques de lista (pedido del titular, 2026-12-26). | Ocho: pasos numerados, consejos, tarjetas, números grandes, pasos en fila, lista de tareas, franjas y razones; se encuentran con «consejos» y «viñetas» y siguen el tema de la página. |
 | S177-21 | Añadir y quitar elementos. | El nuevo va al final, con el aspecto, el número y el color que le tocan, dentro de la página y en un paso de deshacer; quitar devuelve la lista anterior; una lista desarmada a mano no se toca. |
 | S177-22 | Todo desde Infografías. | El panel muestra listas, gráficos y diagramas útiles, «Ver todo» abre su panel y la búsqueda encuentra también gráficos y diagramas. |
+| S177-23 | Nota sobre los límites (pedido del titular, 2026-12-27). | Junto a los mapas, en Infografías y en los ajustes de un mapa, se lee en español o en inglés que los límites son los de Natural Earth y no expresan una posición sobre la soberanía de ningún territorio. La nota no se dibuja en el diseño. |
 
 ## Evidencia
 

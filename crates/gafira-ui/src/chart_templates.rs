@@ -964,6 +964,9 @@ impl Panel {
             });
             ui.add_space(6.0);
         }
+        if all.iter().any(|t| t.kind == ChartKind::Map) {
+            borders(ui, theme, texts);
+        }
     }
 
     /// One chart: a click inserts it, a drag carries it (D-105).
@@ -1122,6 +1125,12 @@ fn heading(ui: &mut Ui, theme: &Theme, texts: &Texts, key: &'static str) -> bool
     clicked
 }
 
+/// Whose borders the maps draw, and that they take no side (S177-23).
+pub(crate) fn borders(ui: &mut Ui, theme: &Theme, texts: &Texts) {
+    let text = RichText::new(plain(texts, "infographic.borders")).font(theme.font("body-sm"));
+    ui.add(egui::Label::new(text.color(theme.c("text.secondary"))).wrap());
+}
+
 fn title(ui: &mut Ui, theme: &Theme, text: String) {
     crate::widgets::section_rule(ui, theme);
     ui.label(crate::widgets::section_text(ui, theme, text));
@@ -1230,6 +1239,43 @@ mod tests {
         assert_eq!(shown, gafira_chart::MAPS);
         for template in in_group(Group::Maps) {
             assert_eq!(template.key.strip_prefix("maps."), Some(template.map));
+        }
+    }
+
+    // S177-23: the note on the borders is beside the maps, and only there.
+    #[test]
+    fn s177_23_the_maps_say_whose_borders_they_are() {
+        let theme = Theme::new(gafira_theme::ThemeTokens::embedded().expect("tokens"));
+        for locale in [
+            gafira_ports::i18n::Locale::Es,
+            gafira_ports::i18n::Locale::En,
+        ] {
+            let texts = Texts::new(locale);
+            let note = plain(&texts, "infographic.borders");
+            let written = |panel: &mut Panel| {
+                let ctx = egui::Context::default();
+                theme.apply(&ctx);
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 6000.0))),
+                    ..egui::RawInput::default()
+                };
+                let mut diagrams = crate::diagrams::Panel::default();
+                let drawn = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let _ = panel.show(ui, &theme, &texts, &|_| false, &mut diagrams);
+                    });
+                });
+                let is_note = |s: &&egui::epaint::ClippedShape| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == note);
+                drawn.shapes.iter().filter(is_note).count()
+            };
+            assert_eq!(written(&mut Panel::figures()), 1);
+            let mut open = Panel::figures();
+            open.open = Some(Group::Maps);
+            assert_eq!(written(&mut open), 1);
+            let mut minis = Panel::figures();
+            minis.open = Some(Group::Minis);
+            assert_eq!(written(&mut minis), 0);
+            assert_eq!(written(&mut Panel::default()), 0);
         }
     }
 }

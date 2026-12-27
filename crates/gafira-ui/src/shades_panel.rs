@@ -126,6 +126,8 @@ pub(crate) fn which(ui: &mut Ui, theme: &Theme, texts: &Texts, c: &ChartNode, as
         })
         .response
         .labelled_by(label.id);
+    ui.add_space(4.0);
+    chart_templates::borders(ui, theme, texts);
     ui.add_space(8.0);
 }
 
