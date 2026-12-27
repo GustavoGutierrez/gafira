@@ -11,7 +11,7 @@ export interface Tested {
 }
 
 export const tested: Tested = {
-  version: '2.6.0',
+  version: '2.7.0',
   testedExports: ['png', 'jpeg', 'webp', 'avif', 'tiff', 'svg', 'pdf', 'pptx'],
 };
 
