@@ -1,6 +1,7 @@
 ---
 // Specs 170 to 175: what Gafira 2.6.0 brings.
 import { Picture } from 'astro:assets';
+import Cup from './Cup.astro';
 import Icon from './Icon.astro';
 import { copy, homePath, type Locale } from '../i18n/ui';
 import brandEs from '../assets/next/brand-es.webp';
@@ -44,28 +45,7 @@ const brand = locale === 'es' ? brandEs : brandEn;
     </div>
     <div class="next__shots">
       <figure class="reveal reveal--zoom" style="--delay:60ms">
-        <svg class="next__cup" viewBox="0 0 360 450" role="img" aria-label={t.alts.motion}>
-          <rect width="360" height="450" fill="#18243B"></rect>
-          <circle class="next__sun" cx="180" cy="236" r="122" fill="#FF6B57"></circle>
-          <path class="next__steam" d="M140 186c-14-16 14-28 0-46"></path>
-          <path class="next__steam" d="M176 180c-14-16 14-28 0-46"></path>
-          <path class="next__steam" d="M212 186c-14-16 14-28 0-46"></path>
-          <path
-            d="M240 226h22a28 28 0 0 1 0 56h-30"
-            fill="none"
-            stroke="#FAFAF7"
-            stroke-width="14"></path>
-          <path d="M106 206h140v52a54 54 0 0 1-54 54h-32a54 54 0 0 1-54-54z" fill="#FAFAF7"></path>
-          <rect x="88" y="326" width="176" height="14" rx="7" fill="#3FBFA9"></rect>
-          <text
-            x="180"
-            y="408"
-            text-anchor="middle"
-            fill="#FAFAF7"
-            font-family="Manrope Variable, sans-serif"
-            font-size="34"
-            font-weight="700">{t.sample}</text>
-        </svg>
+        <Cup label={t.alts.motion} text={t.sample} />
       </figure>
       <figure class="reveal reveal--zoom" style="--delay:160ms">
         <Picture
@@ -185,66 +165,6 @@ const brand = locale === 'es' ? brandEs : brandEn;
     display: block;
     width: 100%;
     height: auto;
-  }
-
-  .next__cup {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-
-  .next__cup path,
-  .next__cup circle {
-    transform-box: fill-box;
-  }
-
-  .next__sun {
-    transform-origin: center;
-    animation: next-breathe 4s ease-in-out infinite;
-  }
-
-  .next__steam {
-    fill: none;
-    stroke: #fff;
-    stroke-width: 9;
-    stroke-linecap: round;
-    animation: next-rise 3s ease-in-out infinite;
-  }
-
-  .next__steam:nth-of-type(2) {
-    animation-delay: -1s;
-  }
-
-  .next__steam:nth-of-type(3) {
-    animation-delay: -2s;
-  }
-
-  @keyframes next-rise {
-    0% {
-      opacity: 0;
-      transform: translateY(16px);
-    }
-    45% {
-      opacity: 0.95;
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(-26px);
-    }
-  }
-
-  @keyframes next-breathe {
-    50% {
-      transform: scale(1.06);
-    }
-  }
-
-  /* A still drawing for who asks for less motion. */
-  @media (prefers-reduced-motion: reduce) {
-    .next__sun,
-    .next__steam {
-      animation: none;
-    }
   }
 
   @media (max-width: 1040px) {

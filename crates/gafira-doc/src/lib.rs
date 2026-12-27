@@ -21,6 +21,7 @@ mod effect;
 mod element;
 mod error;
 mod finish;
+pub mod flow;
 mod formula;
 mod frame;
 mod frame_pop;
@@ -30,6 +31,7 @@ mod gradient;
 mod ids;
 mod image;
 mod image_look;
+mod indicator;
 mod json;
 mod layout;
 mod line;
@@ -50,6 +52,7 @@ mod reflection;
 mod route;
 mod show_when;
 mod table;
+mod tables;
 mod text;
 mod text_effect;
 mod text_path;
@@ -61,7 +64,10 @@ pub mod visit;
 
 pub use background::{BackgroundFit, PageBackground, PatternKind, ShapePattern};
 pub use blend::BlendMode;
-pub use chart::{ChartCombine, ChartKind, ChartLabels, ChartNode, ChartText, MAX_CHART_COLORS};
+pub use chart::{
+    ChartCombine, ChartKind, ChartLabels, ChartNode, ChartScale, ChartText, LabelFit,
+    MAX_CHART_COLORS, Shades,
+};
 pub use content_hash::ContentHash;
 pub use data::{
     BulkProfile, DataColumn, DataProblem, DataRow, DataSet, DataSource, FileCase, FileExtension,
@@ -93,6 +99,7 @@ pub use image_look::{
     ColorShift, CropShape, ImageAdjust, ImageArt, ImageArtMedium, ImageCrop, ImageFilter,
     ImageLook, ImageShadow, ImageZone, ShadowKind, ZoneKind,
 };
+pub use indicator::{Indicator, IndicatorWords, Symbol, proportion};
 pub use json::LoadError;
 pub use layout::{
     GridSettings, GridStyle, Guide, GuideAxis, GuideSet, Margins, PageField, PageLayoutError,
@@ -128,6 +135,10 @@ pub use route::{
 };
 pub use show_when::{Compare, Condition, ShowWhen};
 pub use table::{CellBorders, CellMerge, CellStyle, TableCell, TableNode};
+pub use tables::{
+    DataLink, DataTable, FieldType, FigureLink, LinkedMeasure, LinkedRecords, SeriesLink,
+    TableField, TableRecord,
+};
 pub use text::{
     NO_LANGUAGE, Paragraph, RichText, Span, SpanStyle, TextAlign, TextNode, TextSizing, face_key,
     nearest_face,

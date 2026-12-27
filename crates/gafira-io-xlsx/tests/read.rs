@@ -633,6 +633,7 @@ fn s104_30_the_reach_of_bulk_create() {
     let all = Reach {
         rows: 100_001,
         columns: 500,
+        exact: false,
     };
     let rows: String = (1..=300)
         .map(|r| {
@@ -661,4 +662,34 @@ fn s104_30_the_reach_of_bulk_create() {
     assert_eq!(csv.data[299][29], "299.29");
     let cut = read_csv(text.as_bytes(), "datos").expect("csv");
     assert_eq!((cut.data.len(), cut.data[0].len()), (201, 20));
+}
+
+// S177-10: a table of the project gets the numbers whole and the row of each
+// record, whatever is hidden or left blank above.
+#[test]
+fn s177_10_numbers_come_whole_with_their_row() {
+    use gafira_io_xlsx::{Reach, read_csv_reach, read_reach};
+    let styles = "<cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"1\"/><xf numFmtId=\"9\"/>\
+        <xf numFmtId=\"14\"/></cellXfs>";
+    let rows = "<sheetData><row r=\"3\"><c r=\"A3\" s=\"1\"><v>1234.567</v></c>\
+        <c r=\"B3\" s=\"2\"><v>0.725</v></c><c r=\"C3\" s=\"3\"><v>45000</v></c></row>\
+        <row r=\"4\" hidden=\"1\"><c r=\"A4\"><v>1</v></c></row>\
+        <row r=\"5\"><c r=\"A5\" s=\"1\"><v>0.1</v></c></row></sheetData>";
+    let styles = format!("<styleSheet>{styles}</styleSheet>");
+    let bytes = book(&[("Hoja", rows)], &[("xl/styles.xml", &styles)]);
+    let shown = read(&bytes, ES).expect("read").remove(0);
+    let exact = Reach {
+        exact: true,
+        ..Reach::default()
+    };
+    let whole = read_reach(&bytes, ES, exact).expect("read").remove(0);
+    assert_eq!(whole.rows, [3, 5]);
+    assert_eq!(whole.data[0][..2], ["1234,5670", "72,5%"]);
+    assert_eq!(
+        whole.data[0][2], shown.data[0][2],
+        "a date is as it is shown"
+    );
+    assert_eq!(whole.data[1][0], "0,1");
+    let csv = read_csv_reach(b"\n\na;b\n1;2", "x", exact).expect("csv");
+    assert_eq!(csv.rows, [3, 4]);
 }

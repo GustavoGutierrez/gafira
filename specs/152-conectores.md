@@ -76,6 +76,7 @@ Evidencia (2026-12-21):
 - Formas hechas de varias piezas (flores, asteriscos, trébol): el contorno sigue el borde de la forma entera (`s152_01_overlapping_parts_make_one_outline`).
 - Formas a menos de 40 px: el codo daba un rodeo porque reservaba 20 px a cada lado; ahora el tramo de salida se acorta (`s152_04_elbow_between_close_shapes`, roja antes del cambio).
 - Gates (2026-12-21): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked --no-fail-fast` (334 grupos en verde, 0 fallos), `cargo deny check` y los pasos V5, V12, ARQ-107, V13 y V14 de `ci.yml`.
+- Corrección (2026-12-26, pedido del titular): un icono de varios colores entra como grupo y no tenía flechas; ahora los grupos las tienen, el conector se pega al icono entero (la caja alrededor de sus piezas), lo sigue y queda en su sitio al desagrupar (`s152_07_an_icon_of_several_colours_connects`).
 - Falta: escribir en la línea dentro de la app (el teclado no llega a la pantalla anidada; cubierto por `s152_08`) y la prueba del titular.
 
 ## Riesgos y decisiones abiertas

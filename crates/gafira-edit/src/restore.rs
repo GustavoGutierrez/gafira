@@ -19,6 +19,7 @@ struct Content {
     sequences: Vec<Arc<Sequence>>,
     assets: AssetTable,
     language: Option<String>,
+    tables: Vec<Arc<gafira_doc::DataTable>>,
 }
 
 impl Content {
@@ -30,6 +31,7 @@ impl Content {
             sequences: document.sequences().to_vec(),
             assets: document.assets().clone(),
             language: document.language().map(str::to_owned),
+            tables: document.tables().to_vec(),
         }
     }
 
@@ -41,6 +43,7 @@ impl Content {
             && self.sequences == other.sequences
             && self.assets == other.assets
             && self.language == other.language
+            && self.tables == other.tables
     }
 
     /// Every page and node it holds.
@@ -62,6 +65,7 @@ impl Content {
         doc.sequences_mut().clone_from(&self.sequences);
         doc.assets_mut().clone_from(&self.assets);
         doc.set_language(self.language.clone());
+        doc.set_tables(self.tables.clone());
     }
 }
 

@@ -48,7 +48,7 @@ pub(crate) enum Failure {
 }
 
 impl Failure {
-    fn message(self) -> Message {
+    pub(crate) fn message(self) -> Message {
         match self {
             Self::Read(ReadError::Unsupported) => gafira_doc::msg!("sheet_import.unsupported"),
             Self::Read(ReadError::TooLarge) => gafira_doc::msg!("sheet_import.too_large"),
@@ -450,6 +450,7 @@ mod tests {
             size: gafira_table::size(&table),
             table,
             used: (rows, cols),
+            rows: Vec::new(),
             data: vec![vec![String::new(); cols.min(20)]; rows.min(201)],
         }
     }

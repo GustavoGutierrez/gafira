@@ -29,6 +29,8 @@ pub struct Document {
     pub(crate) assets: AssetTable,
     /// The connected data of bulk create (spec 104), if any.
     pub(crate) data: Option<Arc<crate::DataSet>>,
+    /// The tables its charts are linked to (spec 177).
+    pub(crate) tables: Vec<Arc<crate::DataTable>>,
     /// The language its texts are spell checked in (spec 167); `None` takes
     /// the one of the app.
     pub(crate) language: Option<String>,
@@ -77,6 +79,41 @@ impl Document {
     #[must_use]
     pub fn with_language(mut self, language: Option<String>) -> Self {
         self.language = language;
+        self
+    }
+
+    /// The tables its charts are linked to (spec 177), in the order they came.
+    #[must_use]
+    pub fn tables(&self) -> &[Arc<crate::DataTable>] {
+        &self.tables
+    }
+
+    /// The table with this id.
+    #[must_use]
+    pub fn table(&self, id: u64) -> Option<&crate::DataTable> {
+        self.tables.iter().map(Arc::as_ref).find(|t| t.id == id)
+    }
+
+    /// The same document as it is seen, to share: no tables, no links to
+    /// them and no connected data (S177-12).
+    #[must_use]
+    pub fn unlinked(mut self) -> Self {
+        self.tables.clear();
+        self.data = None;
+        let linked =
+            |kind: &crate::NodeKind| matches!(kind, crate::NodeKind::Chart(c) if c.link.is_some());
+        for page in &mut self.pages {
+            if !page.nodes.values().any(|n| linked(&n.kind)) {
+                continue;
+            }
+            for node in Arc::make_mut(page).nodes.values_mut() {
+                if linked(&node.kind)
+                    && let crate::NodeKind::Chart(chart) = &mut Arc::make_mut(node).kind
+                {
+                    chart.link = None;
+                }
+            }
+        }
         self
     }
 
@@ -178,6 +215,7 @@ impl Document {
             sequences: Vec::new(),
             assets: BTreeMap::new(),
             data: None,
+            tables: Vec::new(),
             language: None,
         };
         doc.validate()?;
@@ -202,6 +240,7 @@ impl Document {
             sequences: Vec::new(),
             assets,
             data: None,
+            tables: Vec::new(),
             language: None,
         };
         doc.validate()?;
@@ -228,6 +267,7 @@ impl Default for Document {
             sequences: Vec::new(),
             assets: BTreeMap::new(),
             data: None,
+            tables: Vec::new(),
             language: None,
         }
     }
@@ -245,6 +285,7 @@ pub(crate) fn test_document(next_id: u64, dpi: Dpi, pages: Vec<Arc<Page>>) -> Do
         sequences: Vec::new(),
         assets: BTreeMap::new(),
         data: None,
+        tables: Vec::new(),
         language: None,
     }
 }

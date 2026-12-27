@@ -36,6 +36,8 @@ pub struct ReadSheet {
     /// The words row by row, up to [`MAX_DATA_ROWS`] and the columns of a
     /// table: what a chart takes (spec 083).
     pub data: Vec<Vec<String>>,
+    /// The row of the sheet each row of `data` is, from 1.
+    pub rows: Vec<usize>,
 }
 
 impl ReadSheet {
@@ -56,6 +58,9 @@ pub const MAX_DATA_ROWS: usize = 201;
 pub struct Reach {
     pub rows: usize,
     pub columns: usize,
+    /// Whether numbers come whole, not as their format rounds them (spec
+    /// 177): what is worked out from them must not lose decimals.
+    pub exact: bool,
 }
 
 impl Default for Reach {
@@ -65,6 +70,7 @@ impl Default for Reach {
         Self {
             rows: MAX_DATA_ROWS,
             columns: TableNode::MAX_COLUMNS,
+            exact: false,
         }
     }
 }
@@ -311,6 +317,16 @@ impl Book<'_> {
             .map_or("", String::as_str)
     }
 
+    /// The number of a cell with every decimal it has; none for what is not
+    /// a number, or is a date.
+    fn exact(&self, cell: &Cell<'_>, code: &str) -> Option<String> {
+        if cell.inline.is_some() || !matches!(cell.kind, "n" | "") {
+            return None;
+        }
+        let value: f64 = cell.value.parse().ok().filter(|v: &f64| v.is_finite())?;
+        crate::number::exact(value, code, *self.locale)
+    }
+
     /// What a cell shows, and the side it leans on by itself.
     fn shown(&self, cell: &Cell<'_>, code: &str) -> (String, TextAlign) {
         if let Some(text) = &cell.inline {
@@ -544,7 +560,10 @@ fn sheet(
                 let code = look_of(*r, *c).and_then(|i| book.looks.get(i));
                 let code = code.map_or("", |look| look.code.as_str());
                 let cell = cells.get(&(*r, *c));
-                cell.map_or_else(String::new, |cell| book.shown(cell, code).0)
+                cell.map_or_else(String::new, |cell| {
+                    let exact = book.reach.exact.then(|| book.exact(cell, code)).flatten();
+                    exact.unwrap_or_else(|| book.shown(cell, code).0)
+                })
             };
             data_cols.iter().map(word).collect()
         })
@@ -603,6 +622,7 @@ fn sheet(
         size,
         used,
         data,
+        rows: all_rows.iter().map(|r| r + 1).collect(),
     }))
 }
 

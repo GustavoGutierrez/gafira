@@ -37,7 +37,7 @@ pub struct Shown {
 /// The separator that is the decimal mark of `digits` (only digits and
 /// `.`/`,`), when the text itself says so: the last kind when there are
 /// both, or a lone one not followed by three digits.
-fn plain_decimal(digits: &str) -> Option<char> {
+pub(crate) fn plain_decimal(digits: &str) -> Option<char> {
     let points = digits.matches('.').count();
     let commas = digits.matches(',').count();
     match (points, commas) {

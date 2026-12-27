@@ -73,6 +73,8 @@ pub struct UiConfig {
     pub system_fonts: crate::SystemFonts,
     /// The export settings kept per format (spec 074).
     pub export_presets: Box<dyn crate::ExportPresets>,
+    /// Where the sheets the charts are linked to are (spec 177).
+    pub data_places: Box<dyn crate::DataPlaces>,
     /// The remote photo catalogues of Elementos → Fotos (spec 071, D-111);
     /// `None` when the build has no network.
     pub photos: Option<std::sync::Arc<dyn gafira_ports::photos::PhotoCatalog>>,
@@ -227,6 +229,7 @@ struct Shell {
     photos: Option<std::sync::Arc<dyn gafira_ports::photos::PhotoCatalog>>,
     illustrations: Option<std::sync::Arc<dyn gafira_ports::photos::IllustrationCatalog>>,
     export_presets: Box<dyn crate::ExportPresets>,
+    data_places: std::rc::Rc<dyn crate::DataPlaces>,
     theme: Theme,
     texts: Texts,
     version: &'static str,
@@ -386,6 +389,7 @@ pub fn run(config: UiConfig) -> eframe::Result {
                 library: std::rc::Rc::from(config.library),
                 photos: config.photos,
                 export_presets: config.export_presets,
+                data_places: std::rc::Rc::from(config.data_places),
                 illustrations: config.illustrations,
                 vision: config.vision,
                 theme,
@@ -470,6 +474,7 @@ impl Shell {
     fn new_editor(&self) -> Box<Editor> {
         let mut editor = Box::<Editor>::default();
         editor.library = Some(std::rc::Rc::clone(&self.library));
+        editor.links.places = Some(std::rc::Rc::clone(&self.data_places));
         editor.templates = Some(std::rc::Rc::clone(&self.catalogue));
         editor.brand = Some(std::rc::Rc::clone(&self.brand));
         editor.packs = Some(Arc::clone(&self.packs));

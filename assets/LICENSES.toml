@@ -1114,6 +1114,19 @@ version = "2.1.1"
 source_file = "assets/regular/chart-bar.svg"
 
 [[asset]]
+path = "assets/icons/phosphor/regular/chart-donut.svg"
+hash = "ab9bf856ba836f31aa2ee4263c33f42287af9e1e4fb96b1396cc1f19b90ec4a3"
+license = "MIT"
+"autoría" = "Copyright (c) 2023 Phosphor Icons"
+origin = "npm @phosphor-icons/core 2.1.1, assets/regular/chart-donut.svg (https://github.com/phosphor-icons/core)"
+"exige atribución" = "true"
+modificado = "false"
+license_file = "assets/icons/phosphor/LICENSE"
+upstream = "https://github.com/phosphor-icons/core"
+version = "2.1.1"
+source_file = "assets/regular/chart-donut.svg"
+
+[[asset]]
 path = "assets/icons/phosphor/regular/tree-structure.svg"
 hash = "490c6d47d0743a1d3b7e6ef86f8c79f55ff58b386b8e15d0340eccc9e7e9f8c2"
 license = "MIT"
@@ -8344,3 +8357,282 @@ license = "LicenseRef-Gafira"
 origin = "The owner's own icon for the vector operations, generated with an AI image tool on a 24-unit grid; strokes turned into filled outlines on the 256-unit icon grid for the non-zero fill."
 "exige atribución" = "false"
 modificado = "false"
+
+[[asset]]
+path = "assets/maps/colombia.txt"
+hash = "79954e056a7597bfb1e9580f21df8a3b14ca99c3001550ea9bdd2a1a04bd796d"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. The departments of Colombia, with their DANE codes, by tools/gen_colombia_map.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/africa.txt"
+hash = "0e69eea8fcf28a539f42b553d70676e205afa630a83cd3b3d7f09b6ea7ee878a"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/ar.txt"
+hash = "19f90e90409770932bddb2206ffd4774573d66d70efc152ced9089fc829ee99b"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/asia.txt"
+hash = "b208f780a940c51b6bb2a49b1aff9752bccf2dca00aaac8b9846dd68e1bd7d9b"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/bo.txt"
+hash = "85004ccc52e32c1d3185553966fec71d702c925a9bcb2e46ff92ad166c84fd5c"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/br.txt"
+hash = "6d1ea9f20155bd4c6d9c71a7fc7d7955ff5a21f8562393bd8965e7991e4e1f25"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/ca.txt"
+hash = "1e8ed8b8a3cb95a176aa114cc44142bc7b592a591e24ce79fd25e3c8ee36b5b1"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/cl.txt"
+hash = "592393e6f18bd87c3aadc126cb5109a6136e952939427539c82869d3f1728481"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/cr.txt"
+hash = "3fdc8c3eec80c2375ea14010e69c701b497db35446f1adfb5efb963be66cd48f"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/cu.txt"
+hash = "1f1af86ece2940ecd418e847c9192b0cff26dfb1d33f7ee8a050e41e4dedea28"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/do.txt"
+hash = "c5b157d5ab4614b0ad69e832a7eb43fd5037035a6d3af6514dbff1dcbcf2559f"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/ec.txt"
+hash = "e030486331e64186f682bb00a2aa9e799ca20a6ce445ce5b73ebb12fa24a2dd9"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/es.txt"
+hash = "598a8128269c94284e5ef31e3a0105ac53c27f6be43fe15c8e9a4de015c5a182"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/europe.txt"
+hash = "00942c721fc34e3f0ff6fc6d2355f02e480e45a7a5b3cce46fa4823d21d38967"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/gt.txt"
+hash = "81b7c73441f95363ff2c72ab373b8638427d6074d66d24b9850e1748bcbca7a5"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/hn.txt"
+hash = "abda98c6cbee8907b28c42377d3e486d87a32c21ad8afcf5580448ecacd9414d"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/latam.txt"
+hash = "56a5629ea47dd57bb85e61e7baf8d3120dc87f12e120046f2449d5892aa68aa4"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/mx.txt"
+hash = "bc754617a95c61915c93308b3ea5736403bc70235ec544d5b9879c166611f119"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/ni.txt"
+hash = "89ac9e818cb8ab9786446464592c69f39d0e54d8353c84012c18c41d81b6456b"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/north_america.txt"
+hash = "c579ef83236f4da2d66fad28493d5ab65b173e711d1b92ab1733c54c41b2f723"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/oceania.txt"
+hash = "65804a4da32e1fa89bb486715b04d0b376ab1e8b24bdab7fa6928bf23656978a"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/pa.txt"
+hash = "833a1609277b78dc41aab6d81f3fa2ca0e73e5084d9b83710cf54d9004c3ae90"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/pe.txt"
+hash = "925370cb10cbc6f6e3b7375dfd57e5748b62cf67e821a84dc7d980039cbdb328"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/pt.txt"
+hash = "a007c13ec651dba44bf10b210ee311a452a4af6b0dc7f146b159345761d93373"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/py.txt"
+hash = "039670a9b02ff641126c8f6b6f4b167365f4c69ca994b7faa7c4afb0a3a3072c"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/south_america.txt"
+hash = "d59a1eb7d11e804a90eee170bd744cf9cca5a148e67bad23280943ad0b4b197b"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/sv.txt"
+hash = "0a652fd575fd3909ca6c1366401f0df66cff8707a7ccc00aa97cae2f4abc4515"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/us.txt"
+hash = "8bfbe11a3ea6ded8034c56bab578ca448712f721a04165d8c95d0fb4acc99755"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/uy.txt"
+hash = "63893cf819ec6d6f0bca8d93713684a9b5506e90edc535b65a6a8b54724561c2"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/ve.txt"
+hash = "1e39199788d4e676a971115cb2aa9bce368ebf99e4525070d8b5fb5f46a81e28"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 1 – States, Provinces, 1:10m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"
+
+[[asset]]
+path = "assets/maps/world.txt"
+hash = "1ea4574cbcd29eead8b1c77ff8a3e63293db602b2ce134638ed9af3c211d229d"
+license = "LicenseRef-Public-Domain"
+"autoría" = "Natural Earth (Tom Patterson, Nathaniel Vaughn Kelso and contributors)"
+origin = "https://www.naturalearthdata.com/, Admin 0 – Countries, 1:50m, version 5.2.0-pre, taken on 2026-12-26; terms: https://www.naturalearthdata.com/about/terms-of-use/. Projected, simplified and named by tools/gen_maps.py."
+"exige atribución" = "false"
+modificado = "true"

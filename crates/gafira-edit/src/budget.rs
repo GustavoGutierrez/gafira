@@ -25,7 +25,16 @@ pub(crate) fn unshared_bytes(old: &Document, newer: &Document) -> usize {
             }
         })
         .sum();
-    record + pages
+    // The tables of the charts (spec 177), when they are not the same.
+    let tables: usize = old
+        .tables()
+        .iter()
+        .filter(|t| !newer.tables().iter().any(|n| Arc::ptr_eq(t, n)))
+        .flat_map(|t| &t.records)
+        .flat_map(|r| &r.cells)
+        .map(|cell| size_of::<String>() + cell.len())
+        .sum();
+    record + pages + tables
 }
 
 /// The page record and the nodes of `page` that `newer` does not share.
@@ -136,6 +145,17 @@ fn node_bytes(node: &Node) -> usize {
                     .iter()
                     .map(|c| size_of::<String>() + c.len())
                     .sum::<usize>()
+                + chart
+                    .link
+                    .as_deref()
+                    .map_or(0, |link| link.fields().iter().map(|f| f.len()).sum())
+                + chart.indicator.as_deref().map_or(0, |figure| {
+                    size_of::<gafira_doc::Indicator>()
+                        + [&figure.label, &figure.prefix, &figure.suffix]
+                            .map(String::len)
+                            .iter()
+                            .sum::<usize>()
+                })
         }
         // A 3D model keeps its pose; the model file is an asset (spec 100).
         NodeKind::Model3d(_) => size_of::<gafira_doc::Model3dNode>(),

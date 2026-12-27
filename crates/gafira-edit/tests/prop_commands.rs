@@ -13,7 +13,7 @@ use gafira_edit::{
     Applied, ApplyTemplate, AssignRoles, Command, CommandError, DirtySet, DuplicatePage, GestureId,
     InsertAsset, InsertNodes, InsertPage, NodeSpec, Property, Relinked, RemoveNodes, RemovePage,
     Reorder, ReorderPage, Reparent, ResizePages, RestoreVersion, SetData, SetPageThemes,
-    SetProperty, Transaction,
+    SetProperty, SetTables, Transaction,
 };
 use gafira_geom::{Length, Unit};
 use gafira_testkit::prop_command;
@@ -550,6 +550,105 @@ fn set_data(_doc: &Document) -> BoxedStrategy<SetData> {
     table.boxed()
 }
 
+/// None, a table or two with the same id, which is refused (spec 177).
+fn set_tables(_doc: &Document) -> BoxedStrategy<SetTables> {
+    (0..4_usize, "[a-z0-9]{0,6}")
+        .prop_map(|(count, value)| {
+            let table = Arc::new(gafira_doc::DataTable {
+                id: 7,
+                header: 1,
+                fields: vec![gafira_doc::TableField {
+                    name: "region".to_owned(),
+                    ..gafira_doc::TableField::default()
+                }],
+                records: vec![gafira_doc::TableRecord {
+                    row: 2,
+                    cells: vec![value],
+                }],
+                ..gafira_doc::DataTable::default()
+            });
+            SetTables::new(vec![table; count.min(2)])
+        })
+        .boxed()
+}
+
+/// The sections of a page and a change of them, as one command.
+#[derive(Clone, Debug)]
+struct OnSections(gafira_edit::EditSections, gafira_edit::EditSections);
+
+impl Command for OnSections {
+    fn label(&self) -> gafira_doc::msg::CommandLabel {
+        self.1.label()
+    }
+
+    fn apply(
+        &mut self,
+        doc: &mut gafira_doc::DocMut<'_>,
+    ) -> Result<gafira_edit::Applied, gafira_edit::CommandError> {
+        let first = self.0.apply(doc)?;
+        match self.1.apply(doc) {
+            Ok(gafira_edit::Applied::Unchanged) => Ok(first),
+            Ok(changed) => Ok(changed),
+            Err(error) => {
+                self.0.revert(doc)?;
+                Err(error)
+            }
+        }
+    }
+
+    fn revert(
+        &mut self,
+        doc: &mut gafira_doc::DocMut<'_>,
+    ) -> Result<(), gafira_edit::CommandError> {
+        self.1.revert(doc)?;
+        self.0.revert(doc)
+    }
+
+    fn touches(&self) -> gafira_edit::DirtySet {
+        self.1.touches()
+    }
+}
+
+/// Any change of the sections of a page of the document, that has none or is
+/// cut in two first, or of a missing page (spec 177).
+fn edit_sections(doc: &Document) -> BoxedStrategy<OnSections> {
+    use gafira_edit::{EditSections, SectionEdit};
+    let page = doc.pages().first().map_or(PageId::new(9_999), |p| p.id);
+    let flow = doc.pages().first().map(|p| {
+        let name = |i: usize| format!("Section {i}");
+        gafira_doc::flow::divided(p, &[40.0], &name, doc.dpi())
+    });
+    (0..6_usize, 0..3_usize, 0..3_usize, any::<bool>())
+        .prop_map(move |(which, a, b, cut)| {
+            let white = Color::Srgb(Rgba::new(1.0, 1.0, 1.0, 1.0));
+            let new = gafira_doc::flow::Section::new(String::new(), 50.0);
+            let edit = match which {
+                0 => SectionEdit::Set(None),
+                1 => SectionEdit::Insert(a, new),
+                2 => SectionEdit::Duplicate(a),
+                3 => SectionEdit::Move(a, b),
+                4 => SectionEdit::Remove(a),
+                _ => SectionEdit::Ground(a, (b > 0).then_some(white)),
+            };
+            let first = SectionEdit::Set(flow.clone().filter(|_| cut));
+            OnSections(
+                EditSections::new(page, first),
+                EditSections::new(page, edit),
+            )
+        })
+        .boxed()
+}
+
+#[test]
+fn edit_sections_obeys_the_command_laws() {
+    prop_command(edit_sections);
+}
+
+#[test]
+fn set_tables_obeys_the_command_laws() {
+    prop_command(set_tables);
+}
+
 #[test]
 fn set_data_obeys_the_command_laws() {
     prop_command(set_data);
@@ -871,4 +970,68 @@ fn relinked(doc: &Document) -> BoxedStrategy<Kept> {
 #[test]
 fn relinked_obeys_the_command_laws() {
     prop_command(relinked);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    /// `Flowed` wraps every command the history runs: whatever the edit does
+    /// to the sections goes and comes back with it, with its snapshots kept
+    /// and without them.
+    #[test]
+    fn flowed_undoes_and_redoes_the_edit_and_its_sections_as_one(
+        (doc, cut, edits) in gafira_testkit::document().prop_flat_map(|doc| {
+            let edits = proptest::collection::vec(
+                (any::<prop::sample::Index>(), -200.0..900.0_f64, 1.0..600.0_f64, any::<bool>()),
+                1..4,
+            );
+            (Just(doc), 20.0..300.0_f64, edits)
+        }),
+        budget in prop_oneof![Just(0_usize), Just(usize::MAX)],
+    ) {
+        use gafira_edit::{EditSections, History, SectionEdit};
+        let mut history = History::with_budget(doc, budget).expect("a valid document");
+        let Some(page) = history.document().pages().first().cloned() else {
+            return Ok(());
+        };
+        let name = |i: usize| format!("Section {i}");
+        let flow = gafira_doc::flow::divided(&page, &[cut], &name, history.document().dpi());
+        let set = EditSections::new(page.id, SectionEdit::Set(Some(flow)));
+        let mut seen = vec![history.document().to_json().expect("json")];
+        let mut commands: Vec<Box<dyn Command>> = vec![Box::new(set)];
+        let nodes: Vec<NodeId> = page.roots.clone();
+        for (which, y, h, remove) in edits {
+            if nodes.is_empty() {
+                break;
+            }
+            let node = nodes[which.index(nodes.len())];
+            commands.push(if remove {
+                Box::new(RemoveNodes::new(page.id, vec![node]))
+            } else {
+                let to = Placement::new(10.0, y, 50.0, h);
+                Box::new(SetProperty::new(
+ page.id, vec![node], Property::Placement(to), None))
+            });
+        }
+        for (i, command) in commands.into_iter().enumerate() {
+            // Far apart, so no two merge; one that is refused changes nothing.
+            let before = history.document().to_json().expect("json");
+            let at = std::time::Duration::from_secs(i as u64 * 10);
+            let done = history.execute(command, at);
+            let now = history.document().to_json().expect("json");
+            if matches!(done, Ok(Applied::Changed)) {
+                seen.push(now);
+            } else {
+                prop_assert_eq!(before, now);
+            }
+        }
+        for was in seen.iter().rev().skip(1) {
+            prop_assert!(history.undo().expect("undoes").is_some());
+            prop_assert_eq!(&history.document().to_json().expect("json"), was);
+        }
+        for then in seen.iter().skip(1) {
+            prop_assert!(history.redo().expect("redoes").is_some());
+            prop_assert_eq!(&history.document().to_json().expect("json"), then);
+        }
+    }
 }

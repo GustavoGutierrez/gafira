@@ -6,6 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-26
+
+Turn a sheet of numbers into an infographic: figures, maps, mini charts and lists that you update next month without redoing the design.
+
+### Added
+
+- «Infografías» in Elementos (spec 177): result cards, progress bars, rings, gauges, pictograms and comparisons, with a goal, a unit and the change against a reference. The search finds charts and diagrams too, and «Ver todo» opens their panels.
+- Maps coloured by data: the world, seven regions and 23 countries by their divisions, 31 in all. Each place is known by its code or its name in Spanish or English; the ones without a value are shown in grey, never as a zero. The borders are those of Natural Earth.
+- Heat maps, and six mini charts (line, area, bars, balance, ring and share) to go beside a number.
+- Eight list blocks: numbered steps, tips, cards, big numbers, steps in a row, tasks, bands and reasons. «Añadir elemento» and «Quitar el último» change how many items there are, and the rest makes room.
+- Charts linked to a sheet: choose an Excel or CSV file, a key and a field. Next month «Actualizar datos» shows what changes before applying it, in one step. The design keeps a copy, so it opens without the file, and «Guardar copia para compartir…» leaves the sheet and its path out.
+- Tall pages in sections: when one grows, the ones below move down. Divide them into pages or a carousel without cutting an element in two.
+- Charts take a reference line, notes about difficult data and a colour for each name that stays when the rows are reordered.
+- Twelve infographic templates in Spanish and in English.
+
+### Changed
+
+- The website has a new home page, with editable examples, guides and pages of news and resources, and two new free packs of icons for architecture diagrams.
+
+### Fixed
+
+- Icons of several colours, and any group, take connectors as the others do: arrows come out of their four sides, a connector let go over one sticks to the whole icon, and it follows it.
+- An installed package with many icons can be scrolled to its last one in Elementos → Iconos: its list was cut at the end of the panel.
+- The colour and the eyedropper of the columns and rows in the data table of a chart are seen whole.
+
 ## [2.6.0] - 2026-12-25
 
 Bring your designs to life with animated images and page transitions, make text follow a curve, and export TIFF for the print shop.

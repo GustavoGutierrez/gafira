@@ -50,6 +50,8 @@ export interface Copy {
     slides: {
       label: string;
       editor: string;
+      mockups: string;
+      mockupsAlt: string;
       packs: string;
       packsAlt: string;
       flowers: string;
@@ -128,6 +130,16 @@ export interface Copy {
     /** In the order of the grid: decision, gauge, cycle, SWOT, ideas, funnel. */
     alts: string[];
   };
+  infographics: {
+    badge: string;
+    title: string;
+    lead: string;
+    points: Feature[];
+    note: string;
+    cta: string;
+    /** Map, survey, monthly report, cards, big numbers, bands. */
+    alts: string[];
+  };
   mockups: {
     badge: string;
     title: string;
@@ -151,12 +163,13 @@ export interface Copy {
     title: string;
     items: { title: string; text: string; points: string[]; alt: string }[];
   };
-  local: { title: string; text: string; points: Feature[] };
   download: {
     title: string;
     lead: string;
     version: string;
     published: string;
+    /** Shown when the site was built without the live release. */
+    pinned: string;
     recommended: string;
     windows: { name: string; installer: string; installerNote: string; zip: string; zipNote: string; note: string };
     macos: { name: string; dmg: string; dmgNote: string; note: string };
@@ -268,9 +281,9 @@ export interface Copy {
 
 const es: Copy = {
   meta: {
-    title: 'Gafira: programa de diseño gráfico para Windows, Mac y Linux',
+    title: 'Gafira | Diseño gráfico para Windows, macOS y Linux',
     description:
-      'Programa de diseño gráfico para todas las personas y creadores de contenido: elige una plantilla, personalízala y compártela. Windows, macOS y Linux.',
+      'Crea etiquetas, diagramas, presentaciones y diplomas desde Excel. Guarda tus diseños en tu equipo y exporta imágenes, PDF o PowerPoint.',
     ogAlt: 'Gafira, haz visibles tus ideas: programa de diseño gráfico para Windows, macOS y Linux, junto al editor con una plantilla abierta',
   },
   nav: {
@@ -299,6 +312,9 @@ const es: Copy = {
     slides: {
       label: 'Capturas de Gafira',
       editor: 'Editor',
+      mockups: 'Mockups',
+      mockupsAlt:
+        'Gafira con la etiqueta plana de un jabón de manos a la izquierda y la misma etiqueta puesta en un frasco ámbar a la derecha',
       packs: 'Ilustraciones',
       packsAlt:
         'Gafira con paquetes de ilustraciones instalados y una página llena de ellas: lazos, esquineros, un farol, un pastel, rosas, globos y un osito',
@@ -589,6 +605,43 @@ const es: Copy = {
       'Embudo de ventas de cinco etapas, de visitas a regreso',
     ],
   },
+  infographics: {
+    badge: 'Nuevo en Gafira 2.7',
+    title: 'Infografías con tus datos',
+    lead: 'Convierte una hoja de cálculo en una historia que se entiende de un vistazo. Combina cifras, mapas, gráficos y listas, y actualiza los números sin rehacer el diseño.',
+    points: [
+      {
+        icon: 'chart-line-up',
+        title: 'Cifras y mini gráficas',
+        text: 'Tarjetas de resultado, barras de avance, anillos, medidores, pictogramas y seis mini gráficas para acompañar un número.',
+      },
+      {
+        icon: 'map-trifold',
+        title: '31 mapas para colorear con datos',
+        text: 'El mundo, siete regiones y 23 países por divisiones. Escribe el nombre o el código de cada lugar y Gafira lo colorea.',
+      },
+      {
+        icon: 'list-numbers',
+        title: 'Ocho bloques de lista',
+        text: 'Pasos, consejos, tarjetas, tareas y razones. Añade o quita un elemento y el resto se acomoda.',
+      },
+      {
+        icon: 'table',
+        title: 'Vinculadas a tu hoja',
+        text: 'Conecta un gráfico a tu archivo de Excel o CSV. Al mes siguiente, revisa los cambios antes de aplicarlos.',
+      },
+    ],
+    note: 'Incluye doce plantillas de infografía. Las cifras de las imágenes son de ejemplo.',
+    cta: 'Descargar Gafira',
+    alts: [
+      'Infografía con un mapa de Colombia coloreado por departamentos según los hogares con internet',
+      'Infografía de una encuesta de lectura con un anillo de 72 %, un pictograma y barras por género',
+      'Informe mensual con cuatro tarjetas de cifras, una línea de ventas y barras de procedencia',
+      'Seis tarjetas con icono: ideas, metas, equipo, fechas, diálogo y calidad',
+      'Cuatro pasos con números grandes: escucha, diseña, prueba y mejora',
+      'Cinco franjas numeradas de colores con consejos para ahorrar energía',
+    ],
+  },
   mockups: {
     badge: 'Nuevo en Gafira 2.1',
     title: 'Mockups fotorrealistas',
@@ -679,54 +732,34 @@ const es: Copy = {
       },
     ],
   },
-  local: {
-    title: 'Funciona en tu equipo',
-    text: 'Gafira es una aplicación de escritorio. Tus proyectos se guardan en archivos .gaf en tu equipo, y las herramientas de imagen con IA funcionan en local.',
-    points: [
-      {
-        icon: 'hard-drives',
-        title: 'Archivos tuyos',
-        text: 'Un archivo .gaf guarda el diseño, sus imágenes y sus versiones.',
-      },
-      {
-        icon: 'shield-check',
-        title: 'IA en tu equipo',
-        text: 'Quitar el fondo o mejorar la resolución no sube tus imágenes a ningún servidor.',
-      },
-      {
-        icon: 'clock-counter-clockwise',
-        title: 'Versiones y recuperación',
-        text: 'Guarda versiones dentro del proyecto y recupera tu trabajo si algo se cierra.',
-      },
-    ],
-  },
   download: {
     title: 'Descarga Gafira',
     lead: 'Elige tu sistema. Las descargas vienen de la publicación oficial en GitHub.',
     version: 'Versión',
     published: 'Publicada el',
+    pinned: 'Última versión comprobada. Mira si hay una más reciente en la lista oficial.',
     recommended: 'Para tu equipo',
     windows: {
       name: 'Windows',
       installer: 'Instalador',
-      installerNote: '.exe · 64 bits',
+      installerNote: '.exe · x86-64 · se instala',
       zip: 'Versión portable',
-      zipNote: '.zip · sin instalar',
-      note: 'Si Windows muestra un aviso de SmartScreen, elige «Más información» y luego «Ejecutar de todas formas».',
+      zipNote: '.zip · x86-64 · sin instalar',
+      note: 'Windows 10 u 11 de 64 bits. Si Windows muestra un aviso, comprueba que el archivo viene de esta página y que su suma SHA-256 coincide antes de decidir.',
     },
     macos: {
       name: 'macOS',
       dmg: 'Imagen de disco',
       dmgNote: '.dmg · Apple Silicon',
-      note: 'Aún no está notarizada: la primera vez, abre Gafira con clic derecho y elige «Abrir».',
+      note: 'macOS 12 o posterior, con chip de Apple. Esta versión aún no está notarizada por Apple, así que macOS puede avisarte: comprueba el origen y la suma SHA-256 del archivo.',
     },
     linux: {
       name: 'Linux',
       deb: 'Paquete .deb',
-      debNote: 'Ubuntu, Debian y derivadas',
+      debNote: '.deb · x86-64 · Ubuntu y Debian',
       appImage: 'AppImage',
-      appImageNote: 'Cualquier distribución x86-64',
-      note: 'El AppImage necesita permiso de ejecución: chmod +x Gafira-*.AppImage',
+      appImageNote: '.AppImage · x86-64 · sin instalar',
+      note: 'Linux de 64 bits. El AppImage necesita permiso de ejecución: chmod +x Gafira-*.AppImage',
     },
     checksums: 'Sumas SHA-256',
     notes: 'Notas de la versión',
@@ -738,8 +771,8 @@ const es: Copy = {
     },
   },
   packs: {
-    title: 'Paquetes de ilustraciones gratis',
-    lead: 'Descarga paquetes de clip art con fondo transparente, instálalos en Gafira y úsalos en tus diseños.',
+    title: 'Paquetes de ilustraciones e iconos gratis',
+    lead: 'Descarga paquetes de clip art e iconos con fondo transparente, instálalos en Gafira y úsalos en tus diseños.',
     free: 'Gratis',
     soon: 'Muy pronto',
     count: '{n} ilustraciones',
@@ -823,17 +856,29 @@ const es: Copy = {
         text: 'Animales, comidas y objetos kawaii en fieltro, crayola, hilos de lana, tejido a crochet y tiza.',
         alt: 'Un panda rojo de fieltro, un pingüino tejido a crochet, un cupcake con una fresa en crayola, un conejito dentro de una taza en tiza y una concha de hilo de lana',
       },
+      {
+        name: 'Iconos isométricos de nube',
+        text: 'Servidores, bases de datos, redes, seguridad, colas, IA, edificios, zonas y flechas en SVG para diagramas de arquitectura. Sin marcas, a la misma escala y con colores editables.',
+        alt: 'Un grupo de servidores, un centro de datos, contenedores apilados, una caja de almacenamiento y un portátil, todos en estilo isométrico',
+        unit: '{n} iconos',
+      },
+      {
+        name: 'Iconos de arquitectura de AWS',
+        text: 'Los iconos oficiales de servicios, recursos y grupos en SVG. © Amazon Web Services, sin modificar, con licencia CC BY-ND 2.0. Gafira no tiene relación con AWS.',
+        alt: 'Los iconos de AWS Lambda, Amazon S3, Amazon EC2, Amazon DynamoDB y Amazon CloudFront',
+        unit: '{n} iconos',
+      },
     ],
     install: {
       title: 'Cómo usarlos',
       steps: [
         { title: 'Descarga', text: 'Guarda el archivo .gafpack en tu equipo.' },
         { title: 'Instala', text: 'Ábrelo con doble clic o desde Inicio → Instalar paquete en Gafira.' },
-        { title: 'Diseña', text: 'Encuéntralas en Elementos → Ilustraciones y arrástralas a tu página.' },
+        { title: 'Diseña', text: 'Encuéntralos en Elementos → Ilustraciones o Iconos y arrástralos a tu página.' },
       ],
     },
     license:
-      'Puedes usarlas en diseños hechos con Gafira, también comerciales. No se pueden revender ni redistribuir como ilustraciones sueltas.',
+      'Puedes usarlas en diseños hechos con Gafira, también comerciales. No se pueden revender ni redistribuir como ilustraciones sueltas. Los iconos de AWS tienen su propia licencia, CC BY-ND 2.0: consérvalos sin cambios y con su atribución si los compartes.',
   },
   clip: {
     title: 'Guarda en Gafira lo que encuentres online',
@@ -1067,9 +1112,9 @@ const es: Copy = {
 
 const en: Copy = {
   meta: {
-    title: 'Gafira: graphic design software for Windows, macOS and Linux',
+    title: 'Gafira | Graphic design for Windows, macOS and Linux',
     description:
-      'Graphic design software for everyone and for content creators: pick a template, make it yours and share it. For Windows, macOS and Linux.',
+      'Create labels, diagrams, presentations and certificates from Excel. Save your designs on your computer and export images, PDF or PowerPoint.',
     ogAlt: 'Gafira, bring your ideas to life: graphic design software for Windows, macOS and Linux, next to the editor with a template open',
   },
   nav: {
@@ -1098,6 +1143,9 @@ const en: Copy = {
     slides: {
       label: 'Gafira screenshots',
       editor: 'Editor',
+      mockups: 'Mockups',
+      mockupsAlt:
+        'Gafira with the flat label of a hand soap on the left and the same label on an amber bottle on the right',
       packs: 'Illustrations',
       packsAlt:
         'Gafira with illustration packs installed and a page full of them: bows, corners, a lantern, a cake, roses, balloons and a teddy bear',
@@ -1388,6 +1436,43 @@ const en: Copy = {
       'Five-stage sales funnel, from visits to return',
     ],
   },
+  infographics: {
+    badge: 'New in Gafira 2.7',
+    title: 'Infographics with your data',
+    lead: 'Turn a spreadsheet into a story people understand at a glance. Combine figures, maps, charts and lists, and update the numbers without redoing the design.',
+    points: [
+      {
+        icon: 'chart-line-up',
+        title: 'Figures and mini charts',
+        text: 'Result cards, progress bars, rings, gauges, pictograms and six mini charts to go with a number.',
+      },
+      {
+        icon: 'map-trifold',
+        title: '31 maps to colour with data',
+        text: 'The world, seven regions and 23 countries by division. Type the name or the code of each place and Gafira colours it.',
+      },
+      {
+        icon: 'list-numbers',
+        title: 'Eight list blocks',
+        text: 'Steps, tips, cards, tasks and reasons. Add or remove an item and the rest makes room.',
+      },
+      {
+        icon: 'table',
+        title: 'Linked to your sheet',
+        text: 'Connect a chart to your Excel or CSV file. Next month, review the changes before you apply them.',
+      },
+    ],
+    note: 'Includes twelve infographic templates. The figures in the pictures are examples.',
+    cta: 'Download Gafira',
+    alts: [
+      'Infographic with a map of Colombia coloured by department according to homes with internet',
+      'Infographic of a reading survey with a 72% ring, a pictogram and bars by genre',
+      'Monthly report with four figure cards, a sales line and bars of where sales come from',
+      'Six cards with an icon: ideas, goals, team, dates, dialogue and quality',
+      'Four steps with big numbers: listen, design, test and improve',
+      'Five numbered bands of colour with tips to save energy',
+    ],
+  },
   mockups: {
     badge: 'New in Gafira 2.1',
     title: 'Photorealistic mockups',
@@ -1478,54 +1563,34 @@ const en: Copy = {
       },
     ],
   },
-  local: {
-    title: 'It runs on your computer',
-    text: 'Gafira is a desktop app. Your projects are saved as .gaf files on your computer, and the AI image tools run locally.',
-    points: [
-      {
-        icon: 'hard-drives',
-        title: 'Your files',
-        text: 'A .gaf file keeps the design, its images and its versions.',
-      },
-      {
-        icon: 'shield-check',
-        title: 'AI on your computer',
-        text: 'Removing a background or upscaling does not upload your images to any server.',
-      },
-      {
-        icon: 'clock-counter-clockwise',
-        title: 'Versions and recovery',
-        text: 'Save versions inside the project and get your work back if something closes.',
-      },
-    ],
-  },
   download: {
     title: 'Download Gafira',
     lead: 'Pick your system. Downloads come from the official release on GitHub.',
     version: 'Version',
     published: 'Released on',
+    pinned: 'Last version checked. See the official list for a more recent one.',
     recommended: 'For your computer',
     windows: {
       name: 'Windows',
       installer: 'Installer',
-      installerNote: '.exe · 64-bit',
+      installerNote: '.exe · x86-64 · installs',
       zip: 'Portable version',
-      zipNote: '.zip · no install',
-      note: 'If Windows shows a SmartScreen warning, choose “More info” and then “Run anyway”.',
+      zipNote: '.zip · x86-64 · no install',
+      note: 'Windows 10 or 11, 64-bit. If Windows shows a warning, check that the file comes from this page and that its SHA-256 checksum matches before you decide.',
     },
     macos: {
       name: 'macOS',
       dmg: 'Disk image',
       dmgNote: '.dmg · Apple Silicon',
-      note: 'It is not notarised yet: the first time, right-click Gafira and choose “Open”.',
+      note: 'macOS 12 or later, with an Apple chip. This version is not notarised by Apple yet, so macOS may warn you: check where the file comes from and its SHA-256 checksum.',
     },
     linux: {
       name: 'Linux',
       deb: '.deb package',
-      debNote: 'Ubuntu, Debian and derivatives',
+      debNote: '.deb · x86-64 · Ubuntu and Debian',
       appImage: 'AppImage',
-      appImageNote: 'Any x86-64 distribution',
-      note: 'The AppImage needs execute permission: chmod +x Gafira-*.AppImage',
+      appImageNote: '.AppImage · x86-64 · no install',
+      note: '64-bit Linux. The AppImage needs execute permission: chmod +x Gafira-*.AppImage',
     },
     checksums: 'SHA-256 checksums',
     notes: 'Release notes',
@@ -1537,8 +1602,8 @@ const en: Copy = {
     },
   },
   packs: {
-    title: 'Free illustration packs',
-    lead: 'Download clip art packs with transparent backgrounds, install them in Gafira and use them in your designs.',
+    title: 'Free illustration and icon packs',
+    lead: 'Download clip art and icon packs with transparent backgrounds, install them in Gafira and use them in your designs.',
     free: 'Free',
     soon: 'Coming soon',
     count: '{n} illustrations',
@@ -1622,17 +1687,29 @@ const en: Copy = {
         text: 'Kawaii animals, food and objects in felt, crayon, yarn, crochet and chalk styles.',
         alt: 'A felt red panda, a crochet penguin, a crayon cupcake with a strawberry, a chalk bunny inside a cup and a yarn seashell',
       },
+      {
+        name: 'Isometric Cloud Icons',
+        text: 'Servers, databases, networks, security, queues, AI, buildings, zones and arrows in SVG for architecture diagrams. No brands, all at the same scale and with editable colours.',
+        alt: 'A group of servers, a data center, stacked containers, a storage box and a laptop, all in isometric style',
+        unit: '{n} icons',
+      },
+      {
+        name: 'AWS Architecture Icons',
+        text: 'The official icons of services, resources and groups in SVG. © Amazon Web Services, unmodified, under the CC BY-ND 2.0 licence. Gafira is not affiliated with AWS.',
+        alt: 'The icons of AWS Lambda, Amazon S3, Amazon EC2, Amazon DynamoDB and Amazon CloudFront',
+        unit: '{n} icons',
+      },
     ],
     install: {
       title: 'How to use them',
       steps: [
         { title: 'Download', text: 'Save the .gafpack file on your computer.' },
         { title: 'Install', text: 'Open it with a double click or from Home → Install package in Gafira.' },
-        { title: 'Design', text: 'Find them in Elements → Illustrations and drag them onto your page.' },
+        { title: 'Design', text: 'Find them in Elements → Illustrations or Icons and drag them onto your page.' },
       ],
     },
     license:
-      'You can use them in designs made with Gafira, including commercial ones. They may not be resold or redistributed as standalone illustrations.',
+      'You can use them in designs made with Gafira, including commercial ones. They may not be resold or redistributed as standalone illustrations. The AWS icons have their own licence, CC BY-ND 2.0: keep them unchanged and with their attribution if you share them.',
   },
   clip: {
     title: 'Save what you find online to Gafira',

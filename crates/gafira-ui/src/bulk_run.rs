@@ -663,7 +663,7 @@ pub(crate) struct Reading {
 impl Reading {
     pub(crate) fn start(
         path: PathBuf,
-        locale: gafira_io_xlsx::Locale,
+        (locale, exact): (gafira_io_xlsx::Locale, bool),
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         let (sender, receiver) = mpsc::channel();
@@ -671,6 +671,7 @@ impl Reading {
         let reach = gafira_io_xlsx::Reach {
             rows: DataSet::MAX_ROWS + 1,
             columns: DataSet::MAX_COLUMNS,
+            exact,
         };
         // Without a thread the receiver reads as disconnected: a failure.
         let _ = std::thread::Builder::new()

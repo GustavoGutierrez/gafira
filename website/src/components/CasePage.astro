@@ -1,0 +1,208 @@
+---
+// The page of one example (spec 176, S176-07): the finished design, three
+// steps, what to keep in mind and the project to download.
+import { Picture } from 'astro:assets';
+import Icon from './Icon.astro';
+import InnerPage from './InnerPage.astro';
+import Create from './Create.astro';
+import { homePath, type Locale } from '../i18n/ui';
+import { caseFiles, caseFonts, casePaths, caseVersion, work, type CaseId } from '../i18n/work';
+import { caseImages, exampleFile } from '../lib/examples';
+
+interface Props {
+  locale: Locale;
+  id: CaseId;
+}
+
+const { locale, id } = Astro.props;
+const w = work[locale];
+const c = w.cases[id];
+const files = caseFiles[id][locale];
+const project = exampleFile(files.project, locale);
+const table = files.table ? exampleFile(files.table, locale) : undefined;
+const images = caseImages(id, locale);
+---
+
+<InnerPage
+  locale={locale}
+  title={c.title}
+  seo={c.seo}
+  description={c.description}
+  lead={c.lead}
+  paths={casePaths[id]}
+>
+  <p class="kind" slot="before">{c.name}</p>
+  <div class="actions" slot="actions">
+    <a class="button button--primary" href={project.url} download data-example={id}>
+      <Icon name="download-simple" size={20} />
+      {w.page.file}
+    </a>
+    {
+      table && (
+        <a class="button button--outline" href={table.url} download data-example={id}>
+          <Icon name="file-xls" size={20} />
+          {w.page.table}
+        </a>
+      )
+    }
+  </div>
+  <div class="container" data-case-page={id}>
+    <p class="needs">
+      {w.page.needs} <a href={`${homePath(locale)}#download`}>{w.page.get}</a>
+    </p>
+    <dl class="facts">
+      <div><dt>{w.page.version}</dt><dd>Gafira {caseVersion}</dd></div>
+      <div><dt>{w.page.size}</dt><dd>{project.size}{table && ` + ${table.size} (.xlsx)`}</dd></div>
+      <div><dt>{w.page.fonts}</dt><dd>{caseFonts[id]} ({w.page.fontsIn})</dd></div>
+      <div><dt>{w.page.reuse}</dt><dd>{c.reuse}</dd></div>
+    </dl>
+    <div class="shots">
+      {
+        images.map((image, index) => (
+          <figure>
+            <Picture
+              src={image}
+              formats={['avif', 'webp']}
+              widths={[480, 800, 1200]}
+              sizes="(max-width: 800px) calc(100vw - 48px), 640px"
+              alt={c.alts[index]!}
+              loading={index === 0 ? 'eager' : 'lazy'}
+            />
+            <figcaption>{c.captions[index]}</figcaption>
+          </figure>
+        ))
+      }
+    </div>
+    <div class="body">
+      <section aria-labelledby="steps-title">
+        <h2 id="steps-title">{w.page.steps}</h2>
+        <ol>
+          {
+            c.steps.map((step) => (
+              <li>
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+              </li>
+            ))
+          }
+        </ol>
+      </section>
+      <section aria-labelledby="limits-title">
+        <h2 id="limits-title">{w.page.limits}</h2>
+        <ul>{c.limits.map((limit) => <li>{limit}</li>)}</ul>
+      </section>
+    </div>
+  </div>
+  <Create locale={locale} except={id} title={w.page.more} />
+</InnerPage>
+
+<style>
+  .kind {
+    margin-bottom: 10px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 28px;
+  }
+
+  .needs {
+    margin-top: 14px;
+    font-size: 15px;
+    color: var(--text-secondary);
+  }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(2, auto) 1fr 1.4fr;
+    gap: 16px 36px;
+    margin: 32px 0 0;
+    padding-block: 20px;
+    border-block: 1px solid var(--border);
+  }
+
+  dt {
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 500;
+  }
+
+  .shots {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    align-items: start;
+    gap: 24px;
+    margin-top: 40px;
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  figure :global(img) {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #fff;
+  }
+
+  figcaption {
+    margin-top: 10px;
+    font-size: 15px;
+    color: var(--text-secondary);
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 40px 24px;
+    padding-block: clamp(48px, 7vw, 80px);
+  }
+
+  h2 {
+    font-size: 28px;
+    line-height: 36px;
+  }
+
+  h3 {
+    font-size: 19px;
+    line-height: 28px;
+  }
+
+  ol,
+  .body ul {
+    display: grid;
+    gap: 18px;
+    margin: 20px 0 0;
+    padding-left: 22px;
+  }
+
+  .body ul {
+    gap: 12px;
+  }
+
+  ol li::marker {
+    font: 700 19px/28px var(--font-head);
+  }
+
+  .body p,
+  .body ul {
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 800px) {
+    .facts,
+    .shots,
+    .body {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

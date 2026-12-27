@@ -30,10 +30,15 @@ import themeBeforeEn from '../assets/features/theme-before-en.webp';
 import themeAfterEn from '../assets/features/theme-after-en.webp';
 import gemEn from '../assets/features/gem-en.webp';
 import textEn from '../assets/features/text-en.webp';
+// A flat label and the same label on a bottle, from version 2.6.0.
+import labelEs from '../assets/screens/label-es.png';
+import labelEn from '../assets/screens/label-en.png';
 import type { Locale } from '../i18n/ui';
 
 export interface Screens {
   editor: ImageMetadata;
+  /** A label and its mockup in the same project. */
+  label: ImageMetadata;
   /** The editor with the three illustration packs installed. */
   packs: ImageMetadata;
   /** The editor with a 3D model being rotated (version 0.3.0). */
@@ -51,6 +56,7 @@ export interface Screens {
 export const screens: Record<Locale, Screens> = {
   es: {
     editor: editorEs,
+    label: labelEs,
     packs: packsEs,
     model3d: model3dEs,
     model3dDetail,
@@ -60,6 +66,7 @@ export const screens: Record<Locale, Screens> = {
   },
   en: {
     editor: editorEn,
+    label: labelEn,
     packs: packsEn,
     model3d: model3dEn,
     model3dDetail,

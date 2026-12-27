@@ -46,6 +46,10 @@ fn chart() -> ChartNode {
         gap: 0.3,
         hole: 0.6,
         weight: 3.0,
+        scale: None,
+        shades: None,
+        indicator: None,
+        link: None,
     }
 }
 

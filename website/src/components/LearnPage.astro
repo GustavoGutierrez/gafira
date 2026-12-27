@@ -1,0 +1,20 @@
+---
+import InnerPage from './InnerPage.astro';
+import Create from './Create.astro';
+import How from './How.astro';
+import Showcase from './Showcase.astro';
+import type { Locale } from '../i18n/ui';
+import { pagePaths, work } from '../i18n/work';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+---
+
+<InnerPage locale={locale} {...work[locale].pages.learn} paths={pagePaths.learn}>
+  <Create locale={locale} title={work[locale].learnMore} />
+  <How locale={locale} />
+  <Showcase locale={locale} />
+</InnerPage>

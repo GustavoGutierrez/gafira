@@ -103,9 +103,20 @@ pub(crate) fn major(version: &str) -> Option<u64> {
     version.split('.').next()?.parse().ok()
 }
 
+/// The tables the charts are linked to (spec 177): a build that does not
+/// know them would lose them on save, so it opens the file to read only.
+pub(crate) const TABLES: &str = "projectTables";
+
+/// The sections of a page (spec 177), that such a build would lose too.
+pub(crate) const SECTIONS: &str = "pageSections";
+
+/// Charts with a figure, a link, an axis or colours of their own (spec 177),
+/// that such a build would not draw as they are.
+pub(crate) const FIGURES: &str = "infographics";
+
 /// The capabilities a file requires that this build does not know.
 pub(crate) fn unknown_required(manifest: &Value) -> Vec<String> {
-    const KNOWN: &[&str] = &[];
+    const KNOWN: &[&str] = &[TABLES, SECTIONS, FIGURES];
     manifest
         .pointer("/features/required")
         .and_then(Value::as_array)

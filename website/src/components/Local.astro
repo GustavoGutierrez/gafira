@@ -1,23 +1,25 @@
 ---
 import Icon from './Icon.astro';
-import { copy, type Locale } from '../i18n/ui';
+import type { Locale } from '../i18n/ui';
+import { work } from '../i18n/work';
 
 interface Props {
   locale: Locale;
 }
 
-const t = copy[Astro.props.locale];
+const t = work[Astro.props.locale].local;
 ---
 
-<section class="section local" aria-labelledby="local-title">
+<section class="section local" id="local" aria-labelledby="local-title">
   <div class="container local__inner">
     <div class="local__head">
-      <h2 id="local-title">{t.local.title}</h2>
-      <p>{t.local.text}</p>
+      <h2 id="local-title">{t.title}</h2>
+      <p>{t.text}</p>
+      <p>{t.site}</p>
     </div>
     <ul class="local__points">
       {
-        t.local.points.map((point) => (
+        t.points.map((point) => (
           <li>
             <span class="local__icon">
               <Icon name={point.icon} size={24} />

@@ -69,6 +69,10 @@ pub struct Page {
     /// Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<crate::PageTransition>,
+    /// The sections of the page, if it has any (spec 177). Written only
+    /// when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<crate::flow::Flow>,
     /// Top-level node ids, back to front.
     #[serde(default)]
     pub roots: Vec<NodeId>,
@@ -120,6 +124,7 @@ impl Page {
             theme: None,
             ground_link: None,
             transition: None,
+            flow: None,
             roots: Vec::new(),
             nodes: BTreeMap::new(),
         }

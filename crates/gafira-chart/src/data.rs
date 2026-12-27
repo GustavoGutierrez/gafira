@@ -83,6 +83,7 @@ fn most_values(kind: ChartKind) -> usize {
         | ChartKind::NestedPack
         | ChartKind::Sunburst
         | ChartKind::Histogram
+        | ChartKind::Map
         | ChartKind::Funnel => 1,
         ChartKind::ProgressRing
         | ChartKind::ProgressArc
@@ -130,6 +131,9 @@ fn roles(chart: &ChartNode) -> (Option<usize>, Option<usize>, Vec<usize>) {
     let mut numbers = of(Column::Numbers);
     let mut group = None;
     let mut labels = chart.labels;
+    if labels.is_none() && chart.kind == ChartKind::Map {
+        labels = crate::map::key_column(chart);
+    }
     if has_groups(chart.kind) {
         group = match labels {
             Some(chosen) => words.iter().copied().find(|c| *c != chosen),
@@ -188,7 +192,15 @@ pub fn places(chart: &ChartNode) -> Vec<Option<usize>> {
 /// The names of what has a colour of its own in `chart`, in its order.
 #[must_use]
 pub fn color_names(chart: &ChartNode) -> Vec<String> {
+    if let Some(figure) = chart.figure() {
+        return vec![figure.label.clone()];
+    }
     let data = read(chart);
+    // Theirs is the colour of the highest value.
+    if crate::map::shaded(chart.kind) {
+        let first = data.series.into_iter().next();
+        return vec![first.map_or_else(String::new, |s| s.name)];
+    }
     let each = |list: &[String]| {
         let mut names: Vec<String> = Vec::new();
         for name in list {
@@ -206,9 +218,93 @@ pub fn color_names(chart: &ChartNode) -> Vec<String> {
     }
 }
 
+/// Gives each name of `next` the colour it had in `was`, wherever its row is
+/// now (S177-13); a new name takes the first colour nobody has.
+pub fn follow_colors(was: &ChartNode, next: &mut ChartNode) {
+    let rows = |c: &ChartNode| colored(c) == Colored::Rows && !c.colors.is_empty();
+    if !rows(was) || !rows(next) {
+        return;
+    }
+    let (old, new) = (color_names(was), color_names(next));
+    if old == new || new.len() > gafira_doc::MAX_CHART_COLORS {
+        return;
+    }
+    let had = |name: &String| {
+        let at = old.iter().position(|n| n == name)?;
+        Some(was.colors[at % was.colors.len()])
+    };
+    let kept: Vec<_> = new.iter().map(had).collect();
+    let mut free = was
+        .colors
+        .iter()
+        .filter(|c| !kept.contains(&Some(**c)))
+        .copied();
+    next.colors = kept
+        .iter()
+        .map(|had| had.or_else(|| free.next()))
+        .enumerate()
+        .map(|(i, color)| color.unwrap_or(was.colors[i % was.colors.len()]))
+        .collect();
+    if next.colors.is_empty() {
+        next.colors.clone_from(&was.colors);
+    }
+}
+
+/// What someone should know of the data of a chart (S177-13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// Slices of values that are negative or add nothing.
+    NotShares,
+    /// Points that are missing from its lines, and part them.
+    Gaps(usize),
+}
+
+/// What is wrong with the data of `chart` for its kind.
+#[must_use]
+pub fn notices(chart: &ChartNode) -> Vec<Notice> {
+    if chart.figure().is_some() {
+        return Vec::new();
+    }
+    let data = read(chart);
+    let values = || data.series.iter().flat_map(|s| &s.values);
+    match chart.kind {
+        ChartKind::Pie | ChartKind::Donut => {
+            let below = values().flatten().any(|v| *v < 0.0);
+            let whole: f64 = values().flatten().sum();
+            let bad = values().next().is_some() && (below || whole <= 0.0);
+            bad.then_some(Notice::NotShares).into_iter().collect()
+        }
+        ChartKind::Line | ChartKind::Area if !chart.scale.as_ref().is_some_and(|s| s.join) => {
+            let gaps = values().filter(|v| v.is_none()).count();
+            (gaps > 0)
+                .then_some(Notice::Gaps(gaps))
+                .into_iter()
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The data `chart` draws as a table of words: a line for each row, its
+/// cells parted by tabs.
+#[must_use]
+pub fn table(chart: &ChartNode) -> String {
+    let (labels, values) = columns(chart);
+    let shown: Vec<usize> = labels.into_iter().chain(values).collect();
+    let row = |r: usize| {
+        let cells: Vec<&str> = shown.iter().map(|c| chart.cell(r, *c)).collect();
+        cells.join("\t")
+    };
+    let rows: Vec<String> = (0..chart.rows()).map(row).collect();
+    rows.join("\n")
+}
+
 /// What has a colour of its own in `chart`.
 #[must_use]
 pub fn colored(chart: &ChartNode) -> Colored {
+    if chart.figure().is_some() {
+        return Colored::Series;
+    }
     match chart.kind {
         ChartKind::Pie
         | ChartKind::Donut

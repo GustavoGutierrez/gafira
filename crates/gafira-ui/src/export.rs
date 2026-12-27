@@ -889,9 +889,13 @@ pub(crate) fn show(
     let mut cut = None;
     if let Some(sheet) = document.as_deref().and_then(|d| sheet(dialog.page, d)) {
         let path = engine.projects().path();
+        let shown = document
+            .as_deref()
+            .and_then(|d| d.page(current(d, dialog.page)?));
+        let flow = shown.and_then(|page| page.flow.as_ref());
         dialog
             .split
-            .sync(&sheet, &export_split::base_name(path.as_deref()));
+            .sync(&sheet, &export_split::base_name(path.as_deref()), flow);
         if dialog.split.folder.is_none() {
             let folder = path.as_deref().and_then(Path::parent);
             dialog.split.folder = folder.map(Path::to_path_buf);
@@ -986,8 +990,9 @@ pub(crate) fn show(
     // «Dividir» with no guides on the page: they are made here.
     if let (Some(by), Some(document)) = (cut, document.as_deref())
         && let Some(sheet) = sheet(dialog.page, document)
+        && let Some(page) = current(document, dialog.page)
     {
-        export_split::cut(engine, &sheet, by);
+        export_split::cut(engine, &sheet, page, &by);
         ctx.request_repaint();
     }
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1015,7 +1020,7 @@ fn preview_column(
     dialog: &mut Dialog,
     (document, viewed): (Option<&Document>, Option<PageId>),
     request: Option<&ExportRequest>,
-) -> Option<(u32, u32)> {
+) -> Option<export_split::Cut> {
     let splits = dialog.splits();
     ui.label(
         RichText::new(texts.t(&gafira_doc::msg!("export.preview"))).font(theme.font("ui-label")),
@@ -1802,7 +1807,7 @@ pub(crate) mod tests {
     }
 
     /// The dialog of `engine` on format `id`.
-    fn dialog_on(engine: &Gafira, id: &str, page: Option<PageId>) -> Dialog {
+    pub(crate) fn dialog_on(engine: &Gafira, id: &str, page: Option<PageId>) -> Dialog {
         let mut dialog = Dialog::new(formats(engine), page);
         let index = dialog
             .formats
@@ -2829,7 +2834,7 @@ pub(crate) mod tests {
     fn synced(dialog: &mut Dialog, engine: &mut Gafira) -> Arc<Document> {
         let document = engine.edit().document().expect("a document");
         let sheet = sheet(dialog.page, &document).expect("a page");
-        dialog.split.sync(&sheet, "Diseño");
+        dialog.split.sync(&sheet, "Diseño", None);
         document
     }
 
@@ -2837,6 +2842,71 @@ pub(crate) mod tests {
         match &request.scope {
             ExportScope::Pieces { pieces, .. } => pieces.iter().map(|p| p.name.clone()).collect(),
             other => panic!("not pieces: {other:?}"),
+        }
+    }
+
+    // S177-15: a section grows and the page goes out as a carousel: the
+    // pieces are the whole page once, and no element is in two.
+    #[test]
+    fn s177_15_a_carousel_of_sections_loses_and_repeats_nothing() {
+        use gafira_doc::{Placement, ShapeGeometry, ShapeNode, flow};
+        let (mut engine, page) = on_page(1080.0, 2700.0);
+        let run = |engine: &mut Gafira, command: Box<dyn gafira_edit::Command>| {
+            engine.edit().execute(command).expect("applies");
+        };
+        for (y, h) in [(100.0, 300.0), (700.0, 900.0), (2300.0, 300.0)] {
+            let shape = ShapeNode::new(ShapeGeometry::Rect);
+            let spec = gafira_edit::NodeSpec::new(
+                gafira_doc::NodeKind::Shape(shape),
+                Placement::new(100.0, y, 500.0, h),
+            );
+            run(
+                &mut engine,
+                Box::new(gafira_edit::InsertNodes::new(page, None, 0, vec![spec])),
+            );
+        }
+        let document = engine.edit().document().expect("a document");
+        let on = document.page(page).expect("the page");
+        let cuts = [540.0, 2160.0];
+        let sections = flow::divided(on, &cuts, &|_| String::new(), document.dpi());
+        let edit = gafira_edit::SectionEdit::Set(Some(sections));
+        run(
+            &mut engine,
+            Box::new(gafira_edit::EditSections::new(page, edit)),
+        );
+        // The first one grows 300 px.
+        let id = *on.roots.last().expect("the first element");
+        let taller = gafira_edit::Property::Placement(Placement::new(100.0, 100.0, 500.0, 740.0));
+        run(
+            &mut engine,
+            Box::new(gafira_edit::SetProperty::new(page, vec![id], taller, None)),
+        );
+        let document = engine.edit().document().expect("a document");
+        let before = sheet(Some(page), &document).expect("a page");
+        assert_eq!(before.size.1, 3000.0);
+        let sections = document.page(page).and_then(|p| p.flow.clone());
+        let sections = sections.expect("sections");
+        assert_eq!(sections.taller(1350.0), [1]);
+        let cut = export_split::Cut::At(sections.cuts(1350.0));
+        export_split::cut(&mut engine, &before, page, &cut);
+        let document = engine.edit().document().expect("a document");
+        let after = sheet(Some(page), &document).expect("a page");
+        let mut split = Split::default();
+        split.sync(&after, "Diseño", Some(&sections));
+        let names: Vec<&str> = split.pieces.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Diseño_001", "Diseño_002", "Diseño_003"]);
+        let mut end = 0.0;
+        for piece in &split.pieces {
+            assert_eq!((piece.area.x0, piece.area.x1), (0.0, 1080.0));
+            assert_eq!(piece.area.y0, end, "no gap and no overlap");
+            end = piece.area.y1;
+        }
+        assert_eq!(end, 3000.0);
+        let on = document.page(page).expect("the page");
+        for id in &on.roots {
+            let (top, bottom) = flow::span(on, *id).expect("a box");
+            let holds = |p: &&export_split::Piece| p.area.y0 <= top && bottom <= p.area.y1;
+            assert_eq!(split.pieces.iter().filter(holds).count(), 1);
         }
     }
 
@@ -2996,7 +3066,7 @@ pub(crate) mod tests {
         assert_eq!(dialog.split.pieces.len(), 1);
         let document = engine.edit().document().expect("a document");
         let before = sheet(dialog.page, &document).expect("a page");
-        export_split::cut(&mut engine, &before, (6, 1));
+        export_split::cut(&mut engine, &before, page, &export_split::Cut::Even((6, 1)));
         for _ in 0..3 {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 show(ctx, &theme, &texts, &mut engine, &mut dialog);

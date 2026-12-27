@@ -7,6 +7,7 @@ use std::time::Duration;
 use gafira_doc::msg::CommandLabel;
 use gafira_doc::{DocMut, Document, EditToken, ValidationError};
 
+use crate::flowed::Flowed;
 use crate::{Applied, Command, CommandError, DirtySet, GestureId, budget};
 
 /// The documents on both sides of an entry's command.
@@ -93,9 +94,10 @@ impl History {
     /// entries drop their snapshots and keep their commands.
     pub fn execute(
         &mut self,
-        mut cmd: Box<dyn Command>,
+        cmd: Box<dyn Command>,
         at: Duration,
     ) -> Result<Applied, CommandError> {
+        let mut cmd: Box<dyn Command> = Box::new(Flowed::new(cmd));
         let (after, applied) = self.apply_to_copy(&mut *cmd)?;
         if applied == Applied::Changed {
             self.redo.clear();
@@ -168,7 +170,8 @@ impl History {
 
     /// The document `cmd` would produce, without installing it or touching
     /// the undo stack.
-    pub fn preview(&self, mut cmd: Box<dyn Command>) -> Result<Arc<Document>, CommandError> {
+    pub fn preview(&self, cmd: Box<dyn Command>) -> Result<Arc<Document>, CommandError> {
+        let mut cmd: Box<dyn Command> = Box::new(Flowed::new(cmd));
         self.apply_to_copy(&mut *cmd).map(|(doc, _)| doc)
     }
 

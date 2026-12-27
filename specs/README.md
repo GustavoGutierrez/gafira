@@ -131,6 +131,8 @@ Conservan su nombre de dos dígitos y su propia fila `Estado`; 01, 02, 04 y 05 e
 | 173 | [Importación de animaciones](173-importacion-animaciones.md) | in-progress: GIF, APNG, WebP, Lottie, dotLottie y SVG animados en el lienzo, en marcos y al presentar, con sus controles y pestaña propia en Biblioteca; pruebas `s173_*`; falta la aceptación del titular |
 | 174 | [Guardar en una marca](174-guardar-en-una-marca.md) | in-progress: «Guardar en una marca…» en el clic derecho, Capas y Edición guarda la selección como SVG o PNG en los gráficos, iconos, fotos o logos de una marca; pruebas `s174_*`; falta la aceptación del titular |
 | 175 | [Exportar a TIFF y perfiles de color](175-exportar-tiff.md) | in-progress: TIFF a 300 ppp o a otra resolución, con LZW, ZIP, CMYK y transparencia, y «Perfil de color» en las opciones avanzadas de las imágenes; pruebas `s175_*`; falta la aceptación del titular |
+| 176 | [Una portada que explica qué se puede crear](176-portada-web.md) | in-progress: portada por trabajos, tres ejemplos descargables, novedades, recursos y casos de uso; compilación y navegador comprobados; falta la aceptación del titular y publicar |
+| 177 | [Infografías con datos](177-infografias.md) | in-progress: I1–I6 construidos y con pruebas en verde; falta revisar los paneles en la aplicación y la aceptación del titular |
 
 ## Done
 
@@ -219,4 +221,4 @@ Antes del 2026-11-16 el trabajo seguía un flujo multiagente (ADR 0001, 0002, 00
 | 122 | [Estilos guardados: guarda y reutiliza acabados completos](backlog/122-estilos-guardados.md) | «Mis estilos» y «Favoritos»; guarda y aplica acabados sin tocar la geometría; depende de 117–121 |
 
 
-Siguiente ID libre: **176**.
+Siguiente ID libre: **178**.

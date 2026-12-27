@@ -1,0 +1,57 @@
+---
+// The frame of the pages that are not the landing page: one title, a lead,
+// and what each page puts under them.
+import Base from '../layouts/Base.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import type { Locale } from '../i18n/ui';
+
+interface Props {
+  locale: Locale;
+  title: string;
+  /** The title of the tab, when it is not the one on the page. */
+  seo?: string;
+  description: string;
+  lead: string;
+  /** The page in each language. */
+  paths: Record<Locale, string>;
+}
+
+const { locale, title, seo, description, lead, paths } = Astro.props;
+const other: Locale = locale === 'es' ? 'en' : 'es';
+---
+
+<Base locale={locale} title={`${seo ?? title} | Gafira`} description={description} paths={paths}>
+  <Header locale={locale} otherPath={paths[other]} />
+  <main id="main">
+    <div class="container head">
+      <slot name="before" />
+      <h1>{title}</h1>
+      <p>{lead}</p>
+      <slot name="actions" />
+    </div>
+    <slot />
+  </main>
+  <Footer locale={locale} />
+</Base>
+
+<style>
+  .head {
+    padding-top: clamp(40px, 6vw, 72px);
+  }
+
+  h1 {
+    max-width: 820px;
+    font-size: clamp(32px, 5vw, 50px);
+    line-height: 1.12;
+    font-weight: 800;
+  }
+
+  .head > p {
+    margin-top: 16px;
+    max-width: 680px;
+    font-size: 18px;
+    line-height: 29px;
+    color: var(--text-secondary);
+  }
+</style>

@@ -9,6 +9,7 @@ use gafira_edit::NodeSpec;
 
 use crate::charts::plain;
 use crate::colors::hex;
+use crate::elements::Category;
 use crate::style::Theme;
 use crate::text::Texts;
 use crate::widgets;
@@ -67,9 +68,19 @@ pub(crate) enum Group {
     Hierarchy,
     Progress,
     Others,
+    /// «Infografías» (spec 177), apart from the charts.
+    Figures,
+    /// «Mini gráficas»: small, with no axes, to go with a figure.
+    Minis,
+    /// «Mapas», one for each there is.
+    Maps,
 }
 
 impl Group {
+    /// The ones of «Infografías».
+    pub(crate) const FIGURES: [Self; 3] = [Self::Figures, Self::Minis, Self::Maps];
+
+    /// The ones of «Gráficos».
     pub(crate) const ALL: [Self; 8] = [
         Self::Bars,
         Self::Lines,
@@ -91,6 +102,9 @@ impl Group {
             Self::Hierarchy => "chart.group_hierarchy",
             Self::Progress => "chart.group_progress",
             Self::Others => "chart.group_others",
+            Self::Figures => "infographic.group_figures",
+            Self::Minis => "infographic.group_minis",
+            Self::Maps => "infographic.group_maps",
         }
     }
 }
@@ -103,6 +117,15 @@ pub(crate) struct Template {
     pub key: &'static str,
     pub group: Group,
     second: bool,
+    /// The map it is of, when it is one.
+    map: &'static str,
+}
+
+const fn map(id: &'static str, key: &'static str) -> Template {
+    Template {
+        map: id,
+        ..of(ChartKind::Map, key, Group::Maps)
+    }
 }
 
 const fn of(kind: ChartKind, key: &'static str, group: Group) -> Template {
@@ -111,6 +134,7 @@ const fn of(kind: ChartKind, key: &'static str, group: Group) -> Template {
         key,
         group,
         second: false,
+        map: gafira_chart::COLOMBIA,
     }
 }
 
@@ -120,10 +144,11 @@ const fn second(kind: ChartKind, key: &'static str, group: Group) -> Template {
         key,
         group,
         second: true,
+        map: gafira_chart::COLOMBIA,
     }
 }
 
-pub(crate) const TEMPLATES: [Template; 31] = [
+pub(crate) const TEMPLATES: [Template; 79] = [
     of(ChartKind::Columns, "chart.columns", Group::Bars),
     of(ChartKind::Rows, "chart.rows", Group::Bars),
     second(ChartKind::Columns, "chart.columns_by_label", Group::Bars),
@@ -175,7 +200,90 @@ pub(crate) const TEMPLATES: [Template; 31] = [
     of(ChartKind::Histogram, "chart.histogram", Group::Others),
     of(ChartKind::Funnel, "chart.funnel", Group::Others),
     of(ChartKind::Radar, "chart.radar", Group::Others),
+    of(ChartKind::Map, "chart.map", Group::Others),
+    of(ChartKind::HeatMap, "chart.heat_map", Group::Others),
+    of(ChartKind::ResultCard, "infographic.card", Group::Figures),
+    of(ChartKind::ProgressBar, "infographic.bar", Group::Figures),
+    of(ChartKind::ProgressRing, "infographic.ring", Group::Figures),
+    of(ChartKind::Gauge, "infographic.gauge", Group::Figures),
+    of(
+        ChartKind::Pictogram,
+        "infographic.pictogram",
+        Group::Figures,
+    ),
+    of(
+        ChartKind::Comparison,
+        "infographic.comparison",
+        Group::Figures,
+    ),
+    of(
+        ChartKind::Columns,
+        "infographic.series_bars",
+        Group::Figures,
+    ),
+    of(ChartKind::Line, "infographic.series_line", Group::Figures),
+    of(ChartKind::Donut, "infographic.series_donut", Group::Figures),
+    of(ChartKind::Line, "infographic.mini_line", Group::Minis),
+    of(ChartKind::Area, "infographic.mini_area", Group::Minis),
+    of(ChartKind::Columns, "infographic.mini_bars", Group::Minis),
+    of(
+        ChartKind::GroupedColumns,
+        "infographic.mini_balance",
+        Group::Minis,
+    ),
+    of(
+        ChartKind::ProgressRing,
+        "infographic.mini_ring",
+        Group::Minis,
+    ),
+    of(
+        ChartKind::StackedRows,
+        "infographic.mini_parts",
+        Group::Minis,
+    ),
+    map("world", "maps.world"),
+    map("latam", "maps.latam"),
+    map("south_america", "maps.south_america"),
+    map("north_america", "maps.north_america"),
+    map("europe", "maps.europe"),
+    map("africa", "maps.africa"),
+    map("asia", "maps.asia"),
+    map("oceania", "maps.oceania"),
+    map("co", "maps.co"),
+    map("ar", "maps.ar"),
+    map("bo", "maps.bo"),
+    map("br", "maps.br"),
+    map("ca", "maps.ca"),
+    map("cl", "maps.cl"),
+    map("cr", "maps.cr"),
+    map("cu", "maps.cu"),
+    map("do", "maps.do"),
+    map("ec", "maps.ec"),
+    map("es", "maps.es"),
+    map("gt", "maps.gt"),
+    map("hn", "maps.hn"),
+    map("mx", "maps.mx"),
+    map("ni", "maps.ni"),
+    map("pa", "maps.pa"),
+    map("pe", "maps.pe"),
+    map("pt", "maps.pt"),
+    map("py", "maps.py"),
+    map("sv", "maps.sv"),
+    map("us", "maps.us"),
+    map("uy", "maps.uy"),
+    map("ve", "maps.ve"),
 ];
+
+/// The name of the map called `id`.
+pub(crate) fn map_key(id: &str) -> &'static str {
+    let id = if id.is_empty() {
+        gafira_chart::COLOMBIA
+    } else {
+        id
+    };
+    let found = in_group(Group::Maps).find(|t| t.map == id);
+    found.map_or("shades.other_map", |t| t.key)
+}
 
 /// The name of a kind.
 pub(crate) fn kind_key(kind: ChartKind) -> &'static str {
@@ -240,13 +348,15 @@ pub(crate) fn dress(c: &mut ChartNode) {
         | K::ProgressArc
         | K::ProgressBar
         | K::Gauge => ChartLabels::Percent,
-        K::Pack => ChartLabels::Value,
+        K::Pack | K::ResultCard | K::Pictogram | K::Comparison => ChartLabels::Value,
         _ => ChartLabels::None,
     };
     c.smooth = matches!(c.kind, K::Stream | K::Area);
     c.markers = matches!(c.kind, K::Line | K::Radar);
     c.round = match c.kind {
         K::ProgressRing | K::ProgressArc | K::ProgressBar => 1.0,
+        K::ResultCard => 0.5,
+        K::HeatMap => 0.1,
         _ => 0.2,
     };
     c.gap = if c.kind == K::Histogram { 0.06 } else { 0.3 };
@@ -257,21 +367,100 @@ pub(crate) fn dress(c: &mut ChartNode) {
     };
     c.weight = match c.kind {
         K::Scatter | K::DotColumns | K::DotRows => 5.0,
+        K::Map => 1.0,
         _ => 4.0,
     };
 }
 
 impl Template {
+    /// The other words it is found by.
+    fn also(self) -> Option<&'static str> {
+        if self.group == Group::Minis {
+            return Some("infographic.also_mini");
+        }
+        Group::FIGURES
+            .contains(&self.group)
+            .then_some(match self.kind {
+                ChartKind::ResultCard => "infographic.also_card",
+                ChartKind::Pictogram => "infographic.also_pictogram",
+                ChartKind::Comparison => "infographic.also_comparison",
+                ChartKind::Map => "infographic.also_map",
+                kind if kind.takes_indicator() => "infographic.also_progress",
+                _ => "infographic.also_series",
+            })
+    }
+
+    /// Whether `query`, in small letters, finds it.
+    fn is_found(self, query: &str, texts: &Texts) -> bool {
+        let holds = |key| plain(texts, key).to_lowercase().contains(query);
+        holds(self.key) || holds(self.group.key()) || self.also().is_some_and(holds)
+    }
+
     /// The chart with its sample data.
     pub(crate) fn chart(self, texts: &Texts) -> ChartNode {
         let mut c = dressed(self.kind);
+        let mini = self.group == Group::Minis;
+        if Group::FIGURES.contains(&self.group) && self.kind.takes_indicator() {
+            let mut figure = crate::figures::sample(self.kind, texts);
+            if mini {
+                figure.label.clear();
+            }
+            c.indicator = Some(Box::new(figure));
+            return c;
+        }
         // The labels are by their bars already.
         c.by_label = self.second && self.kind != ChartKind::Line;
         c.legend &= !c.by_label;
         let rows = sample(self, texts);
         gafira_chart::from_grid(&mut c, &rows);
+        crate::shades_panel::ready(&mut c, texts);
+        if let (ChartKind::Map, Some(shades)) = (self.kind, &mut c.shades) {
+            shades.source = plain(texts, "shades.sample_source");
+            shades.map = map_name(self.map);
+            // Smaller words, so more names fit.
+            c.text.size = WORDS * 0.75;
+            // So many countries that their names do not fit.
+            c.names = self.map != "world";
+        }
+        if mini {
+            (c.axis, c.grid, c.names, c.legend) = (false, false, false, false);
+            c.markers = false;
+            let last = matches!(
+                self.kind,
+                ChartKind::Line | ChartKind::Area | ChartKind::Columns
+            );
+            c.scale = Some(Box::new(gafira_doc::ChartScale {
+                last,
+                whole: self.kind == ChartKind::StackedRows,
+                ..Default::default()
+            }));
+        }
         c
     }
+}
+
+/// `id` as a chart keeps it: nothing for the one it takes without a name.
+pub(crate) fn map_name(id: &str) -> String {
+    if id == gafira_chart::COLOMBIA {
+        String::new()
+    } else {
+        id.to_owned()
+    }
+}
+
+/// A row for each region of the map called `id` but a few, so what has no
+/// value is seen too.
+pub(crate) fn map_sample(id: &str, texts: &Texts) -> Vec<Vec<String>> {
+    let head = ["shades.s_code", "shades.s_name", "shades.s_value"];
+    let mut rows = vec![head.iter().map(|key| plain(texts, key)).collect()];
+    let regions = gafira_chart::map_of(id).map_or(&[][..], |m| &m.regions);
+    let lang = texts.locale.tag();
+    let all = regions.iter().enumerate().filter(|(i, _)| i % 13 != 1);
+    rows.extend(all.take(ChartNode::MAX_ROWS - 1).map(|(i, r)| {
+        let v = (i * 37 + 11) % 97;
+        vec![r.code.to_owned(), r.named(lang).to_owned(), v.to_string()]
+    }));
+    rows
 }
 
 /// The data a chart comes with.
@@ -310,6 +499,24 @@ fn sample(template: Template, texts: &Texts) -> Vec<Vec<String>> {
     ];
     let products = ["chart.s_month", "chart.s_a", "chart.s_b", "chart.s_c"];
     match template.kind {
+        // Months, not teams: a small one tells how something goes.
+        K::Line | K::Area | K::Columns if template.group == Group::Minis => with(
+            &["chart.s_month", "chart.s_visits"],
+            rows(
+                &months,
+                &[&[12.0], &[19.0], &[16.0], &[24.0], &[22.0], &[33.0]],
+            ),
+        ),
+        K::GroupedColumns if template.group == Group::Minis => with(
+            &["chart.s_month", "infographic.sample_balance"],
+            rows(
+                &months,
+                &[&[8.0], &[-5.0], &[12.0], &[-9.0], &[6.0], &[15.0]],
+            ),
+        ),
+        K::StackedRows if template.group == Group::Minis => {
+            with(&products, rows(&months[..1], &[&[52.0, 31.0, 17.0]]))
+        }
         K::Columns | K::Rows | K::Pie | K::Donut | K::Pack | K::Treemap => with(
             &["chart.s_team", "chart.s_staff"],
             rows(&teams, &[&[110.0], &[50.0], &[30.0], &[10.0]]),
@@ -480,6 +687,23 @@ fn sample(template: Template, texts: &Texts) -> Vec<Vec<String>> {
                 &[&[1200.0], &[760.0], &[430.0], &[210.0]],
             ),
         ),
+        K::Map => map_sample(template.map, texts),
+        K::HeatMap => with(
+            &products,
+            rows(
+                &months,
+                &[
+                    &[12.0, 30.0, 45.0],
+                    &[18.0, 35.0, 41.0],
+                    &[26.0, 44.0, 33.0],
+                    &[39.0, 52.0, 24.0],
+                    &[47.0, 58.0, 19.0],
+                    &[60.0, 49.0, 10.0],
+                ],
+            ),
+        ),
+        // Their figure is not in the cells.
+        K::ResultCard | K::Pictogram | K::Comparison => vec![vec![String::new()]],
         K::Radar => with(
             &["chart.s_skill", "chart.s_a", "chart.s_b"],
             rows(
@@ -516,14 +740,34 @@ pub(crate) fn spec(
         K::Pack | K::NestedPack | K::Sunburst | K::ProgressRing | K::Radar
     );
     let side = page_px.0.min(page_px.1) * 0.6;
+    // One with no words at all is a small one.
+    let mini = !(c.axis || c.names || c.legend) && c.scale.is_some();
+    let label = |c: &ChartNode| c.indicator.as_ref().is_some_and(|i| i.label.is_empty());
     let (w, h) = match c.kind {
+        K::StackedRows if mini => (side * 0.6, side * 0.08),
+        _ if mini => (side * 0.6, side * 0.22),
+        K::ProgressRing if label(&c) => (side * 0.3, side * 0.3),
         _ if square => (side, side),
+        K::ProgressBar if c.indicator.is_some() => (side * 1.2, side * 0.3),
         K::ProgressBar => (side * 1.2, side * 0.6),
+        K::Map => {
+            let (w, h) = gafira_chart::chart_map(&c).map_or((1.0, 1.0), gafira_chart::Map::size);
+            // As large as it can be, with room for its legend.
+            let k = (side * 1.5 / w)
+                .min(side * 1.2 / h)
+                .min(page_px.0 * 0.9 / w);
+            (
+                (w * k).max(side * 0.75),
+                (h * k + side * 0.15).min(page_px.1 * 0.95),
+            )
+        }
+        K::ResultCard => (side, side * 0.5),
+        K::Comparison | K::Pictogram => (side * 1.2, side * 0.7),
         K::Pie | K::Donut | K::ProgressArc | K::Gauge => (side * 1.25, side),
         _ => ((side * 1.5).min(page_px.0 * 0.8), side),
     };
     // The words keep their share of the page.
-    let k = (side / 600.0).max(0.05);
+    let k = (side / 600.0).max(0.05) * if label(&c) { 0.6 } else { 1.0 };
     c.text.size = (c.text.size * k).clamp(1.0, gafira_doc::TextNode::MAX_SIZE);
     c.weight = (c.weight * k).clamp(0.1, ChartNode::MAX_WEIGHT);
     let (x, y) = at.unwrap_or((page_px.0 / 2.0, page_px.1 / 2.0));
@@ -540,6 +784,10 @@ pub(crate) enum Chosen {
     Insert(Template, Option<Pos2>),
     /// «Crear con mis datos».
     Data,
+    /// One of the diagrams «Infografías» shows (spec 177).
+    Diagram(crate::diagrams::Ask),
+    /// The whole panel of this category.
+    Open(Category),
 }
 
 /// The panel: the group open with «Ver todo», the search and the pictures.
@@ -547,6 +795,8 @@ pub(crate) enum Chosen {
 pub(crate) struct Panel {
     open: Option<Group>,
     query: String,
+    /// Only the ones of «Infografías» (spec 177).
+    figures: bool,
     thumbs: HashMap<(usize, String), egui::TextureHandle>,
 }
 
@@ -554,17 +804,35 @@ pub(crate) struct Panel {
 const IN_LINE: usize = 3;
 
 impl Panel {
+    /// The panel of «Infografías» (S177-08).
+    pub(crate) fn figures() -> Self {
+        Self {
+            figures: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         theme: &Theme,
         texts: &Texts,
         over: &dyn Fn(Pos2) -> bool,
+        diagrams: &mut crate::diagrams::Panel,
     ) -> Option<Chosen> {
         let mut chosen = None;
+        let mut ask = None;
+        diagrams.begin();
         ui.add(widgets::field(
             &mut self.query,
-            plain(texts, "chart.search"),
+            plain(
+                texts,
+                if self.figures {
+                    "infographic.search"
+                } else {
+                    "chart.search"
+                },
+            ),
         ));
         ui.add_space(8.0);
         let button = egui::Button::new(plain(texts, "chart.from_data"))
@@ -578,19 +846,38 @@ impl Panel {
         }
         ui.add_space(12.0);
         let query = self.query.trim().to_lowercase();
+        let figures = self.figures;
+        if figures {
+            let text =
+                RichText::new(plain(texts, "infographic.sample")).font(theme.font("body-sm"));
+            ui.add(egui::Label::new(text.color(theme.c("text.secondary"))).wrap());
+            ui.add_space(8.0);
+        }
         if !query.is_empty() {
-            let found: Vec<Template> = TEMPLATES
+            // «Infografías» finds the charts and the diagrams too, its own
+            // first.
+            let mut found: Vec<Template> = TEMPLATES
                 .into_iter()
-                .filter(|t| {
-                    let holds = |key| plain(texts, key).to_lowercase().contains(&query);
-                    holds(t.key) || holds(t.group.key())
-                })
+                .filter(|t| figures || !Group::FIGURES.contains(&t.group))
+                .filter(|t| t.is_found(&query, texts))
                 .collect();
-            if found.is_empty() {
-                ui.label(plain(texts, "chart.none_found"));
+            found.sort_by_key(|t| Group::FIGURES.contains(&t.group) != figures);
+            let drawn = if figures {
+                diagrams.finds(texts, &query)
+            } else {
+                Vec::new()
+            };
+            if found.is_empty() && drawn.is_empty() {
+                let none = if figures {
+                    "infographic.none_found"
+                } else {
+                    "chart.none_found"
+                };
+                ui.label(plain(texts, none));
             }
             self.tiles(ui, theme, texts, &found, over, &mut chosen);
-            return chosen;
+            diagrams.some(ui, (theme, texts), &drawn, over, &mut ask);
+            return chosen.or(ask.map(Chosen::Diagram));
         }
         if let Some(group) = self.open {
             ui.horizontal(|ui| {
@@ -608,29 +895,53 @@ impl Panel {
             self.tiles(ui, theme, texts, &all, over, &mut chosen);
             return chosen;
         }
-        for group in Group::ALL {
+        let groups: &[Group] = if figures {
+            &Group::FIGURES
+        } else {
+            &Group::ALL
+        };
+        for group in groups.iter().copied() {
             let all: Vec<Template> = in_group(group).collect();
-            ui.horizontal(|ui| {
-                title(ui, theme, plain(texts, group.key()));
-                if all.len() > IN_LINE {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let text = RichText::new(plain(texts, "illustrations.see_all"))
-                            .font(theme.font("body-sm"));
-                        let more = ui
-                            .add(egui::Button::new(text).frame(false))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if more.clicked() {
-                            self.open = Some(group);
-                        }
-                    });
+            // The figures and the small ones are seen whole; of the maps, a few.
+            let most = match group {
+                Group::Figures | Group::Minis => all.len(),
+                Group::Maps => IN_LINE * 3,
+                _ => IN_LINE,
+            };
+            if all.len() > most {
+                if heading(ui, theme, texts, group.key()) {
+                    self.open = Some(group);
                 }
-            });
-            ui.add_space(4.0);
-            let first = &all[..all.len().min(IN_LINE)];
+            } else {
+                title(ui, theme, plain(texts, group.key()));
+                ui.add_space(4.0);
+            }
+            let first = &all[..all.len().min(most)];
             self.tiles(ui, theme, texts, first, over, &mut chosen);
             ui.add_space(10.0);
+            if group == Group::Figures {
+                title(ui, theme, plain(texts, "diagram.g_lists"));
+                ui.add_space(4.0);
+                let lists = diagrams.lists();
+                diagrams.some(ui, (theme, texts), &lists, over, &mut ask);
+                ui.add_space(10.0);
+            }
         }
-        chosen
+        if figures {
+            // The way to the rest an infographic is made with.
+            if heading(ui, theme, texts, "elements.charts") {
+                chosen = Some(Chosen::Open(Category::Charts));
+            }
+            self.tiles(ui, theme, texts, &useful(), over, &mut chosen);
+            ui.add_space(10.0);
+            if heading(ui, theme, texts, "elements.diagrams") {
+                chosen = Some(Chosen::Open(Category::Diagrams));
+            }
+            let some = crate::diagrams::useful();
+            diagrams.some(ui, (theme, texts), &some, over, &mut ask);
+            ui.add_space(10.0);
+        }
+        chosen.or(ask.map(Chosen::Diagram))
     }
 
     fn tiles(
@@ -727,6 +1038,13 @@ impl Panel {
 /// The chart of a tile: its marks alone, seen on any theme.
 fn thumb(template: Template, texts: &Texts) -> ChartNode {
     let mut c = template.chart(texts);
+    if c.figure().is_some() {
+        // Its number is what it shows; seen on any theme.
+        c.text.color = hex(0x7D_8BA8);
+        c.text.size = 20.0;
+        c.names = c.kind != ChartKind::Pictogram && c.kind != ChartKind::ProgressRing;
+        return c;
+    }
     (c.names, c.axis, c.grid, c.legend) = (false, false, false, false);
     c.numbers = ChartLabels::None;
     if c.kind == ChartKind::Radar {
@@ -766,6 +1084,44 @@ fn in_group(group: Group) -> impl Iterator<Item = Template> {
     TEMPLATES.into_iter().filter(move |t| t.group == group)
 }
 
+/// The charts an infographic is most often made with (spec 177).
+fn useful() -> Vec<Template> {
+    const KINDS: [ChartKind; 6] = [
+        ChartKind::Columns,
+        ChartKind::Rows,
+        ChartKind::Line,
+        ChartKind::Donut,
+        ChartKind::StackedColumns,
+        ChartKind::Radar,
+    ];
+    let of = |kind| {
+        TEMPLATES
+            .into_iter()
+            .find(|t| t.kind == kind && !Group::FIGURES.contains(&t.group))
+    };
+    KINDS.into_iter().filter_map(of).collect()
+}
+
+/// The title `key` with «Ver todo» at the other end; whether it was clicked.
+fn heading(ui: &mut Ui, theme: &Theme, texts: &Texts, key: &'static str) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        title(ui, theme, plain(texts, key));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let words = plain(texts, "illustrations.see_all");
+            let named = format!("{words}: {}", plain(texts, key));
+            let text = RichText::new(words).font(theme.font("body-sm"));
+            let more = ui
+                .add(egui::Button::new(text).frame(false))
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            more.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &named));
+            clicked = more.clicked();
+        });
+    });
+    ui.add_space(4.0);
+    clicked
+}
+
 fn title(ui: &mut Ui, theme: &Theme, text: String) {
     crate::widgets::section_rule(ui, theme);
     ui.label(crate::widgets::section_text(ui, theme, text));
@@ -785,6 +1141,12 @@ mod tests {
         ] {
             let texts = Texts::new(locale);
             for template in TEMPLATES {
+                assert_eq!(
+                    template.chart(&texts).figure().is_some(),
+                    template.kind.needs_indicator()
+                        || (Group::FIGURES.contains(&template.group)
+                            && template.kind.takes_indicator())
+                );
                 for page in [(1080.0, 1080.0), (2480.0, 3508.0), (300.0, 90.0)] {
                     let chart = template.chart(&texts);
                     let spec = spec(chart, page, Some((5.0, 5.0)), String::new());
@@ -825,5 +1187,49 @@ mod tests {
         c.numbers = ChartLabels::Value;
         let drawn = gafira_render::chart_outlines(&c, (900.0, 600.0), crate::canvas::text_fonts());
         assert!(drawn.len() > 100);
+    }
+
+    // S177-08: a component is found by what it is for.
+    #[test]
+    fn s177_08_found_by_what_it_is_for() {
+        let found = |locale, query: &str| -> Vec<&'static str> {
+            let texts = Texts::new(locale);
+            let figures = Group::FIGURES.into_iter().flat_map(in_group);
+            figures
+                .filter(|t| t.is_found(query, &texts))
+                .map(|t| t.key)
+                .collect()
+        };
+        let (es, en) = (
+            gafira_ports::i18n::Locale::Es,
+            gafira_ports::i18n::Locale::En,
+        );
+        assert!(found(es, "porcentaje").contains(&"infographic.ring"));
+        assert!(found(es, "meta").contains(&"infographic.bar"));
+        assert_eq!(found(es, "personas"), ["infographic.pictogram"]);
+        assert_eq!(found(en, "people"), ["infographic.pictogram"]);
+        assert!(found(en, "goal").contains(&"infographic.gauge"));
+        assert_eq!(found(es, "méxico"), ["maps.mx"]);
+        assert_eq!(found(en, "world"), ["maps.world"]);
+        assert!(found(es, "mini").contains(&"infographic.mini_line"));
+    }
+
+    // S177-22: the charts «Infografías» leads to are there, each once.
+    #[test]
+    fn s177_22_the_ways_to_the_charts() {
+        let kinds: Vec<_> = useful().iter().map(|t| t.kind).collect();
+        assert_eq!(kinds.len(), 6);
+        assert!(useful().iter().all(|t| !Group::FIGURES.contains(&t.group)));
+        assert_eq!(crate::diagrams::useful().len(), 6);
+    }
+
+    // S177-18: there is a tile for every map.
+    #[test]
+    fn s177_18_every_map_can_be_chosen() {
+        let shown: Vec<&str> = in_group(Group::Maps).map(|t| t.map).collect();
+        assert_eq!(shown, gafira_chart::MAPS);
+        for template in in_group(Group::Maps) {
+            assert_eq!(template.key.strip_prefix("maps."), Some(template.map));
+        }
     }
 }

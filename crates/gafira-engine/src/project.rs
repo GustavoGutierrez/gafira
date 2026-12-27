@@ -365,6 +365,17 @@ impl ProjectService {
                 })?;
                 Self::job_parts(snapshot, path.clone(), Some(path))
             }
+            SaveRequest::Share(path) => {
+                let document = {
+                    let cell = self.shared.lock();
+                    let session = cell.as_ref().ok_or(EngineError::NoSession)?;
+                    Arc::clone(session.history.document())
+                };
+                let copy = Document::clone(&document)
+                    .unlinked()
+                    .with_project_id(self.ids.project_id());
+                (Arc::new(copy), Vec::new(), path, None)
+            }
             SaveRequest::SaveCopy(path) => {
                 let (document, kept) = {
                     let cell = self.shared.lock();
@@ -935,6 +946,9 @@ pub enum SaveRequest {
     SaveAs(PathBuf),
     /// «Guardar copia» at a file, under a new project id.
     SaveCopy(PathBuf),
+    /// «Guardar copia para compartir» (spec 177): as [`Self::SaveCopy`],
+    /// with what is seen only: no tables, links or versions.
+    Share(PathBuf),
     /// «Guardar versión…» with this name; `at` is the file of a project
     /// never saved, chosen first.
     Version {
@@ -1815,6 +1829,21 @@ mod tests {
         );
         engine.projects().save().expect("a save");
         assert_eq!(fs.file(TARGET), Some(new_bytes(&mut engine)), "same path");
+    }
+
+    // S177-12: the copy to share has what is seen and no version, under a
+    // new identity, and the session does not change.
+    #[test]
+    fn s177_12_a_shared_copy_has_no_history() {
+        let (engine, fs, _repository) = opened_and_edited(false);
+        engine.projects().save_version("a").expect("a version");
+        let job = engine
+            .projects()
+            .prepare_save(super::SaveRequest::Share(PathBuf::from(COPY)))
+            .expect("a job");
+        engine.projects().save_finished(job.run()).expect("written");
+        assert_eq!(stored(&fs, COPY).project_id(), id(2));
+        assert_eq!(kept(&fs, COPY), []);
     }
 
     // S104-40: the pages a bulk run made are saved at their own file under a

@@ -6,7 +6,7 @@ use gafira_doc::{ChartKind, ChartLabels, ChartNode, ChartText, NodeKind, Placeme
 use kurbo::{Rect, Shape as _};
 use proptest::prelude::*;
 
-const KINDS: [ChartKind; 28] = [
+const KINDS: [ChartKind; 30] = [
     ChartKind::Columns,
     ChartKind::Rows,
     ChartKind::GroupedColumns,
@@ -35,6 +35,8 @@ const KINDS: [ChartKind; 28] = [
     ChartKind::Histogram,
     ChartKind::Funnel,
     ChartKind::Radar,
+    ChartKind::Map,
+    ChartKind::HeatMap,
 ];
 
 fn gray(v: u8) -> Color {

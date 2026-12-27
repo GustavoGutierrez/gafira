@@ -123,7 +123,7 @@ pub(crate) fn age(opened_at: i64, now: i64) -> Duration {
 /// Whether `action`, once done, puts the project in the list: a copy does
 /// not change which project is open (S25-03).
 pub(crate) fn records(action: FileAction) -> bool {
-    action != FileAction::SaveCopy
+    !matches!(action, FileAction::SaveCopy | FileAction::Share)
 }
 
 /// Record the project at `path` under its file name without `.gaf`.
@@ -236,6 +236,7 @@ mod tests {
         assert!(records(FileAction::Save));
         assert!(records(FileAction::SaveAs));
         assert!(!records(FileAction::SaveCopy));
+        assert!(!records(FileAction::Share));
     }
 
     #[test]

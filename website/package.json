@@ -9,10 +9,11 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro check && astro build",
-    "preview": "astro build && wrangler dev",
-    "deploy:dry-run": "astro build && wrangler deploy --dry-run",
-    "deploy": "astro build && wrangler deploy"
+    "test": "node --test tests/*.test.ts",
+    "build": "astro check && npm test && astro build && node scripts/check-site.mjs",
+    "preview": "npm run build && wrangler dev",
+    "deploy:dry-run": "npm run build && wrangler deploy --dry-run",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.6",

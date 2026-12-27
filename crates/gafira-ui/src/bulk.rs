@@ -65,7 +65,7 @@ impl Pending {
     }
 
     /// The table to put in the document.
-    fn table(&self) -> DataSet {
+    pub(crate) fn table(&self) -> DataSet {
         let mut set = self.imported.set.clone();
         set.name.clone_from(&self.name);
         let mut source = self.source.clone();

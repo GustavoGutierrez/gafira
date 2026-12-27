@@ -47,6 +47,7 @@ fn of_values<'a>(scene: &Scene<'_>, (min, max): (f64, f64), labels: &'a [String]
         },
         axis: scene.chart.axis,
         percent: scene.data.percent,
+        marked: false,
     }
 }
 
@@ -55,6 +56,7 @@ fn plot_of(scene: &mut Scene<'_>, area: Rect, values: (f64, f64)) -> Plot {
     let names = labels(scene);
     let want = Want {
         to_ends: true,
+        marked: true,
         ..of_values(scene, values, &names)
     };
     // The marks at both ends and the lines stay inside the box.
@@ -64,13 +66,15 @@ fn plot_of(scene: &mut Scene<'_>, area: Rect, values: (f64, f64)) -> Plot {
     Plot::new(scene, area.inset(-edge), &want)
 }
 
-/// The runs of points of a series: a missing value parts them.
+/// The runs of points of a series: a missing value parts them, unless they
+/// are joined.
 fn runs(scene: &Scene<'_>, plot: &Plot, series: usize) -> Vec<Vec<(usize, Point)>> {
+    let join = scene.chart.scale.as_ref().is_some_and(|s| s.join);
     let mut out: Vec<Vec<(usize, Point)>> = vec![Vec::new()];
     for (i, v) in scene.data.series[series].values.iter().enumerate() {
         match (v, out.last_mut()) {
             (Some(v), Some(run)) => run.push((i, Point::new(plot.end(i), plot.at(*v)))),
-            (None, Some(run)) if !run.is_empty() => out.push(Vec::new()),
+            (None, Some(run)) if !run.is_empty() && !join => out.push(Vec::new()),
             _ => {}
         }
     }
@@ -91,7 +95,10 @@ fn trace(scene: &mut Scene<'_>, plot: &Plot) {
         .min(plot.area.width().min(plot.area.height()) * 0.2);
     for s in 0..scene.data.series.len() {
         let color = scene.color(s);
-        for run in runs(scene, plot, s) {
+        let runs = runs(scene, plot, s);
+        let last = scene.only_last().then(|| runs.last()?.last().map(|p| p.0));
+        let last = last.flatten();
+        for run in runs {
             let points: Vec<Point> = run.iter().map(|(_, p)| *p).collect();
             if points.len() > 1 {
                 let mut path = BezPath::new();
@@ -99,12 +106,18 @@ fn trace(scene: &mut Scene<'_>, plot: &Plot) {
                 scene.fill(stroke(&path, weight), color);
             }
             for (i, p) in &run {
-                if scene.chart.markers || points.len() == 1 {
+                let is_last = last == Some(*i);
+                if scene.chart.markers || points.len() == 1 || is_last {
                     scene.fill(marker(s, *p, weight * 1.3), color);
                 }
-                if let Some(text) = scene.number(s, *i, 0.0) {
+                if let Some(text) = scene
+                    .number(s, *i, 0.0)
+                    .filter(|_| last.is_none() || is_last)
+                {
                     let at = Point::new(p.x, p.y - weight * 1.6 - scene.size * 0.2);
-                    scene.words(&text, at, Anchor::Middle, Anchor::End);
+                    // The last one is at the edge.
+                    let across = if is_last { Anchor::End } else { Anchor::Middle };
+                    scene.words(&text, at, across, Anchor::End);
                 }
             }
         }
@@ -122,6 +135,7 @@ pub(crate) fn line(scene: &mut Scene<'_>, area: Rect) {
     };
     let plot = plot_of(scene, area, (min, max));
     trace(scene, &plot);
+    plot.write_mark(scene);
 }
 
 /// Areas one before the other.
@@ -144,6 +158,7 @@ pub(crate) fn area(scene: &mut Scene<'_>, area: Rect) {
         }
     }
     trace(scene, &plot);
+    plot.write_mark(scene);
 }
 
 /// Areas one over the other: from zero, as shares of the whole, or around

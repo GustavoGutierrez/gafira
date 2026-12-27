@@ -839,3 +839,137 @@ fn s154_04_the_curves_keep_their_form() {
         }
     }
 }
+
+fn said_by(page: &Page, id: NodeId) -> Option<String> {
+    match &page.node(id)?.kind {
+        NodeKind::Shape(shape) => shape.text.as_ref().map(|t| t.content.plain_text()),
+        NodeKind::Text(text) => Some(text.content.plain_text()),
+        _ => None,
+    }
+}
+
+/// The page of a list after one item more, or one less.
+fn itemised(page: &Page, more: bool) -> Option<(Page, Vec<NodeId>)> {
+    let next = page.nodes.keys().map(|id| id.get()).max()? + 1;
+    let around = ((1920.0, 1080.0), next, ("Nuevo", "Una frase"));
+    items::changed(page, ROOT, more, around)
+}
+
+fn parts_of(page: &Page) -> &[NodeId] {
+    &page.node(ROOT).expect("the list").children
+}
+
+/// Pairs of shapes of a page one partly over the other.
+fn crossed(page: &Page) -> usize {
+    let boxes: Vec<kurbo::Rect> = parts_of(page)
+        .iter()
+        .map(|id| page.node(*id).expect("a part").base.placement)
+        .map(|p| kurbo::Rect::new(p.x, p.y, p.x + p.w, p.y + p.h))
+        .collect();
+    let within = |a: &kurbo::Rect, b: &kurbo::Rect| {
+        let both = a.intersect(*b).area();
+        both <= 1.0 || both >= 0.98 * a.area().min(b.area())
+    };
+    let pairs = boxes
+        .iter()
+        .enumerate()
+        .flat_map(|(i, a)| boxes[i + 1..].iter().map(move |b| (a, b)));
+    pairs.filter(|(a, b)| !within(a, b)).count()
+}
+
+// S177-20: the lists are found by what they are for, in both languages.
+#[test]
+fn s177_20_the_lists_are_found() {
+    let lists = in_group(Group::Lists).len();
+    assert_eq!(lists, 8);
+    for (locale, words) in [
+        (Locale::Es, ["consejos", "viñetas"]),
+        (Locale::En, ["tips", "bullets"]),
+    ] {
+        for word in words {
+            assert_eq!(found(&Texts::new(locale), word, &[]).len(), lists, "{word}");
+        }
+    }
+}
+
+// S177-21: every list takes ten items more, each like the others, with its
+// number, in its place and inside the page; and gives them back.
+#[test]
+fn s177_21_a_list_takes_more_items() {
+    for template in in_group(Group::Lists) {
+        let what = template.key;
+        let first = inserted(template);
+        let had = count(&first, ROOT).expect(what);
+        let size = parts_of(&first).len() / had;
+        let mut page = first.clone();
+        for more in 1..=10 {
+            let (after, gone) = itemised(&page, true).expect(what);
+            assert!(gone.is_empty());
+            assert_eq!(count(&after, ROOT), Some(had + more), "{what}");
+            assert_eq!(parts_of(&after).len(), (had + more) * size, "{what}");
+            assert_eq!(crossed(&after), 0, "{what} {more}");
+            for id in parts_of(&after) {
+                let p = after.node(*id).expect("a part").base.placement;
+                assert!(p.x >= -0.01 && p.y >= -0.01, "{what}");
+                assert!(p.x + p.w <= 1920.01 && p.y + p.h <= 1080.01, "{what}");
+            }
+            let last: Vec<String> = parts_of(&after)[(had + more - 1) * size..]
+                .iter()
+                .filter_map(|id| said_by(&after, *id))
+                .collect();
+            assert!(last.contains(&"Nuevo".to_owned()), "{what}: {last:?}");
+            if ["diagram.list_steps", "diagram.list_bands"].contains(&what) {
+                assert_eq!(last[0], (had + more).to_string());
+            }
+            if what == "diagram.list_numbers" {
+                assert_eq!(last[0], format!("{:02}", had + more));
+            }
+            page = after;
+        }
+        let mut left = first;
+        for n in (2..had).rev() {
+            left = itemised(&left, false).expect(what).0;
+            assert_eq!(count(&left, ROOT), Some(n), "{what}");
+        }
+        assert!(itemised(&left, false).is_none(), "{what}: two are left");
+    }
+}
+
+// S177-21: one added and taken out leaves the list as it was.
+#[test]
+fn s177_21_an_item_more_and_less_is_the_same_list() {
+    for template in in_group(Group::Lists) {
+        // Half the page, so it does not have to be made smaller.
+        let mut page = inserted(template);
+        for id in parts_of(&page).to_vec().into_iter().chain([ROOT]) {
+            let node = Arc::make_mut(page.nodes.get_mut(&id).expect("a part"));
+            let p = &mut node.base.placement;
+            (p.x, p.y, p.w, p.h) = (p.x * 0.4, p.y * 0.4, p.w * 0.4, p.h * 0.4);
+        }
+        let before = page.clone();
+        let more = itemised(&page, true).expect(template.key).0;
+        let back = itemised(&more, false).expect(template.key).0;
+        assert_eq!(parts_of(&back), parts_of(&before), "{}", template.key);
+        for id in parts_of(&before) {
+            let [a, b] = [&before, &back].map(|p| p.node(*id).expect("a part").base.placement);
+            assert!(
+                (a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6,
+                "{}",
+                template.key
+            );
+        }
+    }
+}
+
+// S177-21: a list with an item moved away is a drawing, and is left alone.
+#[test]
+fn s177_21_a_list_taken_apart_is_left_alone() {
+    let mut page = inserted(in_group(Group::Lists)[0]);
+    let last = *parts_of(&page).last().expect("a part");
+    Arc::make_mut(page.nodes.get_mut(&last).expect("a part"))
+        .base
+        .placement
+        .x += 200.0;
+    assert_eq!(count(&page, ROOT), None);
+    assert!(itemised(&page, true).is_none());
+}

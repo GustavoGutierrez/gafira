@@ -412,9 +412,25 @@ pub(crate) fn color_edit(ui: &mut Ui, rgba: &mut [u8; 4]) -> Response {
 /// [`color_edit`], its picker opened now when `open` (the colour just added
 /// to a gradient, spec 063).
 pub(crate) fn color_edit_opening(ui: &mut Ui, rgba: &mut [u8; 4], open: bool) -> Response {
+    let side = ui.spacing().interact_size.y.max(24.0);
+    color_edit_sized(ui, rgba, open, side)
+}
+
+/// What [`color_edit_small`] takes, across and down.
+pub(crate) const SMALL: Vec2 = Vec2::new(2.0 * SMALL_SIDE + GAP, SMALL_SIDE);
+const SMALL_SIDE: f32 = 20.0;
+const GAP: f32 = 6.0;
+
+/// [`color_edit`] for the line of a table: its swatch and its eyedropper
+/// take [`SMALL`].
+pub(crate) fn color_edit_small(ui: &mut Ui, rgba: &mut [u8; 4]) -> Response {
+    ui.spacing_mut().interact_size.y = SMALL_SIDE;
+    color_edit_sized(ui, rgba, false, SMALL_SIDE)
+}
+
+fn color_edit_sized(ui: &mut Ui, rgba: &mut [u8; 4], open: bool, side: f32) -> Response {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        let side = ui.spacing().interact_size.y.max(24.0);
+        ui.spacing_mut().item_spacing.x = GAP;
         let (rect, mut response) = round(ui, side);
         let base = response.id;
         let popup_id = base.with("popup");

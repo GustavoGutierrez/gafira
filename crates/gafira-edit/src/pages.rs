@@ -269,29 +269,9 @@ impl Command for DuplicatePage {
         let id = doc
             .alloc_page_id()
             .map_err(|_| CommandError::IdSpaceExhausted)?;
-        // Every node gets a new id, in the order of the old ones, so a redo
-        // gives the same ids.
-        let mut ids = std::collections::BTreeMap::new();
-        for old in source.nodes.keys() {
-            let new = doc
-                .alloc_node_id()
-                .map_err(|_| CommandError::IdSpaceExhausted)?;
-            ids.insert(*old, new);
-        }
-        let map = |old: &gafira_doc::NodeId| ids.get(old).copied().unwrap_or(*old);
         let mut copy = (*source).clone();
         copy.id = id;
-        copy.roots = source.roots.iter().map(map).collect();
-        copy.nodes = source
-            .nodes
-            .iter()
-            .map(|(old, node)| {
-                let mut node = (**node).clone();
-                node.base.id = map(old);
-                node.children = node.children.iter().map(map).collect();
-                (map(old), Arc::new(node))
-            })
-            .collect();
+        (copy.roots, copy.nodes, copy.flow) = renumbered(doc, &source)?;
         let page = Arc::new(copy);
         doc.pages_mut().insert(at + 1, Arc::clone(&page));
         self.record = Some(Inserted { counter, page });
@@ -335,7 +315,7 @@ impl Command for DuplicatePage {
 
 /// The nodes of `source` with new ids from the counter, in the order of the
 /// old ones, so a redo gives the same ids; children, roots and the shapes a
-/// line sticks to follow. The roots and the nodes, by new id.
+/// line sticks to follow. The roots, the nodes and the sections, by new id.
 #[allow(clippy::type_complexity)]
 fn renumbered(
     doc: &mut DocMut<'_>,
@@ -344,6 +324,7 @@ fn renumbered(
     (
         Vec<gafira_doc::NodeId>,
         std::collections::BTreeMap<gafira_doc::NodeId, Arc<gafira_doc::Node>>,
+        Option<gafira_doc::flow::Flow>,
     ),
     CommandError,
 > {
@@ -373,7 +354,8 @@ fn renumbered(
             (map(old), Arc::new(node))
         })
         .collect();
-    Ok((roots, nodes))
+    let flow = source.flow.as_ref().map(|flow| flow.renumbered(&map));
+    Ok((roots, nodes, flow))
 }
 
 /// What one successful `ApplyTemplate::apply` did.
@@ -432,10 +414,11 @@ impl Command for ApplyTemplate {
         };
         let old = Arc::clone(&view.pages()[at]);
         let counter = view.next_id();
-        let (roots, nodes) = renumbered(doc, first)?;
+        let (roots, nodes, flow) = renumbered(doc, first)?;
         let mut page = (*old).clone();
         page.roots = roots;
         page.nodes = nodes;
+        page.flow = flow;
         page.background.clone_from(&first.background);
         // The theme goes with the content it was given to (spec 136).
         page.theme.clone_from(&first.theme);
@@ -446,7 +429,7 @@ impl Command for ApplyTemplate {
             let id = doc
                 .alloc_page_id()
                 .map_err(|_| CommandError::IdSpaceExhausted)?;
-            let (roots, nodes) = renumbered(doc, source)?;
+            let (roots, nodes, flow) = renumbered(doc, source)?;
             // A page like the one the template went on: its size, guides,
             // margins and bleed.
             let mut page = Page::new(id, source.name.clone(), old.size);
@@ -455,6 +438,7 @@ impl Command for ApplyTemplate {
             page.bleed = old.bleed;
             page.roots = roots;
             page.nodes = nodes;
+            page.flow = flow;
             page.background.clone_from(&source.background);
             page.theme.clone_from(&source.theme);
             page.ground_link = source.ground_link;

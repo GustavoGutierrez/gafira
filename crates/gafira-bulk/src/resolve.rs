@@ -516,6 +516,7 @@ pub fn resolve_files(
             })
             .collect();
         page.nodes.extend(extra);
+        page.flow = source.flow.as_ref().map(|flow| flow.renumbered(&map));
         out_pages.push(Arc::new(page));
         out_rows.push(row);
     }

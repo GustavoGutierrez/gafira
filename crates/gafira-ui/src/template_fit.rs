@@ -34,7 +34,9 @@ pub(crate) fn fitted(template: &Document, width: f64, height: f64) -> Vec<Page> 
             }
             let s = (width / w).min(height / h);
             let (dx, dy) = ((width - w * s) / 2.0, (height - h * s) / 2.0);
-            Some(scaled_page(page, s, dx, dy))
+            let mut out = scaled_page(page, s, dx, dy);
+            out.flow = page.flow.as_ref().map(|flow| flow.fitted(s, dy, height));
+            Some(out)
         })
         .collect()
 }

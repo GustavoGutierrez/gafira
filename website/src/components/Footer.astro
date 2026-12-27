@@ -1,5 +1,6 @@
 ---
 import { copy, homePath, legalPaths, type Locale } from '../i18n/ui';
+import { pagePaths, work } from '../i18n/work';
 
 interface Props {
   locale: Locale;
@@ -7,6 +8,7 @@ interface Props {
 
 const { locale } = Astro.props;
 const t = copy[locale];
+const n = work[locale].nav;
 const home = homePath(locale);
 const year = new Date().getFullYear();
 ---
@@ -20,11 +22,13 @@ const year = new Date().getFullYear();
     <nav aria-label={t.footer.product}>
       <h2>{t.footer.product}</h2>
       <ul>
-        <li><a href={`${home}#how`}>{t.nav.how}</a></li>
-        <li><a href={`${home}#features`}>{t.nav.features}</a></li>
+        <li><a href={`${home}#features`}>{n.features}</a></li>
+        <li><a href={`${home}#examples`}>{n.examples}</a></li>
+        <li><a href={pagePaths.learn[locale]}>{n.learn}</a></li>
+        <li><a href={pagePaths.resources[locale]}>{n.resources}</a></li>
         <li><a href={`${home}#download`}>{t.nav.download}</a></li>
-        <li><a href={`${home}#packs`}>{t.nav.packs}</a></li>
-        <li><a href={`${home}#support`}>{t.nav.support}</a></li>
+        <li><a href={`${pagePaths.resources[locale]}#support`}>{t.nav.support}</a></li>
+        <li><a href={pagePaths.news[locale]}>{n.news}</a></li>
         <li><a href="https://github.com/GustavoGutierrez/gafira/releases">{t.footer.releases}</a></li>
       </ul>
     </nav>

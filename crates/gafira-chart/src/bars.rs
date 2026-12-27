@@ -6,7 +6,7 @@ use crate::axes::{Plot, Want};
 use crate::data::{Colored, colored};
 use crate::paths::{End, TOLERANCE, bar};
 use crate::scale::ticks;
-use crate::scene::{Anchor, Scene, over, with_alpha};
+use crate::scene::{Anchor, Scene, lighter, over, with_alpha};
 
 /// The gap between bars that touch, in px.
 const BETWEEN: f64 = 1.5;
@@ -74,6 +74,7 @@ pub(crate) fn grouped(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
         room: room(scene, along_x, whole),
         axis: scene.chart.axis,
         percent: scene.data.percent,
+        marked: true,
     };
     let plot = Plot::new(scene, area, &want);
     let count = scene.data.series.len();
@@ -88,7 +89,11 @@ pub(crate) fn grouped(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
     };
     let by_row = colored(scene.chart) == Colored::Rows;
     let gap = scene.size * 0.3;
+    let any = |r: &usize| scene.data.series.iter().any(|s| s.values[*r].is_some());
+    let last = scene.only_last().then(|| (0..names.len()).rev().find(any));
+    let last = last.flatten();
     for r in 0..names.len() {
+        let fades = last.is_some_and(|last| last != r);
         for s in 0..count {
             let Some(v) = scene.data.series[s].values[r] else {
                 continue;
@@ -97,11 +102,12 @@ pub(crate) fn grouped(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
             let tip = plot.at(v);
             let shape = rect(&plot, plot.zero(), tip, start, each - between);
             let color = scene.color(if by_row { r } else { s });
+            let color = if fades { lighter(color, 0.6) } else { color };
             if shape.area() > 0.0 {
                 let path = bar(shape, end(&plot, v >= 0.0), scene.chart.round);
                 scene.fill(path, color);
             }
-            let Some(text) = scene.number(s, r, whole) else {
+            let Some(text) = scene.number(s, r, whole).filter(|_| !fades) else {
                 continue;
             };
             let across = start + (each - between) / 2.0;
@@ -120,16 +126,29 @@ pub(crate) fn grouped(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
             }
         }
     }
+    plot.write_mark(scene);
 }
 
 /// The bars of each label one over the other, the negative ones below zero.
 pub(crate) fn stacked(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
     let rows = scene.data.labels.len();
+    let whole = scene.chart.scale.as_ref().is_some_and(|s| s.whole);
     let sum = |r: usize, positive: bool| -> f64 {
         let values = scene.data.series.iter().filter_map(|s| s.values[r]);
         values.filter(|v| (*v > 0.0) == positive).sum()
     };
-    let (min, max) = range((0..rows).flat_map(|r| [sum(r, true), sum(r, false)]));
+    // The parts of a whole are measured with all of them, whatever their sign.
+    let of = |r: usize| sum(r, true) - sum(r, false);
+    let share = |r: usize| {
+        if whole && of(r) > 0.0 {
+            1.0 / of(r)
+        } else {
+            1.0
+        }
+    };
+    let shares: Vec<f64> = (0..rows).map(share).collect();
+    let (min, max) =
+        range((0..rows).flat_map(|r| [sum(r, true) * shares[r], sum(r, false) * shares[r]]));
     let totals: Vec<f64> = (0..rows).map(|r| sum(r, true)).collect();
     let names = labels(scene);
     let want = Want {
@@ -140,7 +159,8 @@ pub(crate) fn stacked(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
         to_ends: false,
         room: 0.0,
         axis: scene.chart.axis,
-        percent: scene.data.percent,
+        percent: whole || scene.data.percent,
+        marked: !whole,
     };
     let plot = Plot::new(scene, area, &want);
     let thick = plot.band() * (1.0 - scene.chart.gap);
@@ -155,8 +175,8 @@ pub(crate) fn stacked(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
             }
             let base = if v > 0.0 { &mut up } else { &mut down };
             let first = *base == 0.0;
-            let (a, b) = (plot.at(*base), plot.at(*base + v));
-            *base += v;
+            let (a, b) = (plot.at(*base), plot.at(*base + v * shares[r]));
+            *base += v * shares[r];
             // The gap is taken from the side the one before touches.
             let cut = if first {
                 0.0
@@ -189,6 +209,7 @@ pub(crate) fn stacked(scene: &mut Scene<'_>, area: Rect, along_x: bool) {
             }
         }
     }
+    plot.write_mark(scene);
 }
 
 /// How many values fall in each of a few equal steps.
@@ -237,6 +258,7 @@ pub(crate) fn histogram(scene: &mut Scene<'_>, area: Rect) {
         room: if numbers { scene.line() * 1.4 } else { 0.0 },
         axis: scene.chart.axis,
         percent: false,
+        marked: false,
     };
     let plot = Plot::new(scene, area, &want);
     let thick = plot.band() * (1.0 - scene.chart.gap);
@@ -288,6 +310,17 @@ pub(crate) fn progress(scene: &mut Scene<'_>, area: Rect) {
             done.x1 = track.x0 + (track.width() * share).max((radius * 2.0).min(track.width()));
             scene.fill(rounded(done), color);
         }
+        if let Some(at) = scene
+            .chart
+            .figure()
+            .and_then(gafira_doc::Indicator::goal_at)
+        {
+            let x = track.x0 + track.width() * at;
+            let half = (tall * 0.06).min(scene.size * 0.12).max(1.0);
+            let over = tall * 0.15;
+            let mark = Rect::new(x - half, track.y0 - over, x + half, track.y1 + over);
+            scene.fill(mark.to_path(TOLERANCE), scene.chart.text.color);
+        }
         if head <= 0.0 {
             continue;
         }
@@ -306,6 +339,9 @@ pub(crate) fn progress(scene: &mut Scene<'_>, area: Rect) {
 /// How far the value of `row` has gone, 0 to 1: of its total, if there is a
 /// second column, or of a hundred.
 pub(crate) fn share(scene: &Scene<'_>, row: usize) -> f64 {
+    if let Some(figure) = scene.chart.figure() {
+        return figure.proportion().unwrap_or(0.0);
+    }
     let value = |s: usize| {
         let series = scene.data.series.get(s)?;
         series.values.get(row).copied().flatten()
@@ -326,6 +362,9 @@ pub(crate) fn share(scene: &Scene<'_>, row: usize) -> f64 {
 
 /// The number of a progress, if it is written.
 pub(crate) fn written(scene: &Scene<'_>, row: usize, share: f64) -> Option<String> {
+    if let Some(figure) = scene.chart.figure() {
+        return crate::indicator::written(scene.chart, figure);
+    }
     match scene.chart.numbers {
         gafira_doc::ChartLabels::Percent => Some(scene.share(share)),
         _ => scene.number(0, row, 0.0),

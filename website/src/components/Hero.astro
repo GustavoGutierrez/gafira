@@ -3,6 +3,7 @@ import { Picture } from 'astro:assets';
 import { screens } from '../lib/screens';
 import Icon from './Icon.astro';
 import { copy, homePath, type Locale } from '../i18n/ui';
+import { work } from '../i18n/work';
 import { downloads, type Release } from '../lib/release';
 
 interface Props {
@@ -24,6 +25,7 @@ const targets = {
 const names = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 const slides = [
   { id: 'editor', label: t.hero.slides.editor, image: screens[locale].editor, alt: t.hero.screenAlt },
+  { id: 'label', label: t.hero.slides.mockups, image: screens[locale].label, alt: t.hero.slides.mockupsAlt },
   { id: 'packs', label: t.hero.slides.packs, image: screens[locale].packs, alt: t.hero.slides.packsAlt },
   { id: 'flowers', label: t.hero.slides.flowers, image: screens[locale].flowers, alt: t.hero.slides.flowersAlt },
   { id: 'model3d', label: t.hero.slides.model3d, image: screens[locale].model3dHero, alt: t.hero.slides.model3dAlt },
@@ -52,6 +54,9 @@ const slides = [
         <Icon name="arrow-down" size={18} />
       </a>
     </div>
+    <p class="hero__other" data-download-other hidden>
+      <a href={`${home}#download`}>{work[locale].hero.other}</a>
+    </p>
     <p class="hero__meta">
       <span>{t.hero.platforms}</span>
       <span aria-hidden="true">·</span>
@@ -156,6 +161,8 @@ const slides = [
       link.href = target;
       const label = link.querySelector('[data-download-label]');
       if (label) label.textContent = `${link.dataset.label} ${names[system]}`;
+      // The choice is only a guess: the other systems stay one click away.
+      document.querySelector<HTMLElement>('[data-download-other]')?.removeAttribute('hidden');
     }
     document.querySelector(`[data-system="${system}"]`)?.classList.add('is-recommended');
   }
@@ -198,6 +205,9 @@ const slides = [
     // Restart the progress fill of the chosen tab.
     void tabs[index]?.offsetWidth;
     tabs[index]?.classList.add('is-active');
+    // On a phone the row of tabs scrolls: the chosen one stays in view.
+    const tab = tabs[index];
+    if (switcher && tab) switcher.scrollTo({ left: tab.offsetLeft - switcher.offsetLeft - 8 });
     schedule();
   };
 
@@ -297,6 +307,11 @@ const slides = [
     justify-content: center;
     gap: 12px;
     margin-top: 36px;
+  }
+
+  .hero__other {
+    margin-top: 14px;
+    font-size: 15px;
   }
 
   .hero__meta {
@@ -669,7 +684,7 @@ const slides = [
       width: 100%;
     }
 
-    /* Four tabs and the pause button must fit a phone-width window bar;
+    /* Five tabs and the pause button must fit a phone-width window bar;
        the decorative dots give way and the row can scroll as a last resort. */
     .window__bar {
       padding-inline: 8px;
@@ -693,7 +708,10 @@ const slides = [
     }
 
     .switcher__toggle {
+      position: sticky;
+      right: 0;
       flex: none;
+      background: var(--ink);
     }
 
     .hero__panel,
