@@ -1,0 +1,68 @@
+---
+// The questions people ask before downloading. What it exports comes from
+// the tested list (src/lib/capabilities.ts).
+import type { Locale } from '../i18n/ui';
+import { work } from '../i18n/work';
+import { formatList, motionAnswer, tested } from '../lib/capabilities';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const t = work[locale].faq;
+const answer = (text: string) =>
+  text.replace('{formats}', formatList(tested, locale)).replace('{motion}', motionAnswer(tested, locale));
+---
+
+<section class="section" id="faq" aria-labelledby="faq-title">
+  <div class="container faq">
+    <h2 id="faq-title">{t.title}</h2>
+    <div>
+      {
+        t.items.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p>{answer(item.a)}</p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 32px clamp(32px, 6vw, 80px);
+  }
+
+  h2 {
+    font-size: clamp(28px, 4vw, 38px);
+    line-height: 1.2;
+  }
+
+  details {
+    border-bottom: 1px solid var(--border);
+  }
+
+  summary {
+    padding-block: 18px;
+    font-size: 18px;
+    line-height: 28px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  details p {
+    padding-bottom: 20px;
+    color: var(--text-secondary);
+  }
+
+  @media (max-width: 800px) {
+    .faq {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

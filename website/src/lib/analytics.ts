@@ -114,8 +114,21 @@ export function downloadEvent(url: string, location: LinkLocation, language: str
   };
 }
 
+export interface CaseEvent {
+  event: 'gafira_example_open' | 'gafira_example_file';
+  example: string;
+  site_language: string;
+}
+
+/** Opening an example or taking its file: which one and in which language, never a file of the visitor. */
+export function caseEvent(data: { case?: string; example?: string }, language: string): CaseEvent | null {
+  if (data.example) return { event: 'gafira_example_file', example: data.example, site_language: language };
+  if (data.case) return { event: 'gafira_example_open', example: data.case, site_language: language };
+  return null;
+}
+
 /**
- * Counts clicks on download links (with consent only). One push per click,
+ * Counts clicks on download links and examples (with consent only). One push per click,
  * never `preventDefault`: the download starts as usual.
  */
 export function trackDownloads() {
@@ -124,7 +137,8 @@ export function trackDownloads() {
     const link = (event.target as Element | null)?.closest?.('a');
     if (!link) return;
     const location: LinkLocation = link.closest('#download') ? 'download_section' : 'hero';
-    const data = downloadEvent(link.href, location, document.documentElement.lang);
+    const language = document.documentElement.lang;
+    const data = downloadEvent(link.href, location, language) ?? caseEvent(link.dataset, language);
     if (!data) return;
     const w = window as unknown as { dataLayer?: unknown[] };
     w.dataLayer = w.dataLayer || [];

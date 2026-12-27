@@ -82,6 +82,16 @@ import kawaiiCharacters2 from '../assets/packs/kawaii-characters-2.webp';
 import kawaiiCharacters3 from '../assets/packs/kawaii-characters-3.webp';
 import kawaiiCharacters4 from '../assets/packs/kawaii-characters-4.webp';
 import kawaiiCharacters5 from '../assets/packs/kawaii-characters-5.webp';
+import isometric1 from '../assets/packs/isometric-1.webp';
+import isometric2 from '../assets/packs/isometric-2.webp';
+import isometric3 from '../assets/packs/isometric-3.webp';
+import isometric4 from '../assets/packs/isometric-4.webp';
+import isometric5 from '../assets/packs/isometric-5.webp';
+import aws1 from '../assets/packs/aws-1.webp';
+import aws2 from '../assets/packs/aws-2.webp';
+import aws3 from '../assets/packs/aws-3.webp';
+import aws4 from '../assets/packs/aws-4.webp';
+import aws5 from '../assets/packs/aws-5.webp';
 
 interface Props {
   locale: Locale;
@@ -94,6 +104,8 @@ interface Pack {
   size: number | null;
   /** Illustrations in the pack; 30 unless it says otherwise. */
   count?: number;
+  /** Shown without turning them: signs that must keep their look. */
+  upright?: boolean;
   tint: string;
   images: ImageMetadata[];
 }
@@ -210,6 +222,23 @@ const packs: Pack[] = [
     tint: 'var(--mint)',
     images: [kawaiiCharacters1, kawaiiCharacters2, kawaiiCharacters3, kawaiiCharacters4, kawaiiCharacters5],
   },
+  {
+    id: 'isometric-cloud',
+    url: 'https://cdn.gafira.com/packages/isometric-cloud-icons-Free.gafpack',
+    size: 166_198,
+    count: 79,
+    tint: 'var(--coral)',
+    images: [isometric1, isometric2, isometric3, isometric4, isometric5],
+  },
+  {
+    id: 'aws-architecture',
+    url: 'https://cdn.gafira.com/packages/aws-architecture-icons-Free.gafpack',
+    size: 1_320_622,
+    count: 864,
+    upright: true,
+    tint: 'var(--mint)',
+    images: [aws1, aws2, aws3, aws4, aws5],
+  },
 ];
 
 // Where each of the five illustrations rests in the stage, in stage widths
@@ -251,7 +280,7 @@ const spots = [
                   return (
                     <span
                       class="piece"
-                      style={`--x:${spot.x}cqw;--y:${spot.y}cqw;--r:${spot.r}deg;--s:${spot.s};--z:${5 - i};--i:${i};--bob:${i * -0.7}s`}
+                      style={`--x:${spot.x}cqw;--y:${spot.y}cqw;--r:${pack.upright ? 0 : spot.r}deg;--s:${spot.s};--z:${5 - i};--i:${i};--bob:${i * -0.7}s`}
                     >
                       <Image src={image} alt="" widths={[160, 240, 320]} sizes="(max-width: 720px) 40vw, (max-width: 960px) 20vw, 220px" loading="lazy" />
                     </span>

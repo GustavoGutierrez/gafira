@@ -18,6 +18,8 @@ export interface Release {
   published: string;
   url: string;
   assets: Asset[];
+  /** GitHub did not answer: this is the last release that was checked. */
+  pinned?: boolean;
 }
 
 /** The packages of one system, by the file names release.yml publishes. */
@@ -40,7 +42,7 @@ interface GitHubRelease {
 }
 
 function fromFallback(): Release {
-  return { ...fallback, version: fallback.tag.replace(/^v/, '') };
+  return { ...fallback, version: fallback.tag.replace(/^v/, ''), pinned: true };
 }
 
 let cached: Promise<Release> | undefined;
@@ -68,17 +70,29 @@ async function fetchLatest(): Promise<Release> {
     if (data.draft || data.prerelease || data.assets.length === 0) {
       throw new Error('latest release has no packages');
     }
-    return {
+    return checked({
       tag: data.tag_name,
       version: data.tag_name.replace(/^v/, ''),
       published: data.published_at,
       url: data.html_url,
       assets: data.assets.map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
-    };
+    });
   } catch (error) {
     console.warn(`[release] using the pinned release: ${(error as Error).message}`);
     return fromFallback();
   }
+}
+
+/** The release, once its version, links and sizes are what the page shows. */
+function checked(release: Release): Release {
+  const official = `https://github.com/${REPO}/releases/`;
+  if (!/^\d+\.\d+\.\d+$/.test(release.version)) throw new Error(`unexpected version ${release.tag}`);
+  for (const asset of release.assets) {
+    if (!asset.url.startsWith(official) || !(asset.size > 0)) throw new Error(`unexpected package ${asset.name}`);
+  }
+  const files = downloads(release);
+  if (!files.windowsInstaller || !files.appImage) throw new Error('packages are missing');
+  return release;
 }
 
 const isDmg = (name: string) => /\.dmg$/i.test(name);

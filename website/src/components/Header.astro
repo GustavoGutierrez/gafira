@@ -1,6 +1,7 @@
 ---
 import Icon from './Icon.astro';
 import { copy, homePath, type Locale } from '../i18n/ui';
+import { pagePaths, work } from '../i18n/work';
 
 interface Props {
   locale: Locale;
@@ -14,15 +15,22 @@ const other: Locale = locale === 'es' ? 'en' : 'es';
 const home = homePath(locale);
 const langHref = otherPath ?? homePath(other);
 const langName = other === 'en' ? 'English' : 'Español';
-// The sections the mobile menu lists, in page order.
-const sections = [
-  { id: 'how', label: t.nav.how, icon: 'play-circle' },
-  { id: 'features', label: t.nav.features, icon: 'sparkle' },
-  { id: 'download', label: t.nav.download, icon: 'download-simple' },
-  { id: 'packs', label: t.nav.packs, icon: 'package' },
-  { id: 'gafira-clip', label: t.nav.clip, icon: 'puzzle-piece' },
-  { id: 'support', label: t.nav.support, icon: 'heart' },
+const n = work[locale].nav;
+const resources = pagePaths.resources[locale];
+// What the menu lists; `spy` is the section of the landing page it follows.
+const links = [
+  { spy: 'features', href: `${home}#features`, label: n.features, icon: 'sparkle' },
+  { spy: 'examples', href: `${home}#examples`, label: n.examples, icon: 'images' },
 ];
+// Inside «Recursos», each with its own address.
+const inside = [
+  { href: `${resources}#packs`, label: n.packs, icon: 'package' },
+  { href: `${resources}#gafira-clip`, label: n.clip, icon: 'puzzle-piece' },
+  { href: `${resources}#support`, label: n.support, icon: 'heart' },
+  { href: pagePaths.news[locale], label: n.news, icon: 'newspaper' },
+];
+const learn = { href: pagePaths.learn[locale], label: n.learn, icon: 'book-open' };
+const sheet = [...links, learn, ...inside];
 ---
 
 <header class="header">
@@ -39,14 +47,26 @@ const sections = [
       </picture>
     </a>
     <nav class="header__nav" aria-label={t.nav.menu}>
-      <a href={`${home}#how`} data-spy="how">{t.nav.how}</a>
-      <a href={`${home}#features`} data-spy="features">{t.nav.features}</a>
-      <a href={`${home}#download`} data-spy="download">{t.nav.download}</a>
-      <a href={`${home}#packs`} data-spy="packs">{t.nav.packs}</a>
-      <a class="header__support" href={`${home}#support`} data-spy="support">
-        <Icon name="heart" size={16} />
-        {t.nav.support}
-      </a>
+      {links.map((link) => <a href={link.href} data-spy={link.spy}>{link.label}</a>)}
+      <details class="drop" data-drop>
+        <summary>
+          {n.resources}
+          <Icon name="caret-down" size={14} />
+        </summary>
+        <ul>
+          {
+            inside.map((link) => (
+              <li>
+                <a href={link.href}>
+                  <Icon name={link.icon} size={18} />
+                  {link.label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </details>
+      <a href={learn.href}>{learn.label}</a>
     </nav>
     <div class="header__actions">
       <button class="header__theme" type="button" data-theme-toggle aria-label={t.nav.theme} title={t.nav.theme}>
@@ -92,9 +112,9 @@ const sections = [
     <nav class="sheet__nav" aria-label={t.nav.menu}>
       <ul>
         {
-          sections.map((section, index) => (
+          sheet.map((section, index) => (
             <li style={`--i:${index}`}>
-              <a href={`${home}#${section.id}`} data-spy={section.id} data-menu-link>
+              <a href={section.href} data-menu-link>
                 <span class="sheet__icon">
                   <Icon name={section.icon} size={22} />
                 </span>
@@ -109,7 +129,7 @@ const sections = [
       </ul>
     </nav>
 
-    <div class="sheet__foot" style={`--i:${sections.length}`}>
+    <div class="sheet__foot" style={`--i:${sheet.length}`}>
       <div class="sheet__prefs">
         <button class="sheet__pref" type="button" data-theme-toggle aria-label={t.nav.theme}>
           <span class="header__sun"><Icon name="sun" size={20} /></span>
@@ -156,6 +176,22 @@ const sections = [
     mark();
     window.addEventListener('scroll', () => (frame ||= requestAnimationFrame(mark)), { passive: true });
     window.addEventListener('resize', mark);
+  }
+
+  // «Recursos» closes with Escape, on a click elsewhere and when the focus leaves.
+  const drop = document.querySelector<HTMLDetailsElement>('[data-drop]');
+  if (drop) {
+    document.addEventListener('click', (event) => {
+      if (!drop.contains(event.target as Node) || (event.target as Element).closest('a')) drop.open = false;
+    });
+    drop.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !drop.open) return;
+      drop.open = false;
+      drop.querySelector('summary')?.focus();
+    });
+    drop.addEventListener('focusout', (event) => {
+      if (event.relatedTarget && !drop.contains(event.relatedTarget as Node)) drop.open = false;
+    });
   }
 
   // Mobile menu. Opening grows the sheet out of the Menu button; a link
@@ -272,28 +308,61 @@ const sections = [
     transform: none;
   }
 
-  /* The way to support the project: a text link like the rest of the menu,
-     marked only by a coral heart, so it never competes with Download. */
-  .header__support {
+  .drop {
+    position: relative;
+  }
+
+  .drop summary {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    padding-block: 6px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: pointer;
+    list-style: none;
   }
 
-  .header__support :global(svg) {
-    flex: none;
-    color: var(--coral);
-    transition: transform 220ms var(--ease);
+  .drop summary::-webkit-details-marker {
+    display: none;
   }
 
-  .header__support:hover :global(svg) {
-    transform: scale(1.15);
+  .drop summary:hover,
+  .drop[open] summary {
+    color: var(--text);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .header__support:hover :global(svg) {
-      transform: none;
-    }
+  .drop ul {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: -16px;
+    min-width: 250px;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+    list-style: none;
+  }
+
+  .drop ul a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+  }
+
+  .drop ul a:hover {
+    background: var(--muted);
+  }
+
+  .drop ul a::after {
+    content: none;
   }
 
   .header__actions {
@@ -518,8 +587,8 @@ const sections = [
     display: flex;
     align-items: center;
     gap: 16px;
-    min-height: 68px;
-    padding-block: 10px;
+    min-height: 60px;
+    padding-block: 7px;
     color: #fff;
     text-decoration: none;
   }
@@ -541,7 +610,7 @@ const sections = [
   .sheet__label {
     flex: 1;
     font-family: var(--font-head);
-    font-size: clamp(24px, 6.4vw, 30px);
+    font-size: clamp(19px, 5.4vw, 24px);
     line-height: 1.15;
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -676,7 +745,7 @@ const sections = [
     }
   }
 
-  /* Five links plus the actions need about 1120 px; below that the inline
+  /* The links plus the actions need about 1120 px; below that the inline
      menu gives way to the Menu button and its sheet. */
   @media (max-width: 1120px) {
     .header__nav {

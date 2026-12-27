@@ -4,23 +4,18 @@ import Header from './Header.astro';
 import Hero from './Hero.astro';
 import How from './How.astro';
 import Features from './Features.astro';
-import Model3d from './Model3d.astro';
-import Next from './Next.astro';
-import Shapes from './Shapes.astro';
-import Documents from './Documents.astro';
-import PopOut from './PopOut.astro';
-import Diagrams from './Diagrams.astro';
-import Mockups from './Mockups.astro';
+import Latest from './Latest.astro';
+import Create from './Create.astro';
 import Showcase from './Showcase.astro';
 import Local from './Local.astro';
 import Download from './Download.astro';
-import Packs from './Packs.astro';
-import Clip from './Clip.astro';
-import Support from './Support.astro';
+import Extras from './Extras.astro';
+import Faq from './Faq.astro';
 import Cta from './Cta.astro';
 import Footer from './Footer.astro';
 import { latestRelease } from '../lib/release';
 import type { Locale } from '../i18n/ui';
+import { pagePaths } from '../i18n/work';
 
 interface Props {
   locale: Locale;
@@ -31,24 +26,39 @@ const release = await latestRelease();
 ---
 
 <Base locale={locale} release={release}>
+  <script is:inline define:vars={{ news: pagePaths.news[locale], resources: pagePaths.resources[locale] }}>
+    // Links to sections that moved to their own page still arrive.
+    const moved = {
+      '#shapes': news,
+      '#documents': news,
+      '#pop-out': news,
+      '#diagrams': news,
+      '#mockups': news,
+      '#model3d': news,
+      '#packs': resources,
+      '#gafira-clip': resources,
+      '#gafira-clip-setup': resources,
+      '#support': resources,
+    };
+    const go = () => {
+      const page = moved[location.hash];
+      if (page) location.replace(page + location.hash);
+    };
+    go();
+    addEventListener('hashchange', go);
+  </script>
   <Header locale={locale} />
   <main id="main">
     <Hero locale={locale} release={release} />
     <How locale={locale} />
     <Features locale={locale} />
-    <Next locale={locale} />
-    <Shapes locale={locale} />
-    <Documents locale={locale} />
-    <PopOut locale={locale} />
-    <Mockups locale={locale} />
-    <Diagrams locale={locale} />
-    <Model3d locale={locale} />
+    <Latest locale={locale} />
+    <Create locale={locale} />
     <Showcase locale={locale} />
     <Local locale={locale} />
     <Download locale={locale} release={release} />
-    <Packs locale={locale} />
-    <Clip locale={locale} />
-    <Support locale={locale} />
+    <Extras locale={locale} />
+    <Faq locale={locale} />
     <Cta locale={locale} />
   </main>
   <Footer locale={locale} />
